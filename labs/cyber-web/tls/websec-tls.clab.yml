@@ -1,0 +1,109 @@
+# TLS at the shop's front door: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: websec-tls
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.1.10 client client-eth1
+        192.168.2.10 auditor auditor-eth1
+        192.168.3.10 ca ca-eth1
+        192.168.1.1 fw1 fw1-eth1
+        192.168.2.1 fw1-eth2
+        192.168.3.1 fw1-eth3
+        192.168.10.1 fw1-eth4
+        192.168.10.10 waf waf-eth1
+        192.168.20.1 waf-eth2
+        192.168.20.10 shop shop-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    client:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: client · a customer (alice)
+      binds:
+      - configs/client.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    auditor:
+      group: host
+      image: pyite/linux:latest
+      labels:
+        graph-level: 1
+        pyite-label: auditor · testssl.sh
+      binds:
+      - configs/auditor.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    ca:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: ca · step-ca, ca.pyite.lab
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/ca.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    fw1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: fw1 · edge firewall
+      binds:
+      - configs/fw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    waf:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: waf · nginx, shop.pyite.lab
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/waf.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    shop:
+      group: host
+      image: pyite/webapp:latest
+      labels:
+        graph-level: 1
+        pyite-label: shop · OWASP Juice Shop
+      binds:
+      - configs/shop.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+  links:
+  - endpoints:
+    - client:eth1
+    - fw1:eth1
+  - endpoints:
+    - auditor:eth1
+    - fw1:eth2
+  - endpoints:
+    - ca:eth1
+    - fw1:eth3
+  - endpoints:
+    - fw1:eth4
+    - waf:eth1
+  - endpoints:
+    - waf:eth2
+    - shop:eth1

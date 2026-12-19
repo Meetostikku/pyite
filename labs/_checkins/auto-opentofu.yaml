@@ -1,0 +1,90 @@
+# Check-in for auto-opentofu, OpenTofu in depth (docs/CHECKIN_DESIGN.md). The first option is the right one;
+# the UI shuffles. Every question was checked against the lab it names (Dec 18).
+module: auto-opentofu
+ask: 8
+pass: 6
+questions:
+  - q: 'You delete the resource block for r3''s DNS record and run tofu plan. What does the plan propose?'
+    options:
+      - 'To destroy r3''s record, because the state still holds it and the code no longer asks for it'
+      - 'Nothing, because OpenTofu only acts on blocks that are in the code'
+      - 'To recreate r3''s record'
+    lab: tofu-primer
+    why: 'The configuration describes the whole end state; an object in the state with no block in the code is planned for removal.'
+  - q: 'A colleague''s tofu init picked a newer provider than yours from the same code. What was missing from the repository?'
+    options:
+      - 'The dependency lock file, .terraform.lock.hcl, which makes every init reuse the recorded version'
+      - 'A newer version of OpenTofu'
+      - 'Nothing: providers always update on init'
+    lab: tofu-primer
+    why: 'Without a committed lock file, init picks the newest version the constraint allows on the day it runs; with it, init reuses the recorded version until someone runs init -upgrade.'
+  - q: 'tofu init fails because a provider package matches none of the checksums in the lock file, though its version number is the locked one. What does that mean?'
+    options:
+      - 'The package is not the one the team locked, so find out where it came from before going on'
+      - 'The lock file is stale and should be deleted'
+      - 'The version constraint is too loose'
+    lab: tofu-primer
+    why: 'The hashes identify the package itself; a different package under the same version is exactly what the check catches.'
+  - q: 'Why isn''t a state file in each engineer''s own folder enough for a team?'
+    options:
+      - 'Each file records only what was applied from that laptop, so each person plans from a different picture'
+      - 'State files are too large to keep on a laptop'
+      - 'OpenTofu refuses to run with a local state file'
+    lab: tofu-primer
+    why: 'Shared remote state gives one record that everybody plans from, and its lock keeps two writes apart.'
+  - q: 'An apply stops with Error acquiring the state lock, naming a colleague''s apply started a minute ago. What do you do?'
+    options:
+      - 'Wait for it to finish, or rerun with -lock-timeout, and plan again from the state it wrote'
+      - 'Run tofu force-unlock with the lock''s ID and carry on'
+      - 'Rerun with -lock=false, since your change touches other routers'
+    lab: tofu-primer
+    why: 'The lock is doing its job; unlocking or skipping it makes two writers at once, and the second write can drop the first one''s record.'
+  - q: 'You move a resource into a new module and the plan shows one destroy and one create for the same object. What do you add?'
+    options:
+      - 'A moved block from the old address to module.<name>.<type>.<name>'
+      - 'A second module block with the old name'
+      - 'Nothing: a module always recreates its resources once'
+    lab: tofu-infra-modules
+    why: 'A moved block tells OpenTofu the new address is the same object, so the plan re-files it in the state instead of destroying it.'
+  - q: 'Prod must be changed only by the release pipeline, never from a laptop. How do you set up staging and prod?'
+    options:
+      - 'A separate root module for prod, with its own backend and credentials that only the pipeline holds'
+      - 'A prod workspace in the same backend, with a note not to select it'
+      - 'Either: workspaces and separate roots isolate equally'
+    lab: tofu-infra-environments
+    why: 'Workspaces share one backend and its credentials; the documentation says they are not appropriate for deployments that need separate credentials and access controls.'
+  - q: 'A run block in a tofu test file has no command line. What does it do?'
+    options:
+      - 'An apply: it creates the objects, checks the asserts, and destroys what it made at the end'
+      - 'A plan only'
+      - 'Only what tofu validate does'
+    lab: tofu-primer   # the default command is taught in the primer; tofu-infra-test uses command = plan
+    why: 'The default command is apply; command = plan stops at the plan, and tofu test destroys what an apply run created.'
+  - q: 'Two configurations keep their state in the same PostgreSQL database with the pg backend. Where is each workspace''s state?'
+    options:
+      - 'One row per workspace in the states table of the configuration''s schema, keyed by the workspace name'
+      - 'In a file per workspace in terraform.tfstate.d'
+      - 'In one row shared by every configuration'
+    lab: tofu-infra-shared-state
+    why: 'The pg backend stores each workspace as a row named after it, default when there are no others, in a table in its schema.'
+  - q: 'A colleague''s laptop crashed in the middle of an apply against the pg backend. Do you need tofu force-unlock?'
+    options:
+      - 'No: the pg backend''s advisory lock is released when the crashed session''s database connection ends'
+      - 'Yes, always, after any crash'
+      - 'Yes, but only with -lock=false'
+    lab: tofu-reading-state
+    why: 'PostgreSQL releases an advisory lock when its session ends, which is why the pg backend doesn''t support force-unlock at all.'
+  - q: 'Someone changed a DNS record by hand and the change was right. How do you bring OpenTofu''s state in line without undoing it?'
+    options:
+      - 'Change the code to match the hand change, in a reviewed commit, so the next plan is clean'
+      - 'Run tofu apply, which keeps the hand change'
+      - 'Delete the state and import everything again'
+    lab: tofu-reading-state
+    why: 'A normal apply puts the code''s value back; once the code says what reality says, the plan has nothing to do. apply -refresh-only alone only updates the state, and the next plan would still revert the record.'
+  - q: 'tofu state push refuses a state file because its lineage differs from the backend''s. What does that mean?'
+    options:
+      - 'The file comes from an unrelated state history, so pushing it could overwrite a different configuration''s record'
+      - 'The file is older and only needs a higher serial'
+      - 'The backend is locked'
+    lab: tofu-reading-state
+    why: 'Lineage is set when a state is first created and never changes, so a different lineage means a different state, not an older copy of this one.'

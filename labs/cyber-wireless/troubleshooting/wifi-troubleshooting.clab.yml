@@ -1,0 +1,142 @@
+# Wireless troubleshooting: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: wifi-troubleshooting
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.30.30 ap1 ap1-eth1-30
+        192.168.10.50 laptop1 laptop1-wlan0
+        192.168.20.50 laptop2 laptop2-wlan0
+        192.168.40.50 laptop3 laptop3-wlan0
+        192.168.10.1 r1 r1-eth1-10
+        192.168.20.1 r1-eth1-20
+        192.168.30.1 r1-eth1-30
+        192.168.40.1 r1-eth1-40
+        192.168.30.10 radius radius-eth1
+        192.168.30.20 srv1 srv1-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    ap1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: ap1 · access point
+        pyite-radios: wlan0
+      env:
+        NF_LISTEN: ''
+      binds:
+      - configs/ap1.sh:/pyite-init.sh:ro
+      - configs/ap1-radios.sh:/pyite-radios.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    laptop1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: laptop1 · alice, staff
+        pyite-radios: wlan0
+      env:
+        NF_LISTEN: ''
+      binds:
+      - configs/station.sh:/pyite-init.sh:ro
+      - configs/laptop1-radios.sh:/pyite-radios.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    laptop2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: laptop2 · office device
+        pyite-radios: wlan0
+      env:
+        NF_LISTEN: ''
+      binds:
+      - configs/station.sh:/pyite-init.sh:ro
+      - configs/laptop2-radios.sh:/pyite-radios.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    laptop3:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: laptop3 · old laptop
+        pyite-radios: wlan0
+      env:
+        NF_LISTEN: ''
+      binds:
+      - configs/station.sh:/pyite-init.sh:ro
+      - configs/laptop3-radios.sh:/pyite-radios.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    sw1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: sw1 · VLAN switch
+      env:
+        NF_LISTEN: ''
+      binds:
+      - configs/sw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    r1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: r1 · router, DHCP
+      env:
+        NF_LISTEN: ''
+      binds:
+      - configs/r1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    radius:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: radius · FreeRADIUS
+      env:
+        NF_LISTEN: ''
+      binds:
+      - configs/radius.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    srv1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: srv1 · server
+      env:
+        NF_LISTEN: tcp:80
+      binds:
+      - configs/srv1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - ap1:eth1
+    - sw1:eth1
+  - endpoints:
+    - sw1:eth2
+    - r1:eth1
+  - endpoints:
+    - sw1:eth3
+    - radius:eth1
+  - endpoints:
+    - sw1:eth4
+    - srv1:eth1

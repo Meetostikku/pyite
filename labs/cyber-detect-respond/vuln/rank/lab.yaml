@@ -1,0 +1,29 @@
+title: "Rank the findings: KEV, CVSS and exposure"
+uid: 01MA3PX631NGEWEV8ESZAEEY8A
+duration: 45
+summary: Turn the two scans into one list of findings, join it with CISA's Known Exploited Vulnerabilities list, score a CVSS vector by hand and with the cvss library, and rank the advisories by exploitation, exposure and score.
+objectives:
+  - Join a list of findings with the KEV list on the CVE id, and say what a KEV listing tells you that a score doesn't
+  - Read a CVSS v3.1 vector field by field and compute its base score by hand
+  - Score every finding with the cvss library and check the scores against the vectors
+  - Rank advisories by known exploitation, then exposure, then base score, and defend the order
+
+checks:
+  - name: "Task 1: /root/findings.tsv has every CVE of both scans, and /root/answers/kev.tsv the ones on the KEV list"
+    node: scan1
+    via: sh
+    cmd: 'a=$(/usr/local/libexec/pyite/vuln-check findings /srv/scans/srv1-1.xml /srv/scans/srv2-1.xml /root/findings.tsv); [ "$a" = correct ] || { echo "findings.tsv $a"; exit 0; }; /usr/local/libexec/pyite/vuln-check kev /root/findings.tsv /root/answers/kev.tsv'
+    contains: correct
+    hint: "oval-findings takes both results files. The join keeps a findings line when its fourth field is one of the KEV list's cveID values."
+  - name: "Task 2: /root/answers/git-score holds the base score of CVE-2025-48384's vector"
+    node: scan1
+    via: sh
+    cmd: /usr/local/libexec/pyite/vuln-check score /root/answers/git-score
+    contains: correct
+    hint: "Work it out with the equations in the workbook, then check it with cvss_calculator -n -v VECTOR."
+  - name: "Task 3: /root/ranking.csv ranks every advisory: KEV first, then internet-facing, then score"
+    node: scan1
+    via: sh
+    cmd: /usr/local/libexec/pyite/vuln-check ranking /root/ranking.csv
+    contains: correct
+    hint: "One row per server and advisory: host,advisory,cve,kev,exposure,score,vector. The check says which row is wrong."

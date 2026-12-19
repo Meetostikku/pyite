@@ -1,0 +1,272 @@
+# Roll back through the pipeline: revert, and let it apply
+
+## Before you start
+
+- `cicd-pipe-deploy`: the staging and prod stages, the protected `prod` branch and promotions.
+- `gitops-repo-review`: merge commits and reviews; `bgp-ebgp`: prefix lists on a Border Gateway Protocol (BGP) neighbor.
+
+## Scenario
+
+The customer prefix is live on prod. alex has opened a follow-up: r1 should announce only customer space to r2, not everything it has. It passes lint, validate and staging's post-checks, you approve it, and it goes to prod. Then the monitoring team calls: they can no longer reach p1's loopback from p2. Nobody wants to log in to p1 and fix it by hand: the next deploy would overwrite the fix, and Git would no longer say what prod runs. You roll back the way everything else moves: through the pipeline.
+
+| Node | Role | Address |
+|---|---|---|
+| `ctl` | your workstation | `192.168.0.10` |
+| `git` | Gitea 28.5 with Actions; alex-bot | `192.168.0.20` |
+| `runner` | the runner, label `pyite` | `192.168.0.30` |
+| `s1`, `s2` | staging, FRRouting (FRR) 10.4, loopbacks `10.255.1.1`, `10.255.1.2` | `192.168.0.11`, `.12` |
+| `p1`, `p2` | prod, FRR 10.4, loopbacks `10.255.0.1`, `10.255.0.2` | `192.168.0.1`, `.2` |
+
+## Concepts for this lab
+
+### Green means "the checks passed", not "it works"
+
+A pipeline proves what its checks test, and nothing more. The post-check here asks two questions: is every BGP session `Established`, and did every prefix the peer should announce arrive? A change can keep both true and still break something nobody asked about. Each incident shows a question the pipeline should have been asking, and the useful answer to one is a new check, so that the same mistake stops at staging next time.
+
+### Revert: undo by adding a commit
+
+`git revert C` makes a **new** commit that applies the opposite of C's changes, and writes `This reverts commit <C's id>.` into its message (git docs, git-revert). Nothing is removed from the history. So the branch only moves forward, and protected branches, which forbid force pushes, accept it like any other change. The history keeps both the mistake and its undo, with who did each and why.
+
+A **merge commit** has two parents, so `git revert` must be told which side was the main line: `-m 1` means "undo what this merge brought in, compared with its first parent", the branch it was merged into. The revert of a merge has one catch the docs spell out: Git then considers that branch's commits already merged, so merging the same branch again later brings nothing back; you would revert the revert instead.
+
+### Roll back forward, through the same gates
+
+The pipeline doesn't care whether a commit adds a feature or takes one away. A revert merged to `main` is deployed to staging and post-checked; promoted to `prod` it is deployed to prod, after the same approval. That is slower than an engineer typing on p1, and it is the point: the routers, `main` and `prod` keep agreeing, and every change, including the fix, has a run, a log and a reviewer.
+
+## Part 1 — A change that passes every check
+
+### The idea
+
+alex's pull request comes from his branch `alex/r1-export`. It adds `export:` to r1 in `network.yaml`, the list of prefixes r1 should announce, and the template turns it into a prefix list on r1's neighbor:
+
+```text
+ip prefix-list to-peer seq 10 permit 10.1.1.0/24
+ neighbor 10.0.2.1 prefix-list to-peer out
+```
+
+**Predict.** r1's loopback, `10.255.0.1/32`, isn't in the prefix list. Will the staging post-check notice?
+
+**Task 1.** Review alex's pull request, approve it, merge it, then promote `main` to `prod`:
+
+```bash on:ctl
+pr list
+pr checks 9
+T=$(cat ~/.config/gitea/token)
+curl -sS -o /dev/null -w '%{http_code}\n' -H "Authorization: token $T" -H "Content-Type: application/json" \
+  -X POST http://git:3000/api/v1/repos/netops/routers/pulls/9/reviews -d '{"event": "APPROVED", "body": "OK"}'
+pr merge 9
+sleep 40; pr runs 1
+pr promote
+pr merge 10 fast-forward-only
+```
+
+Read the diff on [Gitea](web:git:3000) first (**Pull requests**, alex's). `POST …/pulls/9/reviews` with `"event": "APPROVED"` is the Approve button as an application programming interface (API) call (Gitea API, Create a review).
+
+### What happened
+
+Every check went green: lint, validate, the staging post-check, and after the promotion the prod post-check. *BGP routes on p2* in **Tests** still shows `10.1.1.0/24`. Now run *Ping p1's loopback from p2's*:
+
+```text
+PING 10.255.0.1 (10.255.0.1) from 10.255.0.2 : 56(84) bytes of data.
+--- 10.255.0.1 ping statistics ---
+3 packets transmitted, 0 received, 100% packet loss
+```
+
+The Predict: no. The session stays `Established`, and r2 originates nothing, so there is nothing missing on r1's side. p2 lost its route to `10.255.0.1/32`; the post-check never asks about that prefix.
+
+```show
+title: "What the checks saw, and what they missed"
+text: Step through alex's change on prod.
+simplifies: "BGP updates are drawn as one dot each."
+tables:
+  "p2's routes from p1":
+    columns: [prefix, before, after alex's change]
+    rows:
+      - [10.1.1.0/24, bgp, bgp]
+      - [10.255.0.1/32, bgp, bgp]
+simulate:
+  - caption: "The prod job applies p1's new configuration: a prefix list to-peer on the neighbor 10.0.2.1, outbound."
+    send: [{path: [runner, sw1, p1], label: "POST /apply", color: "#e8590c"}]
+  - caption: "p1 withdraws what the list doesn't permit. Only 10.1.1.0/24 is left in what it announces to p2."
+    send: [{path: [p1, p2], label: "withdraw 10.255.0.1/32", color: "#c92a2a"}]
+    tables: {"p2's routes from p1": {set: [[10.255.0.1/32, bgp, "— gone"]]}}
+  - caption: "The post-check: session Established, and everything r1's peer should announce (nothing) has arrived. Green."
+    send: [{path: [runner, sw1, p1], label: "GET /status", color: "#1c7ed6"}, {path: [runner, sw1, p2], label: "GET /status", color: "#1c7ed6", at: 0.5}]
+  - caption: "A ping from p2's loopback to p1's has no route to follow. Nobody's check asked."
+    send: [{path: [p2, p1], label: "ping 10.255.0.1", color: "#c92a2a", drop: true}]
+```
+
+```quiz
+question: "Why not log in to p1 and remove the prefix list right now?"
+choices:
+  - text: "The next prod deploy renders prod's network.yaml again and puts the list back; and until then Git no longer says what p1 runs"
+    correct: true
+    why: "A hand fix lasts until the next deploy, and the record of what prod runs is wrong meanwhile. The fix has to be a commit."
+  - text: "The deploy API would refuse the next deploy"
+    why: "It would apply it happily, list included: frr-reload.py makes the router match the file."
+  - text: "It is slower than a revert"
+    why: "A hand fix is faster. The problem is that it doesn't last and leaves no record."
+```
+
+## Part 2 — Revert, and let the pipeline apply it
+
+### The idea
+
+Find alex's merge commit on `main`, revert it on a branch, and take the revert through the usual path.
+
+```show
+title: "Live: the revert reaches staging, then prod"
+text: "Live: the runner's deploy traffic (port 8080) after Task 2. The revert's merge goes to s1 and s2 first; only after the approved promotion, to p1 and p2."
+live:
+  link: runner:eth1
+  filter: tcp port 8080
+```
+
+**Predict.** After the revert is on `prod`, which commit will p1's `/status` report as applied: alex's merge, the revert, or the commit before alex's?
+
+**Task 2.** Revert the merge with `-m 1`, open the pull request, merge it, then promote it:
+
+```bash on:ctl
+cd /root/routers && git switch main && git pull -q
+git log --oneline --merges -3
+M=$(git log --format=%H --merges -1 --grep 'alex/r1-export')
+git switch -c revert-r1-export
+git revert --no-edit -m 1 "$M"
+git show --stat HEAD
+pr open
+pr merge 11
+sleep 40; pr runs 1
+pr promote
+pr merge 12 fast-forward-only
+sleep 30; pr runs 1
+```
+
+| Part | What it does |
+|---|---|
+| `--merges --grep 'alex/r1-export'` | the newest merge commit whose message names alex's branch |
+| `-m 1` | undo the merge relative to its first parent, `main` before the merge (git docs) |
+| `--no-edit` | keep the message Git writes, `Revert "…"` and `This reverts commit <id>.` |
+
+### What happened
+
+```text
+[revert-r1-export 6c0f9d2] Revert "Merge pull request 'r1: announce only customer space to r2' (#9) from alex/r1-export into main"
+ 2 files changed, 1 insertion(+), 6 deletions(-)
+```
+
+Run *Ping p1's loopback from p2's* again:
+
+```text
+3 packets transmitted, 3 received, 0% packet loss
+```
+
+The Predict: neither of the three. A fast-forward promotion moves `prod` to the merge commit of your revert pull request, so *What prod applied* shows that commit, and its files equal those before alex's change. alex-bot approved the promotion because staging was green on it, as for any change. On p1, `/var/log/netapply.log` has the whole story: the customer prefix, alex's change, the revert, each with its commit and the runner's address.
+
+```quiz
+question: "alex fixes his change on alex/r1-export (adding the loopback to export:) and opens a new pull request from the same branch. What will it contain?"
+choices:
+  - text: "Only the fix: Git considers his earlier commits merged, so the revert's undo isn't brought back"
+    correct: true
+    why: "After reverting a merge, a remerge brings only new commits. To bring the old ones back, revert the revert first (git docs, git-revert, and the how-to on reverting a faulty merge)."
+  - text: "His whole change again, fix included"
+    why: "Git sees his earlier commits as already in main's history; the revert undid their effect, not their merge."
+  - text: "Nothing: Gitea refuses a branch that was reverted"
+    why: "Gitea has no such rule; it shows what git merge would bring, which is only what is new."
+```
+
+## Part 3 — Turn the incident into a check
+
+### The idea
+
+The question nobody asked was "do the loopbacks still reach each other?". `deploy.py verify --ping` asks it: after the BGP checks, each router pings the other router's loopback from its own, through `GET /ping` on the deploy API, and the job fails on no reply. Add it to both stages.
+
+```show
+title: "With the new check, alex's change stops at staging"
+text: Step through what the same change would do now.
+simplifies: "Each HTTP exchange is one dot."
+tables:
+  "where alex's change gets":
+    columns: [stage, result]
+    rows: []
+simulate:
+  - caption: "lint and validate pass, as before: the configuration is valid."
+    tables: {"where alex's change gets": {set: [["lint, validate", success]]}}
+  - caption: "staging applies it to s1 and s2 and checks BGP: green."
+    send: [{path: [runner, sw1, s1], label: "POST /apply", color: "#e8590c"}]
+  - caption: "verify --ping asks s2 to ping s1's loopback from its own. No route, no reply: the staging job fails."
+    send: [{path: [runner, sw1, s2], label: "GET /ping", color: "#1c7ed6"}, {path: [s2, s1], label: "ping 10.255.1.1", color: "#c92a2a", drop: true}]
+    tables: {"where alex's change gets": {set: [[staging, failure]]}}
+  - caption: "The promotion needs pipeline / staging (push) green on the commit: prod never sees it."
+    tables: {"where alex's change gets": {set: [[prod, "not promoted"]]}}
+```
+
+**Predict.** Your workflow change itself goes through staging and prod. Will the prod run of it ping?
+
+**Task 3.** In the workflow, change the two post-check steps to `deploy.py staging verify --ping` and `deploy.py prod verify --ping`, then take the change to prod:
+
+```bash on:ctl
+git switch main && git pull -q && git switch -c verify-ping
+sed -i 's/deploy.py staging verify$/deploy.py staging verify --ping/; s/deploy.py prod verify$/deploy.py prod verify --ping/' .gitea/workflows/pipeline.yaml
+git diff
+git commit -am "pipeline: post-checks ping between the loopbacks"
+pr open
+pr merge 13
+sleep 40; pr promote
+pr merge 14 fast-forward-only
+sleep 30; pr runs 1
+```
+
+### What happened
+
+The prod job's log (`pr log` with its number) ends:
+
+```text
+== p1: HTTP 200, sessions {'10.0.2.1': 'Established'}, missing from the peer: nothing
+== p2: HTTP 200, sessions {'10.0.2.0': 'Established'}, missing from the peer: nothing
+== p1: ping from its loopback to p2's loopback 10.255.0.2: ok
+== p2: ping from its loopback to p1's loopback 10.255.0.1: ok
+```
+
+The Predict: yes. A push run uses the workflow of the commit pushed, so the promotion that brings `--ping` to `prod` already runs it. The pipeline now asks the question the incident raised, on every change.
+
+```quiz
+question: "Why add the check to staging and not only to prod?"
+choices:
+  - text: "A failure at staging stops the change before the promotion, so prod never runs it"
+    correct: true
+    why: "Prod's check would still catch it, but only after prod had broken. Staging's check keeps it out."
+  - text: "Staging's routers can ping and prod's can't"
+    why: "Both run the same deploy API with GET /ping. The point is where the change is stopped."
+  - text: "Gitea runs only the first post-check of a workflow"
+    why: "Each job runs all its steps; both stages run their own post-checks."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check cicd-pipe-rollback
+```
+
+## Security lens
+
+- A revert goes through the same review as any change. In a real outage teams sometimes allow a faster path (a smaller approval rule for reverts, a person on call who may approve); write that path down before it is needed, and keep it inside Git.
+- Every deploy, including the rollback, is in Gitea's run history and in each router's `/var/log/netapply.log` with the commit. During an incident those two logs answer "what changed, when, and who approved it".
+- An outbound prefix list is a routing policy, and policy changes are where a correct configuration does unintended damage. Post-checks that test reachability are cheap insurance on them.
+
+## Further consideration
+
+1. `deploy.py verify --ping` tests two loopbacks. In a network of hundreds of routers, what would you test after every change, and what would make that test too slow to run each time?
+2. Some teams deploy a last-known-good commit directly to prod when a deploy breaks it, outside the normal gates. What does that gain, and what has to happen afterwards so Git and the routers agree again?
+
+## Reference
+
+- [git-revert documentation](https://git-scm.com/docs/git-revert): a new commit that undoes one, `-m parent-number` for merges, the remerge note (Concepts, Part 2)
+- [Git how-to, Reverting a faulty merge](https://github.com/git/git/blob/master/Documentation/howto/revert-a-faulty-merge.adoc): why reverting the revert brings the change back (Part 2)
+- [git-log documentation](https://git-scm.com/docs/git-log): `--merges`, `--grep`, `--format` (Part 2)
+- [Gitea API, Create a review](https://docs.gitea.com/api/operations/repo-create-pull-review/): `event: APPROVED` (Part 1)
+- [Gitea docs, Protected branches](https://docs.gitea.com/usage/access-control/protected-branches/): force pushes refused, approvals (Concepts)
+- [FRR docs, BGP: prefix lists and neighbor prefix-list](https://docs.frrouting.org/en/latest/bgp.html): `neighbor PEER prefix-list NAME out` (Part 1)
+- [FRR docs, Filtering: IP prefix list](https://docs.frrouting.org/en/latest/filter.html): `ip prefix-list NAME seq N permit PREFIX`, implicit deny at the end (Part 1)
+- [GitHub Docs, Events that trigger workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows): a push run uses the workflow file of the pushed commit (Part 3)

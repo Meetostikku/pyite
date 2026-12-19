@@ -1,0 +1,173 @@
+title: "Web security troubleshooting"
+uid: 01MA51F681W8T5VGX2Q4AK6AD0
+level: advanced
+duration: 60
+tags: [security, troubleshooting, waf, modsecurity, crs, rule-exclusions, audit-log, nginx, reverse-proxy, tls, certificates, certificate-chain, hsts, x-forwarded-proto, redirects]
+summary: Four tickets at the shop a week after its web application firewall and HTTPS went live. Compare the request at the customer, at the WAF and at the application; read the audit log before the rules; check the certificate from outside, as a browser does; and fix each ticket with the WAF still blocking at paranoia level 2, every exclusion still narrow, and HTTPS still required.
+objectives:
+  - Follow one request from the customer through the WAF to the application, and say at which step its answer changes
+  - Read ModSecurity's audit log to find which rule, which field and which page a decision came from, and match it with the exclusion meant for it
+  - Tell a narrow rule exclusion from a wide one, and replace a wide one without blocking customers again
+  - Check a server's certificate chain from outside with only the root a browser has, and explain why a client that holds the intermediate sees no fault
+  - Explain how an application behind a TLS-terminating proxy learns that the customer used HTTPS, and find a redirect loop from the Location headers
+
+ipam:
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: one LAN standing in for the internet (sw1), documentation range (RFC 5737)
+    hosts:
+      - {ip: 203.0.113.10, node: client, iface: eth1}
+      - {ip: 203.0.113.5, node: ca, iface: eth1}
+      - {ip: 203.0.113.80, node: waf, iface: eth1}
+  - prefix: 192.168.30.0/24
+    use: lan
+    description: the shop's network, behind waf
+    hosts:
+      - {ip: 192.168.30.1, node: waf, iface: eth2}
+      - {ip: 192.168.30.10, node: shop, iface: eth1}
+
+checks:
+  - name: "Ticket 1: a customer's checkout with her delivery address goes through"
+    node: client
+    via: sh
+    cmd: shop-visit | grep 'POST /checkout/delivery'
+    regex: "^200 after 0 redirects  POST /checkout/delivery"
+    hint: "Run the customer's visit, then find that request in waf's audit log: which rule matched, in which field, on which page? Then read the exclusions waf loads and ask which of them was meant for it, and where it applies."
+  - name: "Baseline: the WAF still checks every field of the checkout"
+    baseline: true
+    node: client
+    via: sh
+    cmd: waf-probe /checkout/delivery address; waf-probe /checkout/delivery name
+    regex: "^403 /checkout/delivery address=\\S+\\n403 /checkout/delivery name="
+    hint: "CRS's test value must still get 403 in the address and in the name: an exclusion removes one rule from one field, never the WAF from a page."
+  - name: "Baseline: ModSecurity still blocks, at paranoia level 2"
+    baseline: true
+    node: waf
+    via: sh
+    cmd: >-
+      grep -h '^SecRuleEngine' /etc/nginx/modsecurity.conf;
+      grep -o 'tx.blocking_paranoia_level=[0-9]' /etc/nginx/crs-setup.conf | tail -1
+    regex: "^SecRuleEngine On\\s+tx\\.blocking_paranoia_level=2$"
+    hint: "The plan keeps SecRuleEngine On and blocking paranoia level 2 (rule 900000 in crs-setup.conf). Fix the exclusion, not the level."
+  - name: "Ticket 2: the weekly scanner's test value in a search gets 403"
+    node: client
+    via: sh
+    cmd: waf-probe /search q
+    regex: "^403 /search "
+    hint: "Send the scanner's test value to the search page and to another page, and compare what the audit log has for each. Then read every exclusion that could apply to /search: which rules, which fields, which pages does each one take out?"
+  - name: "Baseline: customers' 20 most common searches pass the WAF"
+    baseline: true
+    node: client
+    via: sh
+    cmd: shop-search
+    contains: "20 searches: 20 passed, 0 blocked"
+    hint: "The searches that were blocked at paranoia level 2 must still pass: find, in the audit log, which rule and which field each one hit."
+  - name: "Ticket 3: a browser that trusts only the lab's root CA accepts shop.pyite.lab's certificate"
+    node: client
+    via: sh
+    cmd: >-
+      echo | timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab -verify_return_error
+      -CAfile /etc/pyite/root.crt 2>&1 | grep 'Verify return code';
+      curl -s -m 5 -o /dev/null -w 'curl %{http_code}\n' https://shop.pyite.lab/
+    regex: "Verify return code: 0 \\(ok\\)\\s+curl 200"
+    hint: "Check the certificate from client the way a browser would, with only the root it trusts: openssl s_client -showcerts. What does waf send, and what does the monitor on waf have that client doesn't?"
+  - name: "Baseline: client still trusts the lab's root CA and nothing else from the lab"
+    baseline: true
+    node: client
+    via: sh
+    cmd: ls /usr/local/share/ca-certificates/
+    regex: "^pyite-lab-root\\.crt$"
+    hint: "client stands for every customer's browser: you can't add certificates to their trust stores. Fix the server."
+  - name: "Baseline: shop.pyite.lab still serves its own certificate, from the lab's intermediate CA"
+    baseline: true
+    node: client
+    via: sh
+    cmd: >-
+      echo | timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab 2>/dev/null |
+      openssl x509 -noout -subject -issuer -nameopt RFC2253
+    regex: "^subject=CN=shop\\.pyite\\.lab\\s+issuer=CN=PYITE Lab Intermediate CA,O=PYITE Lab$"
+    hint: "Keep the certificate ca.pyite.lab issued for shop.pyite.lab, and its key on waf."
+  - name: "Ticket 4: a customer opens the login page and the account page"
+    node: client
+    via: sh
+    cmd: shop-visit | grep -E ' (GET|POST) /(login|account)$'
+    regex: "^200 after 0 redirects  GET /login\\n200 after 0 redirects  POST /login\\n200 after 0 redirects  GET /account$"
+    hint: "Follow one request for /login yourself, one redirect at a time (curl -sI, no -L): where does each Location point? Then compare what the shop logs for it with what waf received."
+  - name: "Baseline: the shop still requires HTTPS for the login and the account, and trusts only waf's word for it"
+    baseline: true
+    node: shop
+    via: sh
+    cmd: grep -E '^(require_https|trusted_proxies)' /etc/shop/shop.conf
+    regex: "^require_https = (?=.*/login)(?=.*/account).*\\ntrusted_proxies = 192\\.168\\.30\\.1$"
+    hint: "The plan keeps logins and the account on HTTPS only, and the shop believes forwarded headers from waf only."
+  - name: "Baseline: plain HTTP still goes to HTTPS, and HTTPS still sends two years of HSTS"
+    baseline: true
+    node: client
+    via: sh
+    cmd: >-
+      curl -sI -m 5 http://shop.pyite.lab/login | grep -i '^location';
+      curl -sI -m 5 --cacert /etc/pyite/tools-ca-bundle.pem https://shop.pyite.lab/ | grep -i '^strict-transport-security'
+    regex: "(?i)^location: https://shop\\.pyite\\.lab/login\\s+strict-transport-security: max-age=63072000"
+    hint: "Port 80 must keep answering 301 to https://, and port 443 must keep sending Strict-Transport-Security."
+
+tests:
+  - name: "client: a customer's visit"
+    node: client
+    cmd: shop-visit
+    description: One customer's visit to https://shop.pyite.lab through waf. Each line is the final status, the redirects curl followed (it gives up after 5, as a browser does after a few) and the request.
+  - name: "client: the 20 most common searches"
+    node: client
+    cmd: shop-search
+    description: Each search once, through waf. Lists any that did not get 200.
+  - name: "client: the weekly scanner, on the search page"
+    node: client
+    cmd: waf-probe /search q
+    description: CRS's installation test value, /etc/passwd, in the search field. A WAF that works answers 403.
+  - name: "client: the weekly scanner, on the checkout's address"
+    node: client
+    cmd: waf-probe /checkout/delivery address
+    description: The same test value in the address field of the checkout form.
+  - name: "client: open the shop as a browser would"
+    node: client
+    cmd: "curl -sv -m 5 -o /dev/null https://shop.pyite.lab/ 2>&1 | grep -E '^\\* (SSL|TLS|Server certificate|  subject|  issuer|  SSL certificate)|^\\* .*verif|^< HTTP'"
+    description: curl with client's own trust store (the lab root only). Read the handshake, the certificate's subject and issuer, and the verdict.
+  - name: "client: the certificates shop.pyite.lab sends"
+    node: client
+    cmd: "echo | timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab -showcerts -CAfile /etc/pyite/root.crt 2>&1 | grep -E '^ *[0-9] s:|^ *i:|^depth|verify|Verify return'"
+    description: Each certificate the server sends, numbered from 0 (its own), with its subject (s:) and issuer (i:), and openssl's verdict from the lab root.
+  - name: "client: the login page, one redirect at a time"
+    node: client
+    cmd: "for u in http://shop.pyite.lab/login https://shop.pyite.lab/login; do echo \"== $u\"; curl -sI -m 5 --cacert /etc/pyite/tools-ca-bundle.pem $u | grep -iE '^HTTP|^location|^strict'; done"
+    description: Two requests for /login, over HTTP and over HTTPS, each without following redirects. Read the status and where each Location points.
+  - name: "waf: the web team's monitor"
+    node: waf
+    cmd: shop-monitor
+    description: The check the web team runs every minute, with its own CA bundle.
+  - name: "waf: the audit log, one line per transaction"
+    node: waf
+    cmd: "jq -c '{uri: .transaction.request.uri, code: .transaction.response.http_code, rules: [.transaction.messages[] | .details.ruleId + \" \" + (.details.data | .[0:60])]}' /var/log/nginx/modsec_audit.log | tail -12"
+    description: The last 12 audit log entries, each with the path, the answer and the rules that matched, with the data each one matched.
+  - name: "waf: what the WAF loads"
+    node: waf
+    cmd: "for f in /etc/nginx/modsecurity_includes.conf /etc/nginx/waf/*.conf; do echo \"== $f\"; grep -v '^$' $f; done"
+    description: The include list, in order, then each file of the shop's own rule exclusions.
+  - name: "waf: the site in nginx"
+    node: waf
+    cmd: cat /etc/nginx/sites-available/shop
+    description: The two server blocks of shop.pyite.lab, port 80 and port 443, and how they pass requests on to shop.
+  - name: "waf: the files in /etc/nginx/tls"
+    node: waf
+    cmd: "cd /etc/nginx/tls; for f in *.crt *.pem; do echo \"== $f: $(grep -c BEGIN $f) certificate(s)\"; openssl crl2pkcs7 -nocrl -certfile $f | openssl pkcs7 -print_certs -noout | grep -E '^subject|^issuer'; done"
+    description: Each certificate file on waf, how many certificates it holds, and the subject and issuer of each.
+  - name: "waf: the last lines of nginx's error log"
+    node: waf
+    cmd: tail -n 8 /var/log/nginx/shop-error.log
+    description: TLS handshakes that failed, and ModSecurity's messages for the shop's site.
+  - name: "shop: what reached the application"
+    node: shop
+    cmd: tail -n 15 /var/log/shop/access.log
+    description: The shop's own log, one line per request - peer is who connected, xff the X-Forwarded-For header, proto what the proxy said about the customer's connection, then the answer.
+  - name: "ca: the certificates it signed"
+    node: ca
+    cmd: cat /var/log/ca-sign.log
+    description: Each certificate ca.pyite.lab signed, for which name, at whose request.

@@ -1,0 +1,11 @@
+title: "Ansible in depth"
+uid: 01MA60BCMMB6JHFGC4E5ER6E1S
+track: ans
+# the home page's Automation group (labs/areas.yaml): Linux servers as targets, collections and FQCNs, Vault and no_log, testing with lint, check mode and assert, and vendor collections on FRR and SR Linux, starting where the Networking course's auto-iac labs stopped (docs/CURRICULUM.md, Automation)
+after: auto-gitops
+lab_sequence: yes   # the labs build on each other
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-precedence
+  - play
+  - troubleshooting

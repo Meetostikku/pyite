@@ -1,0 +1,244 @@
+# STARTTLS stripped, and DANE for SMTP
+
+## Before you start
+
+- `dnsmail-email-dmarc`: who may send as pyite.lab is settled; now the delivery itself.
+- `dnsmail-dnssec-sign` and `dnsmail-dnssec-chain`: zones signed with the Domain Name System Security
+  Extensions (DNSSEC), and a resolver that validates them (the `ad` flag).
+- `hardening-crypto-tls-certificates`: keys, certificates and what a Transport Layer Security (TLS)
+  client checks.
+- `dnsmail-reading-email-auth`: opportunistic STARTTLS in the Simple Mail Transfer Protocol (SMTP),
+  DNS-Based Authentication of Named Entities (DANE) and SMTP MTA Strict Transport Security (MTA-STS).
+
+## Scenario
+
+All of partner.lab's mail reaches mx2 through `attacker`, which routes `192.168.6.0/24`. Today mta1 and
+mx2 encrypt with TLS whenever mx2 offers it, and nothing more. The attacker
+can switch that off without either side noticing. You publish mx2's key in a signed Domain Name System (DNS) record and make
+mta1 insist on it.
+
+| Node | Address | Role in this lab |
+|---|---|---|
+| `mta1` | `192.168.3.10` | Postfix's SMTP client, `smtp_tls_security_level = may` at the start |
+| `mx2` | `192.168.6.10` | offers STARTTLS with a self-signed P-256 certificate made at boot (`/etc/postfix/tls/mx2.crt`) |
+| `attacker` | `198.51.100.10` / `192.168.6.1` | the router in front of mx2, with `/root/attacks/strip-on` |
+| `ns1` | `192.168.1.10` | `partner.lab` signed with DNSSEC, `dnssec-policy default` |
+| `resolver` | `192.168.2.10` | validates `partner.lab` against a trust anchor it reads from ns1 at boot |
+
+## Concepts for this lab
+
+### Opportunistic TLS
+
+SMTP adds encryption with `STARTTLS` (Request for Comments, RFC, 3207): the server lists it
+in its `EHLO` answer, the client sends `STARTTLS`, and both start TLS on the same connection. Postfix's
+`smtp_tls_security_level = may` uses TLS when offered and sends in clear when not, and accepts any
+certificate, which the log calls `Untrusted TLS connection`. Deleting `250-STARTTLS` from the server's
+answer is enough to make the client send in clear (RFC 3207 §6; RFC 7672 §1.3.1).
+
+### DANE for SMTP
+
+DANE puts the server's key in a TLSA record at
+`_25._tcp.<MX host>` (RFC 7672 §2.2.3). If the client finds a **DNSSEC-validated** TLSA record, it must
+use TLS and the server's key must match, or it doesn't deliver (§2.2). `3 1 1` means DANE-EE (the
+server's own key, no certificate authority, no name or expiry check, §3.1.1), selector SPKI
+(SubjectPublicKeyInfo, the public key alone) and SHA-256.
+
+Postfix turns this on with two settings (Postfix TLS_README, "DANE TLS authentication"):
+`smtp_dns_support_level = dnssec`, so it trusts the `ad` flag of its resolver, and
+`smtp_tls_security_level = dane`, so a validated TLSA record makes TLS mandatory.
+
+## Part 1 — The attacker turns encryption off
+
+**Predict.** If the attacker deletes one line from mx2's answer, will mta1 notice?
+
+Run **mta1 sends carol a message**, then **mta1: TLS of the last deliveries**:
+
+```text
+Untrusted TLS connection established to mx2.partner.lab[192.168.6.10]:25: TLSv1.3 with cipher TLS_AES_256_GCM_SHA384 (256/256 bits) key-exchange X25519 server-signature ECDSA (prime256v1) server-digest SHA256
+```
+
+`Untrusted`: encrypted, but mta1 checked nothing about the key. Now run **Strip STARTTLS on the path
+(one connection)**, then **mta1 sends carol a message** again:
+
+```show
+title: SMTP on mx2's link while the attacker strips
+text: Run Strip STARTTLS on the path, then mta1 sends carol a message, while this card is live.
+live:
+  link: mx2:eth1
+  filter: SMTP
+```
+
+```text
+to=<carol@partner.lab>, relay=mx2.partner.lab[192.168.6.10]:25, delay=0.1, delays=0.02/0.01/0.02/0.05, dsn=2.0.0, status=sent (250 2.0.0 Ok: queued as E28014C0E99)
+```
+
+Delivered, and readable on the way. **attacker: what the proxy did** shows `connection from
+192.168.3.10` and `stripped: 250-STARTTLS`. carol's copy is the only other trace:
+
+```text
+Received: from mta1.pyite.lab (unknown [198.51.100.10])
+	by mx2.partner.lab (Postfix) with ESMTP id E28014C0E99
+```
+
+`with ESMTP`, not `ESMTPS`, and from the attacker's address: its proxy made the connection to mx2.
+`strip-on` sends the next connection on mx2's port 25 into a Python proxy of about 50 lines with an nftables
+`redirect`, and removes the rule when that connection ends.
+
+```quiz
+question: "Why does mta1 send in clear instead of refusing?"
+choices:
+  - text: "Opportunistic TLS treats a server without STARTTLS as a normal, older server"
+    correct: true
+    why: "Refusing would lose mail to every server without TLS, so 'may' falls back to clear, and the attacker uses that."
+  - text: "The attacker broke the TLS encryption"
+    why: "TLS never started; the attacker only removed the offer."
+  - text: "mx2's certificate is self-signed"
+    why: "mta1 doesn't check certificates at level may; it would have used TLS with that certificate."
+```
+
+## Part 2 — Publish mx2's key, signed
+
+**Task 1.** Publish a TLSA record for mx2's port 25, from mx2's own certificate, with mx2's update
+key (ns1 grants it `_25._tcp.mx2.partner.lab` TLSA and nothing else):
+
+```bash on:mx2
+h=$(openssl x509 -in /etc/postfix/tls/mx2.crt -noout -pubkey | openssl pkey -pubin -outform DER | openssl dgst -sha256 -r | cut -d' ' -f1)
+nsupdate -k /root/tlsa-update.key <<NS
+server 192.168.1.10
+zone partner.lab
+update delete _25._tcp.mx2.partner.lab. TLSA
+update add _25._tcp.mx2.partner.lab. 30 TLSA 3 1 1 $h
+send
+NS
+```
+
+The pipeline takes the certificate's public key (`-pubkey`), in binary (`-outform DER`), and hashes it
+with SHA-256 (`-r` prints the hash first). ns1 signs the new record itself (`dnssec-policy default`).
+Ask the resolver:
+
+```bash on:clients
+dig +dnssec TLSA _25._tcp.mx2.partner.lab
+```
+
+```text
+;; flags: qr rd ra ad; QUERY: 1, ANSWER: 2, AUTHORITY: 0, ADDITIONAL: 1
+_25._tcp.mx2.partner.lab. 20	IN	TLSA	3 1 1 FEC0FC96DABD4A9B539F91717AD61CCA782F5308271BD3D320432D7A 596D2C9E
+_25._tcp.mx2.partner.lab. 20	IN	RRSIG	TLSA 13 5 30 20270101075437 20261218122434 45579 partner.lab. ZJ1zfbm+…
+```
+
+`ad`: the resolver validated the answer. `RRSIG … 13` is the signature, algorithm 13 (Elliptic Curve Digital
+Signature Algorithm, ECDSA, P-256 with SHA-256). Your hash differs: mx2 makes a new key at every start.
+
+```show
+title: The TLSA record and its proof
+text: Simulated. mta1 looks up mx2 before connecting.
+simulate:
+  - caption: mta1 asks its resolver for the MX of partner.lab and the TLSA record of mx2's port 25, with the DNSSEC OK bit.
+    send: [{path: [mta1, r1, resolver], label: "TLSA _25._tcp.mx2?", pdu: {proto: DNS query, Name: _25._tcp.mx2.partner.lab, Type: TLSA}}]
+  - caption: The resolver gets the record and its RRSIG from ns1 and checks the chain up to its trust anchor.
+    send: [{path: [resolver, r1, ns1], label: "TLSA + RRSIG"}]
+  - caption: It answers with ad set. mta1 now knows mx2 must offer TLS, with exactly this key.
+    send: [{path: [resolver, r1, mta1], label: "3 1 1 … (ad)", color: "#2b8a3e"}]
+```
+
+```quiz
+question: "Why would a TLSA record without DNSSEC be useless against this attacker?"
+choices:
+  - text: "The attacker sits on the path and could remove or change the record as easily as the STARTTLS line"
+    correct: true
+    why: "Only a validated answer proves the record is the domain's; RFC 7672 treats unvalidated TLSA as absent."
+  - text: "TLSA records only work with public certificate authorities"
+    why: "Usage 3, DANE-EE, uses no certificate authority at all."
+  - text: "Postfix can't read unsigned records"
+    why: "It reads them; at level dane it just doesn't act on them."
+```
+
+## Part 3 — Make mta1 insist
+
+**Task 2.** Turn on DANE in mta1's SMTP client:
+
+```bash on:mta1
+postconf -e 'smtp_dns_support_level = dnssec' 'smtp_tls_security_level = dane'
+postfix reload
+```
+
+Run **mta1 sends carol a message**:
+
+```text
+Verified TLS connection established to mx2.partner.lab[192.168.6.10]:25: TLSv1.3 with cipher TLS_AES_256_GCM_SHA384 (256/256 bits) key-exchange X25519 server-signature ECDSA (prime256v1 raw public key) server-digest SHA256
+```
+
+`Verified`: the key matched the TLSA record. `raw public key`: since `3 1 1` pins the key alone, the
+two sides used a bare key instead of a certificate (RFC 7250). Now strip again, then send:
+
+```text
+to=<carol@partner.lab>, relay=mx2.partner.lab[192.168.6.10]:25, delay=0.01, delays=0.01/0/0.01/0, dsn=4.7.4, status=deferred (TLS is required, but was not offered by host mx2.partner.lab[192.168.6.10])
+```
+
+```show
+title: Stripped STARTTLS, with DANE
+text: Simulated. The attacker strips again after Task 2.
+start:
+  ports:
+    mta1:eth1: {text: "TLS: dane", tone: ok}
+simulate:
+  - caption: mx2 offers STARTTLS; the attacker's proxy deletes the line.
+    send: [{path: [mx2, attacker], label: "250-STARTTLS"}, {path: [attacker, r1, mta1], label: "250 (no STARTTLS)", color: "#c92a2a"}]
+  - caption: mta1 has a validated TLSA record for mx2, so TLS is required. It quits and keeps the message queued (4.7.4, try again later).
+    send: [{path: [mta1, r1, attacker], label: "QUIT", color: "#2b8a3e", drop: "TLS required"}]
+```
+
+`dsn=4.7.4` is a temporary failure: **mta1: the queue** shows the message waiting, and mta1 retries
+every 15 to 60 s here. Once the attacker stops, the next try goes out encrypted.
+
+### What happened
+
+In our run the stripped delivery went from `status=sent` in clear to `status=deferred`, and normal
+deliveries from `Untrusted` to `Verified`. Nothing changed on mx2 except one DNS record.
+
+```quiz
+question: "mx2 gets a new key but nobody updates the TLSA record. What happens to mail from mta1?"
+choices:
+  - text: "mta1 defers it: the key no longer matches the validated record"
+    correct: true
+    why: "That is DANE working as designed. Publish the new key's record before switching keys (RFC 7672 §4: publish both, wait for caches, then switch)."
+  - text: "mta1 falls back to opportunistic TLS"
+    why: "A validated TLSA record makes authentication mandatory; there's no fallback."
+  - text: "Nothing: TLSA is only checked once"
+    why: "It is looked up and checked for every connection."
+```
+
+## Security lens
+
+- Without DANE or MTA-STS (RFC 8461), anyone on the path can read and change mail between servers and
+  nobody is told. Look for it in `Received:` lines: `with ESMTP` between your own servers is a warning.
+- DANE moves trust to DNSSEC: whoever can change partner.lab's zone, or its keys at the parent, can
+  change the TLSA record. Protect those update keys like the mail server's own key.
+- A broken TLSA record stops your inbound mail from DANE senders. Monitor it: compare
+  `dig +short TLSA _25._tcp.mx2.partner.lab` with the hash of the live key after every certificate change.
+- TLS between servers protects one hop. Each server on the way still reads the message in clear.
+
+## Verify
+
+```console
+labctl check dnsmail-email-transport
+```
+
+## Further consideration
+
+1. mx2's operator wants to replace its key every 90 days without losing mail from DANE senders. In what
+   order do the TLSA record and the key change, and how long must each step wait (think of the record's 30 s time to live, TTL)?
+2. partner.lab can't sign its zone. MTA-STS needs no DNSSEC: what does it cost instead, and what can an
+   attacker still do on the very first delivery?
+
+## Reference
+
+- [RFC 3207 §6](https://www.rfc-editor.org/rfc/rfc3207#section-6): STARTTLS and the stripping attack (Concepts, Part 1)
+- [RFC 7672](https://www.rfc-editor.org/rfc/rfc7672): DANE for SMTP; §1.3.1 downgrade, §2.2 TLS discovery, §2.2.3 TLSA lookup, §3.1.1 DANE-EE, §4 server key management (Concepts, Parts 2–3)
+- [RFC 6698](https://www.rfc-editor.org/rfc/rfc6698): the TLSA record and its fields (Part 2)
+- [RFC 7250](https://www.rfc-editor.org/rfc/rfc7250): raw public keys in TLS (Part 3)
+- [RFC 8461](https://www.rfc-editor.org/rfc/rfc8461): MTA-STS (Security lens, Further consideration)
+- [RFC 8624](https://www.rfc-editor.org/rfc/rfc8624): DNSSEC algorithm numbers, 13 is ECDSA P-256 SHA-256 (Part 2)
+- [Postfix: TLS_README](https://www.postfix.org/TLS_README.html): client security levels may and dane, DANE support (Concepts, Part 3)
+- [Postfix: postconf(5)](https://www.postfix.org/postconf.5.html): `smtp_tls_security_level`, `smtp_dns_support_level` (Part 3)
+- [nftables wiki: Performing Network Address Translation](https://wiki.nftables.org/wiki-nftables/index.php/Performing_Network_Address_Translation_(NAT)): `redirect`, used by the attack script (Part 1)

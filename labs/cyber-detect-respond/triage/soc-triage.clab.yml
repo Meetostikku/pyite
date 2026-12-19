@@ -1,0 +1,121 @@
+# Alert triage: three log sources, one queue: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: soc-triage
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        203.0.113.66 mallory mallory-eth1
+        203.0.113.50 scan1 scan1-eth1
+        203.0.113.1 fw1 fw1-br-out
+        192.168.20.1 fw1-eth2
+        192.168.40.1 fw1-br-soc
+        192.168.20.10 srv1 srv1-eth1
+        192.168.40.20 ids ids-eth2
+        192.168.40.30 mon1 mon1-eth1
+        192.168.40.10 siem siem-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    mallory:
+      group: host
+      image: pyite/linux:latest
+      labels:
+        graph-level: 1
+        pyite-label: mallory · attacker
+        nf-role: attacker
+      binds:
+      - configs/mallory.sh:/pyite-init.sh:ro
+      - ../../../security/attacks:/opt/attacks:ro
+      exec:
+      - pyite-init
+    scan1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: scan1 · research scanner
+      binds:
+      - configs/scan1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    fw1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: fw1 · firewall
+      binds:
+      - configs/fw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    srv1:
+      group: host
+      image: pyite/linux:latest
+      labels:
+        graph-level: 1
+        pyite-label: srv1 · web server
+      binds:
+      - configs/srv1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    ids:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: ids · Suricata
+      binds:
+      - configs/ids.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    mon1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: mon1 · monitoring
+      binds:
+      - configs/mon1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    siem:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: siem · Loki and Grafana
+      binds:
+      - configs/siem.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - mallory:eth1
+    - fw1:eth1
+  - endpoints:
+    - scan1:eth1
+    - fw1:eth5
+  - endpoints:
+    - fw1:eth2
+    - srv1:eth1
+  - endpoints:
+    - fw1:eth3
+    - ids:eth1
+  - endpoints:
+    - fw1:eth4
+    - siem:eth1
+  - endpoints:
+    - fw1:eth6
+    - ids:eth2
+  - endpoints:
+    - fw1:eth7
+    - mon1:eth1

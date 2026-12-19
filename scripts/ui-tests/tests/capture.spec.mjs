@@ -109,3 +109,24 @@ test("capture: Export these packets saves this capture's own packets; Wireshark 
   await page.mouse.click(5, 5);
   await expect(m).toHaveCount(0);
 });
+
+test("capture on a node's simulated Wi-Fi radio: in its menu, one end, the radio's own interface (ADR-0018)", async ({ page }) => {
+  const up = { ...(await (await page.request.get(`/api/labs/${LAB}`)).json()), running: true, topo_up: true };
+  const node = up.nodes[0].id;
+  up.nodes = up.nodes.map(n => n.id === node ? { ...n, radios: ["mon0"] } : n);
+  await page.route(new RegExp(`/api/labs/${LAB}$`), r => r.fulfill({ json: up }));
+  let asked = "";
+  await page.route(`**/api/labs/${LAB}/capture?**`, r => { asked = r.request().url(); r.fulfill({ contentType: "text/plain; charset=utf-8", body: STREAM }); });
+  await openLab(page, LAB);
+  await page.waitForFunction(() => lab && lab.running);
+  await page.evaluate(n => nodeMenu(200, 200, n), node);
+  const item = page.getByText("mon0  (Wi-Fi radio)");
+  await expect(item).toBeVisible();
+  await item.click();
+  const panel = page.locator(".panel:has(.capbar)");
+  await expect(panel).toContainText(`${node}:mon0 (simulated Wi-Fi radio)`);
+  await expect(panel.locator(".ep option")).toHaveCount(1);
+  await panel.locator(".go").click();
+  await expect(panel.locator(".count")).toHaveText("2 packets");
+  expect(asked).toContain(`node=${encodeURIComponent(node)}&iface=mon0`);
+});

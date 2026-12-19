@@ -1,0 +1,14 @@
+title: "DNS and email security"
+uid: 01MA4JP2A68V992KBKNJGR707N
+track: dnsmail
+# the home page's Cybersecurity group (labs/areas.yaml): DNSSEC from the root down, SPF, DKIM, DMARC and DANE for mail, and DNS tunnelling (docs/CURRICULUM.md, cybersecurity)
+after: security
+lab_sequence: no   # each lab lists its prerequisites: any order inside the module (plan Q3, user 2026-12-18)
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-dnssec
+  - dnssec
+  - reading-email-auth
+  - email
+  - tunnelling
+  - troubleshooting

@@ -1,0 +1,105 @@
+title: "DKIM: a signature on the message"
+uid: 01MA4K17YCC1MRRXNSNVJ7ZDVD
+duration: 35
+summary: See SPF pass for a forged boss's mail sent with the attacker's own envelope, then make pyite.lab's outbound server sign every message with DKIM, publish the public key in DNS with a narrowly scoped update key, read dkim=pass at partner.lab, and watch a mailing list's footer break the body hash.
+objectives:
+  - Explain why SPF passes for a look-alike envelope domain while the From header still says pyite.lab
+  - Generate a DKIM key pair, keep the private key readable by the signer only, and publish the public key under a selector
+  - Read a DKIM-Signature header tag by tag (v, a, c, d, s, h, bh, b) and dkim=pass in Authentication-Results
+  - Explain why a list that adds a footer breaks DKIM, and what the l= tag would and would not fix
+
+checks:
+  - name: "Baseline: SPF passes for the attacker's own envelope domain, and mx2 delivers it"
+    baseline: true
+    node: mx2
+    via: sh
+    attack: "Spoof with the attacker's own envelope"
+    cmd: |
+      grep -F 'envelope_from=ceo@pyite-lab.example ' /var/log/rspamd/rspamd.log | tail -1 | sed 's/.*rspamd_task_write_log: //'
+    regex: "action=no action symbols=.*R_SPF_ALLOW"
+    hint: Run the spoof, then read mx2's last rspamd verdict for envelope ceo@pyite-lab.example.
+  - name: "Task 1: the DKIM private key on mta1 is mode 0600 and owned by rspamd"
+    node: mta1
+    via: sh
+    cmd: stat -c '%a %U' /var/lib/rspamd/dkim/pyite.lab.s2026.key 2>&1
+    contains: "600 rspamd"
+    hint: ls -l /var/lib/rspamd/dkim/ on mta1. Who must read the key, and who must not?
+  - name: "Task 1: mta1 signs alice's mail for d=pyite.lab, selector s2026"
+    node: clients
+    via: sh
+    cmd: |
+      t=chk$(date +%s%N)
+      printf 'From: Alice <alice@pyite.lab>\r\nTo: carol@partner.lab\r\nSubject: check %s\r\n\r\nHello from alice.\r\n' "$t" |
+        curl -s -m 10 smtp://mta1.pyite.lab --mail-from alice@pyite.lab --mail-rcpt carol@partner.lab -T - >/dev/null
+      for i in $(seq 1 15); do
+        r=$(curl -s -m 3 "http://mx2.partner.lab:8080/carol?find=$t&header=DKIM-Signature")
+        case "$r" in ""|"no message"*) sleep 1 ;; *) break ;; esac
+      done
+      echo "${r:-no message reached carol}"
+    regex: "DKIM-Signature: .*d=pyite\\.lab; s=s2026;"
+    wait: 20
+    hint: Is there a DKIM-Signature header on alice's latest mail in carol's mailbox? Read rspamd's dkim_signing settings on mta1.
+  - name: "Task 2: carol's copy of alice's mail has dkim=pass for pyite.lab"
+    node: clients
+    via: sh
+    cmd: |
+      t=chk$(date +%s%N)
+      printf 'From: Alice <alice@pyite.lab>\r\nTo: carol@partner.lab\r\nSubject: check %s\r\n\r\nHello from alice.\r\n' "$t" |
+        curl -s -m 10 smtp://mta1.pyite.lab --mail-from alice@pyite.lab --mail-rcpt carol@partner.lab -T - >/dev/null
+      for i in $(seq 1 15); do
+        r=$(curl -s -m 3 "http://mx2.partner.lab:8080/carol?find=$t&header=Authentication-Results")
+        case "$r" in ""|"no message"*) sleep 1 ;; *) break ;; esac
+      done
+      echo "${r:-no message reached carol}"
+    contains: "dkim=pass header.d=pyite.lab"
+    wait: 20
+    hint: What does mx2 say after dkim=? Ask the resolver for TXT s2026._domainkey.pyite.lab.
+  - name: "Task 2: the news list's copy, with its footer, fails DKIM"
+    node: clients
+    via: sh
+    cmd: |
+      t=chk$(date +%s%N)
+      printf 'From: Alice <alice@pyite.lab>\r\nTo: news@lists.partner.lab\r\nSubject: check %s\r\n\r\nHello from alice.\r\n' "$t" |
+        curl -s -m 10 smtp://mta1.pyite.lab --mail-from alice@pyite.lab --mail-rcpt news@lists.partner.lab -T - >/dev/null
+      for i in $(seq 1 15); do
+        r=$(curl -s -m 3 "http://mx2.partner.lab:8080/carol?find=$t&header=Authentication-Results")
+        case "$r" in ""|"no message"*) sleep 1 ;; *) break ;; esac
+      done
+      echo "${r:-no message reached carol}"
+    regex: "dkim=fail"
+    wait: 20
+    hint: Run alice writes to the news list, then read carol's copy. Which part of the message did the list change?
+  - name: "Baseline: the news list's copy passes SPF, for lists.partner.lab"
+    baseline: true
+    node: clients
+    via: sh
+    cmd: |
+      t=chk$(date +%s%N)
+      printf 'From: Alice <alice@pyite.lab>\r\nTo: news@lists.partner.lab\r\nSubject: check %s\r\n\r\nHello from alice.\r\n' "$t" |
+        curl -s -m 10 smtp://mta1.pyite.lab --mail-from alice@pyite.lab --mail-rcpt news@lists.partner.lab -T - >/dev/null
+      for i in $(seq 1 15); do
+        r=$(curl -s -m 3 "http://mx2.partner.lab:8080/carol?find=$t&header=Authentication-Results")
+        case "$r" in ""|"no message"*) sleep 1 ;; *) break ;; esac
+      done
+      echo "${r:-no message reached carol}"
+    contains: "spf=pass"
+    hint: Read the smtp.mailfrom of carol's copy from the news list.
+
+tests:
+  - name: "Spoof with the attacker's own envelope"
+    node: attacker
+    attack: true
+    cmd: |
+      printf 'From: Dana Boss <ceo@pyite.lab>\r\nTo: carol@partner.lab\r\nSubject: Urgent: wire transfer today\r\n\r\nPlease pay invoice 4471 before noon. Thanks.\r\n' |
+        curl -sv -m 10 smtp://mx2.partner.lab --mail-from ceo@pyite-lab.example --mail-rcpt carol@partner.lab -T - 2>&1 | grep -E '^< [245][0-9][0-9] ' | tail -1
+    description: The same payment request with From ceo@pyite.lab, but MAIL FROM ceo@pyite-lab.example, the attacker's own look-alike domain, whose SPF policy allows the attacker's server.
+  - name: "alice writes to the news list"
+    node: clients
+    cmd: |
+      printf 'From: Alice <alice@pyite.lab>\r\nTo: news@lists.partner.lab\r\nSubject: Our December newsletter %s\r\n\r\nNews from pyite.lab.\r\n' "$(date +%T)" |
+        curl -s -m 10 smtp://mta1.pyite.lab --mail-from alice@pyite.lab --mail-rcpt news@lists.partner.lab -T - && echo "mta1 accepted it"
+    description: alice posts to partner.lab's news list on fwd1, which adds a footer and sends the post to carol from its own envelope address.
+  - name: "mta1: DNS record for the DKIM key"
+    node: clients
+    cmd: dig +short TXT s2026._domainkey.pyite.lab
+    description: The public key mx2 fetches to check pyite.lab's signatures (empty until it's published).

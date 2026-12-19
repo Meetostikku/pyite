@@ -1,0 +1,122 @@
+# DNSSEC from the root down: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: dnsmail-dnssec
+prefix: nf
+topology:
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+  nodes:
+    client:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: client · site LAN
+      binds:
+      - configs/client.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    resolver:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: resolver · Unbound, gateway
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/resolver.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    attacker:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: attacker · provider router
+        nf-role: attacker
+      env:
+        NF_LISTEN: tcp:80
+      binds:
+      - configs/attacker.sh:/pyite-init.sh:ro
+      - ../../../security/attacks:/opt/attacks:ro
+      exec:
+      - bash /pyite-init.sh
+    sw1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: sw1 · Internet LAN
+      binds:
+      - configs/sw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    root:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: root · NSD + ldns (.)
+      env:
+        NF_LISTEN: tcp:22,tcp:80
+      binds:
+      - configs/root.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    tld:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: tld · BIND (lab.)
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/tld.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    ns1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: ns1 · BIND (pyite.lab.)
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/ns1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    web:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: web · www.pyite.lab
+      binds:
+      - configs/web.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - client:eth1
+    - resolver:eth1
+  - endpoints:
+    - resolver:eth2
+    - attacker:eth1
+  - endpoints:
+    - attacker:eth2
+    - sw1:eth1
+  - endpoints:
+    - root:eth1
+    - sw1:eth2
+  - endpoints:
+    - tld:eth1
+    - sw1:eth3
+  - endpoints:
+    - ns1:eth1
+    - sw1:eth4
+  - endpoints:
+    - web:eth1
+    - sw1:eth5

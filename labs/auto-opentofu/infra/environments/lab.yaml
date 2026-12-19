@@ -1,0 +1,36 @@
+title: "Staging and prod: workspaces, then a root and a state each"
+uid: 01MA68APA5TH2PD622EZ6KY4AJ
+duration: 30
+summary: Run staging from the same code as prod with a workspace, see what the two environments then share, give staging its own root module, database and credentials by moving its state, and roll a change out to staging alone while prod's plan stays empty.
+objectives:
+  - Create a workspace and pick values per environment with terraform.workspace
+  - Explain where the pg backend keeps each workspace, and what workspaces share
+  - Move a state from one backend to another with tofu state pull and push, without recreating anything
+  - Compare the plans of two environments and apply a change to one of them
+checks:
+  - name: "Task 1: portal and meters resolve in stg.lab.example to staging's addresses"
+    node: ctl
+    via: sh
+    cmd: 'echo "portal $(dig +short @192.168.0.53 portal.stg.lab.example A)"; echo "meters $(dig +short @192.168.0.53 meters.stg.lab.example A)"'
+    contains: "portal 10.30.0.10\nmeters 10.30.0.20"
+    hint: "In /root/infra/live: tofu workspace show says which workspace you are in. Create staging with tofu workspace new, then apply."
+  - name: "Task 2: staging's state is in tofu_staging, prod's database holds only prod, and staging's role can't open prod's"
+    node: pg
+    via: sh
+    cmd: 'echo "prod: $(psql -U postgres -d tofu_prod -tAc "select string_agg(name, '','' order by name) from terraform_remote_state.states")"; echo "staging: $(psql -U postgres -d tofu_staging -tAc "select name || '' '' || json_array_length(data::json->''resources'') from terraform_remote_state.states" 2>/dev/null)"; PGPASSWORD=staging-state-lab-pw psql -h 192.168.0.30 -U tofu_staging -d tofu_prod -tAc "select 1" >/dev/null 2>&1 && echo "staging can open prod" || echo "staging refused on prod"'
+    regex: '^prod: default\nstaging: default [1-9][0-9]*\nstaging refused on prod'
+    hint: "Run pg-states from the Tests panel. Which database holds which workspace?"
+  - name: "Task 2: envs/staging plans no changes against its own state"
+    node: ctl
+    via: sh
+    cmd: '. /root/infra/secrets/dns.env; cd /root/infra/envs/staging 2>/dev/null || exit 1; jq -r ".backend.config.conn_str" .terraform/terraform.tfstate; timeout 90 tofu plan -input=false -no-color -detailed-exitcode -lock-timeout=60s >/dev/null 2>&1; echo "plan exit $?"'
+    contains: "tofu_staging@pg/tofu_staging?sslmode=disable\nplan exit 0"
+    timeout: 120
+    hint: "In /root/infra/envs/staging: tofu init, then tofu state list. Empty? The state you pulled from the staging workspace goes in with tofu state push."
+  - name: "Task 3: staging's records have a TTL of 60 s, prod's still 300 s, and prod's plan is empty"
+    node: ctl
+    via: sh
+    cmd: '. /root/infra/secrets/dns.env; echo "staging $(dig +noall +answer @192.168.0.53 portal.stg.lab.example A | awk "{print \$2}")"; echo "prod $(dig +noall +answer @192.168.0.53 portal.lab.example A | awk "{print \$2}")"; cd /root/infra/live && timeout 90 tofu plan -input=false -no-color -detailed-exitcode -lock-timeout=60s >/dev/null 2>&1; echo "prod plan exit $?"'
+    contains: "staging 60\nprod 300\nprod plan exit 0"
+    timeout: 120
+    hint: "Run Plan both environments from the Tests panel: which one shows the change?"

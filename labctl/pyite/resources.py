@@ -18,7 +18,8 @@ INTERVAL = 5          # seconds between samples
 IDLE = 60             # stop sampling this long after the last request
 AMBER, RED = 75, 90   # percent
 # first guesses (MB) before a kind has been measured: SR Linux is the heavy one
-DEFAULT_MB = {"srl": 1800, "frr": 120, "host": 30}
+DEFAULT_MB = {"srl": 1800, "frr": 120, "host": 30,
+              "netbox": 600, "netbox-db": 120, "netbox-cache": 20}   # measured in the sot-nb series (#1040)
 FOOTPRINT = core.RUN_DIR / "footprint.json"
 MANY, AVG_HEADROOM = 8, 1.3   # a kind with this many nodes in a lab is estimated from its average, +30%
 PREFIX = core.PREFIX + "-"

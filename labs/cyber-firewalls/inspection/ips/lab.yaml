@@ -1,0 +1,107 @@
+title: "Inline IPS: Suricata on NFQUEUE, fail modes and TLS by name"
+uid: 01MA3VFV7JHVPD2N7QE7Y89G61
+duration: 45
+summary: Put Suricata inline on fw1 for the DMZ with NFQUEUE, drop a path-traversal attack that a normalised buffer would miss, trust one job with a pass rule, choose fail open or fail closed per zone and make the queue rule match, then match TLS by its server name and by its client's JA4 fingerprint without decrypting anything.
+objectives:
+  - Send only the DMZ's packets, both directions, through Suricata after the firewall policy, and read the verdict counters
+  - Write a drop rule on the raw URI and explain why the normalised URI misses the attack
+  - Choose fail open (bypass) or fail closed per zone, write the reason, and show what each does when Suricata stops
+  - Block a TLS server name and alert on a client fingerprint (JA4) from the ClientHello, without decrypting
+
+checks:
+  - name: "Task 1: the attacker's path traversal gets no answer"
+    node: attacker
+    via: sh
+    cmd: "curl -s -m 3 --path-as-is -o /dev/null -w 'HTTP %{http_code}\\n' http://192.168.20.10/../../etc/passwd"
+    contains: "HTTP 000"
+    hint: Run Path traversal on web in Tests, then read /var/log/suricata/fast.log on fw1. Is Suricata running, and does the queue rule send it the DMZ's packets?
+  - name: "Task 1: Suricata on fw1 logged the traversal as blocked"
+    node: fw1
+    via: sh
+    attack: "Path traversal on web"
+    cmd: "jq -c 'select(.event_type==\"alert\" and .alert.signature_id==1000101 and .src_ip==\"192.168.11.10\") | .alert.action' /var/log/suricata/eve.json 2>/dev/null | tail -1"
+    contains: "blocked"
+    hint: Look in /var/log/suricata/eve.json on fw1 for the alert and its action.
+  - name: "Baseline: client still fetches web's page"
+    baseline: true
+    node: client
+    via: sh
+    cmd: curl -s -m 3 http://192.168.20.10/
+    contains: "hello from web"
+    hint: Run client fetches web in Tests.
+  - name: "Baseline: srv1's link checker gets its page"
+    baseline: true
+    node: srv1
+    via: sh
+    cmd: "curl -s -m 3 --path-as-is -o /dev/null -w 'HTTP %{http_code}\\n' http://192.168.20.10/docs/../index.html"
+    contains: "HTTP 200"
+    hint: Run srv1's link checker in Tests. Which rule stops it, and how do you trust one source in Suricata?
+  - name: "Task 2: a pass rule trusts srv1's link checker, and nothing else"
+    node: fw1
+    via: sh
+    cmd: "grep -E '^pass ' /etc/suricata/rules/fw1.rules 2>/dev/null | awk '{print $2, $3}' | sort -u | tr '\\n' ';'"
+    regex: "^http 192\\.168\\.30\\.10;\\s*$"
+    hint: grep pass /etc/suricata/rules/fw1.rules on fw1. Its source should be srv1's address only.
+  - name: "Task 2: the DMZ's queue fails open or closed exactly as the decision file says"
+    node: fw1
+    via: sh
+    cmd: |
+      d=$(awk -F: '$1 == "dmz" {print $2}' /root/ips/fail-mode.txt 2>/dev/null | awk '{print $1}')
+      s=$(awk -F: '$1 == "servers" {print $2}' /root/ips/fail-mode.txt 2>/dev/null | awk '{print $1}')
+      b=$(nft -j list ruleset | jq '[.nftables[] | select(.rule) | .rule.expr | select(any(.[]; .queue != null)) | [.[] | select(.queue) | .queue.flags // [] | if type == "array" then . else [.] end | index("bypass") != null] | .[0]] | if length == 0 then "none" elif all then "open" elif any then "mixed" else "closed" end' -r)
+      echo "decision dmz=$d servers=$s queue=$b"
+      case "$d:$s" in open:open|open:closed|closed:open|closed:closed) [ "$d" = "$b" ] && echo MATCHES ;; esac
+    contains: "MATCHES"
+    hint: Write /root/ips/fail-mode.txt with a dmz line and a servers line (open or closed, and why), then make the queue rules have bypass exactly when dmz says open.
+  - name: "Task 3: a TLS handshake naming admin.example.net gets nowhere"
+    node: client
+    via: sh
+    cmd: "curl -sk -m 3 -o /dev/null -w 'admin %{http_code}\\n' --resolve admin.example.net:443:192.168.20.10 https://admin.example.net/; curl -sk -m 3 -o /dev/null -w 'www %{http_code}\\n' --resolve www.example.net:443:192.168.20.10 https://www.example.net/"
+    regex: "admin 000\\s+www 200"
+    hint: Run HTTPS to both names in Tests. Both go to the same address and port; what in the handshake differs?
+  - name: "Task 3: the attacker's TLS client raised the JA4 alert"
+    node: fw1
+    via: sh
+    attack: "The attacker's TLS tool"
+    pause: 3
+    cmd: "jq -r 'select(.event_type==\"alert\" and .alert.signature_id==1000104 and .src_ip==\"192.168.11.10\") | .alert.signature' /var/log/suricata/eve.json 2>/dev/null | tail -1"
+    contains: "JA4"
+    hint: Find the attacker's handshake in eve.json (event_type tls) and its tls.ja4 field.
+
+tests:
+  - name: "Path traversal on web"
+    node: attacker
+    attack: true
+    cmd: "curl -s -m 3 --path-as-is -o /dev/null -w 'HTTP %{http_code}\\n' http://192.168.20.10/../../etc/passwd || true"
+    description: One request that climbs out of the web root with ../ (curl --path-as-is sends it as written). HTTP 000 means no answer came back.
+  - name: "srv1's link checker"
+    node: srv1
+    cmd: "curl -s -m 3 --path-as-is -o /dev/null -w 'HTTP %{http_code}\\n' http://192.168.20.10/docs/../index.html || true"
+    description: srv1's nightly job checks web's links as written in the pages, including relative ones such as /docs/../index.html.
+  - name: "HTTPS to both names"
+    node: client
+    cmd: "for n in www admin; do curl -sk -m 3 -o /dev/null -w \"$n.example.net: HTTP %{http_code}\\n\" --resolve $n.example.net:443:192.168.20.10 https://$n.example.net/ || true; done"
+    description: Two HTTPS requests to the same address and port, one naming www.example.net, one admin.example.net.
+  - name: "The attacker's TLS tool"
+    node: attacker
+    attack: true
+    cmd: |
+      python3 - <<'PY'
+      import socket, ssl
+      c = ssl.create_default_context(); c.check_hostname = False; c.verify_mode = ssl.CERT_NONE
+      s = c.wrap_socket(socket.create_connection(("192.168.20.10", 443), timeout=3), server_hostname="www.example.net")
+      s.send(b"GET / HTTP/1.0\r\nHost: www.example.net\r\n\r\n"); print(s.recv(200).decode(errors="replace").splitlines()[0])
+      PY
+    description: A small Python script that speaks TLS to web, the way a home-made exfiltration tool would.
+  - name: "fw1: Suricata alerts"
+    node: fw1
+    cmd: "tail -n 8 /var/log/suricata/fast.log 2>/dev/null || echo 'no fast.log yet'"
+    description: The last alerts and drops Suricata wrote, one line each.
+  - name: "fw1: TLS handshakes Suricata saw"
+    node: fw1
+    cmd: "jq -c 'select(.event_type==\"tls\") | {src: .src_ip, sni: .tls.sni, ja4: .tls.ja4}' /var/log/suricata/eve.json 2>/dev/null | tail -6"
+    description: Source, server name and JA4 fingerprint of the last TLS handshakes, from eve.json.
+  - name: "fw1: queue statistics"
+    node: fw1
+    cmd: "cat /proc/net/netfilter/nfnetlink_queue 2>/dev/null; nft list table inet fw1_ips 2>/dev/null"
+    description: The kernel's queue counters (queue number, listener, packets waiting, dropped) and the queue rules.

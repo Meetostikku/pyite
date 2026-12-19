@@ -1,0 +1,56 @@
+title: "Paranoia level 2, tuned against a day of normal traffic"
+uid: 01MA4M14ZWQTPAYCYCP4FFSY9J
+duration: 35
+summary: Raise the Core Rule Set to paranoia level 2, replay a recorded day of 500 normal requests and count the false positives per path, rule and argument with jq, remove each with a narrow runtime exclusion, and add a virtual patch for the ping page that the generic rules miss.
+objectives:
+  - Raise the blocking paranoia level and measure what it costs in false positives on recorded normal traffic
+  - Count false positives per path, rule and argument from the JSON audit log with jq
+  - Write runtime exclusions that remove one argument from one rule on one path, and show the attacks are still blocked
+  - Write a virtual patch for a known flaw that the generic rules don't score
+
+checks:
+  - name: "Task 1: the blocking paranoia level is 2 (rule 900000 in crs-setup.conf)"
+    node: waf
+    via: sh
+    cmd: "grep -E '^SecAction .*setvar:tx.blocking_paranoia_level=2' /etc/nginx/crs-setup.conf | grep -c 900000"
+    regex: '^1$'
+    hint: "grep -n blocking_paranoia_level /etc/nginx/crs-setup.conf on waf: rule 900000 must be uncommented once, with the value 2."
+  - name: "Task 1: /root/waf/pl2-blocked.txt on waf holds how many of the day's 500 requests paranoia level 2 blocks"
+    node: waf
+    via: sh
+    cmd: "cat /root/waf/pl2-blocked.txt 2>/dev/null"
+    regex: '^\s*87\s*$'
+    hint: "Replay A day of normal traffic from Tests with paranoia level 2 and before any exclusion: its last line counts the blocked requests."
+  - name: "Task 2: the day of normal traffic passes the WAF with no false positive"
+    node: client
+    via: sh
+    cmd: shop-replay | tail -1
+    contains: "500 requests: 500 passed, 0 blocked"
+    hint: "Run A day of normal traffic from Tests and read the blocked lines, then the audit log entries for them."
+  - name: "Task 2: the exclusions remove targets only (ctl:ruleRemoveTargetById), never a whole rule"
+    node: waf
+    via: sh
+    cmd: "f=/etc/nginx/shop-exclusions.conf; [ -f $f ] || { echo none; exit; }; echo removed-rules=$(grep -cE 'SecRuleRemove|ruleRemoveById|ruleRemoveByTag' $f) targets=$(grep -c 'ctl:ruleRemoveTargetById=' $f) unscoped=$(awk '/^SecRule /{s=($2 == \"REQUEST_FILENAME\")} /ctl:ruleRemoveTargetById/ && !s {n++} END {print n+0}' $f)"
+    regex: 'removed-rules=0 targets=[1-9][0-9]* unscoped=0'
+    hint: "cat /etc/nginx/shop-exclusions.conf on waf: every exclusion is a SecRule on REQUEST_FILENAME with ctl:ruleRemoveTargetById actions."
+  - name: "Baseline: the eight attacks the rules score are refused, before and after tuning"
+    baseline: true
+    node: attacker
+    via: sh
+    cmd: web-attacks sqli-login sqli-union xss-search xss-review traversal cmd-pipe ssrf-metadata crs-test | grep -c '^403 '
+    regex: '^8$'
+    hint: Replay the attacks from Tests. An exclusion that is too wide lets one through.
+  - name: "Task 3: the virtual patch refuses host=warehouse; id on /ping"
+    node: attacker
+    via: sh
+    attack: "Replay the security review's attacks (through waf)"
+    cmd: web-attacks cmd-semicolon
+    regex: '^403 cmd-semicolon'
+    hint: "nginx -t on waf; is shop-patches.conf included in modsecurity_includes.conf? tail /var/log/nginx/shop-error.log."
+  - name: "Baseline: the ping page still works for a real host name"
+    baseline: true
+    node: client
+    via: sh
+    cmd: "curl -s -m3 'http://waf/ping?host=warehouse.pyite.lab'"
+    contains: "reached the application"
+    hint: "A virtual patch that blocks every /ping request is too wide."

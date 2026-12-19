@@ -1,0 +1,103 @@
+# Check-in for cyber-dns-email, DNS and email security (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: cyber-dns-email
+ask: 7
+pass: 5
+questions:
+  - q: A resolver accepts an answer for www.pyite.lab. Before DNSSEC, what did it trust about that answer?
+    options:
+      - Only that it came back from the address it asked, on the right port with the right query ID
+      - That the zone owner had signed it
+      - That the path to the server was encrypted
+    lab: dnsmail-primer
+    why: Plain DNS checks only that a reply matches its question (address, port, ID); anyone who can answer first or sits on the path can make one match.
+  - q: What does DNSSEC add to a DNS answer, and what doesn't it add?
+    options:
+      - Proof that the data is what the zone's owner signed; no secrecy, since anyone on the path can still read it
+      - Encryption of the question and the answer between client and resolver
+      - Both proof of origin and encryption, end to end
+    lab: dnsmail-reading-dnssec
+    why: DNSSEC signs the data (RRSIG) and links keys by DS records; reading the traffic is untouched, which is the job of DoT or DoH.
+  - q: A zone's DNSKEY set has a key with flags 257 and one with flags 256. Which one does the parent's DS record point at?
+    options:
+      - The 257 key, the key-signing key, which signs the DNSKEY set
+      - The 256 key, the zone-signing key, which signs the zone's data
+      - Both, one DS for each key the zone holds
+    lab: dnsmail-reading-dnssec
+    why: The DS digests the key-signing key (the SEP bit gives 257); that key then vouches for the zone-signing keys in the DNSKEY set.
+  - q: After signing pyite.lab, dig +dnssec shows an RRSIG next to the A record. What tells you how long that signature will be accepted?
+    options:
+      - The RRSIG's expiration and inception times, which a validator compares with its clock
+      - The A record's TTL
+      - The SOA serial number
+    lab: dnsmail-dnssec-sign
+    why: Each RRSIG carries its own validity window; outside it the signature fails, whatever the record's TTL says.
+  - q: A stub resolver on a laptop sees the ad flag in an answer from its resolver. What does ad prove?
+    options:
+      - That the resolver validated the answer, which the laptop must trust it about, including the path to it
+      - That the laptop itself checked every signature from the root down
+      - That the answer was encrypted between resolver and laptop
+    lab: dnsmail-dnssec-chain
+    why: AD is the resolver's claim that it validated (RFC 4035 §3.2.3); a stub that doesn't validate itself trusts the resolver and the link to it.
+  - q: A provider's router forges answers on the path. With validation on, what does the client get for the forged name, and how can you still see the forged data?
+    options:
+      - SERVFAIL; asking again with +cd hands back the data unchecked
+      - The forged address, with no ad flag
+      - NXDOMAIN; the forged data is gone for good
+    lab: dnsmail-dnssec-bogus
+    why: A validator turns bogus data into SERVFAIL rather than a wrong answer; the Checking Disabled bit asks it to return the data without validating.
+  - q: A zone's key-signing key is rolled. Which record outside the zone must change before the old key can go?
+    options:
+      - The DS record the parent zone publishes for it
+      - The zone's own SOA record
+      - The resolver's root hints
+    lab: dnsmail-dnssec-rollover
+    why: The parent's DS is the link in the chain to the child's KSK; until it names the new key, removing the old one leaves validators with no path.
+  - q: Why does a forged message with "From ceo@pyite.lab" in its header land even though SMTP was used correctly?
+    options:
+      - SMTP never checks that the sender may use that address; the envelope and the From header are just text the sender writes
+      - The receiving server checks the From header only when TLS is used
+      - SMTP checks the From header but not the envelope
+    lab: dnsmail-reading-email-auth
+    why: RFC 5321's MAIL FROM and RFC 5322's From are both written by the sender; checks such as SPF, DKIM and DMARC were added later, on top.
+  - q: The attacker sends with its own envelope domain and writes From ceo@pyite.lab. Why does SPF pass?
+    options:
+      - SPF checks the connecting address against the envelope domain's record, which is the attacker's own
+      - SPF checks the From header, which the attacker made to match
+      - SPF always passes when the receiving server has no record of its own
+    lab: dnsmail-email-spf
+    why: SPF (RFC 7208) authorises addresses for the MAIL FROM domain; the visible From header is not what it looks at.
+  - q: A message signed by pyite.lab fails DKIM after a mailing list adds a footer. Why?
+    options:
+      - The signature covers a hash of the body, and the footer changed the body
+      - The list removed the selector from DNS
+      - DKIM signatures expire when a message is forwarded
+    lab: dnsmail-email-dkim
+    why: The DKIM signature includes a body hash (bh=); any change to the signed body breaks it at the next receiver.
+  - q: pyite.lab moves its DMARC policy to reject. Which message does a receiver then refuse?
+    options:
+      - One whose From domain is pyite.lab where neither SPF nor DKIM passed for a domain aligned with it
+      - Any message that fails SPF
+      - Any message that fails DKIM
+    lab: dnsmail-email-dmarc
+    why: DMARC needs one aligned pass, SPF or DKIM; only when both fail to align does the policy apply, so a forward can still pass on its DKIM signature.
+  - q: An attacker on the path removes STARTTLS from the receiver's EHLO reply. What makes the sender defer the mail instead of sending it in clear?
+    options:
+      - A DNSSEC-signed TLSA record for the receiver, with the sender set to require DANE
+      - The receiver's self-signed certificate
+      - SPF and DKIM records for the sending domain
+    lab: dnsmail-email-transport
+    why: Opportunistic STARTTLS falls back to clear text; DANE tells the sender in advance, through signed DNS, that TLS with a known key is required.
+  - q: Which signs in a resolver's query log point at a DNS tunnel or exfiltration, rather than ordinary lookups?
+    options:
+      - Long, random-looking labels, many unique names under one domain, many TXT or NULL queries from one host
+      - Many lookups of a popular domain from many hosts
+      - Queries that get an answer with the ad flag
+    lab: dnsmail-tunnelling
+    why: A tunnel carries data in the names themselves, so label length, entropy and the count of unique subdomains per parent domain stand out (MITRE ATT&CK T1071.004).
+  - q: A partner rejects your mail for DMARC. What should you look at first?
+    options:
+      - The Authentication-Results the receiver wrote, or its log for the message, to see which checks failed and why
+      - Your DMARC policy, to lower it to p=none
+      - Your mail server's TLS certificate
+    lab: dnsmail-troubleshooting
+    why: The receiver's verdict names each method's result and what it checked; guessing first, or weakening the policy, skips the evidence.

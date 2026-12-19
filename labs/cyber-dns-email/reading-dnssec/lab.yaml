@@ -1,0 +1,14 @@
+type: reading
+title: A chain of signatures from the root down
+uid: 01MA4N3X7V2SHJQY1N80D2WY39
+level: advanced
+duration: 40
+tags: [security, dns, dnssec, rrsig, dnskey, ds, nsec, nsec3, ksk, zsk, csk, trust-anchor, ad-bit, cd-bit, do-bit, servfail, algorithms, key-rollover, cds, edns, nist-sp-800-81]
+summary: How DNSSEC proves an answer - the RRSIG, DNSKEY, DS, NSEC and NSEC3 records read field by field, key-signing, zone-signing and combined keys, the chain from a root trust anchor down through DS records, the DO, AD and CD bits, what a validator does with bogus data, which algorithms to use (RFC 9904), NSEC3 with no extra iterations (RFC 9276), how keys are rolled and how a child tells its parent (CDS), why signed answers got big, and what NIST SP 800-81 Rev. 3 asks an organisation to do.
+objectives:
+  - Read an RRSIG, a DNSKEY and a DS record field by field and say what each field is for
+  - Follow a validation from a trust anchor down to an answer, naming the record checked at each step
+  - Explain what the DO, AD and CD bits ask for and who sets each
+  - Tell secure, insecure and bogus answers apart, and say why bogus becomes SERVFAIL
+  - Choose a signing algorithm and NSEC3 settings from RFC 9904 and RFC 9276, and say why
+  - Explain pre-publication and double-signature rollovers and what CDS records ask a parent to do

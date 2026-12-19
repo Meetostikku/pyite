@@ -1,0 +1,11 @@
+title: "Testing a change before it ships"
+uid: 01MA67K2VC0ESP7FW228XGPRH8
+track: ntest
+# the home page's Automation group (labs/areas.yaml): pre and post checks, intent tests generated from the source of truth, a twin to try the change on first, and what configuration analysis adds (docs/CURRICULUM.md, Automation)
+after: auto-cicd
+lab_sequence: yes
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-batfish
+  - check
+  - troubleshooting

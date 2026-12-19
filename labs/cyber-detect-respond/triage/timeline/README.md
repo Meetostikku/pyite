@@ -1,0 +1,268 @@
+# One timeline across three sources
+
+## Before you start
+
+- `soc-triage-time` is solved: Loki stores every line at the time written in it, and all three sources carry the label `src_ip`. This lab starts there.
+- `soc-primer`, the part on case records: what goes in one and why.
+
+## Scenario
+
+Overnight, the intrusion detection system (IDS) alerted on a burst of Secure Shell (SSH) connections to `srv1` from 203.0.113.66. Before anyone writes a rule or closes an alert, the security operations center (SOC) wants the story told once, in order, with times another analyst can check: when did this address first appear, what did it try, and did it get in?
+
+You open case **SOC-1**. In this lab you'll find every line about the address across the three sources, read them as one sequence, and write the case record on `siem`.
+
+| Node | Role | Address | Clock |
+|---|---|---|---|
+| mallory | the address in the alert | 203.0.113.66 | Coordinated Universal Time (UTC) |
+| scan1 | research scanner | 203.0.113.50 | UTC |
+| fw1 | firewall, `job="firewall"` | 203.0.113.1 | America/Chicago |
+| srv1 | web server, `job="auth"` | 192.168.20.10 | America/Chicago |
+| ids | Suricata, `job="suricata"` | 192.168.40.20 | UTC |
+| mon1 | monitoring server | 192.168.40.30 | UTC |
+| siem | Loki, Grafana, lnav, the case records | 192.168.40.10 | UTC |
+
+## Concepts for this lab
+
+**A timeline** is the list of key events of an investigation, in time order, each with its time, its source and what happened. It is the spine of the case record: every later claim ("the login came after the scan") points back to rows in it. A good timeline row can be checked: someone else can find the line it came from.
+
+**One time zone, one precision.** Mixing zones in one timeline is the classic mistake. This case record uses UTC everywhere, written as `2026-12-18T03:40:35Z`: date, `T`, time, and `Z` for UTC (zero offset), to the second. Times are cut to the second, not rounded: `03:40:35.913` is written `03:40:35`.
+
+**LogQL line filters.** A stream selector picks streams by label; line filters then keep or drop lines by their text. They chain, left to right:
+
+| Filter | Keeps lines that |
+|---|---|
+| `\|= "text"` | contain `text` |
+| `!= "text"` | don't contain it |
+| `\|~ "regex"` | match the regular expression |
+| `!~ "regex"` | don't match it |
+
+**Stored time and the time in the line.** Since `soc-triage-time`, new lines are stored at their written time. Lines Loki took in before that change keep the time Promtail read them. So for evidence, the time written in the line is what counts, and you read it from the line itself.
+
+## Part 1 — Everything about one address
+
+Run **Attack from mallory** from **Tests** once before you start, so the logs hold a full attack.
+
+With `src_ip` a label in all three jobs, one selector finds the address everywhere. Ask Loki for its lines, oldest first:
+
+```bash on:siem
+logcli --addr=http://127.0.0.1:3100 --quiet query --since=30m --limit=200 --forward '{src_ip="203.0.113.66"}'
+```
+
+| Argument | Meaning |
+|---|---|
+| `--since=30m` | look back 30 minutes |
+| `--limit=200` | at most 200 lines |
+| `--forward` | oldest first, the order a timeline reads in |
+| `{src_ip="203.0.113.66"}` | every stream, in any job, with this address |
+
+Each line of the answer starts with the stored time and the stream's labels, then the line as written. The labels tell you the source: `job="firewall"`, `job="suricata"` or `job="auth"`.
+
+Narrow it with line filters. Only the logins that worked:
+
+```bash on:siem
+logcli --addr=http://127.0.0.1:3100 --quiet query --since=30m --forward '{job="auth", src_ip="203.0.113.66"} |= "Accepted"'
+```
+
+Only the firewall's drops:
+
+```bash on:siem
+logcli --addr=http://127.0.0.1:3100 --quiet query --since=30m --forward '{job="firewall", src_ip="203.0.113.66"} |= "DROP-IN"'
+```
+
+The same queries work in [Grafana](web:siem:3000) **Explore**, which also draws how many lines fall in each moment.
+
+**The raw files, merged.** lnav, the Logfile Navigator, opens several log files at once and shows their lines in one view, sorted by the time it reads in each line. It knows syslog by itself; for the two sources that write JavaScript Object Notation (JSON), `siem` has two small lnav formats in `/root/.lnav/formats/installed/pyite_soc.json` that tell it which field holds the time and which fields to show. Open the three files the collector writes:
+
+```bash on:siem
+lnav -c ':set-file-timezone America/Chicago /var/log/remote/srv1/*' -c ':filter-in 203\.0\.113\.66' /var/log/remote/fw1/firewall.json /var/log/remote/ids/suricata.json /var/log/remote/srv1/auth.log
+```
+
+| Part | Meaning |
+|---|---|
+| `-c '...'` | run an lnav command after the files are loaded |
+| `:set-file-timezone America/Chicago /var/log/remote/srv1/*` | `srv1`'s stamps have no zone: read them as Chicago time. Without it, lnav takes them as `siem`'s own zone, UTC, six hours early |
+| `:filter-in 203\.0\.113\.66` | show only lines that match this regular expression (the dots escaped) |
+
+lnav shows every time in `siem`'s zone, UTC. The start of the merged view, measured:
+
+```text
+2026-12-18T05:21:47.469233+0000 fw1 DROP-IN  203.0.113.66:59504 -> 192.168.20.10:21
+2026-12-18T05:21:48.772334+0000 fw1 SSH-NEW  203.0.113.66:60342 -> 192.168.20.10:22
+2026-12-18T05:21:49.074650+0000 fw1 DROP-IN  203.0.113.66:37960 -> 192.168.20.10:23
+...
+2026-12-18T05:21:55.899968+0000 fw1 SSH-NEW  203.0.113.66:56134 -> 192.168.20.10:22
+Dec 18 05:21:57 srv1 sshd-session[460]: Failed password for deploy from 203.0.113.66 port 56134 ssh2
+...
+2026-12-18T05:22:08.369805+0000 ids alert 203.0.113.66:35628 -> 192.168.20.10:22 PYITE SSH connection burst from one source
+```
+
+In lnav, `/` searches, `n` jumps to the next match, `q` quits. lnav is a second opinion that doesn't depend on Loki: the files are the evidence the collector wrote.
+
+```show
+title: The attack, as the three sources saw it
+text: "Run Attack from mallory: the scan's drops, then the SSH connections the firewall allows, on fw1's outside port."
+live:
+  link: fw1:eth1
+  filter: tcp and host 203.0.113.66
+  match: SYN
+  label: SYN
+  color: "#e8590c"
+```
+
+**Task 1.** On `siem`, create the case record `/root/cases/SOC-1.md` with a title line and two fields, each on its own line:
+
+```text
+# SOC-1: password guessing against srv1
+
+attacker: 203.0.113.66
+first_seen: 2026-12-18T05:21:47Z
+```
+
+- `attacker:` the address under investigation.
+- `first_seen:` the earliest time any of the three sources saw that address, as written in the line and converted to UTC, in the form above, cut to the second. Use your own time, not the one shown here.
+
+To find it, take the oldest line about the address in each job and compare their times:
+
+```bash on:siem
+for j in firewall suricata auth; do
+  logcli --addr=http://127.0.0.1:3100 --quiet query --since=24h --limit=1 --forward "{job=\"$j\", src_ip=\"203.0.113.66\"}"
+done
+```
+
+Remember to convert: `fw1` writes `-0600`, so add six hours; `srv1` writes Chicago time with no zone, so add six hours too; Suricata already writes UTC (`+0000`).
+
+**What happened.** One label, set the same way in every job, turned three searches into one. The oldest line overall is from the firewall: the scan, which comes before any login. That is the usual order of an attack and the reason the firewall's drops matter: they are the first sign, minutes before anything reaches the server.
+
+```quiz
+question: "The oldest auth line from 203.0.113.66 is stored at 05:23:05Z, but the line says Dec 17 23:21:57. What do you write as its time?"
+choices:
+  - text: "2026-12-18T05:21:57Z, from the line, converted from Chicago time to UTC"
+    correct: true
+    why: "The written time is the event; the stored time may be when Promtail read a backlog. srv1 keeps Chicago time, six hours behind UTC in December."
+  - text: "2026-12-18T05:23:05Z, because Loki's time is in UTC already"
+    why: "Loki's time is in UTC, but it may be the read time. Evidence goes by the time the device wrote."
+  - text: "2026-12-17T23:21:57Z, as written"
+    why: "That's Chicago time with a Z on it, which says UTC: six hours off."
+```
+
+## Part 2 — The timeline
+
+The record now says who and when it started. Next, what happened in between, as five events every analyst can find again.
+
+```show
+title: Five first events, in the order they happened
+text: "Step through the attack's five first events and the source that saw each."
+simplifies: "Times are from one measured run, rounded to the second; in your lab they differ, and the order is the same."
+stage:
+  nodes:
+    mallory: {at: [40, 150], icon: "☠", label: "203.0.113.66"}
+    fw1: {at: [230, 150], kind: router, label: "firewall"}
+    srv1: {at: [450, 60], kind: server, label: "auth"}
+    ids: {at: [450, 240], kind: server, label: "suricata"}
+  links:
+    - mallory-fw1
+    - fw1-srv1
+    - fw1-ids
+tables:
+  "SOC-1 timeline":
+    columns: [time, source, event]
+    rows: []
+simulate:
+  - caption: "The scan starts with port 21, closed by the firewall's rules. fw1 logs its first DROP-IN for the address."
+    send: [{from: mallory, to: fw1, label: "SYN :21", drop: "DROP-IN"}]
+    tables: {"SOC-1 timeline": {set: [["05:21:47", firewall, "first drop"]]}}
+  - caption: "About a second later the scan reaches port 22, which is allowed. fw1 logs SSH-NEW and lets it through."
+    send: [{path: [mallory, fw1, srv1], label: "SYN :22"}]
+    tables: {"SOC-1 timeline": {set: [["05:21:48", firewall, "first SSH connection allowed"]]}}
+  - caption: "After the scan, the guessing starts: srv1 logs the first Failed password for deploy from the address."
+    send: [{path: [mallory, fw1, srv1], label: "wrong password"}]
+    tables: {"SOC-1 timeline": {set: [["05:21:57", auth, "first failed login"]]}}
+  - caption: "The IDS's threshold, 5 new SSH connections in 60 seconds, is crossed: the first IDS alert."
+    send: [{from: fw1, to: ids, label: "copy, 5th SYN"}]
+    tables: {"SOC-1 timeline": {set: [["05:22:08", suricata, "first IDS alert"]]}}
+  - caption: "The tenth guess works: srv1 logs Accepted password. The timeline now tells the story no single source told."
+    send: [{path: [mallory, fw1, srv1], label: "summer2026", color: "#c92a2a"}]
+    tables: {"SOC-1 timeline": {set: [["05:22:35", auth, "first successful login"]]}}
+```
+
+**Task 2.** Add a timeline to `/root/cases/SOC-1.md`: a heading `## Timeline (UTC)` and a table with the columns `time`, `source` and `event`, one row for each of these five events about 203.0.113.66, sorted by time, oldest first:
+
+| source | event (write it exactly like this) | the line to find |
+|---|---|---|
+| `firewall` | `first drop` | the oldest `DROP-IN` line |
+| `firewall` | `first SSH connection allowed` | the oldest `SSH-NEW` line |
+| `suricata` | `first IDS alert` | the oldest alert |
+| `auth` | `first failed login` | the oldest `Failed password` line |
+| `auth` | `first successful login` | the oldest `Accepted password` line |
+
+Each time is the time written in the line, in UTC, in the same form as `first_seen`. The finished record looks like this (your times differ):
+
+```text
+# SOC-1: password guessing against srv1
+
+attacker: 203.0.113.66
+first_seen: 2026-12-18T05:21:47Z
+
+## Timeline (UTC)
+
+| time | source | event |
+|---|---|---|
+| 2026-12-18T05:21:47Z | firewall | first drop |
+| 2026-12-18T05:21:48Z | firewall | first SSH connection allowed |
+| 2026-12-18T05:21:57Z | auth | first failed login |
+| 2026-12-18T05:22:08Z | suricata | first IDS alert |
+| 2026-12-18T05:22:35Z | auth | first successful login |
+```
+
+The queries from Part 1, with a line filter for each event, give you the lines, for example:
+
+```bash on:siem
+logcli --addr=http://127.0.0.1:3100 --quiet query --since=24h --limit=1 --forward '{job="auth", src_ip="203.0.113.66"} |= "Failed password"'
+```
+
+Edit the file with `vi` or write it with a here-document (`cat >> /root/cases/SOC-1.md <<'EOF'` ... `EOF`).
+
+**What happened.** You joined three sources on one key, the address, and sorted their events on one clock. The result says something none of the sources says alone: a scan found SSH open, guessing started ten seconds later, the IDS noticed the burst, and the tenth guess, under 40 seconds after the first, worked. Notice that the IDS alert comes after the first failed login: the IDS counts connections, so it can only fire once enough have been made. An alert is often not the first sign, which is why a timeline starts from the oldest evidence, not from the alert.
+
+```quiz
+question: "A colleague's timeline has the first successful login before the first failed login. What is the most likely cause?"
+choices:
+  - text: "A time from srv1's syslog stamp was read as UTC instead of Chicago time, or the stored time was used for some rows"
+    correct: true
+    why: "Six hours off, or a backlog's read time, puts rows out of order. Check each row against the time written in its line and the zone of the device that wrote it."
+  - text: "The attacker logged in first, then guessed"
+    why: "That's possible in general, but not with a successful login from the same address seconds after a scan; check the times before believing the order."
+  - text: "Loki sorts lines by job, not by time"
+    why: "Loki returns lines in time order within a query; the order problem is in the times themselves."
+```
+
+## Verify
+
+```console
+labctl check soc-triage-timeline
+```
+
+The checks read the record and compare each time with the oldest matching line in the raw files on `siem`, allowing 2 seconds.
+
+## Security lens
+
+- **What an attacker could do:** an attacker who gets onto a server will try to remove their traces from its local logs. The `Accepted password` line in `srv1`'s own `/var/log/auth.log` can be deleted; the copy on `siem` can't, from `srv1`.
+- **How you'd notice:** compare the server's local log with the collector's copy. Lines on `siem` that are missing on the server mean someone edited the server's log.
+- **What the timeline gives the response:** the first successful login, `deploy` from 203.0.113.66, tells the incident responders which account to lock, which address to block and from which moment to look at everything `deploy` did. The incident series starts from exactly that.
+- **Protect the record:** a case record is evidence too. Keep it where the people under investigation can't edit it, and note who wrote each part.
+
+## Further consideration
+
+1. The IDS alert came after the first failed login. What rule would have fired at the scan, before any guess, and what would it cost in alerts from `scan1`?
+2. Your timeline has five rows. Which other events from the logs would an incident responder want next, and which source has them?
+
+## Reference
+
+- [Grafana Loki 2.9, Log queries](https://grafana.com/docs/loki/v2.9.x/query/log_queries/): stream selectors and the line filters `|=`, `!=`, `|~`, `!~` (Concepts, Part 1).
+- [Grafana Loki 2.9, LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `query`, `--since`, `--limit`, `--forward` (Parts 1 and 2).
+- [Grafana 11.0, Explore](https://grafana.com/docs/grafana/v11.0/explore/): log queries and their line counts over time in the browser (Part 1).
+- [lnav documentation](https://docs.lnav.org/en/latest/): several files merged in one view by time, search, `:filter-in` (Part 1).
+- [RFC 3339 §5.6](https://www.rfc-editor.org/rfc/rfc3339#section-5.6): `Z` for UTC in a date and time (Concepts).
+- [NIST SP 800-61 Rev. 3](https://csrc.nist.gov/pubs/sp/800/61/r3/final): incident response records and evidence (Security lens).
+- [MITRE ATT&CK T1070, Indicator Removal](https://attack.mitre.org/techniques/T1070/): attackers deleting or changing logs on a host they control (Security lens).
+- [MITRE ATT&CK T1110.001, Password Guessing](https://attack.mitre.org/techniques/T1110/001/): failed logins followed by a success from the same address (Part 2).

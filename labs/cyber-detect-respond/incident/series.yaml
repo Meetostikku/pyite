@@ -1,0 +1,65 @@
+title: "Incident response: one intrusion, start to finish"
+uid: 01MA3PWXVF481EZ2NYF82MZG1W
+level: intermediate
+tags: [security, soc, incident-response, nist-800-61, scoping, containment, evidence, forensics, chain-of-custody, eradication, recovery, lessons-learned, systemd-timer, ssh, nftables, loki]
+summary: Take the escalated brute-force alert to a full incident response on a compromised web server, scope it, contain it without destroying evidence, collect and hash the evidence in order of volatility, remove the attacker's persistence and the way in, and turn the lessons into a new detection.
+
+web:
+  - {node: siem, port: 3000, label: Grafana}
+  - {node: siem, port: 9093, label: Alertmanager}
+
+ipam:
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: the Internet, outside fw1 (documentation range, RFC 5737)
+    hosts:
+      - {ip: 203.0.113.1, node: fw1, iface: br0}
+      - {ip: 203.0.113.66, node: mallory, iface: eth1}
+      - {ip: 203.0.113.99, node: c2, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: DMZ, the public web server
+    hosts:
+      - {ip: 192.168.20.1, node: fw1, iface: eth2}
+      - {ip: 192.168.20.10, node: srv1, iface: eth1}
+  - prefix: 192.168.40.0/24
+    use: lan
+    description: SOC LAN, the security team (ids's sensor port eth1 has no address)
+    hosts:
+      - {ip: 192.168.40.1, node: fw1, iface: eth4}
+      - {ip: 192.168.40.10, node: siem, iface: eth1}
+      - {ip: 192.168.40.20, node: ids, iface: eth2}
+      - {ip: 192.168.40.30, node: mon1, iface: eth1}
+
+tests:
+  - name: "c2: wait for the next beacon"
+    node: c2
+    attack: true
+    cmd: "n=$(wc -l < /var/log/c2/beacons.log); for i in $(seq 25); do sleep 1; [ $(wc -l < /var/log/c2/beacons.log) -gt $n ] && break; done; if [ $(wc -l < /var/log/c2/beacons.log) -gt $n ]; then tail -n1 /var/log/c2/beacons.log | tee /tmp/beacon-test; else echo 'no beacon in 25 s' | tee /tmp/beacon-test; fi"
+    description: The attacker's server waits up to 25 seconds for srv1's implant to call in, and prints the call.
+  - name: "mallory logs in to srv1 with its key"
+    node: mallory
+    attack: true
+    cmd: >-
+      if r=$(ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
+      deploy@192.168.20.10 'echo logged in as $(id -un) on $(hostname)' 2>&1); then echo "$r"; else echo "refused: $r"; fi > /tmp/login-test;
+      cat /tmp/login-test
+    description: The attacker tries the SSH key it added to deploy's account.
+  - name: "c2: the last beacons"
+    node: c2
+    cmd: tail -n 5 /var/log/c2/beacons.log
+    description: The last five polls the attacker's server received.
+  - name: "mon1: is the web site up?"
+    node: mon1
+    cmd: tail -n 4 /var/log/probe.log
+    description: The monitoring server's last four checks of srv1's home page.
+  - name: "fw1: beacon drops"
+    node: fw1
+    cmd: nft list set inet fw c2 2>/dev/null; nft list chain inet fw forward
+    description: The firewall's blocked set and forward chain, with the drop counter.
+steps:   # course order (ADR-0017)
+  - scope
+  - contain
+  - evidence
+  - eradicate-recover
+  - lessons

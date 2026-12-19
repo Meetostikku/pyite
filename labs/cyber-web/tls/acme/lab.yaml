@@ -1,0 +1,59 @@
+title: Automatic certificates with ACME
+uid: 01MA4KDFQ2H5M3D7MQJZZFEWBS
+duration: 45
+summary: Turn the lab CA into an ACME server, let lego on waf prove it controls shop.pyite.lab over HTTP-01 and fetch a 24-hour certificate, renew it on demand and every night without a person, then lock the user list behind Juice Shop's admin page to alice's client certificate with mutual TLS.
+objectives:
+  - Say what an ACME CA checks before it signs, and why HTTP-01 must be answered on port 80
+  - Get and serve a short-lived certificate with an ACME client, and read the order in the CA's log
+  - Renew a certificate automatically and reload the server only when it changed
+  - Require a client certificate for one path with mutual TLS, and limit it to one subject
+
+checks:
+  - name: "Task 1: the lab CA publishes an ACME directory with a newOrder URL"
+    node: client
+    via: sh
+    cmd: "curl -sS -m 5 https://ca.pyite.lab/acme/acme/directory"
+    jq: '.newOrder == "https://ca.pyite.lab/acme/acme/new-order"'
+    hint: "On ca: step ca provisioner list shows the provisioners step-ca was told about; tail /var/log/step-ca.log after a reload."
+  - name: "Task 2: shop.pyite.lab serves a certificate from the ACME provisioner, valid for at most 24 hours"
+    node: client
+    via: sh
+    cmd: "c=$(timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab </dev/null 2>/dev/null | openssl x509); printf '%s\n' \"$c\" | step certificate inspect --short - ; nb=$(printf '%s\n' \"$c\" | openssl x509 -noout -startdate | cut -d= -f2); na=$(printf '%s\n' \"$c\" | openssl x509 -noout -enddate | cut -d= -f2); s=$(( $(date -D '%b %d %H:%M:%S %Y GMT' -d \"$na\" +%s) - $(date -D '%b %d %H:%M:%S %Y GMT' -d \"$nb\" +%s) )); echo \"lifetime $s s\"; [ $s -le 86460 ] && echo SHORT-LIVED"
+    regex: "Provisioner: acme[\\s\\S]*SHORT-LIVED"
+    hint: "From client: step certificate inspect https://shop.pyite.lab --short. On waf: ls /etc/lego/certificates and nginx -T | grep ssl_certificate."
+  - name: "Task 3: a renewal got a new certificate, and waf serves the newer one"
+    node: ca
+    via: sh
+    cmd: "n=$(grep 'provisioner=acme' /var/log/step-ca.log | grep -c 'subject=shop.pyite.lab'); last=$(grep 'provisioner=acme' /var/log/step-ca.log | grep 'subject=shop.pyite.lab' | tail -1 | sed -n 's/.* serial=\\([0-9]*\\).*/\\1/p'); hex=$(timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab </dev/null 2>/dev/null | openssl x509 -noout -serial | cut -d= -f2); served=$(python3 -c \"print(int('$hex',16))\"); echo \"acme certificates for shop.pyite.lab: $n, newest $last, served $served\"; [ \"$n\" -ge 2 ] && [ \"$last\" = \"$served\" ] && echo RENEWED"
+    contains: RENEWED
+    hint: "On ca: grep provisioner=acme /var/log/step-ca.log. On waf: openssl x509 -in /etc/lego/certificates/shop.pyite.lab.crt -noout -serial."
+  - name: "Task 3: crond runs lego renew every day on waf"
+    node: waf
+    via: sh
+    cmd: "crontab -l 2>/dev/null | grep -v '^#' | grep -E 'lego .*renew' >/dev/null && pidof crond >/dev/null && echo SCHEDULED"
+    contains: SCHEDULED
+    hint: "crontab -l on waf, and pidof crond."
+  - name: "Task 4: the user list refuses a logged-in client with no certificate"
+    node: client
+    via: sh
+    cmd: "T=$(shop-login) && curl -sS -m 5 -H \"Authorization: Bearer $T\" https://shop.pyite.lab/rest/user/authentication-details/"
+    contains: "a client certificate from the lab CA is required"
+    hint: "shop-login on client prints jim's token. On waf: nginx -T | grep -E 'ssl_verify_client|location'."
+  - name: "Task 4: the same request with alice's certificate gets the list"
+    node: client
+    via: sh
+    cmd: "T=$(shop-login) && curl -sS -m 5 --cert /root/alice/alice.crt --key /root/alice/alice.key -H \"Authorization: Bearer $T\" https://shop.pyite.lab/rest/user/authentication-details/"
+    contains: '"status":"success"'
+    hint: "step certificate inspect --short /root/alice/alice.crt on client: who issued it, and for whom?"
+  - name: "Task 4: the check holds when the path is written in capitals"
+    node: client
+    via: sh
+    cmd: "T=$(shop-login) && curl -sS -m 5 -H \"Authorization: Bearer $T\" https://shop.pyite.lab/REST/User/Authentication-Details/"
+    contains: "a client certificate from the lab CA is required"
+    hint: "Juice Shop's router ignores case in paths; an nginx prefix location does not. nginx's ~* matches without case."
+  - name: "Task 4: a certificate from the same CA that doesn't name alice is refused"
+    node: waf
+    via: sh
+    cmd: "curl -sS -m 5 --cert /etc/lego/certificates/shop.pyite.lab.crt --key /etc/lego/certificates/shop.pyite.lab.key https://shop.pyite.lab/rest/user/authentication-details/"
+    contains: "this certificate may not read the user list"
+    hint: "The server's own certificate also says Client Authentication. Which subjects does waf's location accept?"

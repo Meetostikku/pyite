@@ -1,0 +1,57 @@
+title: "The edge as a pair: VRRP and state sync"
+uid: 01MA3TYAYEZY80SWXGCH4B9X7D
+duration: 45
+summary: Make fw-a and fw-b an active-backup pair, with keepalived moving the three gateway addresses together over VRRP and conntrackd copying the connection table over the pair link, then fail fw-a in the middle of a session and show it survives on fw-b under the same rules.
+objectives:
+  - Explain why a stateful firewall pair needs both a shared address (VRRP) and a shared connection table
+  - Run keepalived with one sync group for the outside, DMZ and transit gateway addresses
+  - Run conntrackd in FTFW mode on a dedicated link and commit the peer's connections when taking over
+  - Measure a failover from a session's point of view, with and without state sync
+  - Show that the backup enforces the same plan while it carries the traffic
+
+checks:
+  - name: "Task 1: on the outside segment, fw-a advertises the gateway address (VRRP group 11, priority 150)"
+    node: inet
+    via: sh
+    cmd: timeout 4 tcpdump -nni eth1 -c 2 'ip proto 112' 2>/dev/null
+    contains: "203.0.113.2 > 224.0.0.18: VRRPv2, Advertisement, vrid 11, prio 150"
+    hint: "On inet: tcpdump -nni eth1 'ip proto 112'. Is keepalived running on fw-a, and does fw-b accept VRRP from it?"
+  - name: "Task 1: fw-b runs the site's rule set and waits as the VRRP backup for all three addresses"
+    node: fw-b
+    via: sh
+    cmd: >-
+      nft list chain inet site outside_to_dmz >/dev/null 2>&1 && nft list chain inet site antispoof >/dev/null 2>&1 &&
+      kill -USR1 $(cat /run/keepalived/keepalived.pid 2>/dev/null) 2>/dev/null && sleep 1 &&
+      [ "$(grep -c 'State = BACKUP' /tmp/keepalived.data)" -ge 3 ] && echo correct || echo "not yet"
+    contains: correct
+    hint: "On fw-b: nft list table inet site, then kill -USR1 the keepalived parent and read /tmp/keepalived.data."
+  - name: "Task 2: conntrackd on fw-b receives fw-a's connections over eth9, and eth9 carries nothing else"
+    node: fw-b
+    via: sh
+    cmd: >-
+      r=$(conntrackd -s network 2>/dev/null | awk '/Pckts recv/{print $4}'); o=$(timeout 3 tcpdump -nni eth9 '(ip or ip6) and not udp port 3780' 2>/dev/null | grep -c .);
+      l=$(sysctl -n net.netfilter.nf_conntrack_tcp_loose);
+      [ "${r:-0}" -gt 0 ] && [ "$o" -eq 0 ] && [ "$l" = 0 ] && echo correct || echo "not yet: sync packets received ${r:-none}, other IP packets on eth9 $o, tcp_loose $l"
+    contains: correct
+    hint: "On fw-b: conntrackd -s network, sysctl net.netfilter.nf_conntrack_tcp_loose, and tcpdump -nni eth9."
+  - name: "Task 3: the HA test passed: the addresses moved to fw-b, the session survived, and fw-b enforced the plan"
+    node: admin1
+    via: sh
+    cmd: cat /root/evidence/hatest-admin1.txt 2>/dev/null || echo "no saved HA test yet"
+    contains: "result: PASS"
+    wait: 40
+    hint: "Run HA test from admin1 in Tests (it saves its result), and stop keepalived on fw-a while it runs."
+
+tests:
+  - name: "HA test from admin1 (30 s)"
+    node: admin1
+    cmd: assess hatest --seconds 30 --save
+    description: One TCP session from admin1 to web1 through the pair for 30 s, while you fail fw-a. Saves the result in /root/evidence.
+  - name: "fw-a: VRRP and sync state"
+    node: fw-a
+    cmd: "cat /run/ha-state 2>/dev/null; ip -br addr show; conntrackd -s 2>/dev/null | head -12"
+    description: fw-a's state as the pair sees it, its addresses, and conntrackd's two caches.
+  - name: "fw-b: VRRP and sync state"
+    node: fw-b
+    cmd: "cat /run/ha-state 2>/dev/null; ip -br addr show; conntrackd -s 2>/dev/null | head -12"
+    description: fw-b's state as the pair sees it, its addresses, and conntrackd's two caches.

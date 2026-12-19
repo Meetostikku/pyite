@@ -1,0 +1,16 @@
+title: "Detect and respond: a security analyst's work"
+uid: 01MA3PW2YFM91STFZX2F80Y060
+track: soc
+# the home page's Cybersecurity group (labs/areas.yaml): alert triage, incident response and vulnerability
+# management, the work of a security operations analyst (docs/CURRICULUM.md, cybersecurity)
+after: cyber-hardening
+aliases: [37-cyber-detect-respond]   # the module's key before ADR-0017 (check-ins, links, test-labs)
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-correlation
+  - triage
+  - reading-incident-response
+  - incident
+  - reading-vulnerabilities
+  - vuln
+  - troubleshooting

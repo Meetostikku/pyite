@@ -1,0 +1,259 @@
+# DKIM: a signature on the message
+
+## Before you start
+
+- `dnsmail-email-spf`: pyite.lab's Sender Policy Framework (SPF) record, and mx2 refusing SPF failures.
+- `dnsmail-reading-email-auth`: what DomainKeys Identified Mail (DKIM) signs, and what breaks it.
+- `hardening-crypto-tls-certificates`: key pairs, and why a private key stays private.
+
+## Scenario
+
+mx2 now refuses mail from servers pyite.lab's SPF record doesn't list. The attacker adapts: it keeps
+`From: Dana Boss <ceo@pyite.lab>` on the letter, but puts its own look-alike domain in the envelope.
+You make mta1 sign every message pyite.lab sends, publish the public key in the Domain Name System
+(DNS), and see what a signature proves at partner.lab, and what a mailing list does to it.
+
+| Node | Address | Role in this lab |
+|---|---|---|
+| `mta1` | `192.168.3.10` | signs pyite.lab's mail (rspamd's `dkim_signing`) |
+| `ns1` | `192.168.1.10` | publishes the public key under `_domainkey.pyite.lab` |
+| `mx2` | `192.168.6.10` | verifies signatures (rspamd's `dkim` module) |
+| `fwd1` | `192.168.7.10` | `team@lists.partner.lab` forwards to carol; `news@lists.partner.lab` adds a footer first |
+| `attacker` | `198.51.100.10` | sends with `MAIL FROM` in `pyite-lab.example` |
+
+The other nodes are as in `dnsmail-email-spf`.
+
+## Concepts for this lab
+
+### Signing and selectors
+
+The signer hashes the body, puts that hash in `bh=`, then signs the chosen header fields together with
+the `DKIM-Signature` header itself, and puts the signature in `b=` (Request for Comments, RFC, 6376 §3.7). `d=` is the domain
+that takes responsibility; `s=`, the *selector*, says which of its keys was used. A verifier fetches the
+key from a text (TXT) record at `<selector>._domainkey.<domain>` (§3.6.2). Selectors let one domain hold
+several keys: one per sending service, and an old and a new one while a key is replaced.
+
+Signers must use `rsa-sha256` with RSA (Rivest-Shamir-Adleman) keys of at least 1024 bits, and should
+use 2048 (RFC 8301 §3). A 2048-bit public key is about 400 characters of Base64; one string in a TXT
+record holds at most 255 (RFC 1035 §3.3), so the record is split into several strings that the
+verifier joins (RFC 6376 §3.6.2.2).
+
+### Who may change the key record
+
+Anyone who can change `s2026._domainkey.pyite.lab` can sign as pyite.lab. ns1 lets mta1 change that one
+part of the zone with its own Transaction Signature (TSIG) key (RFC 8945), a shared secret for DNS
+updates, and nothing else:
+
+```text
+update-policy { grant local-ddns zonesub any; grant mta1-dkim subdomain _domainkey.pyite.lab. TXT; };
+```
+
+`grant mta1-dkim subdomain _domainkey.pyite.lab. TXT` lets the holder of the key `mta1-dkim` change TXT
+records at and below `_domainkey.pyite.lab`, and nothing else in the zone (BIND's `update-policy`). The
+key is in `/root/dkim-update.key` on mta1, a lab test secret.
+
+## Part 1 — SPF passes for the wrong domain
+
+**Predict.** The attacker sends with `MAIL FROM:<ceo@pyite-lab.example>` from `198.51.100.10`, and
+pyite-lab.example's SPF record lists that address. What does mx2's SPF check say?
+
+Run **Spoof with the attacker's own envelope** from **Tests**, then **mx2: rspamd's last verdicts**:
+
+```text
+scan qid=487BF4C0894 ip=198.51.100.10 envelope_from=ceo@pyite-lab.example header_from=ceo@pyite.lab action=no action symbols=[…,FORGED_SENDER{ceo@pyite.lab;ceo@pyite-lab.example;},R_SPF_ALLOW{+ip4:198.51.100.10;},…,R_DKIM_NA{},…]
+```
+
+`R_SPF_ALLOW`: SPF passed, honestly, for pyite-lab.example. carol's mailbox shows the same message as
+Dana Boss's, with `spf=pass … smtp.mailfrom=ceo@pyite-lab.example`. `FORGED_SENDER` only notes that the
+two senders differ, which is also true of most mailing lists. Nothing ties the From line to pyite.lab yet.
+
+```show
+title: SMTP on mx2's link
+text: Run Spoof with the attacker's own envelope, then alice writes to carol, while this card is live.
+live:
+  link: mx2:eth1
+  filter: SMTP
+```
+
+```quiz
+question: "Why does SPF pass for the attacker's message?"
+choices:
+  - text: "SPF checks the envelope domain, pyite-lab.example, whose own record lists the attacker's address"
+    correct: true
+    why: "SPF answers only 'may this address send for the envelope's domain?'. The From line isn't part of the question."
+  - text: "mx2 doesn't check SPF for mail from 198.51.100.10"
+    why: "It does: R_SPF_ALLOW is that check's result."
+  - text: "pyite.lab's -all doesn't apply to external servers"
+    why: "pyite.lab's record is never consulted; the envelope names another domain."
+```
+
+## Part 2 — Sign at mta1
+
+**Task 1.** Make a 2048-bit key pair for selector `s2026`, readable by rspamd only, and tell rspamd to
+sign pyite.lab's mail with it:
+
+```bash on:mta1
+mkdir -p /var/lib/rspamd/dkim
+rspamadm dkim_keygen -d pyite.lab -s s2026 -b 2048 -k /var/lib/rspamd/dkim/pyite.lab.s2026.key > /root/s2026.txt
+chown rspamd:rspamd /var/lib/rspamd/dkim/pyite.lab.s2026.key
+chmod 600 /var/lib/rspamd/dkim/pyite.lab.s2026.key
+cat > /etc/rspamd/local.d/dkim_signing.conf <<'CONF'
+domain {
+  pyite.lab {
+    selector = "s2026";
+    path = "/var/lib/rspamd/dkim/pyite.lab.s2026.key";
+  }
+}
+CONF
+kill -HUP $(pgrep -f 'rspamd: main')
+```
+
+`rspamadm dkim_keygen` writes the private key to `-k` and prints the DNS record to standard output
+(kept in `/root/s2026.txt`). Mode `600` with owner `rspamd`: only the signer reads it. rspamd signs mail
+from addresses in `local_addrs` (mta1's own and alice's network) when the From domain is in this list.
+
+```show
+title: Signed, but no key to check it with
+text: Simulated. alice's mail after Task 1, before Task 2.
+start:
+  ports:
+    mta1:eth1: {text: "signs s2026", tone: info}
+simulate:
+  - caption: alice's computer hands her mail to mta1. rspamd hashes the body, signs it with the new private key, and adds DKIM-Signature.
+    send: [{path: [clients, r1, mta1], label: "alice's mail"}]
+  - caption: mta1 delivers it to mx2 with the signature on top.
+    send: [{path: [mta1, r1, attacker, mx2], label: "DKIM-Signature d=pyite.lab s=s2026", pdu: {proto: DKIM-Signature, d: pyite.lab, s: s2026, a: rsa-sha256}}]
+  - caption: mx2 asks for TXT s2026._domainkey.pyite.lab. There is no such record yet, so it can't check anything.
+    send: [{path: [mx2, attacker, r1, resolver], label: "TXT s2026._domainkey?", pdu: {proto: DNS query, Name: s2026._domainkey.pyite.lab, Type: TXT}}]
+    ports: {mx2:eth1: {text: "dkim=none (no key)", tone: warn}}
+```
+
+Run **alice writes to carol** and read the new header in carol's copy:
+
+```text
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=pyite.lab; s=s2026; t=1797600090;
+	h=from:from:reply-to:subject:subject:date:date:message-id:message-id:to:to:cc;
+	bh=ufhECHOdJLnTcSVCWNytzNIuXkPrvpq5cBkIC//F5vg=; b=p7iEgWsuMcNsVbtrOqa8eEgQ…
+```
+
+Each header name in `h=` appears twice: the second, which has no field to match, signs that no
+further copy may be added (RFC 6376 §5.4.2), so nobody can slip in a second From line. Its
+`Authentication-Results` says `dkim=none ("invalid DKIM record") header.d=pyite.lab header.s=s2026`:
+mx2 found the signature but no key to check it with.
+
+```quiz
+question: "Why is the private key mode 600 and owned by rspamd?"
+choices:
+  - text: "Anyone who reads it can sign mail as pyite.lab, and DMARC will trust that signature"
+    correct: true
+    why: "The key is the domain's identity for DKIM. A leaked key means replacing it under a new selector."
+  - text: "rspamd refuses to start otherwise"
+    why: "rspamd only needs to read it; the mode protects the key from everyone else."
+  - text: "So that mx2 can fetch it"
+    why: "mx2 fetches the public key from DNS; the private key never leaves mta1."
+```
+
+## Part 3 — Publish the key, and break it with a list
+
+**Task 2.** Publish the public key, using mta1's own update key:
+
+```bash on:mta1
+p=$(openssl rsa -in /var/lib/rspamd/dkim/pyite.lab.s2026.key -pubout -outform DER 2>/dev/null | base64 -w0)
+nsupdate -k /root/dkim-update.key <<NS
+server 192.168.1.10
+zone pyite.lab
+update delete s2026._domainkey.pyite.lab. TXT
+update add s2026._domainkey.pyite.lab. 30 TXT "v=DKIM1; k=rsa; p=$(echo "$p" | cut -c1-200)" "$(echo "$p" | cut -c201-)"
+send
+NS
+```
+
+`openssl rsa -pubout -outform DER` takes the public half in binary; `base64 -w0` writes it on one line.
+`cut` splits it into two strings. Run **alice writes to carol** again:
+
+```text
+Authentication-Results: mx2.partner.lab; dkim=pass header.d=pyite.lab header.s=s2026 header.b=KbhlnjKU; dmarc=none; spf=pass (…) smtp.mailfrom=alice@pyite.lab
+```
+
+Now run **alice writes to the news list**. fwd1's list adds a footer and sends the post to carol from
+its own envelope address, `news-bounces@lists.partner.lab`:
+
+```show
+title: The list keeps the signature and changes the body
+text: Simulated. alice's post to news@lists.partner.lab.
+start:
+  ports:
+    fwd1:eth1: {text: "adds a footer", tone: warn}
+simulate:
+  - caption: mta1 signs alice's post (bh = the hash of her body) and sends it to fwd1, the MX of lists.partner.lab.
+    send: [{path: [mta1, r1, fwd1], label: "signed post", pdu: {proto: DKIM-Signature, d: pyite.lab, s: s2026, bh: "hash of alice's body"}}]
+  - caption: The list appends its footer and resends to carol with MAIL FROM news-bounces@lists.partner.lab.
+    send: [{path: [fwd1, r1, attacker, mx2], label: "post + footer", color: "#e8590c"}]
+  - caption: mx2 hashes the body it got. It isn't the body that was signed, so the signature fails. SPF passes, for lists.partner.lab.
+    ports: {mx2:eth1: {text: "dkim=fail", tone: bad}}
+```
+
+```text
+dkim=fail ("body hash did not verify") header.d=pyite.lab header.s=s2026 header.b=RPioGjzn; dmarc=none;
+spf=pass (mx2.partner.lab: domain of news-bounces@lists.partner.lab designates 192.168.7.10 as permitted sender) smtp.mailfrom=news-bounces@lists.partner.lab
+```
+
+`c=relaxed/relaxed` forgives changed whitespace, not new text (RFC 6376 §3.4.4). Run **alice writes to
+team@lists.partner.lab** too: the plain forward keeps alice's envelope, so SPF fails at mx2 and the
+rule from `dnsmail-email-spf` refuses it, though its signature is intact. The bounce is in alice's
+mailbox on mx1 (**pyite.lab mailboxes**). `dnsmail-email-dmarc` fixes that.
+
+### What happened
+
+In our run alice's direct mail went from `dkim=none` (no signature), to `dkim=none ("invalid DKIM
+record")` (signed, no key published), to `dkim=pass`. The list copy failed on the body hash, and the
+forward was refused for SPF while carrying a valid signature.
+
+```quiz
+question: "Suppose mta1 added l=<body length> to its signatures, so the list's footer no longer broke them. What's the risk?"
+choices:
+  - text: "Anyone can append their own text, a link for example, to a message signed by pyite.lab"
+    correct: true
+    why: "l= signs only the first N bytes of the body. RFC 6376 §8.2 warns that additions after them still verify."
+  - text: "None: the original text is still protected"
+    why: "It is, but the reader can't tell which part was signed."
+  - text: "The signature becomes too large for DNS"
+    why: "l= is in the message header; the key record doesn't change."
+```
+
+## Security lens
+
+- A signature proves which domain signed, not that the From line matches: the attacker can sign its own
+  messages as `pyite-lab.example` and still write `From: ceo@pyite.lab`. The alignment check of DMARC (Domain-based Message Authentication, Reporting, and Conformance) closes that.
+- The private key is the domain's mail identity. Rotate it by publishing a new selector, switching the
+  signer, and removing the old record after a few days. `dig TXT s2026._domainkey.pyite.lab` shows what
+  receivers see.
+- Whoever can update `_domainkey` can sign as you: keep those updates on a narrow key, as ns1's
+  `update-policy` does, and watch ns1's log for updates (`grep update /var/log/named.log`).
+- A signed message can be *replayed*: sent again, unchanged, to many recipients. The signature still
+  verifies, so receivers also look at volume and reputation.
+
+## Verify
+
+```console
+labctl check dnsmail-email-dkim
+```
+
+## Further consideration
+
+1. pyite.lab's newsletter service, ticket system and office suite all send as pyite.lab. Would you give
+   each its own selector and key, or share one? What does each choice cost when one service is breached?
+2. Ed25519 signatures (RFC 8463) are much shorter. Why do signers that use them still add an RSA
+   signature next to them?
+
+## Reference
+
+- [RFC 6376](https://www.rfc-editor.org/rfc/rfc6376): DKIM; §3.4 canonicalisation, §3.5 the signature header, §3.6 the key record, §3.7 hashing, §5.4.2 signing absent headers, §8.2 the l= risk (Concepts, Parts 2–3)
+- [RFC 8301 §3](https://www.rfc-editor.org/rfc/rfc8301#section-3): rsa-sha256 only, 1024-bit minimum, 2048 recommended (Concepts)
+- [RFC 8463](https://www.rfc-editor.org/rfc/rfc8463): Ed25519-SHA256 for DKIM (Further consideration)
+- [RFC 8945](https://www.rfc-editor.org/rfc/rfc8945): TSIG, keys for DNS updates (Concepts)
+- [RFC 1035 §3.3](https://www.rfc-editor.org/rfc/rfc1035#section-3.3): character-strings of at most 255 octets (Concepts)
+- [rspamd: DKIM signing module](https://docs.rspamd.com/modules/dkim_signing): domain, selector and path (Part 2)
+- [rspamd: DKIM module](https://docs.rspamd.com/modules/dkim): verification and the R_DKIM_ symbols (Parts 1, 3)
+- [BIND 9 reference: update-policy](https://bind9.readthedocs.io/en/v9.18.49/reference.html): grant rules by key, name and type (Concepts)
+- [BIND 9: nsupdate](https://bind9.readthedocs.io/en/v9.18.49/manpages.html#nsupdate-dynamic-dns-update-utility): `-k` with a TSIG key file (Part 3)

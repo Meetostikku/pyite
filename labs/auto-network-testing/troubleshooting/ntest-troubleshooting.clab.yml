@@ -1,0 +1,229 @@
+# Network testing troubleshooting: the change that passed: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: ntest-troubleshooting
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.0.10 ctl ctl-eth1
+        192.168.0.20 netbox netbox-eth1
+        192.168.0.21 pg pg-eth1
+        192.168.0.22 valkey valkey-eth1
+        10.255.0.1 r1 r1-lo
+        192.168.0.1 r1-eth1
+        10.0.0.0 r1-eth2
+        10.0.0.2 r1-eth3
+        172.16.1.1 r1-lan0
+        10.255.0.2 r2 r2-lo
+        192.168.0.2 r2-eth1
+        10.0.0.1 r2-eth2
+        10.0.0.4 r2-eth3
+        172.16.2.1 r2-lan0
+        10.255.0.3 r3 r3-lo
+        192.168.0.3 r3-eth1
+        10.0.0.3 r3-eth2
+        10.0.0.5 r3-eth3
+        172.16.3.1 r3-lan0
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    netbox:
+      kind: linux
+      image: pyite/netbox:latest
+      labels:
+        nf-kind: netbox
+      exec:
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    netbox-db:
+      kind: linux
+      image: pyite/netbox-db:latest
+      labels:
+        nf-kind: netbox-db
+      exec:
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    netbox-cache:
+      kind: linux
+      image: valkey/valkey:9.1-alpine
+      labels:
+        nf-kind: netbox-cache
+      cmd: valkey-server --save "" --appendonly no
+      exec:
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    ctl:
+      group: host
+      image: pyite/auto:latest
+      labels:
+        graph-level: 1
+        pyite-label: ctl · controller, tests
+      binds:
+      - configs/ctl.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    sw1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: sw1 · lab LAN
+      binds:
+      - configs/sw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    netbox:
+      group: netbox
+      labels:
+        graph-level: 1
+        pyite-label: netbox · NetBox 4.7
+      env:
+        GRANIAN_PORT: '80'
+        GRANIAN_WORKERS: '2'
+        DB_HOST: pg
+        DB_NAME: netbox
+        DB_USER: netbox
+        DB_PASSWORD: nb-db-lab-pw
+        MAX_DB_WAIT_TIME: '180'
+        REDIS_HOST: valkey
+        REDIS_PASSWORD: nb-cache-lab-pw
+        REDIS_DATABASE: '0'
+        REDIS_CACHE_HOST: valkey
+        REDIS_CACHE_PASSWORD: nb-cache-lab-pw
+        REDIS_CACHE_DATABASE: '1'
+        SECRET_KEY: pyite-lab-only-secret-key-0123456789-abcdefghijklmnopqrstuvwxyz
+        API_TOKEN_PEPPER_1: pyite-lab-only-pepper-0123456789-abcdefghijklmnopqrstuvwxyz
+        SKIP_SUPERUSER: 'true'
+        PYITE_NETBOX_TOKEN: nbt_pyitelabkey1.pyitelabtoken0123456789abcdefghijklmnopq
+      exec:
+      - ip addr add 192.168.0.20/24 dev eth1
+      - ip link set eth1 mtu 1500 up
+    pg:
+      group: netbox-db
+      labels:
+        graph-level: 1
+        pyite-label: pg · PostgreSQL 18
+      env:
+        POSTGRES_USER: netbox
+        POSTGRES_PASSWORD: nb-db-lab-pw
+        POSTGRES_DB: netbox
+      exec:
+      - ip addr add 192.168.0.21/24 dev eth1
+      - ip link set eth1 mtu 1500 up
+    valkey:
+      group: netbox-cache
+      labels:
+        graph-level: 1
+        pyite-label: valkey · cache
+      exec:
+      - ip addr add 192.168.0.22/24 dev eth1
+      - ip link set eth1 mtu 1500 up
+      - sh -c 'for i in 1 2 3 4 5 6 7 8 9 10; do valkey-cli config set requirepass nb-cache-lab-pw >/dev/null 2>&1 && break;
+        sleep 1; done; echo nb-cache-lab-pw > /run/pyite-valkey-pw'
+    r1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r1 · prod · North Works
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospfd staticd
+      binds:
+      - configs/r1.conf:/etc/pyite/start.conf:ro
+      - configs/router-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    r2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r2 · prod · North Works
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospfd staticd
+      binds:
+      - configs/r2.conf:/etc/pyite/start.conf:ro
+      - configs/router-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    r3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r3 · prod · South Reservoir
+      env:
+        PYITE_FRR_DAEMONS: bgpd ospfd staticd
+      binds:
+      - configs/r3.conf:/etc/pyite/start.conf:ro
+      - configs/router-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+  links:
+  - endpoints:
+    - ctl:eth1
+    - sw1:eth1
+  - endpoints:
+    - netbox:eth1
+    - sw1:eth2
+  - endpoints:
+    - pg:eth1
+    - sw1:eth3
+  - endpoints:
+    - valkey:eth1
+    - sw1:eth4
+  - endpoints:
+    - r1:eth1
+    - sw1:eth5
+  - endpoints:
+    - r2:eth1
+    - sw1:eth6
+  - endpoints:
+    - r3:eth1
+    - sw1:eth7
+  - endpoints:
+    - r1:eth2
+    - r2:eth2
+  - endpoints:
+    - r1:eth3
+    - r3:eth2
+  - endpoints:
+    - r2:eth3
+    - r3:eth3

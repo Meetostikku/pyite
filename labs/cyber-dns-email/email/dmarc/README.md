@@ -1,0 +1,263 @@
+# DMARC: align the From and set a policy
+
+## Before you start
+
+- `dnsmail-email-dkim`: mta1 signs pyite.lab's mail with DomainKeys Identified Mail (DKIM), selector `s2026`.
+- `dnsmail-email-spf`: pyite.lab's Sender Policy Framework (SPF) record, and mx2's rule that rejects SPF failures.
+- `dnsmail-reading-email-auth`: alignment, policies and reports, and what Request for Comments (RFC) 9989 changed.
+
+## Scenario
+
+pyite.lab's mail now passes SPF and DKIM at partner.lab, and so does the attacker's look-alike: SPF
+passes for `pyite-lab.example`. Meanwhile alice's mail to `team@lists.partner.lab` bounces, because mx2
+rejects every SPF failure and a forward always fails SPF. You publish a Domain-based Message
+Authentication, Reporting, and Conformance (DMARC) policy for pyite.lab, read what partner.lab reports
+back, then turn the policy to reject and let mx2 decide on DMARC instead of SPF alone.
+
+| Node | Address | Role in this lab |
+|---|---|---|
+| `ns1` | `192.168.1.10` | publishes `_dmarc.pyite.lab` |
+| `mx2` | `192.168.6.10` | evaluates DMARC (rspamd's `dmarc` module) and sends reports (`pyite-dmarc-report`) |
+| `mx1` | `192.168.4.10` | receives the reports in the `dmarc-reports@pyite.lab` mailbox, and alice's bounces |
+| `fwd1` | `192.168.7.10` | `team@` forwards unchanged; `news@` adds a footer |
+| `attacker` | `198.51.100.10` | sends `From: ceo@pyite.lab` with `MAIL FROM` in `pyite-lab.example` |
+
+## Concepts for this lab
+
+### Alignment
+
+DMARC passes when SPF or DKIM passes **for a domain aligned with the From domain** (RFC 9989 §4.4).
+*Relaxed* alignment, the default, needs the same Organizational Domain: `mail.pyite.lab` aligns with
+`pyite.lab`. *Strict* needs the same name (§3.2.10). The look-alike spoof's SPF pass is for
+`pyite-lab.example`, not aligned, and it has no pyite.lab signature: DMARC fails. alice's forwarded
+mail fails SPF but keeps an aligned DKIM pass: DMARC passes.
+
+### The record and the receiver
+
+The policy is a text (TXT) record at `_dmarc.<From domain>` (RFC 9989 §4.7): `v=DMARC1`, `p=` (`none`,
+`quarantine` or `reject`), and `rua=`, the address for aggregate reports. RFC 9989 (May 2026) replaces
+RFC 7489; it drops the `pct` tag for `t=y`, a test mode (Appendix A.6, C.5.2). rspamd 3.8.4, the
+receiver here, implements RFC 7489 and still reads `pct`.
+
+rspamd evaluates DMARC by default but only *acts* on it if told to: its `actions` setting maps
+`quarantine` and `reject` to rspamd actions (rspamd DMARC module, forcing actions). RFC 9989 §7.2 says a
+receiver MUST NOT reject solely because of `p=reject`; many large receivers combine it with other
+signals. This lab's mx2 has no other signals, so you map `reject` to reject and say so in the
+Security lens.
+
+### Reports, and our script
+
+A receiver sends each domain that asks a daily aggregate report, an XML (Extensible Markup Language)
+document defined in RFC 9990. rspamd keeps the data for its own reports in Redis, a key-value database
+this lab doesn't run, and its report sender refused the lab's `.lab` addresses in our trial. So mx2
+has `pyite-dmarc-report`, a script of ours (not part of rspamd): it reads rspamd's `scan` log lines
+since its last run, groups them by sending address and result, writes the RFC 9990 XML and mails it.
+Run on demand, plain XML instead of the usual gzip attachment.
+
+## Part 1 — Monitor first
+
+**Task 1.** Publish a monitoring policy on ns1:
+
+```bash on:ns1
+nsupdate -l <<'NS'
+zone pyite.lab
+update delete _dmarc.pyite.lab. TXT
+update add _dmarc.pyite.lab. 30 TXT "v=DMARC1; p=none; rua=mailto:dmarc-reports@pyite.lab"
+send
+NS
+```
+
+**Predict.** With `p=none`, what happens to the look-alike spoof?
+
+Run **Spoof with the attacker's own envelope**, then **alice writes to carol**, and compare mx2's
+verdicts (**mx2: rspamd's last verdicts**):
+
+```text
+… envelope_from=ceo@pyite-lab.example header_from=ceo@pyite.lab action=no action symbols=[…,R_SPF_ALLOW{+ip4:198.51.100.10:c;},DMARC_POLICY_SOFTFAIL{pyite.lab : SPF not aligned (relaxed), No valid DKIM;none;},…]
+```
+
+carol's copy of alice's mail now ends `dmarc=pass (policy=none) header.from=pyite.lab`. The spoof is
+still delivered: `p=none` asks only for reports. `DMARC_POLICY_SOFTFAIL` is rspamd's name for "failed,
+under `p=none`".
+
+```show
+title: SMTP on mx2's link
+text: Run Spoof with the attacker's own envelope while this card is live.
+live:
+  link: mx2:eth1
+  filter: SMTP
+```
+
+```quiz
+question: "Why does a domain start at p=none instead of going straight to reject?"
+choices:
+  - text: "To find, from the reports, its own senders that fail before their mail is thrown away"
+    correct: true
+    why: "A forgotten newsletter or ticket system shows up in the reports as failing rows from its address."
+  - text: "Receivers ignore reject until a domain has had p=none for 30 days"
+    why: "No such rule exists; receivers read the policy that is published."
+  - text: "p=none makes SPF and DKIM checks optional"
+    why: "Receivers check them either way; p=none only asks them not to act on failures."
+```
+
+## Part 2 — Read the aggregate report
+
+**Task 2.** Have mx2 send its reports now (a real receiver sends once a day):
+
+```bash on:mx2
+pyite-dmarc-report
+```
+
+On mx1, list the reports with **mx1: the dmarc-reports mailbox**:
+
+```text
+dmarc-reports: 1 message(s), newest first
+  1  Fri, 18 Dec 2026 13:22:08  dmarc-noreply@partner.lab  Report Domain: pyite.lab Submitter: mx2.partner.lab Report-ID: <96ba0f70ecb1457a@mx2.partner.lab>
+```
+
+The subject follows RFC 9990's format. `mailbox dmarc-reports 1` on mx1 shows the XML. Two of its
+records:
+
+```text
+<record>
+  <row><source_ip>198.51.100.10</source_ip><count>1</count>
+    <policy_evaluated><disposition>none</disposition><dkim>fail</dkim><spf>fail</spf></policy_evaluated></row>
+  <identifiers><envelope_from>pyite-lab.example</envelope_from><header_from>pyite.lab</header_from></identifiers>
+  <auth_results><spf><domain>pyite-lab.example</domain><result>pass</result></spf></auth_results>
+</record>
+<record>
+  <row><source_ip>192.168.3.10</source_ip><count>1</count>
+    <policy_evaluated><disposition>none</disposition><dkim>pass</dkim><spf>pass</spf></policy_evaluated></row>
+  <identifiers><envelope_from>pyite.lab</envelope_from><header_from>pyite.lab</header_from></identifiers>
+  <auth_results><dkim><domain>pyite.lab</domain><selector>s2026</selector><result>pass</result></dkim>
+    <spf><domain>pyite.lab</domain><result>pass</result></spf></auth_results>
+</record>
+```
+
+`policy_evaluated` holds the **aligned** results; `auth_results` the raw ones. The first row is the
+lesson: SPF passed (`auth_results`) and still counts as failed for DMARC (`policy_evaluated`), because
+`pyite-lab.example` isn't pyite.lab.
+
+```show
+title: A report goes back to the domain that asked
+text: Simulated. mx2 sends pyite.lab its aggregate report.
+simulate:
+  - caption: mx2 reads its log since the last report and looks up _dmarc.pyite.lab to find rua=mailto:dmarc-reports@pyite.lab.
+    send: [{path: [mx2, attacker, r1, resolver], label: "TXT _dmarc.pyite.lab?", pdu: {proto: DNS query, Name: _dmarc.pyite.lab, Type: TXT}}]
+  - caption: It mails the XML to pyite.lab's MX, mx1.
+    send: [{path: [mx2, attacker, r1, mx1], label: "Report Domain: pyite.lab", pdu: {proto: SMTP message, From: dmarc-noreply@partner.lab, To: dmarc-reports@pyite.lab}}]
+    ports: {mx1:eth1: {text: "1 report", tone: info}}
+```
+
+```quiz
+question: "A row says auth_results spf pass, policy_evaluated spf fail. What does that mean?"
+choices:
+  - text: "SPF passed for the envelope domain, which isn't aligned with the From domain"
+    correct: true
+    why: "policy_evaluated is the DMARC view: a pass counts only when aligned."
+  - text: "The receiver's two SPF checks disagreed"
+    why: "There is one SPF check; the two fields show it raw and after alignment."
+  - text: "The report is broken"
+    why: "This combination is exactly what reports are for: it shows mail using your From with someone else's envelope."
+```
+
+## Part 3 — Enforce
+
+**Task 3.** On mx2, act on DMARC and drop the SPF-only rule; on ns1, publish `p=reject`:
+
+```bash on:mx2
+rm -f /etc/rspamd/local.d/force_actions.conf
+cat > /etc/rspamd/local.d/dmarc.conf <<'CONF'
+actions {
+  quarantine = "add header";
+  reject = "reject";
+}
+CONF
+kill -HUP $(pgrep -f 'rspamd: main')
+```
+
+```bash on:ns1
+nsupdate -l <<'NS'
+zone pyite.lab
+update delete _dmarc.pyite.lab. TXT
+update add _dmarc.pyite.lab. 30 TXT "v=DMARC1; p=reject; rua=mailto:dmarc-reports@pyite.lab"
+send
+NS
+```
+
+`add header` puts a spam header on quarantined mail, which a mail program can file in a junk folder.
+Wait 30 s for the old record's time to live (TTL) to run out, then run both spoofs, **alice writes to
+team@lists.partner.lab**, and **alice writes to the news list**:
+
+```text
+… envelope_from=ceo@pyite-lab.example … action=reject symbols=[…,DMARC_POLICY_REJECT{pyite.lab : SPF not aligned (relaxed), No valid DKIM;reject;},…]
+… ip=192.168.7.10 envelope_from=alice@pyite.lab … action=no action symbols=[…,DMARC_POLICY_ALLOW_WITH_FAILURES{},R_DKIM_ALLOW{pyite.lab:s=s2026;},…,DMARC_POLICY_ALLOW{pyite.lab;reject;},FORWARDED{team@lists.partner.lab;},…]
+… ip=192.168.7.10 envelope_from=news-bounces@lists.partner.lab … action=reject symbols=[DMARC_POLICY_REJECT{pyite.lab : SPF not aligned (relaxed);reject;},…,R_DKIM_REJECT{pyite.lab:s=s2026;},…]
+```
+
+carol's copy of the forward says `dkim=pass … spf=fail … dmarc=pass (policy=reject)`. The spoofs get
+`554 5.7.1 Spam message rejected`, the list copy is refused with `Action set by DMARC`: rspamd 3.8.4
+words the same DMARC rejection differently depending on how it reached it, so read the log, not the text.
+
+```show
+title: One policy, three messages
+text: Simulated. mx2 after Task 3.
+simulate:
+  - caption: The look-alike spoof - SPF passes for pyite-lab.example, no pyite.lab signature. Nothing aligned, p=reject.
+    send: [{path: [attacker, mx2], label: "From ceo@pyite.lab", color: "#c92a2a", drop: "DMARC reject"}]
+  - caption: alice's mail forwarded by team@ - SPF fails (fwd1 isn't in pyite.lab's record), DKIM passes for pyite.lab, which is aligned, so it is delivered.
+    send: [{path: [fwd1, r1, attacker, mx2], label: "forward, dkim=pass", color: "#2b8a3e"}]
+  - caption: alice's post via news@ - the footer broke DKIM, SPF passes for lists.partner.lab only. Nothing aligned, rejected.
+    send: [{path: [fwd1, r1, attacker, mx2], label: "list copy", color: "#e8590c", drop: "DMARC reject"}]
+```
+
+### What happened
+
+In our run both spoofs and the list copy were refused, and the forward that `dnsmail-email-dkim`
+bounced now reached carol. DMARC rejected less good mail than the SPF rule did, and more forged mail.
+
+```quiz
+question: "How could partner.lab's list get alice's posts through pyite.lab's p=reject?"
+choices:
+  - text: "Rewrite the From to the list's own address, or stop changing the body"
+    correct: true
+    why: "Lists commonly put their own address in From (keeping alice in Reply-To), or drop footers and subject tags so DKIM survives."
+  - text: "Add pyite.lab's SPF include to the list's record"
+    why: "SPF is checked for the envelope domain, lists.partner.lab, and still wouldn't align with pyite.lab."
+  - text: "Nothing: lists can't work with p=reject"
+    why: "They can, but only by changing what they do; ARC (RFC 8617) is a further, experimental option."
+```
+
+## Security lens
+
+- `p=reject` stops exact-domain spoofing only. A look-alike From domain (`pyite-lab.example`,
+  `pyite.1ab`) passes its own DMARC; users and filters must still spot it.
+- Rejecting on `p=reject` alone throws away list mail that the RFC says to treat as quarantined
+  (RFC 9989 §7.2). Watch the reports for failing rows from addresses you know: `mailbox dmarc-reports`
+  on mx1, then the records with `disposition` `reject`.
+- Reports tell an attacker nothing new, but they tell you who sends in your name. Read them before each
+  policy step.
+- Our report script is a lab tool: real receivers report once a day per domain, gzipped. Report
+  addresses outside your own domain need the external domain's consent record (RFC 9990 §4).
+
+## Verify
+
+```console
+labctl check dnsmail-email-dmarc
+```
+
+## Further consideration
+
+1. pyite.lab has subdomains that never send mail. Which tags (`sp=`, `np=`) would you set, and why do
+   spoofers like names that don't exist?
+2. RFC 9989 replaced `pct` with `t=y`. rspamd 3.8.4 still reads `pct`. How would you move a large
+   domain from `none` to `reject` with receivers on both versions?
+
+## Reference
+
+- [RFC 9989](https://www.rfc-editor.org/rfc/rfc9989): DMARC (May 2026); §3.2.10 alignment, §4.4 the DMARC pass, §4.7 tags, §7.2 rejection, Appendix A.6 and C.5.2 the removed pct (Concepts, Part 3)
+- [RFC 9990](https://www.rfc-editor.org/rfc/rfc9990): aggregate reports, the XML format, §3.1 the XML format, the subject line and gzip, §4 verifying external report addresses (Part 2, Security lens)
+- [RFC 8617](https://www.rfc-editor.org/rfc/rfc8617): ARC, Experimental (Part 3 quiz)
+- [rspamd: DMARC module](https://docs.rspamd.com/modules/dmarc): forcing actions, pct sampling, reports stored in Redis (Concepts, Part 3)
+- [rspamd: force_actions module](https://docs.rspamd.com/modules/force_actions): the SPF rule removed in Task 3 (Part 3)
+- [RFC 8601](https://www.rfc-editor.org/rfc/rfc8601): Authentication-Results, `dmarc=` and `header.from` (Parts 1, 3)

@@ -1,0 +1,169 @@
+# Pipeline troubleshooting: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: cicd-troubleshooting
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.0.10 ctl ctl-eth1
+        192.168.0.20 git git-eth1
+        192.168.0.30 runner runner-eth1
+        192.168.0.11 s1 s1-eth1
+        10.0.1.0 s1-eth2
+        10.255.1.1 s1-lo
+        192.168.0.12 s2 s2-eth1
+        10.0.1.1 s2-eth2
+        10.255.1.2 s2-lo
+        192.168.0.1 p1 p1-eth1
+        10.0.2.0 p1-eth2
+        10.255.0.1 p1-lo
+        192.168.0.2 p2 p2-eth1
+        10.0.2.1 p2-eth2
+        10.255.0.2 p2-lo
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    ctl:
+      group: host
+      image: pyite/auto:latest
+      labels:
+        graph-level: 1
+        pyite-label: ctl · your workstation
+      binds:
+      - configs/ctl.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    git:
+      group: host
+      image: pyite/auto:latest
+      labels:
+        graph-level: 1
+        pyite-label: git · Gitea + Actions
+      binds:
+      - configs/git.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    runner:
+      group: host
+      image: pyite/auto:latest
+      labels:
+        graph-level: 1
+        pyite-label: runner · gitea-runner, host mode
+      binds:
+      - configs/runner.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    sw1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: sw1 · management switch
+      binds:
+      - configs/sw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    s1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: s1 · staging AS65001
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/s1.conf:/etc/pyite/start.conf:ro
+      - configs/router-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    s2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: s2 · staging AS65002
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/s2.conf:/etc/pyite/start.conf:ro
+      - configs/router-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: p1 · prod AS65001
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p1.conf:/etc/pyite/start.conf:ro
+      - configs/router-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: p2 · prod AS65002
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p2.conf:/etc/pyite/start.conf:ro
+      - configs/router-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+  links:
+  - endpoints:
+    - ctl:eth1
+    - sw1:eth1
+  - endpoints:
+    - git:eth1
+    - sw1:eth2
+  - endpoints:
+    - runner:eth1
+    - sw1:eth3
+  - endpoints:
+    - s1:eth1
+    - sw1:eth4
+  - endpoints:
+    - s2:eth1
+    - sw1:eth5
+  - endpoints:
+    - p1:eth1
+    - sw1:eth6
+  - endpoints:
+    - p2:eth1
+    - sw1:eth7
+  - endpoints:
+    - s1:eth2
+    - s2:eth2
+  - endpoints:
+    - p1:eth2
+    - p2:eth2

@@ -1,0 +1,96 @@
+# Check-in for cyber-wireless, Wireless security (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: cyber-wireless
+ask: 6
+pass: 5
+questions:
+  - q: Two access points both advertise the network name pyite-corp. How can a client tell their networks apart?
+    options:
+      - By the BSSID, the MAC address of each access point's radio for that network
+      - By the SSID, because each access point adds its own suffix to it
+      - By the signal strength, because the real access point is always the loudest
+    lab: wifi-primer
+    why: The SSID is only a name anyone can set; every frame carries the BSSID, which identifies the cell it belongs to.
+  - q: Why can't the lab's simulated radios teach you anything about Wi-Fi coverage?
+    options:
+      - Every radio hears every other at the same fixed signal, so there is no distance, wall or interference to measure
+      - The simulated radios send no real 802.11 frames, only Ethernet frames
+      - The simulated radios only work on one channel
+    lab: wifi-primer
+    why: mac80211_hwsim carries real 802.11 frames through the real wireless stack, but it models no radio physics.
+  - q: An attacker records one WPA2-Personal 4-way handshake and leaves. Why is that enough to attack the passphrase?
+    options:
+      - The handshake holds values derived from the passphrase, so every guess can be tested offline, at the attacker's own speed, without the network
+      - The handshake contains the passphrase in clear text
+      - The attacker can replay the handshake later to join as the client
+    lab: wifi-personal-wpa2
+    why: Anyone who knows the SSID and the handshake's nonces can compute the key for a guessed passphrase and check it against the handshake's integrity code.
+  - q: What does a long, random WPA2 passphrase change about the offline attack on a captured handshake?
+    options:
+      - Nothing about the attack itself, but no word list or practical number of guesses contains it
+      - It stops the access point from sending the handshake over the air
+      - It makes the handshake impossible to capture
+    lab: wifi-personal-wpa2
+    why: The handshake can still be captured and tested; the defence is that the passphrase is outside anything an attacker can try.
+  - q: Why does a captured WPA3-SAE exchange give an attacker nothing to test passwords against offline?
+    options:
+      - SAE's password exchange gives each guess one chance in a live run with the other side, so an attacker has to interact for every guess
+      - SAE sends no frames an attacker can capture
+      - SAE encrypts the 4-way handshake with the passphrase itself
+    lab: wifi-reading-security
+    why: SAE (Dragonfly) resists offline dictionary attacks; each guess needs a live exchange with the peer.
+  - q: An attacker sends forged deauthentication frames to two laptops. One drops off the network, the other doesn't. What does the second laptop have?
+    options:
+      - Protected Management Frames, so it ignores deauthentication frames that aren't protected with the network's keys
+      - A stronger signal than the attacker
+      - A WPA2 passphrase longer than the first laptop's
+    lab: wifi-personal-wpa3
+    why: With PMF, deauthentication and disassociation frames are protected, so a forged one is dropped; WPA3 requires PMF.
+  - q: Why is WPA3 transition mode, WPA2 and WPA3 on one network, a risk?
+    options:
+      - An attacker can offer the same network as WPA2 only and get a WPA3-capable client to use the weaker method
+      - Transition mode turns off encryption for WPA2 clients
+      - Transition mode makes WPA3 clients use TKIP
+    lab: wifi-reading-security
+    why: The Dragonblood work showed downgrade attacks against transition mode; a WPA2 handshake is then open to offline guessing.
+  - q: A guest network uses client isolation on the access point. What does that stop?
+    options:
+      - Guests on the same access point reaching each other directly
+      - Guests reaching the Internet
+      - Guests seeing the guest network's name
+    lab: wifi-personal-guest
+    why: The access point stops forwarding frames between its own clients; the path to the gateway, and a firewall there, still decide the rest.
+  - q: With PEAP, what must the laptop check before it sends anything that proves the user's password?
+    options:
+      - That the server's certificate comes from the expected CA and carries the expected server name
+      - That the access point's signal is stronger than any other
+      - That the SSID matches the one in its profile
+    lab: wifi-enterprise-evil-twin
+    why: Without the certificate and name check, a twin with its own server gets the MSCHAPv2 exchange; the SSID proves nothing.
+  - q: In an enterprise network, who decides whether alice may join, and which VLAN she lands in?
+    options:
+      - The RADIUS server; the access point only relays EAP and applies the answer
+      - The access point, from its own list of users
+      - alice's laptop, from its supplicant profile
+    lab: wifi-enterprise-peap
+    why: The AP is the authenticator in 802.1X; the server's Access-Accept, with its VLAN attributes, makes the decision.
+  - q: A laptop that logs in with EAP-TLS is lost. What stops it from joining again?
+    options:
+      - Revoking its certificate and the RADIUS server checking the revocation list
+      - Changing alice's password
+      - Removing its MAC address from the access point
+    lab: wifi-enterprise-eap-tls
+    why: EAP-TLS has no password to change; the certificate is the credential, so it is revoked and the server checks the CRL.
+  - q: A wireless sensor hears your SSID from a BSSID that isn't on its list of approved access points. What does it report?
+    options:
+      - A likely evil twin, because anyone can copy the SSID but your access points' BSSIDs are known
+      - Nothing, because the SSID matches
+      - A rogue access point plugged into your LAN
+    lab: wifi-rogue
+    why: A WIDS trusts the approved BSSIDs and their security, not the name; an unknown BSSID with your SSID is a twin.
+  - q: A laptop's supplicant stays in SCANNING and never tries to authenticate, although its network is on the air. What do you compare first?
+    options:
+      - The key management the network offers in its scan flags with the key management in the laptop's profile
+      - The RADIUS server's log
+      - The DHCP server's log
+    lab: wifi-troubleshooting
+    why: A client only tries a network whose security it can speak; with no match it keeps scanning, before any login or address.

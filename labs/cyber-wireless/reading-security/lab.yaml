@@ -1,0 +1,13 @@
+type: reading
+title: From WEP to WPA3
+uid: 01MA4K1HGMZRQXX9FA5S4QPPRA
+level: intermediate
+duration: 40
+tags: [wifi, wep, wpa2, wpa3, sae, ccmp, four-way-handshake, pmf, krack, dragonblood, owe, eap-tls, 802.1x]
+summary: Why open-air networks need encryption and proof of identity, how WEP failed, how WPA2 derives keys from a password with the 4-way handshake, the KRACK and offline-guessing weaknesses, how WPA3's SAE removes offline guessing and requires protected management frames, Dragonblood and transition-mode downgrades, Enhanced Open for guest networks, and 802.1X enterprise Wi-Fi with server-certificate checking.
+objectives:
+  - Explain why confidentiality on Wi-Fi must come from cryptography, not from the medium
+  - Describe how WPA2 turns a passphrase into keys through the 4-way handshake (PMK, PTK, GTK, CCMP)
+  - Explain why one captured WPA2 handshake lets an attacker guess passwords offline, and what KRACK did
+  - Explain how WPA3's SAE removes offline guessing and why Protected Management Frames are required
+  - Summarise Dragonblood, transition-mode downgrades, Enhanced Open, and 802.1X enterprise Wi-Fi with certificate checking

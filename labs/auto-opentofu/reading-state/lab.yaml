@@ -1,0 +1,14 @@
+type: reading
+title: "Inside the state: backends, locks and drift"
+uid: 01MA67WJZABKEDFVQ8VCYD0HVD
+level: intermediate
+duration: 30
+tags: [automation, opentofu, state, backend, pg, postgresql, locking, advisory-lock, drift, refresh, workspaces, encryption]
+summary: What a state snapshot holds (serial, lineage, resources and their instances), how the pg backend keeps one row per workspace in PostgreSQL and locks it with an advisory lock, what a lock error tells you and when force-unlock is right, moving state from a local file into a backend, finding drift with a refresh-only plan and a detailed exit code, the state commands, and keeping secrets in state safe.
+objectives:
+  - Read a state snapshot's serial, lineage and resource entries and say what each protects against
+  - Describe where the pg backend keeps each workspace's state and how its lock works, and why force-unlock doesn't apply to it
+  - Read a state lock error, decide whether to wait, retry with a timeout or unlock, and say what -lock=false risks
+  - Move a configuration's state from a local file into a shared backend without losing or duplicating anything
+  - Find drift with tofu plan -refresh-only and -detailed-exitcode, and choose between reverting the drift and accepting it
+  - Say what in the state is sensitive and which protections (access, encryption, no secrets in outputs) apply

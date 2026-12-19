@@ -71,6 +71,7 @@ while read -r m; do
 done < "$REPO/scripts/host/pyite-modules.conf"
 install -m 644 "$REPO/scripts/host/90-pyite.conf" /etc/sysctl.d/90-pyite.conf
 sysctl -q --system || true
+install -m 644 "$REPO/scripts/host/pyite-modprobe.conf" /etc/modprobe.d/pyite.conf   # mac80211_hwsim radios=0 (ADR-0018)
 
 # The VM's own LVM ignores loop devices (Gitea #864): storage labs build volume groups on loop disks, and the
 # VM must never scan or auto-activate them. Lab nodes keep their own /etc/lvm, so LVM inside a lab is unchanged.
@@ -157,7 +158,7 @@ log "Lab images"
 # Every input of these images is pinned, and each build ends by checking its packages against images/<name>/lock.txt
 # (images/pins/pyite-lockcheck, given to the builds as the named context "pins"), so a build that would differ
 # from the release's tested images stops here.
-for img in frr host docker kube voip linux auto linux-el; do
+for img in frr host docker kube voip linux auto webapp linux-el netbox netbox-db; do
   docker build -q --build-context pins="$REPO/images/pins" -t "pyite/$img:latest" "$REPO/images/$img" >/dev/null
 done
 if [[ -z "${PYITE_SKIP_PULL:-}" ]]; then

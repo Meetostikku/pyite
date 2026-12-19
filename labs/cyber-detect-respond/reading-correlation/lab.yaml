@@ -1,0 +1,14 @@
+type: reading
+title: Logs from many places, joined into one story
+uid: 01MA3Q1HH1YEXM5KR9N8ZQHVRA
+level: intermediate
+duration: 35
+tags: [security, soc, siem, logging, correlation, normalization, syslog, timestamps, ntp, logql, loki, sigma, mitre-attack, detection-rules]
+summary: "What a firewall, an intrusion detection system and a server's authentication log each see of one attack; why their lines must share names and a clock before they can be joined; the three ways this module's sources write time; joins by key inside a time window; how a detection rule becomes an alert; Sigma as a shared rule format, translated to LogQL by hand; and naming a detection with MITRE ATT&CK."
+objectives:
+  - Say what a firewall log, an IDS alert and a server's authentication log each can and can't see of one attack
+  - Explain normalisation, and why one name for the source address matters
+  - Read an RFC 3339 time with an offset, a UTC time and an RFC 3164 syslog stamp, and say what each leaves out
+  - Explain a join by key inside a time window, and why event time, not arrival time, must drive it
+  - Read a Sigma rule and translate it to a LogQL alerting expression by hand
+  - Map a detection to an ATT&CK technique and say what the mapping is for

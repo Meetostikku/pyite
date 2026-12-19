@@ -1,0 +1,70 @@
+title: "OpenTofu troubleshooting"
+uid: 01MA68EN444GA6RGC8GA1HHTYJ
+level: intermediate
+duration: 45
+tags: [automation, opentofu, terraform, troubleshooting, state, pg-backend, postgresql, locking, lock-file, providers, plan, dns]
+summary: Work three tickets from the morning after a prod change at Kestrel Water, a run that can't get the state lock, an init that fails on a fresh checkout, and a plan that wants to replace things nobody changed, by reading OpenTofu's own messages and following each one to its cause.
+objectives:
+  - Find which session holds a pg backend state lock, and release it the right way
+  - Read the dependency lock file and tell it apart from the version constraints in the code
+  - Find the attribute that makes a plan replace a resource every time, and why it changes
+  - Confirm each fix with a plan that shows no changes
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: lab LAN through sw1 (the two controllers, the state database and the DNS server); not routed
+    hosts:
+      - {ip: 192.168.0.10, node: ctl, iface: eth1}
+      - {ip: 192.168.0.11, node: ctl2, iface: eth1}
+      - {ip: 192.168.0.30, node: pg, iface: eth1}
+      - {ip: 192.168.0.53, node: ns1, iface: eth1}
+
+checks:
+  - name: "Task 1: prod's state can be locked again"
+    node: ctl2
+    via: sh
+    cmd: '. /root/infra/secrets/dns.env; test -f /root/.sam-evening-done || exit 1; cd /root/infra/live && timeout 60 tofu plan -refresh=false -lock-timeout=5s -input=false -no-color >/dev/null 2>&1 && echo LOCK_FREE'
+    contains: LOCK_FREE
+    wait: 30
+    timeout: 90
+    hint: "pg-locks on pg (Tests panel) shows each lock held, with the client address and user holding it. Which node is that, and what is running there?"
+  - name: "Task 2: tofu init works on ctl and the lock file names a provider version this site has"
+    node: ctl
+    via: sh
+    cmd: '. /root/infra/secrets/dns.env; cd /root/infra/live && timeout 90 tofu init -input=false -no-color >/dev/null 2>&1; echo "init exit $?"; tofu providers -no-color 2>/dev/null | grep -c "hashicorp/dns"; awk "/hashicorp\/dns/{f=1} f&&/version /{print \$3; exit}" .terraform.lock.hcl; ls .terraform/providers/registry.opentofu.org/hashicorp/dns 2>/dev/null'
+    regex: 'init exit 0\n[1-9]\n"(.*)"\n\1'
+    timeout: 120
+    hint: "Read tofu init's error to the end. Which version does the code allow, which one does .terraform.lock.hcl hold, and which ones are in /opt/pyite/tofu-mirror?"
+  - name: "Task 3: two plans in a row show no changes"
+    node: ctl
+    via: sh
+    cmd: '. /root/infra/secrets/dns.env; cd /root/infra/live || exit 1; for i in 1 2; do timeout 90 tofu plan -input=false -no-color -detailed-exitcode -lock-timeout=30s >/dev/null 2>&1; echo "plan $i exit $?"; done'
+    contains: "plan 1 exit 0\nplan 2 exit 0"
+    timeout: 240
+    hint: "Read one plan in full: which attribute does it mark with forces replacement, and where in the code does that attribute's value come from?"
+
+tests:
+  - name: "What OpenTofu manages (prod)"
+    node: ctl
+    cmd: . /root/infra/secrets/dns.env; cd /root/infra/live && tofu state list
+    description: Every resource address in the production state.
+  - name: "State rows in PostgreSQL"
+    node: pg
+    cmd: pg-states
+    description: One row per workspace in each state database, with the state's serial number and resource count.
+  - name: "Who holds a state lock"
+    node: pg
+    cmd: pg-locks
+    description: The advisory locks held right now, with the connection (client address, user) holding each.
+  - name: "Connections to the state database"
+    node: pg
+    cmd: psql -U postgres -d tofu_prod -X -c "select pid, usename, client_addr, state, to_char(backend_start, 'HH24:MI:SS') as since, left(query, 60) as last_query from pg_stat_activity where datname = 'tofu_prod'"
+    description: Every session open on tofu_prod, from which client, since when, and the last statement it ran.
+  - name: "Providers in this site's mirror"
+    node: ctl
+    cmd: find /opt/pyite/tofu-mirror -name '*.zip' | sed 's|.*/||'
+    description: The provider packages OpenTofu can install here (there is no Internet).
+  - name: "DNS updates ns1 applied"
+    node: ns1
+    cmd: tail -n 30 /var/log/named/update.log
+    description: The last dynamic updates (RFC 2136) ns1 accepted, one line per record added or deleted.

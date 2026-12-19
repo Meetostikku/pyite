@@ -1,0 +1,145 @@
+# Check-in for cyber-detect-respond (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: cyber-detect-respond
+ask: 8
+pass: 6
+questions:
+  - q: An alert says six failed SSH logins came from one address in a minute. Before calling it an incident, what do you need to know?
+    options:
+      - Whether anything got in, for example a successful login from that address after the failures
+      - Only how many failures there were, since six is over the threshold
+      - Nothing more; every alert is an incident
+    lab: soc-primer
+    why: An alert is a sign worth a look; it becomes an incident only once the evidence shows harm or a real attempt against policy.
+  - q: A firewall line, an IDS alert and an auth-log line describe the same connection, but their times are hours apart. What is the most likely reason?
+    options:
+      - The sources write their times in different zones or formats, and one is being read as the wrong zone
+      - The attacker sent the packets hours apart
+      - Logs from different programs can never be compared
+    lab: soc-reading-correlation
+    why: A join on time only works once every source's time stamp is read with its own format and zone.
+  - q: A firewall rule logs dropped packets to an NFLOG group. Why does the triage lab run ulogd on fw1?
+    options:
+      - NFLOG hands packets to a program, and ulogd is the program that writes them out, here as one JSON line each
+      - The kernel writes NFLOG packets straight into a log file
+      - ulogd is what drops the packets
+    lab: soc-triage-collect
+    why: A log group is a queue in the kernel; something must read it and turn each packet into a record.
+  - q: Loki stores a line at the moment Promtail read it, not at the time written in the line. What goes wrong in an investigation?
+    options:
+      - Lines that were sent late or in a batch land at the wrong place in the timeline
+      - Nothing, because the two times are always the same
+      - Loki refuses to store the line
+    lab: soc-triage-time
+    why: The event's own time is the evidence; the time a shipper read the file only says when it was collected.
+  - q: You follow one attacker address through the firewall, IDS and auth logs. Why write each event in the case record with its source?
+    options:
+      - So anyone can check the entry against the log it came from, and see which clock its time came from
+      - Because the SIEM deletes the logs once a case is opened
+      - So the record looks longer
+    lab: soc-triage-timeline
+    why: A timeline is evidence only if each step can be traced back to the record that shows it.
+  - q: A correlation rule joins IDS alerts and failed SSH logins with "and on (src_ip)". When does it fire?
+    options:
+      - Only for addresses that appear in both streams within the window
+      - For every address in either stream
+      - Whenever either stream has any line at all
+    lab: soc-triage-rules
+    why: The join keeps only label sets present on both sides, so one address has to show up in both sources.
+  - q: The monitoring host's probes raise an alert every day. What is the right way to quiet it?
+    options:
+      - A silence that matches only that alert from that host, with a comment saying why and who decided
+      - A silence that matches every alert, until things calm down
+      - Deleting the alert rule
+    lab: soc-triage-queue
+    why: A narrow, explained silence removes one known false positive and leaves every other alert, including a real attack, in the queue.
+  - q: In NIST SP 800-61 Rev. 3, where does preparation sit?
+    options:
+      - In the CSF 2.0 Govern, Identify and Protect work, outside the incident response itself
+      - As the first of four phases inside the response
+      - Nowhere; Rev. 3 drops preparation
+    lab: soc-reading-incident-response
+    why: Rev. 3 maps the old preparation phase to Govern, Identify and Protect, and shows response as Detect, Respond and Recover.
+  - q: Why collect a server's running processes and connections before copying its log files?
+    options:
+      - They are the most volatile: they change or vanish first, while files on disk last longer
+      - Files are more important, so they go last
+      - The order doesn't matter as long as everything is copied
+    lab: soc-reading-incident-response
+    why: Order of volatility (RFC 3227) says to collect what disappears soonest first.
+  - q: The intruder's account is locked with usermod --lock, yet the attacker still logs in. What is the most likely reason?
+    options:
+      - Locking only disables the password, so the key the attacker added still works
+      - usermod needs a reboot to take effect
+      - The lock only applies to new accounts
+    lab: soc-incident-contain
+    why: A lock marks the password hash invalid; key logins check other things, such as the account's expiry date.
+  - q: Why does the containment step block the c2 address on the firewall instead of powering srv1 off?
+    options:
+      - It stops the harm while the running processes, connections and memory are still there to examine
+      - Powering off is slower
+      - A firewall rule also removes the intruder's files
+    lab: soc-incident-contain
+    why: Containment buys time without destroying the volatile evidence an investigation needs.
+  - q: The evidence bundle has a SHA-256 manifest. What does sha256sum -c on the analyst's copy prove?
+    options:
+      - That each file is byte for byte the one hashed when it was collected
+      - That the files contain no malware
+      - Who collected the files
+    lab: soc-incident-evidence
+    why: Matching hashes show the copy is unchanged; who handled it is what the chain-of-custody log records.
+  - q: After eradication, how does the lab show that the beacon has really stopped, without lifting the block?
+    options:
+      - The block's drop counter on fw1 stays still for a while
+      - srv1's journal says the timer was removed
+      - c2 says it has no new connections, even though the block would stop them anyway
+    lab: soc-incident-eradicate-recover
+    why: A counter that doesn't move means srv1 isn't even trying; c2's silence would only prove the block works.
+  - q: Nothing alerted when the intruder installed a systemd timer. What does the lessons-learned step do about it?
+    options:
+      - Writes a detection for new timers and tests it by replaying the step
+      - Notes it in the report and moves on
+      - Removes systemd timers from every server
+    lab: soc-incident-lessons
+    why: A gap found in an incident becomes a tested detection, so the next intrusion of the same kind raises an alert.
+  - q: A version-matching scanner says srv1's sudo is vulnerable, but the distribution's OVAL data says it is fixed. Which do you trust, and why?
+    options:
+      - The OVAL data, because the distribution backports fixes into versions whose numbers look old
+      - The version match, because version numbers never lie
+      - Neither; only a network scan can tell
+    lab: soc-reading-vulnerabilities
+    why: A backported fix changes the package's release, not its upstream version, and only the distribution's own data knows which release has it.
+  - q: Which of these makes a CVE eligible for CISA's KEV list?
+    options:
+      - It has a CVE ID, reliable evidence of exploitation in the wild, and a clear remediation
+      - Its CVSS base score is 9.0 or higher
+      - It affects a federal agency
+    lab: soc-reading-vulnerabilities
+    why: KEV's three criteria are about exploitation and a fix, not about the score.
+  - q: scan1 scans srv1 with oscap-ssh, and the lab has no internet. Where does the scan learn which package versions are installed?
+    options:
+      - From srv1's own RPM database, read by oscap on srv1 and compared with the versions the OVAL tests name
+      - From AlmaLinux's servers
+      - From the version a service on srv1 announces over the network
+    lab: soc-vuln-scan
+    why: An authenticated, local scan reads what is installed and compares it with the advisory's "earlier than" tests.
+  - q: An internal server has a non-KEV advisory scoring 8.8, and the internet-facing server has a KEV-listed one at 7.8. Which is ranked first, and why?
+    options:
+      - The KEV-listed one on the internet-facing server: it is known to be exploited, and attackers can reach it
+      - The 8.8, because the higher score always wins
+      - They tie, because both are High
+    lab: soc-vuln-rank
+    why: The base score measures severity; known exploitation and exposure decide which risk is bigger.
+  - q: Why does the patch lab keep gpgcheck on for the lab's own repository?
+    options:
+      - So dnf installs only packages signed by AlmaLinux, even from a mirror inside the network
+      - Because dnf refuses repositories without it
+      - To make the download faster
+    lab: soc-vuln-patch
+    why: A signature check proves where a package came from, wherever the repository is.
+  - q: A finding can't be patched this week. What must its exception record hold?
+    options:
+      - The reason, a compensating control, an owner who accepts the risk, and a date to review it
+      - Only the advisory id
+      - A note that the scanner is wrong
+    lab: soc-vuln-rescan
+    why: An exception is a decision someone owns, with something else reducing the risk until a fixed review date.

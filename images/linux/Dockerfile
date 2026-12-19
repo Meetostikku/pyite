@@ -28,6 +28,46 @@ RUN apt-get update && apt-get install -y --no-install-recommends skopeo ca-certi
     skopeo copy --override-os linux --override-arch "$(dpkg --print-architecture)" \
       "docker://$ALPINE" docker-archive:/out/alpine-3.20.tar:docker.io/library/alpine:3.20
 
+# cyber-web: libModSecurity 3.0.18 and its nginx connector 1.0.5, built from their release tarballs (checked by
+# sha256). Debian 13's libmodsecurity3 (3.0.14-1+deb13u2) carries the fixes up to upstream 3.0.16's CVEs, not the 26
+# advisories fixed in 3.0.17 and 3.0.18, and OWASP CRS 4.25 needs 3.0.16 or later (it fails to load on 3.0.14).
+# The connector is built as a dynamic module against the nginx source of Debian's nginx version with --with-compat,
+# as Debian's nginx is, so it loads into Debian's nginx. With libxml2 and YAJL (CRS reads XML and JSON bodies).
+# debian 13 (the multi-architecture index digest)
+FROM debian@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2 AS modsecurity
+ARG DEBIAN_SNAPSHOT
+ARG MODSEC=3.0.18 MODSEC_SHA256=971e764a456c5b8da431026cfc7bd879d972e25d446e199920722433bdf3f920
+ARG CONNECTOR=1.0.5 CONNECTOR_SHA256=eb603f1e30c54121ce8eeb26c2d398e4d94f020a0a19cfbe77434fa95e22dd23
+ARG NGINX=1.26.3 NGINX_SHA256=69ee2b237744036e61d24b836668aad3040dda461fe6f570f1787eab570c75aa
+RUN sed -i -e "s|^URIs: http://deb.debian.org/debian-security\$|URIs: http://snapshot.debian.org/archive/debian-security/$DEBIAN_SNAPSHOT|" \
+      -e "s|^URIs: http://deb.debian.org/debian\$|URIs: http://snapshot.debian.org/archive/debian/$DEBIAN_SNAPSHOT|" \
+      /etc/apt/sources.list.d/debian.sources && \
+    grep -c "^URIs: http://snapshot.debian.org/archive/" /etc/apt/sources.list.d/debian.sources | grep -qx 2 && \
+    echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99pyite-snapshot
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential pkgconf curl ca-certificates \
+      libpcre2-dev libxml2-dev libyajl-dev zlib1g-dev libssl-dev && \
+    cd /tmp && \
+    curl -fsSL -o modsec.tgz https://github.com/owasp-modsecurity/ModSecurity/releases/download/v$MODSEC/modsecurity-v$MODSEC.tar.gz && \
+    curl -fsSL -o connector.tgz https://github.com/owasp-modsecurity/ModSecurity-nginx/releases/download/v$CONNECTOR/ModSecurity-nginx-v$CONNECTOR.tar.gz && \
+    curl -fsSL -o nginx.tgz https://nginx.org/download/nginx-$NGINX.tar.gz && \
+    printf '%s  %s\n' "$MODSEC_SHA256" modsec.tgz "$CONNECTOR_SHA256" connector.tgz "$NGINX_SHA256" nginx.tgz | sha256sum -c - && \
+    tar -xzf modsec.tgz && tar -xzf connector.tgz && tar -xzf nginx.tgz && \
+    cd /tmp/modsecurity-v$MODSEC && \
+    ./configure --prefix=/usr/local --with-pcre2 --with-libxml --with-yajl --without-curl --without-lua \
+      --without-lmdb --without-ssdeep --without-maxmind --without-geoip --disable-static --disable-examples >/dev/null && \
+    make -j"$(nproc)" >/dev/null && make install DESTDIR=/out >/dev/null && make install >/dev/null && \
+    rm -rf /out/usr/local/include /out/usr/local/lib/pkgconfig /out/usr/local/lib/*.la && \
+    mkdir -p /out/etc/nginx /out/usr/lib/nginx/modules && \
+    sed -e 's|^SecAuditLog /var/log/modsec_audit.log|SecAuditLog /var/log/nginx/modsec_audit.log|' \
+      modsecurity.conf-recommended > /out/etc/nginx/modsecurity.conf && \
+    grep -q '^SecAuditLog /var/log/nginx/modsec_audit.log' /out/etc/nginx/modsecurity.conf && \
+    cp unicode.mapping /out/etc/nginx/ && \
+    cd /tmp/nginx-$NGINX && \
+    MODSECURITY_INC=/usr/local/include MODSECURITY_LIB=/usr/local/lib \
+      ./configure --with-compat --add-dynamic-module=/tmp/ModSecurity-nginx-v$CONNECTOR >/dev/null && \
+    make modules >/dev/null && cp objs/ngx_http_modsecurity_module.so /out/usr/lib/nginx/modules/ && \
+    strip /out/usr/lib/nginx/modules/ngx_http_modsecurity_module.so /out/usr/local/lib/libmodsecurity.so.3.*
+
 # debian 13 (the multi-architecture index digest)
 FROM debian@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
 ARG DEBIAN_SNAPSHOT
@@ -141,6 +181,30 @@ COPY pyite-disks /usr/local/sbin/pyite-disks
 RUN chmod 755 /usr/local/sbin/pyite-disks && \
     printf '[Unit]\nDescription=Partition nodes for the lab disks (pyite-disks sync)\n\n[Service]\nExecStart=/usr/local/sbin/pyite-disks watch\n' \
       > /etc/systemd/system/pyite-disks.service
+
+# 37-cyber-detect-respond: sshpass (the lab attacker's password guessing against an SSH server) and jq (reading
+# the JSON the incident labs collect as evidence).
+RUN apt-get update && apt-get install -y --no-install-recommends sshpass jq && \
+    rm -rf /var/lib/apt/lists/*
+
+# cyber-web: nginx as a web application firewall: libModSecurity 3.0.18 and its nginx module (built in the stage
+# above), with the libraries they need (YAJL for JSON bodies; libxml2 and PCRE2 come with the base), and the OWASP
+# Core Rule Set 4.25 LTS (the release tarball, checked by sha256) in /usr/share/modsecurity-crs4, baked in so the
+# labs never download rules. testssl.sh (command testssl) checks a TLS endpoint from the outside. nginx stays
+# disabled (the 30 block); modsecurity.conf is upstream's recommended file (DetectionOnly); the module is loaded
+# by modules-enabled, the rules only where a lab's server block says modsecurity on.
+ARG CRS=4.25.2 CRS_SHA256=a2d4b2a5bb4f397f7e40d4e22d0346350706a5f17c1cfefc09e8b9740e00d87e
+COPY --from=modsecurity /out/ /
+RUN apt-get update && apt-get install -y --no-install-recommends libyajl2 libxml2 libpcre2-8-0 testssl.sh && \
+    ldconfig && \
+    printf 'load_module modules/ngx_http_modsecurity_module.so;\n' > /etc/nginx/modules-enabled/50-mod-http-modsecurity.conf && \
+    printf '%s\n' 'include modsecurity.conf' '# OWASP CRS 4 (a lab copies crs-setup.conf.example to /etc/nginx/crs-setup.conf):' \
+      '#include crs-setup.conf' '#include /usr/share/modsecurity-crs4/rules/*.conf' > /etc/nginx/modsecurity_includes.conf && \
+    curl -fsSL -o /tmp/crs.tgz https://github.com/coreruleset/coreruleset/releases/download/v$CRS/coreruleset-$CRS-minimal.tar.gz && \
+    echo "$CRS_SHA256  /tmp/crs.tgz" | sha256sum -c - && mkdir -p /usr/share/modsecurity-crs4 && \
+    tar -xzf /tmp/crs.tgz -C /usr/share/modsecurity-crs4 --strip-components=1 --no-same-owner && rm /tmp/crs.tgz && \
+    nginx -t 2>&1 | grep -q 'test is successful' && \
+    rm -rf /var/lib/apt/lists/*
 
 # A lab container has no consoles and loads no kernel modules (the VM's kernel is shared): mask the units that
 # would fail on that, so `systemctl is-system-running` says "running" and `systemctl --failed` is empty.

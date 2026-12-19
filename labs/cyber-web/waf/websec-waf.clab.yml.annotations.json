@@ -1,0 +1,107 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "attacker",
+      "position": {
+        "x": 80,
+        "y": 100
+      }
+    },
+    {
+      "id": "client",
+      "position": {
+        "x": 80,
+        "y": 340
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 260,
+        "y": 220
+      }
+    },
+    {
+      "id": "fw1",
+      "position": {
+        "x": 440,
+        "y": 220
+      }
+    },
+    {
+      "id": "waf",
+      "position": {
+        "x": 440,
+        "y": 60
+      }
+    },
+    {
+      "id": "shop",
+      "position": {
+        "x": 640,
+        "y": 220
+      }
+    },
+    {
+      "id": "log1",
+      "position": {
+        "x": 440,
+        "y": 380
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 820,
+        "y": 60
+      },
+      "script": "sudo labctl check websec-waf",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 820,
+        "y": 120
+      },
+      "script": "sudo labctl solve websec-waf",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 820,
+        "y": 180
+      },
+      "script": "sudo labctl reset websec-waf",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 820,
+        "y": 240
+      },
+      "script": "sudo labctl next websec-waf",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+title: "A twin: try the change and the tests there first"
+uid: 01MA681FHWH4X0REH5QV9K3W80
+duration: 45
+summary: Build a twin of production from NetBox with the same deploy tool, prove with a test that it runs the same configuration, run CHG-0475 and the whole suite on the twin first, fix what it breaks there, and only then give production the change and compare the two reports.
+objectives:
+  - Say what a twin copies from production (configuration, software, topology) and what it can't (traffic, hardware, the real world's timing)
+  - Build the twin from the source of truth and prove with a test that each twin router runs its production router's configuration
+  - Point the same suite at the twin or at production with a command-line option
+  - Run a change on the twin first, read why it failed there, fix the change record, and promote it only once the twin is green
+checks:
+  - name: "Task 1: t1–t3 run r1–r3's configurations (test_twin.py), and the intent suite passes on the twin"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ntest && export PATH=/opt/pyite/venv/bin:$PATH && echo "copy: $(timeout 90 pytest -q --tb=line -p no:warnings tests/test_twin.py 2>&1 | tail -1)"; echo "twin: $(ntest-report reports/twin.xml 2>&1 | tail -1)"'
+    contains: "copy: 3 passed"
+    hint: "Run pytest -v tests/test_twin.py: a failure prints the lines that differ. Has deploy/deploy.py --target twin run since the last change in NetBox?"
+  - name: "Task 1: the twin's intent report has 21 tests, all passed"
+    node: ctl
+    via: sh
+    cmd: 'ntest-report /root/ntest/reports/twin.xml 2>&1 | tail -1'
+    contains: "reports/twin.xml: 21 passed, 0 failed, 21 in all"
+    hint: "Run pytest tests/test_intent.py --target twin --junitxml=reports/twin.xml in /root/ntest."
+  - name: "Task 2: CHG-0475 authenticates both ends of r1–r3, and on the twin t1 and t3 are Full with it"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ntest && grep -c "ospf.auth" changes/CHG-0475.yaml | sed "s/^/record edits: /"; for h in "11 eth3" "13 eth2"; do set -- $h; ssh 192.168.0.$1 "vtysh -c \"show ip ospf interface $2 json\" -c \"show ip ospf neighbor json\"" | jq -rs --arg i "$2" "\"\(.[0].interfaces[\$i].authentication // \"none\") \([.[1].neighbors[][] | select(.ifaceName | startswith(\$i)) | .nbrState] | join(\" \"))\""; done; ntest-report reports/twin-CHG-0475.xml 2>&1 | tail -1'
+    contains: "record edits: 2\nauthenticationMessageDigest Full/-\nauthenticationMessageDigest Full/-\nreports/twin-CHG-0475.xml: 21 passed, 0 failed, 21 in all"
+    timeout: 90
+    hint: "On the twin, which end of the r1–r3 link authenticates and which doesn't? show ip ospf interface on t1 and t3. Then look at what changes/CHG-0475.yaml edits."
+  - name: "Task 3: production runs CHG-0475: r1–r3 authenticated and Full, and both suites pass on production"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ntest && ssh 192.168.0.1 "vtysh -c \"show ip ospf interface eth3 json\" -c \"show ip ospf neighbor json\"" | jq -rs "\"r1 \(.[0].interfaces.eth3.authentication // \"none\") \([.[1].neighbors[\"10.255.0.3\"][]?.nbrState] | join(\" \"))\""; ntest-report reports/prod-CHG-0475-change.xml 2>&1 | tail -1; ntest-report reports/prod-CHG-0475.xml 2>&1 | tail -1'
+    contains: "r1 authenticationMessageDigest Full/-\nreports/prod-CHG-0475-change.xml: 6 passed, 0 failed, 6 in all\nreports/prod-CHG-0475.xml: 21 passed, 0 failed, 21 in all"
+    hint: "Did deploy/deploy.py run on production after the twin passed? Then the two snapshots, the change test and the intent suite, each with its --junitxml report."
+tests:
+  - name: "Run the intent suite on the twin"
+    node: ctl
+    cmd: cd /root/ntest && . ./netbox.env && pytest -v --tb=line tests/test_intent.py --target twin
+    description: The same 21 intents, read from t1–t3 instead of r1–r3.
+  - name: "Twin and production reports side by side"
+    node: ctl
+    cmd: ntest-report /root/ntest/reports/twin-CHG-0475.xml /root/ntest/reports/prod-CHG-0475.xml
+    description: Each intent's result on the twin and on production after CHG-0475.

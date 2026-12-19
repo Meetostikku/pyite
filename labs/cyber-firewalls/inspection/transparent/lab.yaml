@@ -1,0 +1,63 @@
+title: "Transparent firewalls: a bridge with no addresses"
+uid: 01MA3VFV7JZADVC4NBE1Z8H7JZ
+duration: 35
+summary: Turn the switch br1 in front of srv1 into a bump-in-the-wire firewall with nftables' bridge family, then put Suricata inline on the wire with AF_PACKET in IPS copy mode, all without giving br1 an address anyone could reach.
+objectives:
+  - Explain what a transparent firewall is, where it fits, and why it needs no routing change
+  - Filter bridged traffic with the nftables bridge family and conntrack, and test it from both sides
+  - Run Suricata inline between two interfaces with AF_PACKET copy-mode ips, and say how it fails
+  - Compare the bridged IPS with fw1's routed NFQUEUE IPS
+
+checks:
+  - name: "Baseline: br1 has no IP address on its data ports or its bridge"
+    baseline: true
+    node: br1
+    via: sh
+    cmd: "ip -4 -o addr show | grep -vE ' (lo|eth0) ' | wc -l"
+    regex: "^0\\s*$"
+    hint: A transparent firewall has no address on the wire. ip -4 addr on br1.
+  - name: "Task 1: through br1, srv1 answers on HTTP but not on its database port"
+    node: client
+    via: sh
+    cmd: "curl -s -m 3 -o /dev/null -w 'http %{http_code}\\n' http://192.168.30.10/; timeout 3 bash -c 'echo > /dev/tcp/192.168.30.10/5432' 2>/dev/null && echo 'db open' || echo 'db closed'"
+    regex: "http 200\\s+db closed"
+    hint: Run client probes srv1 in Tests, then nft list ruleset on br1.
+  - name: "Task 2: the attacker's traversal on srv1 gets no answer"
+    node: attacker
+    via: sh
+    cmd: "curl -s -m 3 --path-as-is -o /dev/null -w 'HTTP %{http_code}\\n' http://192.168.30.10/../../etc/passwd"
+    contains: "HTTP 000"
+    hint: Is Suricata running on br1 in AF_PACKET IPS mode, between eth1 and the bridge?
+  - name: "Task 2: Suricata on br1 logged the traversal as blocked"
+    node: br1
+    via: sh
+    attack: "Path traversal on srv1"
+    cmd: "jq -c 'select(.event_type==\"alert\" and .alert.signature_id==1000201) | .alert.action' /var/log/suricata/eve.json 2>/dev/null | tail -1"
+    contains: "blocked"
+    hint: Look in /var/log/suricata/eve.json on br1.
+  - name: "Baseline: client still fetches srv1's page"
+    baseline: true
+    node: client
+    via: sh
+    cmd: curl -s -m 3 http://192.168.30.10/
+    contains: "hello from srv1"
+    hint: Run client fetches srv1 in Tests.
+
+tests:
+  - name: "client probes srv1"
+    node: client
+    cmd: "for p in 22 80 443 5432; do timeout 3 bash -c \"echo > /dev/tcp/192.168.30.10/$p\" 2>/dev/null && echo \"tcp/$p open\" || echo \"tcp/$p closed\"; done"
+    description: Tries to open TCP 22, 80, 443 and 5432 on srv1, through fw1, rb and br1.
+  - name: "Path traversal on srv1"
+    node: attacker
+    attack: true
+    cmd: "curl -s -m 3 --path-as-is -o /dev/null -w 'HTTP %{http_code}\\n' http://192.168.30.10/../../etc/passwd || true"
+    description: The traversal request again, this time to srv1, which fw1's IPS doesn't inspect.
+  - name: "br1: bridge ports and filter"
+    node: br1
+    cmd: "bridge link show; nft list ruleset"
+    description: Which interfaces are in br0, and br1's nftables rules with counters.
+  - name: "br1: Suricata alerts"
+    node: br1
+    cmd: "tail -n 6 /var/log/suricata/fast.log 2>/dev/null || echo 'no fast.log yet'"
+    description: The last alerts and drops Suricata on br1 wrote.

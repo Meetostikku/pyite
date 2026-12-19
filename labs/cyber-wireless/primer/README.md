@@ -1,0 +1,356 @@
+# How 802.11 works, and what this lab's radios are
+
+Every lab in this module runs over the air, or at least over something that behaves like air. Before
+you attack Wi-Fi security, you need a clear picture of what a Wi-Fi network *is*: how a laptop finds
+one, how it joins, and why a crowd of devices on one channel have to take turns. This lesson builds
+that picture, and then tells you, honestly, what the simulated radios in this module can and cannot
+show you. Nothing here is secret or an attack; it is the ground the rest of the module stands on.
+
+Wi-Fi is the Wi-Fi Alliance's name for wireless local area networks built to the IEEE 802.11 family
+of standards. Throughout, "802.11" means the standard and "Wi-Fi" means a product certified to it;
+they describe the same networks.
+
+## Concepts for this lab
+
+- **Station (STA).** Any 802.11 device: a laptop, a phone, or an access point. In common speech
+  "station" often means the client, and "access point" the base; the standard calls both stations.
+- **Access point (AP).** The station that offers a network and bridges it to a wired LAN.
+- **Basic Service Set (BSS).** One AP and the clients joined to it: a single Wi-Fi "cell".
+- **Service Set Identifier (SSID).** The network's name, the text you pick from a list ("CoffeeShop").
+- **Basic Service Set Identifier (BSSID).** The AP's radio address (a MAC address) for that BSS: the
+  machine-readable identity behind the human-readable SSID.
+- **Beacon.** A short frame an AP broadcasts about ten times a second to announce its BSS.
+- **Channel.** A slice of radio spectrum. Every station in one BSS uses the same channel.
+- **Frame.** An 802.11 packet. Management frames (beacons, probes, authentication, association) set
+  the network up; data frames carry your traffic.
+
+## A network you join over the air
+
+On wired Ethernet you plug in, and the cable *is* the network: nobody else is on your run of copper.
+Wi-Fi has no cable. The "network" is an agreement between devices that share the air on one channel,
+coordinated by one access point. That agreement is a **Basic Service Set**: one AP and every client
+currently joined to it.
+
+Two names identify it. The **SSID** is the friendly name a human reads ("CoffeeShop"). The **BSSID**
+is the AP's radio MAC address, and it is what frames actually carry. The difference matters for
+security: an attacker can set any SSID they like, so two access points can share the name
+"CoffeeShop" while having different BSSIDs. The name proves nothing about who owns the radio. You
+will use exactly this gap in the evil-twin lab.
+
+An 802.11 data frame carries three MAC addresses, not Ethernet's two, because a frame often travels
+"through" the AP rather than straight between two devices:
+
+```figure
+type: header
+title: The address fields of an 802.11 data frame from a laptop to the wired LAN
+note: "Field layout from IEEE 802.11-2020 §9.2.4. Addresses shown as an example."
+fields:
+  - {name: Frame Control, bits: 16, value: "0x0801", about: "Type (data), and the To DS / From DS flags that say which addresses mean what"}
+  - {name: Duration, bits: 16, value: 44, about: "How long this exchange will hold the channel, in microseconds"}
+  - {name: Address 1, bytes: 6, value: "AP (BSSID)", highlight: true, about: "Receiver: the AP's radio for this BSS"}
+  - {name: Address 2, bytes: 6, value: "laptop", about: "Transmitter: the client sending the frame"}
+  - {name: Address 3, bytes: 6, value: "server MAC", about: "The real destination on the wired LAN"}
+  - {name: Sequence Control, bits: 16, value: "0x0010", about: "Fragment and sequence numbers"}
+```
+
+Address 1 is the AP's BSSID, Address 2 is the laptop, and Address 3 is the wired destination the
+laptop is really talking to. The AP reads the frame, strips the 802.11 header, and forwards an
+ordinary Ethernet frame onto the wire. This is why the BSSID is on nearly every frame: it is the
+glue that says "this belongs to this cell".
+
+```quiz
+question: "Two access points both advertise the SSID `CoffeeShop`. What tells them apart on the air?"
+choices:
+  - text: "Their BSSIDs: each AP's radio has its own MAC address"
+    correct: true
+    why: "The SSID is just a chosen name; the BSSID is the AP's radio address, and frames carry it. Nothing stops two APs sharing an SSID."
+  - text: "Nothing: two APs cannot use the same SSID"
+    why: "They can, and often do on purpose (one network, many APs). An attacker can also copy a name deliberately."
+  - text: "The channel: two APs with one SSID must use different channels"
+    why: "They may share a channel or not; the channel does not identify the owner. The BSSID does."
+```
+
+## Finding and joining a network
+
+How does a laptop learn a BSS exists, and then get in? There are two halves: **discovery**, then a
+short negotiation of **authentication** and **association**.
+
+Discovery works two ways. An AP sends a **beacon** about ten times a second, broadcasting its SSID,
+its channel, its supported rates and its security settings. A laptop that just listens on each
+channel in turn (a *passive scan*) collects these beacons. A laptop in a hurry instead sends a
+**probe request** ("is anyone here, or is SSID *X* here?"); every matching AP answers with a **probe
+response** that carries the same information as a beacon (an *active scan*). Either way, the laptop
+ends up with a list of BSSs and what each needs.
+
+Then it joins the one it wants. In the original standard this is two steps. **Authentication** in
+open networks is a formality called *Open System* authentication: two frames, a request and a
+success, that authenticate nobody. (The name is a historical leftover; real proof of identity
+happens later, in the WPA key exchange you will meet in the next lesson.) **Association** is the
+step that actually admits the client: the laptop sends an association request listing the rates and
+security it will use, and the AP replies with an association response and an *association identifier*.
+After that, data can flow.
+
+```show
+title: A laptop discovers and joins an open BSS
+text: Step through the management frames that set up the connection, before any data moves.
+simplifies: Open System authentication (no security); the WPA key handshake that follows on a protected network is the next lesson. One AP, one client.
+stage:
+  nodes:
+    laptop: {at: [60, 130], kind: host, label: laptop}
+    ap: {at: [440, 130], icon: "📡", label: "ap1 (BSSID 02:00:…:00)"}
+  links:
+    - {laptop-ap: channel 6}
+start:
+  ports:
+    ap:laptop: {text: "beacons · 10/s", tone: info}
+simulate:
+  - caption: ap1 beacons about ten times a second, announcing its SSID, channel and security. A passively scanning laptop just listens.
+    send:
+      - {from: ap, to: laptop, label: Beacon, color: "#1c7ed6", pdu: {proto: "802.11 Beacon", SSID: "CoffeeShop", BSSID: "02:00:00:00:00:00", Channel: 6, Security: Open}, tag: [SSID, Channel]}
+  - caption: The laptop decides to join, and probes to confirm the AP is still there. ap1 answers with the same details.
+    send:
+      - {from: laptop, to: ap, label: Probe Request, color: "#e8590c", pdu: {proto: "802.11 Probe Req", SSID: "CoffeeShop"}}
+      - {from: ap, to: laptop, label: Probe Response, color: "#c2255c", at: 0.7, pdu: {proto: "802.11 Probe Resp", SSID: "CoffeeShop", BSSID: "02:00:00:00:00:00", Channel: 6}}
+  - caption: "Open System authentication: two frames that prove nothing. This is a leftover; real identity checks come with WPA."
+    send:
+      - {from: laptop, to: ap, label: "Auth (Open)", color: "#1c7ed6"}
+      - {from: ap, to: laptop, label: "Auth success", color: "#2b8a3e", at: 0.7}
+  - caption: Association admits the client. The laptop lists its rates and security; ap1 replies with an association ID, and the BSS now has a member.
+    send:
+      - {from: laptop, to: ap, label: Association Request, color: "#1c7ed6"}
+      - {from: ap, to: laptop, label: "Association Response (AID 1)", color: "#2b8a3e", at: 0.7}
+    ports: {ap:laptop: {text: "associated", tone: ok}}
+```
+
+The order never changes: discover, authenticate, associate, then data. Each step is a frame an
+attacker can see and, for the management frames, forge. The whole next lesson is about closing the
+holes this plain sequence leaves open, and management-frame forgery (a forged "disconnect") is the
+deauthentication attack you will run.
+
+```quiz
+question: "On an open network, what does Open System authentication actually check?"
+choices:
+  - text: "Nothing: it is two frames that always succeed"
+    correct: true
+    why: "Open System authentication authenticates no one; it is a historical step. Any real proof of identity happens later, in the WPA handshake."
+  - text: "The client's password against the AP"
+    why: "Open networks have no password, and even on a protected network the password is checked in the 4-way handshake or SAE, not here."
+  - text: "The client's MAC address against an allow-list"
+    why: "MAC filtering is a separate, optional feature; Open System authentication does not do it, and MAC addresses are easily spoofed anyway."
+```
+
+## One channel, taken in turns
+
+A cable is full duplex: each direction has its own wire, so both ends can talk at once. Air has one
+medium shared by everyone on the channel, and a radio cannot transmit and receive at the same time on
+the same frequency. So Wi-Fi is **half duplex**, and every station in range — your BSS and the
+neighbour's on the same channel — competes for the same airtime. More devices, or a chatty neighbour,
+means each one waits longer.
+
+To share without a central clock, 802.11 uses **Carrier Sense Multiple Access with Collision
+Avoidance (CSMA/CA)**. The idea in one line: *listen before you talk, and if the air is busy, back
+off a random amount before trying again.* Wired Ethernet detects collisions after they happen; a Wi-Fi
+radio usually can't hear its own collision, so it tries to *avoid* them instead. A station that wants
+to send waits for the channel to go idle, waits a short fixed gap, then counts down a random backoff;
+if the channel stays free to zero, it sends. The receiver confirms with an acknowledgement, because
+unlike a cable, a frame on the air can simply be lost.
+
+```show
+title: Two laptops and one access point share the channel
+text: Step through carrier sense, a random backoff, and the acknowledgement that confirms a frame arrived.
+simplifies: The real backoff is measured in slot times and interframe spaces; here it is one caption. The hidden-node case is not shown.
+stage:
+  nodes:
+    a: {at: [60, 60], kind: host, label: laptop A}
+    b: {at: [60, 210], kind: host, label: laptop B}
+    ap: {at: [440, 135], icon: "📡", label: ap1}
+  links:
+    - a-ap
+    - b-ap
+simulate:
+  - caption: Laptop A senses the channel idle, waits its turn, and sends a data frame to ap1.
+    send:
+      - {from: a, to: ap, label: Data, color: "#e8590c"}
+  - caption: Laptop B wanted to send too, but heard A's transmission, so it held off. The air is busy.
+    ports: {b:ap: {text: "waiting · busy", tone: warn}}
+  - caption: ap1 acknowledges A's frame. Only now is the channel free again.
+    send:
+      - {from: ap, to: a, label: ACK, color: "#2b8a3e"}
+  - caption: B counts down a random backoff and, finding the channel still free, sends its own frame. The random wait keeps two waiters from colliding every time.
+    send:
+      - {from: b, to: ap, label: Data, color: "#e8590c"}
+    ports: {b:ap: {text: "sent", tone: ok}}
+```
+
+Two consequences matter for the rest of this module. First, because the medium is shared, *anyone on
+the channel hears every frame* whether or not it is addressed to them; a radio in monitor mode simply
+keeps what it would normally discard. That is why Wi-Fi security cannot rely on frames being private
+on the wire — they never are — and must encrypt instead. Second, because management frames are sent
+in the clear and unprotected by default, a nearby radio can inject a forged one. Both facts are the
+raw material of the attacks ahead.
+
+```quiz
+question: "Why does a Wi-Fi receiver acknowledge each data frame, when wired Ethernet does not?"
+choices:
+  - text: "A frame on the air can be lost or collide without the sender hearing it, so the ACK confirms arrival"
+    correct: true
+    why: "Radios usually cannot detect their own collisions, and the air is noisy; the link-layer ACK tells the sender the frame got through."
+  - text: "To encrypt the frame"
+    why: "Acknowledgement is about delivery, not confidentiality; encryption is a separate mechanism."
+  - text: "To assign the client an IP address"
+    why: "Addressing is handled by DHCP well above 802.11; the ACK is a link-layer delivery confirmation."
+```
+
+## Channels and bands
+
+A **channel** is a fixed slice of spectrum. 802.11 uses three bands. The oldest, **2.4 GHz**, is
+crowded and shared with Bluetooth and microwave ovens; its channels are spaced so closely that most
+of them overlap, and in practice only three (1, 6 and 11 in North America) are far enough apart not
+to interfere. **5 GHz** is wider, with many more non-overlapping channels, so it is faster and less
+congested. **6 GHz**, opened to Wi-Fi as *Wi-Fi 6E* and certified by the Wi-Fi Alliance from 2021,
+adds a large block of fresh spectrum.
+
+A network lives on one channel at a time (wide channels bond neighbours together, but that is one
+logical channel). Every member of a BSS must agree on it: the AP announces its channel in every
+beacon, and a client that wants to listen to a BSS — or capture its traffic — must tune its radio to
+the same channel first. You will set a channel explicitly in every lab, and the sensor that captures
+handshakes has to be parked on the AP's channel to hear anything.
+
+| Band | Rough span | Why it matters here |
+|---|---|---|
+| 2.4 GHz | ~2.400–2.4835 GHz | crowded; only 3 non-overlapping 20 MHz channels; long range |
+| 5 GHz | ~5.15–5.85 GHz (region-dependent) | many non-overlapping channels; faster, shorter range |
+| 6 GHz (Wi-Fi 6E) | ~5.925–7.125 GHz | newest, widest; needs WPA3 for certified use |
+
+The exact edges and which channels are allowed are set by each country's regulator, not by 802.11
+itself, which is why laptops ship with a *regulatory domain*. Our labs sidestep all of that (see
+below), but on real hardware the regulatory database decides what channels and power a radio may use.
+
+## The radios in this lab, frankly
+
+This module's labs do not use real radios, and you should know exactly what that means before you
+trust what you see.
+
+The simulator is **mac80211_hwsim**, a Linux kernel module documented on kernel.org. It creates
+fake radios that plug into the *real* Linux wireless stack. So the 802.11 frames are genuine: the
+same `mac80211` code, the same `hostapd` and `wpa_supplicant` programs, the same beacons, the same
+4-way handshake, the same SAE exchange you would see on real hardware. When a lab captures a
+handshake, those are real EAPOL frames produced by real software. That is what makes the labs worth
+doing: the protocol behaviour is faithful.
+
+What is missing is the **RF**: the physics of radio. There is no distance, no walls, no interference,
+no fading. Every simulated radio in a group hears every other at one fixed, strong signal. In the
+feasibility trial for this module, that signal measured a constant **−30 dBm** on every captured
+frame, near as the radios ever get. So the labs cannot teach anything that depends on signal
+strength: a client will never "roam" to a louder AP, a distant attacker is no weaker than a close
+one, and you cannot measure range. The evil-twin lab works because a client can be *tricked*, not
+because the twin is louder.
+
+```show
+title: Why a lab and a test agent on the same machine do not interfere
+text: hwsim delivers frames only within a radio group, and each lab gets its own group.
+simplifies: 'Real radios have no "groups": every radio within range shares the air. This isolation is a property of the simulator, not of Wi-Fi.'
+stage:
+  nodes:
+    aap: {at: [60, 60], icon: "📡", label: "lab A: ap1"}
+    asta: {at: [280, 60], kind: host, label: "lab A: laptop"}
+    bap: {at: [60, 210], icon: "📡", label: "lab B: ap1"}
+    bsta: {at: [280, 210], kind: host, label: "lab B: laptop"}
+  links:
+    - {aap-asta: "A · ch6"}
+    - {bap-bsta: "B · ch6"}
+simulate:
+  - caption: Both labs run on channel 6 at the same time. Lab A's AP beacons, and only lab A's laptop hears it.
+    send:
+      - {from: aap, to: asta, label: Beacon, color: "#1c7ed6"}
+  - caption: Lab B's AP beacons on the same channel. Only lab B's laptop hears that one. The two groups are invisible to each other.
+    send:
+      - {from: bap, to: bsta, label: Beacon, color: "#1c7ed6"}
+  - caption: A scan from lab A's laptop lists only lab A's network, even though lab B is up on the same channel. This was measured in the trial.
+    ports: {asta:aap: {text: "sees lab A only", tone: ok}}
+```
+
+This isolation is deliberate and was measured: each lab's radios are created inside that lab and form
+their own group, so your lab and another learner's lab on the same shared machine never hear each
+other, even on the same channel. It also means a lab is self-contained — there is no "neighbour's
+network" unless the lab puts one there.
+
+Finally, what *would* add realism is a helper called **wmediumd**, which models per-link signal and
+loss so a twin could be made louder than the real AP and a client could roam. It is not in these labs
+yet; it is named here so you know the missing piece has a name. When a show card in this module is
+labelled *simulated*, that is why: there is no real air to capture a picture of.
+
+```quiz
+question: "A lab captures a WPA2 4-way handshake on hwsim. How real are those frames?"
+choices:
+  - text: "Real: hwsim uses the actual Linux 802.11 stack, so the EAPOL frames and the handshake are genuine"
+    correct: true
+    why: "hwsim fakes only the radio hardware; the frames come from the same mac80211, hostapd and wpa_supplicant used on real gear."
+  - text: "Fake: the handshake is a scripted animation"
+    why: "The animations in these cards are labelled simulated, but a captured handshake in a lab is produced by real software, not scripted."
+  - text: "Real, including the signal strength and range"
+    why: "The frames are real; the RF is not. Every radio hears every other at a fixed −30 dBm, so signal strength and range mean nothing here."
+```
+
+## Check your understanding
+
+1. You run a scan and see two entries with the SSID `GuestNet` but different BSSIDs. What are three
+   innocent reasons, and one dangerous one?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Innocent: one network served by two or three access points (the normal way to cover a building);
+   a dual-band AP showing one radio per band; a neighbour who happened to pick the same name. The
+   dangerous reason: an evil twin, an attacker's AP copying the name to lure clients. The BSSID alone
+   cannot tell you which, which is the whole problem the rogue and evil-twin labs address.
+
+   </details>
+
+2. Why can a laptop in monitor mode read frames addressed to other devices on the same channel,
+   when a switched Ethernet port cannot?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   The air is a shared medium: every radio on the channel receives every frame and normally discards
+   the ones not addressed to it. Monitor mode just keeps them. A switch, by contrast, forwards a
+   frame only out the port leading to its destination, so other ports never see it.
+
+   </details>
+
+3. A capture of an access point on channel 6 shows nothing, though the network is clearly up. What
+   is the first thing to check?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   That the capturing radio is tuned to channel 6. A radio hears only the channel it is on; parked
+   on another channel it captures none of the BSS's traffic. In the labs you set the sensor's
+   channel explicitly.
+
+   </details>
+
+4. Why does the evil-twin attack in this module not depend on the twin being a stronger signal?
+
+   <details class="deeper"><summary>Answer</summary>
+
+   Because hwsim has no signal strength: every radio hears every other at a fixed −30 dBm. The twin
+   succeeds by tricking a client that fails to check the server's certificate, not by being louder.
+   On real hardware a louder twin helps; here that part is simulated away, and wmediumd would be
+   needed to model it.
+
+   </details>
+
+## Where you'll see this
+
+- `wifi-reading-security`: how WEP, WPA2 and WPA3 protect the frames this lesson sent in the clear.
+- `wifi-personal-wpa2`: beacons, association, and capturing the 4-way handshake with a sensor on the AP's channel.
+- `wifi-personal-wpa3`: SAE, protected management frames, and the forged-deauthentication attack on the management frames shown here.
+- `wifi-enterprise-evil-twin`: two BSSIDs, one SSID, and why the name proves nothing.
+- `wifi-rogue`: scanning channels and comparing BSSIDs against an authorised list.
+
+## Reference
+
+- [IEEE 802.11-2020](https://ieeexplore.ieee.org/document/9363693): the 802.11 standard; §4 (architecture: STA, AP, BSS, SSID), §9.2 (the MAC frame format and its address fields), §10 (CSMA/CA channel access), §11 (beacons, scanning, authentication and association)
+- [Linux kernel: mac80211_hwsim](https://docs.kernel.org/networking/mac80211_hwsim.html): the simulated-radio module, what it models, and that frames use the real mac80211 stack
+- [Wi-Fi Alliance: Wi-Fi 6E](https://www.wi-fi.org/discover-wi-fi/wi-fi-certified-6): the 6 GHz band opened to Wi-Fi, certified from 2021
+- [Wi-Fi Alliance: security](https://www.wi-fi.org/discover-wi-fi/security): WPA generations and that 6 GHz requires WPA3
+- The −30 dBm fixed signal and the per-lab radio-group isolation are measured facts from this module's feasibility trial (PYITE, 2026-12-17), not from a public source.

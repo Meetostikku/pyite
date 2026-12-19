@@ -1,0 +1,234 @@
+# NetBox source-of-truth troubleshooting
+
+## Before you start
+
+- The `sot-nb` series: NetBox's objects and its application programming interface (API) tokens, NetBox as Ansible's inventory, templates per role, next-free allocation.
+- `sot-reading-ipam`: the global table, and when NetBox accepts the same address twice.
+
+## Scenario
+
+Kestrel Water's routers are configured every night by one job on `ctl`: `ansible-playbook site.yml` in `/root/sot/ansible`, with NetBox as the inventory. Nobody edits a router by hand. It is Monday morning, and three tickets are waiting. Each is about one fault, and in this network a fault in the routers usually starts as a fault in the data.
+
+Work each ticket with the same five steps:
+
+1. Reproduce it: run what the user ran, or look where the user looked.
+2. Follow the data: NetBox's record, then what the inventory made of it, then what the template made of that, then the router.
+3. Find the first place where it differs from what the change records say.
+4. Fix it there, with the smallest change, and let the normal job carry the fix to the network.
+5. Confirm on the routers themselves.
+
+The nodes, with their Internet Protocol (IP) addresses on the lab's local area network (LAN):
+
+| Node | Platform | Role | Lab LAN address |
+|---|---|---|---|
+| `ctl` | Debian 13: Ansible with netbox.netbox, pynetbox | runs the nightly job; you work here | `eth1` `192.168.0.10/24` |
+| `netbox` | NetBox 4.7.7 (with `pg` and `valkey` behind it) | the source of truth | `eth1` `192.168.0.20/24` |
+| `r1`, `r2` | FRR 10.4, North Works | core routers | `eth1` `192.168.0.1`, `.2` |
+| `r3` | FRR 10.4, South Reservoir | the site's uplink | `eth1` `192.168.0.3` |
+
+The links: `r1–r2` `10.0.0.0/31`, `r1–r3` `10.0.0.2/31`, `r2–r3` `10.0.0.4/31`, all in OSPF (Open Shortest Path First) area 0.
+
+| Ticket | From | What they wrote |
+|---|---|---|
+| 1 | the night operator | "The nightly configuration job failed this morning, before it touched any router. It ran fine last week." |
+| 2 | North Works operations | "Since the weekend, nothing at North Works reaches anything beyond our own routers. r1 and r2 have no way out." |
+| 3 | the network team | "The r2–r3 link went in on Friday, CHG-0460. It shows up and cabled, but OSPF never came up over it." |
+
+The change records are in `/root/sot/changes.txt`. NetBox's web login, a test login for this lab, is in `/root/sot/web-login.txt` (user, then password). The **Tests** panel runs the nightly job now, and shows NetBox next to the routers.
+
+**What's real here.** NetBox, the inventory plugin, the templates and FRR are the same as in the `sot-nb` series. The routers start from the configuration the last successful nightly run left on them; NetBox starts with the records it had then. Both take about half a minute after the lab starts to be ready.
+
+## Concepts for this lab
+
+### Where a fault can sit
+
+Data travels a long way here before it becomes a router's configuration, and each step can change it:
+
+```mermaid
+flowchart LR
+  N["NetBox record<br/>(role, interface, address)"] --> T["API answer<br/>(token, permission)"]
+  T --> I["inventory<br/>(hosts, groups, host vars)"]
+  I --> P["play<br/>(hosts: a group)"]
+  P --> J["template<br/>(lines per field)"]
+  J --> R["router<br/>(frr-reload)"]
+```
+
+Ask the same question at each step: "is this what the change records say it should be?". The first step where the answer is no is where the fault is, and the place to fix it. A fix later in the chain, on a router or in a rendered file, is undone at the next nightly run.
+
+### Reading NetBox's answers
+
+NetBox's API says why it refuses. An HTTP (Hypertext Transfer Protocol) status 403 (Forbidden) with `{"detail": "..."}` comes with a reason: a missing token, a token NetBox doesn't know, an expired one, or a token whose user may not do this. A 400 (Bad Request) names the field it didn't accept. Read the `detail` before guessing.
+
+### Two tools for looking
+
+- `ansible-inventory --graph` and `ansible-inventory --host <router>` show exactly what Ansible got from NetBox: the groups, and every host variable.
+- `ansible-playbook site.yml --check --diff` shows what the templates would write, line by line, without touching a router.
+
+## Part 1 — Ticket 1: the nightly job fails
+
+### Where to look
+
+The job failed before touching a router, so look at the first thing it does: ask NetBox for the inventory. Reproduce it exactly as the job runs:
+
+```bash on:ctl
+cd /root/sot/ansible
+ansible-playbook site.yml
+```
+
+Read the first warning, the inventory's, to the end: it quotes NetBox's answer. Then ask NetBox directly with the same token, so nothing stands between you and the answer:
+
+```bash on:ctl
+curl -s -H "Authorization: Bearer $NETBOX_TOKEN" "$NETBOX_URL/api/dcim/devices/?limit=1"
+cat /root/sot/changes.txt
+```
+
+- The first command sends one request with the job's token, from `/root/sot/netbox.env`, and prints NetBox's answer.
+- The second shows what changed recently. A change that coincides with "ran fine last week" is worth reading twice.
+
+```show
+title: One request, one reason
+text: Step through what NetBox checks before it answers an API request.
+simplifies: "NetBox's other checks (allowed IPs, write permission) are drawn as one step."
+simulate:
+  - caption: "The request carries a v2 token: nbt_, then the token's key, a dot, and its secret. NetBox looks the key up first."
+    send:
+      - {path: [ctl, sw1, netbox], label: "GET devices + Bearer nbt_…", color: "#1c7ed6", pdu: {proto: HTTP request, Method: GET, Path: "/api/dcim/devices/", Authorization: "Bearer nbt_<key>.<secret>"}, tag: [Authorization]}
+  - caption: "If the key exists, NetBox checks the secret against its stored checksum, then the expiry date, then the token's permissions."
+  - caption: "The first check that fails decides the answer: 403, with a detail saying which. Only when all of them pass does the device list come back."
+    send:
+      - {path: [netbox, sw1, ctl], label: "403, or the list", color: "#c2255c"}
+```
+
+**Predict.** Before you look at the answer: which of NetBox's checks would a token fail if the user's password changed, but nothing else did?
+
+**Task 1.** Make the nightly job reach NetBox again, with the smallest change that agrees with the change records, and keep the token out of every playbook. Test it with **The nightly job, run now**: the job should get past the inventory (it may still find other problems).
+
+**What the check confirms.** It reads `/root/sot/netbox.env` as the job does, sends one request with its token and expects NetBox to answer it, then runs `ansible-inventory` and expects r1, r2 and r3.
+
+## Part 2 — Ticket 2: North Works has no way out
+
+### Where to look
+
+The way out of North Works is the default route that r3, the uplink, announces into OSPF. Start on a router, then follow the data back:
+
+```bash on:r1
+show ip route
+show ip ospf neighbor
+```
+
+- The first shows r1's routes and where each came from: is there a default route among them?
+- The second shows whether OSPF itself is up: if r1's neighbors are `Full`, the routers talk, and the question is what r3 tells them.
+
+Then look at what r3 was told to do, and why:
+
+```bash on:ctl
+cd /root/sot/ansible
+ansible-inventory --graph
+ansible-inventory --host r3 | jq '{device_roles, sites}'
+grep -n 'hosts:\|src:' site.yml
+```
+
+- `--graph`: which groups each router is in.
+- `--host r3`: r3's own variables from NetBox.
+- `grep` on `site.yml`: which group each play configures, and with which template.
+
+```show
+title: Which play configures r3?
+text: Step through how a router finds its play.
+simplifies: The render step and frr-reload are drawn as one.
+tables:
+  "plays":
+    columns: [play, hosts, template, routers]
+    rows:
+      - [Configure the core routers, device_roles_core_router, core.j2, "?"]
+      - [Configure the edge routers, device_roles_edge_router, edge.j2, "?"]
+simulate:
+  - caption: "The inventory puts each router into one group per role it has in NetBox."
+    send:
+      - {path: [netbox, sw1, ctl], label: "devices, with roles", color: "#c2255c"}
+  - caption: "Each play runs only on the routers of its group, with its own template. A router in neither group is configured by neither play, and no error says so."
+    tables: {"plays": {set: [[Configure the core routers, device_roles_core_router, core.j2, "its group's routers"], [Configure the edge routers, device_roles_edge_router, edge.j2, "its group's routers"]]}}
+  - caption: "So a router's configuration follows its group, and its group follows its record in NetBox."
+    send:
+      - {path: [ctl, sw1, r3], label: "the template of its play", color: "#e8590c"}
+```
+
+**Predict.** If a router is listed under the wrong group, will the `PLAY RECAP` show a failure?
+
+**Task 2.** Give North Works its way out again, as CHG-0461 describes, fixing it where the fault starts, and let the nightly job carry it to the routers. Confirm on r1.
+
+**What the check confirms.** It reads r3's record in NetBox and compares it with CHG-0461, then checks on r1 that the default route is there and learned through OSPF.
+
+## Part 3 — Ticket 3: the new link never came up
+
+### Where to look
+
+The link is cabled and both interfaces are up, so start with what each end has, then with where it came from:
+
+```bash on:r2
+show interface eth3
+show ip ospf interface eth3
+```
+
+```bash on:ctl
+ssh 192.168.0.3 ip -4 addr show dev eth3
+curl -s -H "Authorization: Bearer $NETBOX_TOKEN" "$NETBOX_URL/api/ipam/ip-addresses/?parent=10.0.0.4/31" | jq '.results[] | {address, vrf: .vrf.name, role: .role.value, interface: .assigned_object.name, device: .assigned_object.device.name}'
+```
+
+- `show interface eth3` and `show ip ospf interface eth3` on r2: its address on the link, and what OSPF does there.
+- `ssh 192.168.0.3 ip -4 addr show dev eth3`: r3's address on the same link, read from ctl.
+- The `curl` line: every address NetBox records inside the link's prefix, with its VRF (Virtual Routing and Forwarding table), its role and where it is assigned. `parent=` filters addresses by the prefix they fall in.
+
+Compare all three with CHG-0460. If NetBox holds something it normally refuses, ask which rule let it in: `sot-reading-ipam` lists the cases where NetBox's global table accepts the same address twice.
+
+```show
+title: Two ends, one link
+text: Step through what a point-to-point OSPF link needs from its two ends.
+simplifies: OSPF's Hello fields other than the source address are left out.
+simulate:
+  - caption: "Each end of a /31 needs one of its two addresses, and they must differ: the two ends are two different hosts on the link."
+    send:
+      - {from: r2, to: r3, label: "Hello from r2's address", color: "#1c7ed6"}
+  - caption: "Each router reads the source address of the other's Hellos as its neighbor's address. Where the two ends' addresses aren't one each of the pair, the adjacency doesn't form the way it should."
+    send:
+      - {from: r3, to: r2, label: "Hello from r3's address", color: "#1c7ed6"}
+  - caption: "So check the pair, in NetBox and on both routers: two addresses, one per end, both inside the link's /31."
+```
+
+**Predict.** NetBox's global table normally refuses a second copy of an address. Name one kind of address it lets through anyway.
+
+**Task 3.** Bring the r2–r3 link up as CHG-0460 describes, fixing it where the fault starts, and let the nightly job carry it to the routers. Confirm on r2.
+
+**What the check confirms.** It lists the addresses NetBox records in `10.0.0.4/31` and compares them with CHG-0460, then checks on r2 that r3 is a `Full` OSPF neighbor over eth3.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check sot-troubleshooting
+```
+
+Each check reads NetBox's records and the routers' own state; none of them reads the rendered files, so a fix on a router alone doesn't pass.
+
+## Security lens
+
+- A rotated token is a security control working: old tokens stop. Give each job its own token, named for it, so a rotation tells you exactly which jobs need a new one, and keep tokens in one file (`netbox.env`) rather than in playbooks.
+- The web login can make tokens for its own user, through the API too. Protect it like any credential that can create other credentials.
+- Anyone who may edit a device's role or an address in NetBox decides what the nightly job does to the network. NetBox's permissions, and its change log, are part of the network's change control.
+
+## Further consideration
+
+1. Two of these faults gave no error at all: the job "succeeded". Which checks would you add after the nightly run, so the job itself notices a router that no play configured, or a link with no OSPF neighbor?
+2. NetBox accepted data that broke the network. Where would you add a rule that refuses it before it is saved: in NetBox (custom validation), in the design as code, or in the job?
+
+## Reference
+
+- [NetBox documentation: REST API Overview](https://netboxlabs.com/docs/netbox/integrations/rest-api/): v2 tokens, the `Bearer` header, expiry and allowed IPs, the 403 answer, provisioning a token (Concepts, Part 1)
+- [NetBox documentation: Devices](https://netboxlabs.com/docs/netbox/models/dcim/device/) and [Device roles](https://netboxlabs.com/docs/netbox/models/dcim/devicerole/) (Part 2)
+- [NetBox documentation: IP addresses](https://netboxlabs.com/docs/netbox/models/ipam/ipaddress/) and [Miscellaneous parameters, ENFORCE_GLOBAL_UNIQUE](https://netboxlabs.com/docs/netbox/configuration/miscellaneous/): roles, uniqueness in the global table (Part 3)
+- [NetBox documentation: Custom validation](https://netboxlabs.com/docs/netbox/customization/custom-validation/) (Further consideration)
+- [netbox.netbox.nb_inventory](https://docs.ansible.com/projects/ansible/latest/collections/netbox/netbox/nb_inventory_inventory.html) (collection 3.24.0): `group_by`, the token from `NETBOX_TOKEN` (Parts 1 and 2)
+- [Ansible: Patterns, targeting hosts and groups](https://docs.ansible.com/projects/ansible/latest/inventory_guide/intro_patterns.html) (Part 2)
+- [FRR documentation: OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html): `default-information originate`, neighbors, point-to-point interfaces (Parts 2 and 3)
+- [RFC 3021: Using 31-Bit Prefixes on IPv4 Point-to-Point Links](https://www.rfc-editor.org/rfc/rfc3021) (Part 3)

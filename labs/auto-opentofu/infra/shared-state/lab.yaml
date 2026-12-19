@@ -1,0 +1,42 @@
+title: "Shared state in PostgreSQL, with a lock"
+uid: 01MA68APA6J1PNYZXW36ZV3CMJ
+duration: 30
+summary: Move the production state from a file on ctl into PostgreSQL with OpenTofu's pg backend, let a colleague on ctl2 work from the same state, and watch the second of two simultaneous applies wait for the first one's lock.
+objectives:
+  - Configure the pg backend with the password kept outside the code
+  - Migrate an existing local state into a backend without changing any resource
+  - Explain how the pg backend stores state and locks it with PostgreSQL advisory locks
+  - Run two applies at once and make the second one wait with -lock-timeout
+checks:
+  - name: "Task 1: the prod state is a row in PostgreSQL's tofu_prod database"
+    node: pg
+    via: sh
+    cmd: 'psql -U postgres -d tofu_prod -tAc "select name, json_array_length(data::json->''resources'') from terraform_remote_state.states" 2>/dev/null'
+    regex: '^default\|[1-9]'
+    hint: "On ctl, in /root/infra/live: is there a backend block? tofu init asks whether to copy the existing state; then run pg-states from the Tests panel."
+  - name: "Task 1: ctl's working directory uses the pg backend"
+    node: ctl
+    via: sh
+    cmd: 'jq -r ".backend.type // \"local\"" /root/infra/live/.terraform/terraform.tfstate 2>/dev/null || echo local'
+    contains: pg
+    hint: "tofu init records the backend it was initialised with in .terraform/terraform.tfstate. Run tofu init again after adding backend.tf."
+  - name: "Task 2: Sam, on ctl2, reads the same state from PostgreSQL"
+    node: ctl2
+    via: sh
+    cmd: '. /root/infra/secrets/dns.env; cd /root/infra/live 2>/dev/null || exit 1; echo "backend $(jq -r ".backend.type // \"local\"" .terraform/terraform.tfstate 2>/dev/null)"; echo "objects $(tofu state list -no-color 2>/dev/null | grep -c "^module\.")"'
+    regex: 'backend pg\nobjects [1-9]'
+    timeout: 120
+    hint: "On ctl2: is the code in /root/infra/live and /root/infra/modules? Then tofu init there, and tofu state list."
+  - name: "Task 3: status.lab.example points at the portal"
+    node: ctl
+    via: sh
+    cmd: 'echo "CNAME $(dig +short @192.168.0.53 status.lab.example CNAME)"'
+    contains: "CNAME portal.lab.example."
+    hint: "Add status to the portal's aliases and run tofu apply -lock-timeout=2m while Sam's apply holds the lock. Does yours wait, then go on?"
+  - name: "Task 3: no OpenTofu state lock is held in PostgreSQL"
+    node: pg
+    via: sh
+    cmd: 'test -n "$(psql -U postgres -d tofu_prod -tAc "select 1 from terraform_remote_state.states where data like ''%\"status\"%''" 2>/dev/null)" && psql -U postgres -d tofu_prod -tAc "select count(*) from pg_locks where locktype = ''advisory''"'
+    regex: '^0$'
+    wait: 60
+    hint: "Run pg-locks from the Tests panel: who holds a lock, from which client address?"

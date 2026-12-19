@@ -1,0 +1,573 @@
+# Linux servers: packages, users and a service with a handler
+
+## Before you start
+
+- `ans-primer`: what Ansible runs where, modules and collections, and what this module adds to `auto-iac`.
+- `auto-iac-inventory`: the inventory, groups, `ansible_host`, ad-hoc commands and facts. Not taught again here.
+- `auto-iac-templates`: variables, Jinja2 templates and playbooks. Not taught again here.
+- `auto-iac-idempotence`: idempotence, `changed`, handlers and check mode, on FRR routers. This lab does the same on Linux servers, where packages, users and services are the things to manage.
+- `bash-ssh` and `linux-packages` are useful background on Secure Shell (SSH) and Debian's package manager. This lab explains what it uses from them.
+
+## Scenario
+
+The team has two new Debian web servers, `srv1` and `srv2`. Until now someone set up each server by hand from a wiki page, and no two servers ended up quite the same. From now on, `ctl` sets them up with one playbook, `site.yml`, in the project `/root/ans`. By the end of this lab, the playbook takes a fresh server to a running web site, and a second run reports that nothing needed doing.
+
+The site has no Internet. `ctl` serves the Debian packages the servers may install from its own signed repository, so the playbook works offline. The servers' usual Debian sources are switched off.
+
+| Node | Platform | Role | Management address |
+|---|---|---|---|
+| `ctl` | Debian 13, ansible-core 2.19 | the Ansible control node; serves the package repository over the web | `eth1` `192.168.0.10/24` |
+| `srv1` | Debian 13 | web server, managed by Ansible | `eth1` `192.168.0.21/24` |
+| `srv2` | Debian 13 | web server, managed by Ansible | `eth1` `192.168.0.22/24` |
+| `r1` | FRRouting (FRR) 10.4, AS65001 | router (`ans-play-network`) | `eth1` `192.168.0.1/24` |
+| `srl1` | Nokia SR Linux 25.10, AS65002 | router (`ans-play-network`) | `e1-1` `192.168.0.2/24` |
+
+All five are on the management local area network (LAN) through the switch `sw1`. `r1` and `srl1` also share the link `r1–srl1` (`10.0.1.0/31`) with a Border Gateway Protocol (BGP) session; they wait for the last lab of the series.
+
+The project already has its inventory (`inventory/hosts.yml`, the group `servers` holds `srv1` and `srv2`) and `ansible.cfg`, which points Ansible at that inventory. `group_vars/servers/main.yml` holds how `ctl` logs in: the account `ansible`, with a test password. Each server has that account, and it may use `sudo`. The password stays in plain text until `ans-play-vault`.
+
+## Concepts for this lab
+
+### What one task does on a Linux server
+
+Ansible is **agentless**: nothing of Ansible is installed on the servers. For each task, on each host, it does the same few things (Ansible docs, "AnsiballZ framework"):
+
+1. It logs in over SSH, here as `ansible` with a password.
+2. It finds the server's Python. The first time, it asks the server which Python interpreters it has; the answer is saved as the fact `discovered_interpreter_python`.
+3. It copies the module, packed with its arguments into one Python file called an *AnsiballZ* file, into a temporary folder in the account's home.
+4. It runs that file with the server's Python. The module does the work and prints its result as JavaScript Object Notation (JSON): `changed` true or false, plus details.
+5. It deletes the temporary folder and reads the result.
+
+So a module needs Python on the server, and any library the module uses must be there too. Debian 13 ships Python 3.13 in its base system, so the servers are ready.
+
+### become: running a task as root
+
+The `ansible` account is an ordinary user. Installing a package or writing `/etc/nginx` needs root. `become: true` makes Ansible run the module through a *privilege escalation* method, by default `sudo`, so the module runs as root (Ansible docs, "Understanding privilege escalation"). `sudo` asks for the user's own password; Ansible gives it the value of `ansible_become_password`.
+
+`become` can be set on one task or a whole play. Setting it on the play, as this lab does, is simple; the narrower choice is in the Security lens.
+
+### The play recap
+
+At the end of every run, `ansible-playbook` prints one line per host:
+
+```text
+srv1                       : ok=4    changed=3    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+```
+
+| Count | Means |
+|---|---|
+| `ok` | tasks that ran and succeeded on this host, **including** those that changed something |
+| `changed` | of those, the ones that changed something |
+| `unreachable` | Ansible couldn't log in |
+| `failed` | tasks that failed |
+| `skipped` | tasks a `when:` condition left out |
+| `rescued`, `ignored` | failures caught by a `rescue:` block, or allowed with `ignore_errors` |
+
+A playbook that describes the state it wants (a package *present*, a user that *exists*) changes things on the first run and reports `changed=0` on the second. That is idempotence, from `auto-iac-idempotence`, and it is how you know the playbook and the servers agree.
+
+## Part 1 — A package from the lab's own repository
+
+### The idea
+
+A server installs packages from a **repository**: a folder on a web server, reached over the Hypertext Transfer Protocol (HTTP), of `.deb` files, an index of them (`Packages`), and a signed summary of that index (`InRelease`). Debian's package manager, Advanced Package Tool (APT), downloads the index, checks the signature with a key it trusts, and only then trusts the packages the index lists. `ctl` serves such a repository at `http://192.168.0.10/debian`, signed with its own key, which is in `/srv/repo/lab-archive.asc`.
+
+To use it, a server needs two files:
+
+- the public key, in `/etc/apt/keyrings/`, where Debian keeps keys for third-party repositories;
+- a **sources** file in `/etc/apt/sources.list.d/`, in Debian's deb822 format: one field per line (`sources.list(5)`).
+
+| Field | Here | Means |
+|---|---|---|
+| `Types` | `deb` | binary packages (`deb-src` would be source packages) |
+| `URIs` | `http://192.168.0.10/debian` | where the repository is |
+| `Suites` | `lab` | which release folder under `dists/` to read |
+| `Components` | `main` | which part of that release |
+| `Signed-By` | `/etc/apt/keyrings/lab-archive.asc` | the only key allowed to sign this repository |
+
+Then `ansible.builtin.apt` installs the package. With `update_cache: true` it first refreshes APT's index, like `apt-get update`; with `cache_valid_time: 3600` it does that only if the index is older than 3600 seconds, so a second run doesn't download it again (`apt` module docs). The `apt` module needs the Python library `python3-apt` on the server. When it is missing, ansible-core 2.19's `apt` installs it first, with APT, and `ctl`'s repository carries it for that reason.
+
+The package here is `hello`, GNU's small example program: it prints a greeting, and it is easy to see whether it is there.
+
+```show
+title: "One playbook run, on the wire"
+text: "Step through what site.yml's tasks do between ctl and srv1. srv2 gets the same, at the same time."
+simplifies: "Each SSH session is drawn as one frame each way; the login, the sudo and the module's run take several packets. ctl keeps one SSH connection open per host and reuses it for every task."
+simulate:
+  - caption: "ctl logs in to srv1 over SSH as ansible and asks which Python it has. The answer, /usr/bin/python3.13, is saved as a fact."
+    send: [{path: [ctl, sw1, srv1], label: "SSH: which python?", color: "#1c7ed6"}, {path: [srv1, sw1, ctl], label: "/usr/bin/python3.13", color: "#2b8a3e", at: 0.9}]
+  - caption: "For the first task, ctl copies the copy module and its arguments, the key's text and where to put it, as one Python file into a temporary folder on srv1."
+    send: [{path: [ctl, sw1, srv1], label: "PUT AnsiballZ_copy.py", color: "#e8590c"}]
+  - caption: "become: ctl runs that file through sudo, so it runs as root. The module writes /etc/apt/keyrings/lab-archive.asc and reports changed: true. The temporary folder is deleted."
+    send: [{path: [srv1, sw1, ctl], label: "{changed: true}", color: "#2b8a3e"}]
+  - caption: "The same for the sources file. Then the apt module runs on srv1 and refreshes APT's index: now srv1 itself talks to ctl, over HTTP, to fetch InRelease and Packages."
+    send: [{path: [ctl, sw1, srv1], label: "PUT AnsiballZ_apt.py", color: "#e8590c"}, {path: [srv1, sw1, ctl], label: "GET /debian/dists/lab/InRelease", color: "#c2255c", at: 0.9}]
+  - caption: "APT checks InRelease's signature with the key in Signed-By, then downloads hello's .deb from the pool and installs it."
+    send: [{path: [srv1, sw1, ctl], label: "GET hello_2.10-5.deb", color: "#c2255c"}]
+  - caption: "The module reports changed: true back over SSH. On the next run every one of these tasks finds the state already right and reports ok."
+    send: [{path: [srv1, sw1, ctl], label: "{changed: true}", color: "#2b8a3e"}]
+```
+
+```show
+title: "ctl's management port, live"
+text: "Run Task 1 while this card is live: both ctl's SSH sessions to the servers and the servers' HTTP requests for packages cross this link."
+live:
+  link: ctl:eth1
+  filter: tcp port 22 or tcp port 80
+```
+
+**Predict.** `hello` is in Debian's own archive too, but the servers' Debian sources are switched off. On `srv1`, `apt-cache policy hello` lists every place APT could install `hello` from. What will it list before Task 1, and what after?
+
+First, check that `ctl` can log in to both servers and run Python there:
+
+```bash on:ctl
+cd /root/ans
+ansible servers -m ansible.builtin.ping
+```
+
+```text
+srv1 | SUCCESS => {
+    "ansible_facts": {
+        "discovered_interpreter_python": "/usr/bin/python3.13"
+    },
+    "changed": false,
+    "ping": "pong"
+}
+```
+
+`ping` is not the network ping: it is a module that logs in, runs, and answers `pong`. So `pong` means the SSH login and the server's Python both work. Run it with `-vvv` to see every step from the Concepts: `ESTABLISH SSH CONNECTION FOR USER: ansible`, the interpreter search, `PUT … AnsiballZ_ping.py`, and the `rm -f -r` that removes it.
+
+**Task 1.** Write `site.yml`, with a play that makes both servers trust `ctl`'s repository and install `hello` from it, then run it:
+
+```bash on:ctl
+cd /root/ans
+cat > site.yml <<'YAML'
+---
+# site.yml: the web servers, from a fresh Debian install to a running site
+- name: Web servers
+  hosts: servers
+  become: true
+  tasks:
+    - name: Trust the lab archive's signing key
+      ansible.builtin.copy:
+        src: /srv/repo/lab-archive.asc
+        dest: /etc/apt/keyrings/lab-archive.asc
+        mode: "0644"
+
+    - name: Use ctl's lab repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/lab.sources
+        content: |
+          Types: deb
+          URIs: http://192.168.0.10/debian
+          Suites: lab
+          Components: main
+          Signed-By: /etc/apt/keyrings/lab-archive.asc
+        mode: "0644"
+
+    - name: Install hello from it
+      ansible.builtin.apt:
+        name: hello
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+YAML
+ansible-playbook site.yml
+```
+
+| Line | What it does |
+|---|---|
+| `hosts: servers` | the play runs on every host in the inventory group `servers` |
+| `become: true` | every task in the play runs as root, through `sudo` |
+| `ansible.builtin.copy` with `src:` | copies a file from `ctl` (`/srv/repo/lab-archive.asc`) to the server |
+| `ansible.builtin.copy` with `content:` | writes the text given here as the file; `\|` starts a YAML (YAML Ain't Markup Language) block that keeps the line breaks |
+| `mode: "0644"` | the file's permissions, in quotes so YAML keeps it as text and not as a number |
+| `state: present` | the package must be installed; any version will do. `latest` would upgrade it on every run where a newer one exists |
+
+### What happened
+
+```text
+TASK [Install hello from it] ***************************************************
+changed: [srv2]
+changed: [srv1]
+
+PLAY RECAP *********************************************************************
+srv1                       : ok=4    changed=3    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+srv2                       : ok=4    changed=3    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+```
+
+Four tasks ran on each server: *Gathering Facts*, which every play runs first unless told not to, and your three. Three changed something. Run `ansible-playbook site.yml` once more and the recap says `ok=4 changed=0`: the key, the sources file and the package were all already as described, and the index was less than an hour old.
+
+On `srv1`, the Predict's answer:
+
+```on:srv1
+apt-cache policy hello
+```
+
+```text
+hello:
+  Installed: 2.10-5
+  Candidate: 2.10-5
+  Version table:
+ *** 2.10-5 500
+        500 http://192.168.0.10/debian lab/main arm64 Packages
+        100 /var/lib/dpkg/status
+```
+
+Before Task 1 it printed nothing at all: APT knew no package of that name, because the only sources on the server were switched off. Now `hello` comes from `ctl`'s repository (`500` is the source's priority, the default) and is installed (`100 /var/lib/dpkg/status` is the installed copy). Run `hello` on `srv1`: it prints `Hello, world!`. Your processor architecture may show as `amd64` instead of `arm64`.
+
+```quiz
+question: "Task 1's apt step failed on srv2 with a signature error, and on srv1 it worked. What is the most likely cause?"
+choices:
+  - text: "srv2's copy of the key, or its Signed-By path, doesn't match the key that signed ctl's InRelease"
+    correct: true
+    why: "APT checks InRelease against the key named in Signed-By. A missing or different key there makes APT refuse the whole repository."
+  - text: "srv2 has no Python, so the module can't run"
+    why: "Then the task would fail before apt ran, with a module error, not a signature error; and the ping answered pong."
+  - text: "cache_valid_time stopped srv2 from downloading the index"
+    why: "It only skips the refresh when the index is less than an hour old. A signature error means the index was downloaded and checked."
+```
+
+## Part 2 — A group and a user
+
+### The idea
+
+The web site will belong to a team, not to one person. On Linux that is a **group**: `webadmins`, whose members may edit the site's files. `webadmin` is the first member, the account the team uses to look after the site.
+
+Two modules do it, each describing a state: `ansible.builtin.group` makes sure the group exists, and `ansible.builtin.user` makes sure the account exists with the settings given. The setting that catches people out is `groups:` with `append:` (`user` module docs):
+
+| `groups: [webadmins]` with | The user ends up in |
+|---|---|
+| `append: true` | `webadmins` **and** every group they were already in |
+| `append: false` (the default) | `webadmins` only, besides their own primary group: Ansible removes them from every other group |
+
+`append: false` makes the list the whole truth. That is right for an account Ansible owns completely, and a nasty surprise for an account someone else also adds groups to: each run takes away what they added. The module's docs say that from ansible-core 2.21, `append` must be given whenever `groups` is, so the choice is always written down.
+
+```show
+title: "groups: with append: true or false"
+text: "Step through two runs of the user task for webadmin, after a colleague added webadmin to the adm group by hand."
+simplifies: "Only webadmin's supplementary groups are shown; the primary group webadmin, which useradd makes, never changes."
+tables:
+  "srv1: webadmin's groups":
+    columns: [group, "how it got there"]
+    rows: []
+simulate:
+  - caption: "The first run creates the group, then the user. useradd gives webadmin a primary group of the same name, and the module adds webadmins."
+    send: [{path: [ctl, sw1, srv1], label: "user: webadmin", color: "#e8590c"}]
+    tables: {"srv1: webadmin's groups": {set: [[webadmins, "site.yml"]]}}
+  - caption: "A colleague runs usermod -aG adm webadmin on srv1, so webadmin may read the system logs."
+    tables: {"srv1: webadmin's groups": {set: [[adm, "by hand"]]}}
+  - caption: "The next run, with append: true: webadmins is already there, so the task reports ok and adm stays."
+    send: [{path: [ctl, sw1, srv1], label: "user: webadmin", color: "#e8590c"}, {path: [srv1, sw1, ctl], label: "ok", color: "#2b8a3e", at: 0.9}]
+  - caption: "Had the task said append: false, the list in site.yml would be the whole truth: the module would remove adm and report changed, on every run after each time someone adds it back."
+    tables: {"srv1: webadmin's groups": {del: [adm]}}
+```
+
+**Predict.** After Task 2, `id webadmin` lists the user's groups. Which groups will it show, and which of them did Ansible ask for?
+
+**Task 2.** Add the group and the user to the play, and run it:
+
+```bash on:ctl
+cd /root/ans
+cat >> site.yml <<'YAML'
+
+    - name: The webadmins group
+      ansible.builtin.group:
+        name: webadmins
+        state: present
+
+    - name: The webadmin user, a member of webadmins
+      ansible.builtin.user:
+        name: webadmin
+        comment: Web site administrator
+        groups: [webadmins]
+        append: true
+        shell: /bin/bash
+YAML
+ansible-playbook site.yml
+```
+
+| Line | What it does |
+|---|---|
+| `cat >> site.yml` | `>>` adds to the end of the file. The tasks are indented four spaces, so they join the play's `tasks:` list |
+| `comment:` | the account's description, a field of its line in `/etc/passwd` |
+| `groups: [webadmins]` | supplementary groups, as a YAML list |
+| `shell: /bin/bash` | the login shell. The site's admins log in with it; an account only a program uses would get `/usr/sbin/nologin` |
+
+The group task comes first on purpose: tasks run in order, and the user task would fail if `webadmins` didn't exist yet.
+
+### What happened
+
+The recap shows `changed=2` on each server: the group and the user. The other four tasks were `ok`. Ask both servers at once:
+
+```bash on:ctl
+cd /root/ans
+ansible servers -m ansible.builtin.command -a "id webadmin"
+```
+
+```text
+srv2 | CHANGED | rc=0 >>
+uid=1001(webadmin) gid=1002(webadmin) groups=1002(webadmin),1001(webadmins)
+srv1 | CHANGED | rc=0 >>
+uid=1001(webadmin) gid=1002(webadmin) groups=1002(webadmin),1001(webadmins)
+```
+
+`webadmin` is the primary group, which `useradd` makes; `webadmins` is the one Ansible asked for. The numbers match on both servers only because both started from the same image and got the same tasks in the same order; Ansible doesn't promise that. Where numbers must match, give `uid:` and `gid:`.
+
+`command` says `CHANGED` because Ansible can't know whether a command changed anything, so it assumes it did. For a read-only command in a playbook, `changed_when: false` says otherwise; `ans-play-testing` shows the linter asking for it.
+
+```quiz
+question: "A playbook manages the account deploy with groups: [www-data] and no append. Someone adds deploy to docker by hand. What happens at the next run?"
+choices:
+  - text: "The user module removes deploy from docker and reports changed"
+    correct: true
+    why: "Without append the default is false: the list is the whole set of supplementary groups, so any other group is removed."
+  - text: "Nothing, because the user already exists"
+    why: "The module compares every setting given, not only whether the account exists, and groups is one of them."
+  - text: "The run fails, because the groups don't match"
+    why: "A difference is not an error: the module changes the account to match and reports changed."
+```
+
+## Part 3 — A templated service, a handler, and a run that changes nothing
+
+### The idea
+
+Now the web site. Three pieces describe it:
+
+- **data**, in `group_vars/servers/web.yml`: the port and the site's title, the same for every server;
+- **templates**: the nginx configuration and the home page, rendered for each server from that data (`auto-iac-templates`);
+- **the service**: nginx must run now and start again at every boot.
+
+nginx reads its configuration only when it starts or reloads. So after the configuration file changes, nginx must reload, and only then. A **handler** is a task that runs only when another task *notifies* it, and only if that task reported `changed`. It runs once, at the end of the play's tasks, however many tasks notified it (Ansible docs, "Handlers"). You used one on FRR in `auto-iac-idempotence`. If a later task fails, the play stops and the notified handler doesn't run; `--force-handlers` runs it anyway (Ansible docs, "Handlers and failure").
+
+`ansible.builtin.systemd_service` talks to systemd, Linux's service manager. Two settings, two different questions:
+
+| Setting | Question | Like |
+|---|---|---|
+| `state: started` | is it running now? | `systemctl start nginx` |
+| `enabled: true` | will it start at the next boot? | `systemctl enable nginx` |
+| `state: reloaded` (the handler) | re-read the configuration, without dropping connections | `systemctl reload nginx` |
+
+nginx is installed on the servers but switched off: neither running nor enabled.
+
+```show
+title: "Two runs of site.yml"
+text: "Step through the first and the second run of the finished playbook, and how each one's recap comes about."
+simplifies: "srv2 is shown as one line; it does the same as srv1 at the same time. Gathering Facts and the six tasks from Tasks 1 and 2, all ok, are counted but not drawn."
+tables:
+  "PLAY RECAP per run":
+    columns: [host, "run 1: ok, changed", "run 2: ok, changed"]
+    rows:
+      - [srv1, "", ""]
+      - [srv2, "", ""]
+simulate:
+  - caption: "Run 1. The four new tasks make the site's folder, write the home page and the nginx configuration from their templates, and start and enable nginx. Each reports changed."
+    send: [{path: [ctl, sw1, srv1], label: "file, 2 × template, systemd", color: "#e8590c"}, {path: [srv1, sw1, ctl], label: "changed × 4", color: "#c2255c", at: 0.9}]
+  - caption: "The configuration task changed, so it notified Reload nginx. Its name goes on a list; the handler waits until all the tasks are done, then runs once."
+    send: [{path: [ctl, sw1, srv1], label: "RUNNING HANDLER: reload", color: "#e8590c"}]
+    tables: {"PLAY RECAP per run": {set: [[srv1, "11, 5", ""], [srv2, "11, 5", ""]]}}
+  - caption: "Run 2. Every task compares what it would write with what is there: the same, so each reports ok. Nothing changed, so nothing notified the handler, and nginx isn't reloaded."
+    send: [{path: [ctl, sw1, srv1], label: "same 10 tasks", color: "#e8590c"}, {path: [srv1, sw1, ctl], label: "ok × 10", color: "#2b8a3e", at: 0.9}]
+    tables: {"PLAY RECAP per run": {set: [[srv1, "11, 5", "10, 0"], [srv2, "11, 5", "10, 0"]]}}
+  - caption: "Change web_port and run again: only the configuration task changes, it notifies the handler, and the recap says changed=2, the template and the reload."
+```
+
+**Predict.** In the first run, how many tasks will report `changed` on each server, counting the handler? In the second?
+
+**Task 3.** Add the site's data and templates, the four tasks and the handler, then run the playbook twice:
+
+```bash on:ctl
+cd /root/ans
+cat > group_vars/servers/web.yml <<'YAML'
+---
+# The web site, the same on every server
+web_port: 8080
+site_title: Lab web
+YAML
+cat > templates/site.conf.j2 <<'J2'
+# {{ ansible_managed }}
+server {
+    listen {{ web_port }};
+    root /var/www/site;
+    index index.html;
+}
+J2
+cat > templates/index.html.j2 <<'J2'
+<h1>{{ site_title }}</h1>
+<p>Served by {{ inventory_hostname }}</p>
+J2
+cat >> site.yml <<'YAML'
+
+    - name: The site's folder, owned by the web admins
+      ansible.builtin.file:
+        path: /var/www/site
+        state: directory
+        owner: webadmin
+        group: webadmins
+        mode: "2775"
+
+    - name: The home page
+      ansible.builtin.template:
+        src: templates/index.html.j2
+        dest: /var/www/site/index.html
+        owner: webadmin
+        group: webadmins
+        mode: "0664"
+
+    - name: The nginx configuration for the site
+      ansible.builtin.template:
+        src: templates/site.conf.j2
+        dest: /etc/nginx/conf.d/site.conf
+        mode: "0644"
+      notify: Reload nginx
+
+    - name: Keep nginx running, now and at every boot
+      ansible.builtin.systemd_service:
+        name: nginx
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Reload nginx
+      ansible.builtin.systemd_service:
+        name: nginx
+        state: reloaded
+YAML
+ansible-playbook site.yml
+ansible-playbook site.yml
+```
+
+| Line | What it does |
+|---|---|
+| `# {{ ansible_managed }}` | a comment saying the file is managed by Ansible, so whoever opens it on the server knows hand edits will be overwritten |
+| `{{ inventory_hostname }}` | the host's name in the inventory: `srv1` or `srv2`, so each server's page says which one it is |
+| `mode: "2775"` | the folder's permissions; the leading `2` (setgid) makes new files in it belong to `webadmins` |
+| `/etc/nginx/conf.d/site.conf` | Debian's nginx reads every `*.conf` in `conf.d/` |
+| `notify: Reload nginx` | when this task reports `changed`, the handler with exactly that name runs at the end of the play |
+| `handlers:` | at the same indentation as `tasks:`: the play's handlers |
+
+### What happened
+
+The first run, trimmed:
+
+```text
+TASK [The nginx configuration for the site] ************************************
+changed: [srv1]
+changed: [srv2]
+
+TASK [Keep nginx running, now and at every boot] *******************************
+changed: [srv1]
+changed: [srv2]
+
+RUNNING HANDLER [Reload nginx] *************************************************
+changed: [srv1]
+changed: [srv2]
+
+PLAY RECAP *********************************************************************
+srv1                       : ok=11   changed=5    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+srv2                       : ok=11   changed=5    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+```
+
+and the second:
+
+```text
+PLAY RECAP *********************************************************************
+srv1                       : ok=10   changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+srv2                       : ok=10   changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+```
+
+In the first run the four new tasks changed something, and the handler ran because the configuration task notified it: five changes, eleven tasks counting *Gathering Facts* and the handler. In the second run there are ten tasks, not eleven: nothing notified the handler, so it didn't run at all. **Tests** → *Run site.yml twice and compare* runs both and prints both recaps, and *The web page on both servers* fetches each page:
+
+```text
+== srv1
+<h1>Lab web</h1>
+<p>Served by srv1</p>
+```
+
+The handler ran right after nginx had started, so here the reload did nothing new. Its job is the next change.
+
+**What if.** Preview a port change before making it. `--check` runs every task without changing anything, and `--diff` prints what each file would become (`auto-iac-idempotence`):
+
+```bash on:ctl
+cd /root/ans
+sed -i 's/^web_port: 8080/web_port: 8088/' group_vars/servers/web.yml
+ansible-playbook site.yml --check --diff
+sed -i 's/^web_port: 8088/web_port: 8080/' group_vars/servers/web.yml
+```
+
+```text
+TASK [The nginx configuration for the site] ************************************
+--- before: /etc/nginx/conf.d/site.conf
++++ after: /root/.ansible/tmp/ansible-local-1199jded_gyw/tmp0wb4r56w/site.conf.j2
+@@ -1,6 +1,6 @@
+ # Ansible managed
+ server {
+-    listen 8080;
++    listen 8088;
+```
+
+Only the configuration task would change, so only it would notify the handler: `changed=2` per server, and still nothing actually changed. The second `sed` puts the port back.
+
+```quiz
+question: "site.yml's configuration task changes, then the next task fails on srv1. What happens to nginx on srv1?"
+choices:
+  - text: "The handler doesn't run, so nginx keeps its old configuration until a later run or --force-handlers"
+    correct: true
+    why: "Handlers run at the end of the play's tasks. A failure stops the play for that host before then, and by default its notified handlers are dropped."
+  - text: "The handler runs at once, right after the configuration task"
+    why: "Handlers wait for the end of the tasks; meta: flush_handlers would run them earlier, and site.yml doesn't have it."
+  - text: "The handler runs at the end anyway, because it was notified"
+    why: "Only with --force-handlers or force_handlers: true in the play."
+```
+
+```quiz
+question: "Why does the second run show ok=10 when the first showed ok=11?"
+choices:
+  - text: "The handler only runs when notified, and in the second run no task changed, so it didn't run"
+    correct: true
+    why: "The recap counts the tasks that ran. A handler that nobody notified is not run, so it isn't counted."
+  - text: "One task was skipped"
+    why: "Then skipped would be 1; it's 0 in both runs."
+  - text: "Gathering Facts is only counted the first time"
+    why: "Facts are gathered at the start of every play, in every run."
+```
+
+## Implementation notes
+
+- **`python3-apt` is not in Debian's base system.** `ansible.builtin.apt` imports it on the server. ansible-core 2.19 installs it itself when it's missing (the module's `auto_install_module_deps`, on by default), with APT, so the repository the server uses must have it. `ctl`'s repository does; a site whose mirror leaves it out sees `apt` fail on a fresh server with no candidate for `python3-apt`.
+- **`Enabled: no`.** The servers' Debian sources file, `/etc/apt/sources.list.d/debian.sources`, has `Enabled: no` added, a deb822 field that switches a source off without deleting it. Without it, `update_cache` would try Debian's servers on the Internet and fail.
+- **`host_key_checking = False`** in `ansible.cfg` is a lab-only shortcut: the servers get new SSH host keys on every deploy. The Security lens says what it costs.
+- Red Hat family servers use `ansible.builtin.dnf` and `.repo` files instead; `ansible.builtin.package` picks the system's package manager but takes only the arguments they share.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check ans-play-linux-hosts
+```
+
+## Security lens
+
+- **Host keys.** With `host_key_checking = False`, `ctl` would log in to any machine that answered on `192.168.0.21`, and give it the password. In production, collect the servers' host keys once (`ssh-keyscan`, checked against the server's console) into `known_hosts` and leave the check on.
+- **Passwords.** The SSH and `sudo` passwords are in plain text in `group_vars/servers/main.yml`. The next two labs replace the login password with a key and encrypt the `sudo` password with Ansible Vault.
+- **Least privilege.** `become: true` on the whole play runs every task as root. Put `become` on the tasks that need it; a task that only reads doesn't. The `ansible` account's `sudo` rule allows everything; a narrower rule for a team appears in `ans-play-collections`.
+- **Signed packages.** `Signed-By` limits the repository to one key, so another key that APT trusts can't sign packages for it. Keep the repository's private key off the servers: here it lives only on `ctl`.
+- **Logs.** Every `sudo` the playbook runs is logged by `sudo` on the server, with the command. That log is how you tell a scheduled Ansible run from someone using the same account by hand.
+
+## Further consideration
+
+1. `state: present` keeps `hello` at whatever version is installed. When would you pin an exact version instead, and how would you roll a new version out to one server first?
+2. The play sets up the servers in parallel. How would you change it so `srv2` is only touched after `srv1`'s site answers again? (Ansible's `serial:` keyword is one place to start.)
+3. A colleague edits `/etc/nginx/conf.d/site.conf` on `srv1` by hand. What does the next run of `site.yml` do, and how would you find out about the edit before that run?
+
+## Reference
+
+- [Ansible docs, AnsiballZ framework](https://docs.ansible.com/projects/ansible/latest/dev_guide/developing_program_flow_modules.html#ansiballz-framework): how a module is copied to a host, run with its Python and removed (Concepts)
+- [Ansible docs, Understanding privilege escalation](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_privilege_escalation.html#become-command-line-options): `become`, `sudo` as the default method, `ansible_become_password` (Concepts)
+- [`ansible.builtin.apt`](https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/apt_module.html#requirements): `python3-apt`, `update_cache`, `cache_valid_time` in seconds, `state` (Part 1)
+- [Debian `sources.list(5)`, deb822 format](https://manpages.debian.org/trixie/apt/sources.list.5.en.html#DEB822-STYLE_FORMAT): `Types`, `URIs`, `Suites`, `Components`, `Signed-By`, `Enabled` (Part 1)
+- [`ansible.builtin.user`](https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/user_module.html#parameter-append): `groups`, `append` and its default (Part 2)
+- [Ansible docs, Handlers](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_handlers.html#controlling-when-handlers-run): when handlers run (Part 3)
+- [Ansible docs, Handlers and failure](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_error_handling.html#handlers-and-failure): notified handlers after a failure, `--force-handlers` (Part 3)
+- [`ansible.builtin.systemd_service`](https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/systemd_service_module.html): `state` and `enabled` (Part 3)
+- [Ansible docs, Check mode and diff mode](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_checkmode.html#check-mode-dry): `--check --diff` (Part 3)

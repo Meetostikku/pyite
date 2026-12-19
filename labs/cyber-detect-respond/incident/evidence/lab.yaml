@@ -1,0 +1,50 @@
+title: "Evidence: collect in order of volatility, hash it, keep the custody log"
+uid: 01MA3PWXVEQJKYKAF3P7X4EM7W
+duration: 40
+summary: Collect srv1's evidence from siem over SSH, the running processes, connections, the implant's program as it runs and the logins first, then the journal and the files, hash every item into a SHA-256 manifest and keep a chain-of-custody log of who collected what, when, where and how.
+objectives:
+  - Order evidence by how fast it disappears, and say what each item would lose if it were collected late
+  - Collect from a live system without writing to its disk, saving each command's output on the analyst's machine
+  - Hash the program a process is running through /proc/<pid>/exe and compare it with the file on disk
+  - Write a SHA-256 manifest and a custody log, and verify the manifest with sha256sum -c
+
+checks:
+  - name: "Task 1: the four volatile items are in /srv/evidence/IR-1, each with a custody line"
+    node: siem
+    via: sh
+    cmd: >-
+      cd /srv/evidence/IR-1 2>/dev/null || { echo "not yet: no /srv/evidence/IR-1"; exit 0; };
+      ok=yes; for f in processes.txt connections.txt implant-exe.txt logins.txt; do
+        [ -s $f ] || { ok=no; echo "missing $f"; };
+        awk -F'\t' -v f=$f '$1==f && NF==5 && $2 ~ /^20[0-9-]+T[0-9:]+Z$/ && $3!="" && $4!="" && $5!="" {n=1} END {exit !n}' custody.tsv 2>/dev/null || { ok=no; echo "no custody line for $f"; };
+      done;
+      grep -q 'dbus-helper' processes.txt 2>/dev/null && grep -q '203.0.113.99:8080' connections.txt 2>/dev/null &&
+      grep -Eq '^[0-9a-f]{64} +/proc/[0-9]+/exe' implant-exe.txt 2>/dev/null || { ok=no; echo "an item doesn't hold what it should"; };
+      [ $ok = yes ] && echo correct
+    contains: correct
+    hint: "custody.tsv needs one line per item: item, time (UTC, like 2026-12-18T04:44:47Z), who, which host, the command; tab-separated. implant-exe.txt needs sha256sum of /proc/<pid>/exe."
+  - name: "Task 2: the five files are collected after every volatile item, and the dropped program is the one that was running"
+    node: siem
+    via: sh
+    cmd: >-
+      cd /srv/evidence/IR-1 2>/dev/null || { echo "not yet"; exit 0; };
+      ok=yes; for f in journal.export dbus-helper.service dbus-helper.timer authorized_keys dbus-helper.bin; do
+        [ -s $f ] || { ok=no; echo "missing $f"; };
+        awk -F'\t' -v f=$f '$1==f && NF==5 && $2 ~ /^20[0-9-]+T[0-9:]+Z$/ {n=1} END {exit !n}' custody.tsv 2>/dev/null || { ok=no; echo "no custody line for $f"; };
+      done;
+      awk -F'\t' '$1 ~ /^(processes|connections|implant-exe|logins)[.]txt$/ {if ($2>v) v=$2}
+        $1 ~ /^(journal[.]export|dbus-helper[.](service|timer|bin)|authorized_keys)$/ {if (f=="" || $2<f) f=$2}
+        END {if (v=="" || f=="" || v>f) {print "volatile last at " v ", files first at " f; exit 1}}' custody.tsv 2>/dev/null || ok=no;
+      [ "$(grep -Eo '^[0-9a-f]{64}' implant-exe.txt 2>/dev/null)" = "$(sha256sum dbus-helper.bin 2>/dev/null | cut -d' ' -f1)" ] || { ok=no; echo "the program's hash differs from the running one"; };
+      [ $ok = yes ] && echo correct
+    contains: correct
+    hint: "Compare the collected_utc times in custody.tsv: every volatile item must come first. Copy the program with sudo cat, so the bytes are exact."
+  - name: "Task 3: sha256sum -c SHA256SUMS passes and covers all nine items"
+    node: siem
+    via: sh
+    cmd: >-
+      cd /srv/evidence/IR-1 2>/dev/null || { echo "not yet"; exit 0; };
+      out=$(sha256sum -c SHA256SUMS 2>&1) && n=0 && for f in processes.txt connections.txt implant-exe.txt logins.txt journal.export dbus-helper.service dbus-helper.timer authorized_keys dbus-helper.bin; do
+        echo "$out" | grep -qx "$f: OK" && n=$((n+1)); done && [ $n = 9 ] && echo correct || { echo "not yet:"; echo "$out" | tail -3; }
+    contains: correct
+    hint: "Run sha256sum on the nine files into SHA256SUMS in /srv/evidence/IR-1, then sha256sum -c SHA256SUMS there."

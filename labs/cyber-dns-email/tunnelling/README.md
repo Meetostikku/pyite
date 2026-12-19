@@ -1,0 +1,381 @@
+# DNS tunnelling: when DNS is the only way out
+
+## Before you start
+
+- `dnsmail-primer`: how a recursive resolver and authoritative servers answer a query.
+- `firewall-policy-zones` and `firewall-inspection-ips`: egress filtering and Suricata, which this lab builds on.
+- `security-detection-rules`: Suricata's `eve.json` events and reading them with `jq`.
+
+## Scenario
+
+An office keeps a tight firewall: laptops have no route to the internet at all, except that they may
+look up names through the office resolver. That one exception is enough. A laptop, `ws1`, has been
+compromised, and the attacker controls `t.attacker.example` out on the internet. You will watch the
+attacker build a two-way tunnel out of nothing but DNS (Domain Name System) lookups, steal a file the
+same way, then find both and shut them.
+
+| Node | Interface | Address | Role |
+|---|---|---|---|
+| `ws1` | eth1 | `192.168.50.10/24` | a staff laptop; the compromised host |
+| `resolver` | eth1 | `192.168.50.2/24` | the office recursive resolver (Unbound), logs every query |
+| `fw1` | br-lan / eth2 | `192.168.50.1/24`, `10.10.0.1/30` | the edge firewall (nftables) and sensor (Suricata) |
+| `r1` | eth1–eth3 | `.2`, `.1`, `.1` | the internet core (FRR) |
+| `attacker` | eth1 | `203.0.113.10`, `.11` | authoritative for `attacker.example` (NSD) and the tunnel server (iodined) |
+| `web` | eth1 | `198.51.100.10/24` | a legitimate site, `www.pyite.lab`, for a baseline |
+
+`203.0.113.0/24` and `198.51.100.0/24` are documentation ranges (Request for Comments, RFC, 5737). `attacker.example` uses the
+`.example` name reserved for documentation (RFC 2606).
+
+## Concepts for this lab
+
+### Why DNS gets out when nothing else does
+
+A recursive resolver exists to answer any name, anywhere. When `ws1` asks the office resolver for
+`anything.t.attacker.example`, the resolver doesn't know the answer, so it walks the delegation and
+asks the authoritative server for `t.attacker.example` — which is the attacker's machine. The office
+firewall never sees `ws1` talk to the attacker; it sees the resolver make an ordinary recursive
+lookup. So any name `ws1` can invent becomes a message to the attacker, and the attacker's answer
+(an A, text TXT, or NULL record) becomes a message back. That round trip is a covert channel; the MITRE technique catalogue
+lists it as Application Layer Protocol: DNS, technique T1071.004.
+
+### The signs it leaves
+
+Normal lookups are short, few per name, and point at names people type. A tunnel is the opposite, and
+that is what a detector keys on (MITRE technique T1071.004):
+
+| Sign | Normal DNS | A tunnel |
+|---|---|---|
+| unique names under one domain | a handful | hundreds or thousands |
+| leftmost label | a word (`www`, `mail`) | 30-60 random-looking characters |
+| entropy of the label | low (real words) | high (encoded data, near 5 bits/char) |
+| record types | A (an address) | text (TXT) and NULL carry more bytes per answer |
+| volume from one client | bursty, then quiet | steady streams |
+
+## Part 1 — The tunnel
+
+**Why.** The attacker wants a shell on `ws1`, but `ws1` can't open a connection to the internet. It
+can look up names, though.
+
+**How.** iodine (the tool) puts an Internet Protocol (IP) link inside DNS. The client on `ws1` encodes
+IP packets into query names under `t.attacker.example` and sends them to the office resolver (`-r`
+forces this recursive mode); the resolver forwards them to iodined on the attacker, which decodes
+them, and replies with more DNS records carrying the return traffic. Both ends get a tunnel interface
+(`dns0`) with addresses in `172.16.0.0/24`, and ordinary programs run over it.
+
+```show
+title: An IP link hidden inside recursive DNS
+text: Run Start the DNS tunnel (iodine) while this card is live, and watch fw1's uplink.
+live:
+  link: fw1:eth2
+  filter: DNS
+```
+
+**Predict.** When the tunnel is up and `ws1` connects to a service on the attacker, what source
+address will `fw1` see for the DNS on its uplink?
+
+Run **Start the DNS tunnel (iodine)** from **Tests**:
+
+```text
+tunnel up via the office resolver; reached the attacker: tunnel-ok: you reached the attacker over DNS
+```
+
+The iodine log shows the negotiation: `Using DNS type NULL queries`, then `Version ok, both using
+protocol v 0x00000502. You are user #0`. `ws1` now has a `dns0` interface and a route to the attacker's
+`172.16.0.0/24`, all carried inside DNS.
+
+`ws1` reached a service on the attacker with no route to it. Look at **fw1: the DNS the firewall saw
+leave (Suricata)**:
+
+```text
+192.168.50.2 -> 4F7P...QXKA.t.attacker.example NULL
+192.168.50.2 -> 7JZM...A2VP.t.attacker.example NULL
+```
+
+The firewall sees the **resolver** (`192.168.50.2`) querying `t.attacker.example`, not `ws1`. From
+the uplink, this is a resolver doing its job.
+
+```quiz
+question: "The firewall allows only DNS out, yet ws1 ran a shell to the attacker. How?"
+choices:
+  - text: "iodine encodes the connection into DNS queries the resolver forwards to the attacker's authoritative server"
+    correct: true
+    why: "The resolver recurses any name, so any name ws1 invents reaches the attacker, and the answers come back the same way."
+  - text: "iodine opened a hole in the firewall"
+    why: "Nothing changed on the firewall; the tunnel rides the one protocol already allowed."
+  - text: "ws1 used a different port than 53"
+    why: "The traffic is ordinary DNS on 53; that is the point."
+```
+
+## Part 2 — Exfiltration without a tool
+
+**Why.** A tunnel is noisy and needs a program on the host. Sometimes the attacker only wants to
+*send* a file out, and can do it with the commands already on the box.
+
+**How.** Encode the file, then look up one chunk at a time as a name under the attacker's domain:
+`0007.<32 characters of data>.t.attacker.example`. Each lookup is a normal query; the authoritative
+server logs the names and reassembles the file. `/root/exfil.sh` on `ws1` does this in a dozen lines
+of shell — read it before you run it.
+
+```show
+title: A file leaving as query names
+text: Simulated. ws1 sends customers.csv out, one chunk per DNS lookup.
+simplifies: One resolver and a few chunks; a real file is many more queries.
+stage:
+  nodes:
+    ws1: {at: [40, 120], kind: server, label: ws1}
+    resolver: {at: [340, 120], kind: cloud, label: office resolver}
+    attacker: {at: [680, 120], kind: server, label: attacker (authoritative)}
+  links: [ws1-resolver, resolver-attacker]
+simulate:
+  - caption: ws1 base32-encodes the file and asks for the first chunk as a name under t.attacker.example.
+    send: [{from: ws1, to: resolver, label: "0000.MFRGGZDF….t.attacker.example", pdu: {proto: DNS query, Type: TXT, Name: "0000.MFRGG…"}}]
+  - caption: The resolver doesn't know it, so it recurses to the attacker's server, carrying the chunk.
+    send: [{from: resolver, to: attacker, label: "0000.MFRGGZDF….t.attacker.example", color: "#e8590c"}]
+  - caption: The attacker logs the name (that is the data) and answers anything. ws1 moves to the next chunk.
+    send: [{from: attacker, to: resolver, label: "TXT (ignored)"}, {from: resolver, to: ws1, label: "answer"}]
+  - caption: After all chunks, the attacker base32-decodes the concatenated labels back into the file.
+    send: [{from: ws1, to: resolver, label: "0001.ORSXG5A…."}, {from: resolver, to: attacker, label: "0001.ORSXG5A….", color: "#e8590c"}]
+```
+
+**Predict.** `customers.csv` is a few hundred bytes. Roughly how many DNS queries will carry it?
+
+Run **Exfiltrate the customer file over DNS**:
+
+```text
+sent 51 DNS queries carrying 2016 base32 characters of /root/stolen/customers.csv
+```
+
+Then **resolver: the most recent queries**:
+
+```text
+192.168.50.10 ONNFOODHKRLUMNCMIRGTGT2EJE2E22SJGBHGUTLY.0047.x.attacker.example. TXT IN
+192.168.50.10 JVCEC52OKN3XOTSTHB4U6QLQIVMVONDHKVXFM4DF.0048.x.attacker.example. TXT IN
+192.168.50.10 NF3TETKEIV4E2VCFPBGVIRLYJVKEK6CNKRCTGTCE.0049.x.attacker.example. TXT IN
+```
+
+Every chunk is in the office resolver's log, with `ws1` as the client. The attacker now has the file.
+
+```quiz
+question: "Why does the exfiltration use TXT lookups and long labels?"
+choices:
+  - text: "To carry as many of the file's bytes per query as DNS allows"
+    correct: true
+    why: "A label holds up to 63 characters and TXT answers are larger than A, so fewer queries move the file."
+  - text: "Because A records are blocked"
+    why: "Nothing is blocked; the choice is about bytes per query."
+  - text: "To encrypt the file"
+    why: "Base32 is encoding, not encryption; it only makes the bytes legal in a DNS name."
+```
+
+## Part 3 — Spot it
+
+**Why.** Both attacks look like DNS, so a port-based firewall won't flag them. The signs are in the
+*shape* of the queries, and two places recorded them: the resolver's query log (which knows the real
+client) and Suricata on the firewall (which sees what left).
+
+**How.** First, Suricata's `dns` events on the uplink, with `jq` (**fw1: the DNS the firewall saw
+leave**). You will see the long names, but the client is always the resolver. Then the resolver's own
+log, which has the office client. `dns-tunnel-scan` (ours) reads that log, groups queries by domain,
+and scores each on the signs from the Concepts table.
+
+**Predict.** Which log can tell you *which laptop* is tunnelling, and why not the other?
+
+Run **Exfiltrate the customer file over DNS** again, then **resolver: score the query log for
+tunnels** (`dns-tunnel-scan`):
+
+```text
+domain                   q  uniq   len   ent  TXT%  hosts
+attacker.example        51    51    43   4.3   100  ws1                    SUSPECT
+    -> DNS tunnel: x.attacker.example used by ws1
+pyite.lab                1     1     3   0.0     0  ws1                    ok
+```
+
+51 unique names under `attacker.example`, each with a ~43-character leftmost label of near-maximum
+entropy, all TXT, all from `ws1`. `pyite.lab`, the real browsing, sits quietly below it.
+
+```show
+title: Two logs, two views
+text: Simulated. The firewall sees the resolver; only the resolver's log sees ws1.
+simplifies: The recursion's own steps are left out; two queries stand for many.
+stage:
+  nodes:
+    ws1: {at: [40, 120], kind: server, label: ws1 192.168.50.10}
+    resolver: {at: [340, 120], kind: cloud, label: resolver 192.168.50.2}
+    fw1: {at: [640, 120], kind: server, label: fw1 (Suricata)}
+  links: [ws1-resolver, resolver-fw1]
+simulate:
+  - caption: ws1's odd queries reach the resolver. Its log records client 192.168.50.10 - ws1.
+    send: [{from: ws1, to: resolver, label: "client 192.168.50.10", color: "#e8590c"}]
+  - caption: The resolver recurses them out past fw1. Suricata records the query names, but the client is 192.168.50.2 - the resolver.
+    send: [{from: resolver, to: fw1, label: "client 192.168.50.2"}]
+```
+
+`dns-tunnel-scan` flags `t.attacker.example`: hundreds of unique names, average label length far above
+a word, entropy near the maximum, many TXT, and it maps the office client back to `ws1`. That is the
+name and the host to act on.
+
+```quiz
+question: "On the firewall's Suricata events, every tunnelling query comes from 192.168.50.2. Why?"
+choices:
+  - text: "The firewall only sees the resolver's recursion, so the real client is hidden behind it"
+    correct: true
+    why: "To find the laptop you need the resolver's own log, which records who asked it."
+  - text: "Suricata can't read source addresses"
+    why: "It records them; the source really is the resolver from the uplink's point of view."
+  - text: "ws1 spoofed the resolver's address"
+    why: "No spoofing; the resolver genuinely makes the outbound queries."
+```
+
+## Part 4 — Stop it
+
+**Why.** Two different holes: the resolver carries anything (including the tunnel), and a host can try
+to reach an external DNS server directly. Close both.
+
+**How.** A DNS firewall at the resolver: an Unbound Response Policy Zone (RPZ) that answers NXDOMAIN
+(no such name) for the attacker's domain, so the resolver refuses to carry it. And an egress rule on
+`fw1` so only the resolver may send DNS to the internet; any other host's direct DNS is dropped.
+
+**Task 1.** On `fw1`, let only the resolver speak DNS outbound, and count the rest:
+
+```bash on:fw1
+nft -f - <<'NFT'
+table inet eg
+delete table inet eg
+table inet eg {
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+    ct state established,related accept
+    oifname != "eth2" accept
+    ip saddr 192.168.50.2 udp dport 53 accept
+    ip saddr 192.168.50.2 tcp dport 53 accept
+    ip saddr 192.168.50.0/24 udp dport 53 counter drop comment "direct DNS from a host other than the resolver"
+    ip saddr 192.168.50.0/24 tcp dport 53 counter drop comment "direct DNS from a host other than the resolver"
+    ip saddr 192.168.50.0/24 counter drop comment "no general internet from the office LAN"
+  }
+}
+NFT
+```
+
+Run **ws1 talks DNS straight to the internet**, then look at the counter:
+
+```text
+ip saddr 192.168.50.0/24 udp dport 53 counter packets 1 bytes 93 drop comment "direct DNS from a host other than the resolver"
+```
+
+`ws1`'s direct query never left; the counter is the proof.
+
+**Task 2.** On the `resolver`, add the RPZ:
+
+```bash on:resolver
+cat > /etc/unbound/rpz.zone <<'ZONE'
+$ORIGIN rpz.office.
+$TTL 60
+@                       IN SOA localhost. root.localhost. (1 60 60 600 60)
+@                       IN NS  localhost.
+attacker.example        IN CNAME .
+*.attacker.example      IN CNAME .
+ZONE
+cat > /etc/unbound/unbound.conf.d/rpz.conf <<'CONF'
+server:
+  module-config: "respip validator iterator"
+rpz:
+  name: "rpz.office"
+  zonefile: "/etc/unbound/rpz.zone"
+  rpz-log: yes
+  rpz-log-name: "office-rpz"
+CONF
+pkill -x unbound; sleep 1; unbound -c /etc/unbound/unbound.conf
+```
+
+`CNAME .` is the RPZ shorthand for NXDOMAIN. Now run **Start the DNS tunnel (iodine)** and
+**Exfiltrate the customer file over DNS** again:
+
+```text
+tunnel failed: iodine could not complete its handshake
+iodine: Got NXDOMAIN as reply: domain does not exist
+```
+
+and the exfiltration's queries now return NXDOMAIN:
+
+```text
+;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 48979
+```
+
+The tunnel can't complete its handshake, and every exfiltration query returns NXDOMAIN, so it carries
+nothing. Meanwhile **Baseline** still holds: `dig www.pyite.lab` from `ws1` resolves, because the RPZ
+blocks only attacker.example and the egress rule still lets the resolver out.
+
+```show
+title: The resolver refuses the attacker's domain
+text: Simulated. After the RPZ, a tunnel query dies at the resolver.
+simplifies: One query each; the tunnel's handshake is many.
+stage:
+  nodes:
+    ws1: {at: [40, 120], kind: server, label: ws1}
+    resolver: {at: [380, 120], kind: cloud, label: resolver + RPZ}
+    attacker: {at: [720, 120], kind: server, label: attacker}
+  links: [ws1-resolver, resolver-attacker]
+simulate:
+  - caption: ws1 asks for a name under t.attacker.example.
+    send: [{from: ws1, to: resolver, label: "…​.t.attacker.example"}]
+  - caption: The RPZ matches and the resolver answers NXDOMAIN at once. It never recurses to the attacker.
+    send: [{from: resolver, to: ws1, label: "NXDOMAIN", color: "#c92a2a", drop: "RPZ"}]
+  - caption: www.pyite.lab is not in the policy zone, so it resolves normally.
+    send: [{from: ws1, to: resolver, label: "www.pyite.lab"}, {from: resolver, to: ws1, label: "198.51.100.10", color: "#2b8a3e"}]
+```
+
+```quiz
+question: "The RPZ blocks the tunnel. Why also restrict which host may send DNS out?"
+choices:
+  - text: "Malware can skip the resolver and talk DNS straight to its own server; the egress rule stops that"
+    correct: true
+    why: "The RPZ only protects queries that go through the resolver. Direct DNS bypasses it, so the firewall must force all DNS through the resolver."
+  - text: "The RPZ slows the resolver down"
+    why: "RPZ lookups are cheap; the egress rule closes a different path, not a performance problem."
+  - text: "It isn't needed; the RPZ is enough"
+    why: "A host querying an external server directly never touches the resolver or its RPZ."
+```
+
+## Security lens
+
+- A resolver is an exfiltration path by design: it will carry any name anywhere. Treat the resolver's
+  query log as a security log, and block known-bad domains with an RPZ or a DNS firewall feed.
+- Forcing all DNS through the resolver (the egress rule) is what makes the RPZ effective. Watch its
+  drop counter: a host hitting it is either misconfigured or bypassing you. `nft list ruleset` shows it.
+- The signs of a tunnel are statistical, not a signature: unique names per domain, label length and
+  entropy, TXT/NULL share, and volume per client. Score them continuously, not once.
+- Encrypted DNS, which wraps queries inside ordinary web encryption to an outside provider, defeats
+  both the resolver log and the egress rule, because the traffic no longer looks like DNS. Block or
+  proxy it, and require hosts to use the internal resolver.
+- A slow tunnel, a few queries an hour, hides in normal volume (MITRE technique T1071.004). Thresholds
+  tuned only to the loud case will miss it.
+
+## Verify
+
+```console
+labctl check dnsmail-tunnelling
+```
+
+## Further consideration
+
+1. `dns-tunnel-scan` flags a domain on unique names, label length and entropy. A content delivery
+   network and some anti-spam systems also use long, random-looking names. How would you cut those
+   false positives without letting a slow tunnel through?
+2. The office could forward all DNS to a filtered provider over an encrypted DNS service instead of running its own
+   resolver. What would it gain for this attack, and what would it lose?
+3. The exfiltration here is one-way and leaves every byte in the resolver's log. If the attacker
+   encrypted each chunk before encoding it, what could you still detect, and what could you not?
+4. The egress rule drops direct DNS from laptops. What breaks for a developer who runs a local
+   resolver or a container that ships its own, and how would you allow that safely?
+
+## Reference
+
+- [MITRE technique T1071.004](https://attack.mitre.org/techniques/T1071/004/): Application Layer Protocol: DNS; the technique, DNS beaconing, and its detection (Concepts, Parts 1, 3, Security lens)
+- [iodine README](https://github.com/yarrick/iodine/blob/master/README.md): recursive (`-r`) mode, the tunnel interface, the password (Part 1)
+- [Unbound: unbound.conf, Response Policy Zones](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html): `rpz`, `module-config respip`, `log-queries` (Parts 3-4)
+- [RFC 1035 §3.1, §4.1.2](https://www.rfc-editor.org/rfc/rfc1035): DNS labels up to 63 octets, the query name (Concepts, Part 2)
+- [RFC 1034 §4](https://www.rfc-editor.org/rfc/rfc1034): recursive resolution, why a resolver fetches any name (Concepts)
+- [RFC 4648 §6](https://www.rfc-editor.org/rfc/rfc4648#section-6): Base32, used to make file bytes legal in a DNS name (Part 2)
+- [Suricata: DNS events in EVE JSON](https://docs.suricata.io/en/suricata-7.0.7/output/eve/eve-json-output.html): the `dns` event and its fields (Part 3)
+- [nftables wiki: Quick reference](https://wiki.nftables.org/wiki-nftables/index.php/Quick_reference-nftables_in_10_minutes): chains, policy, counters (Parts 1, 4)
+- [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737) and [RFC 2606](https://www.rfc-editor.org/rfc/rfc2606): documentation addresses and the `.example` name (Scenario)

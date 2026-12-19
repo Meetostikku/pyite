@@ -1,0 +1,46 @@
+title: "Asymmetric routing through a stateful firewall"
+uid: 01MA3VFV7JNYWM9R1KBFF1BRQQ
+duration: 30
+summary: Find why client's connections to srv1 hang after the handshake, from fw1's conntrack entries, its invalid counter and two captures, and fix the routing so both directions cross fw1, without turning off the checks that caught it.
+objectives:
+  - Recognise asymmetric routing from a conntrack entry stuck in SYN_SENT and a rising invalid counter
+  - Prove which way each direction goes with captures and a traceroute from each end
+  - Fix it in routing (a static route on rb), not by loosening conntrack
+  - Explain why two stateful firewalls in parallel need the same flow in both directions, or shared state
+
+checks:
+  - name: "Task 1: client's web request to srv1 gets its page"
+    node: client
+    via: sh
+    cmd: curl -s -m 4 http://192.168.30.10/
+    contains: "hello from srv1"
+    hint: Run client fetches srv1, then look at fw1's conntrack entry for it and at a traceroute from srv1 back to client.
+  - name: "Task 1: srv1's replies to client go back through fw1"
+    node: srv1
+    via: sh
+    cmd: traceroute -I -n -q1 -w1 -m 6 192.168.10.10
+    regex: "(?m)^ *2 +10\\.0\\.2\\.0 "
+    hint: Run traceroute -n 192.168.10.10 on srv1. Which router is the second hop?
+  - name: "Baseline: conntrack's strict checks stay on (tcp_be_liberal 0, tcp_loose 1)"
+    baseline: true
+    node: fw1
+    via: sh
+    cmd: "echo $(sysctl -n net.netfilter.nf_conntrack_tcp_be_liberal) $(sysctl -n net.netfilter.nf_conntrack_tcp_loose)"
+    regex: "^0 1\\s*$"
+    hint: The fix is in routing. Set them back to their defaults (be_liberal 0, tcp_loose 1) if you changed them.
+
+tests:
+  - name: "traceroute client → srv1"
+    node: client
+    cmd: traceroute -I -n -q1 -w1 -m 6 192.168.30.10
+    trace: true
+    description: The forward path, hop by hop.
+  - name: "traceroute srv1 → client"
+    node: srv1
+    cmd: traceroute -I -n -q1 -w1 -m 6 192.168.10.10
+    trace: true
+    description: The return path, hop by hop.
+  - name: "fw1: entries for srv1"
+    node: fw1
+    cmd: "conntrack -L -d 192.168.30.10 2>&1 | head; nft list table inet fw1_sanity"
+    description: What fw1 knows about connections to srv1, and its invalid counter.

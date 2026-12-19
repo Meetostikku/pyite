@@ -1,5 +1,6 @@
 # pyite/auto: what Debian 13 doesn't package, installed into /opt/pyite/venv by images/auto/Dockerfile with
-# pip install --require-hashes --only-binary :all: (every line a pure-Python wheel, pinned by version and sha256).
+# pip install --require-hashes --only-binary :all: (every line a wheel pinned by version and sha256: pure Python, except
+# ansible-pylibssh, whose line has one hash per architecture's binary wheel).
 # Their dependencies come from Debian (the venv sees Debian's packages): ruamel.yaml (nornir), netmiko (nornir-netmiko),
 # colorama (nornir-utils). nornir-netmiko stays at 1.0.1: 1.1.0 needs netmiko >= 4.8.0, and Debian 13 has 4.5.0.
 # Installed with --no-deps (images/auto/Dockerfile says why); pyite-venv-check checks the requirements.
@@ -7,3 +8,15 @@
 nornir==3.6.1 --hash=sha256:a611d2ee7d9f9bfd4fbc701706ffe0661736ae0ea20d6a589dda5ee053d8622f
 nornir-netmiko==1.0.1 --hash=sha256:eaee2944ad386b40c0719e8ac393ac63d531f44fb9a07d660bae7de430f12834
 nornir-utils==0.3.0 --hash=sha256:483a0702a0ca989d4bac18e0f4213d6451ea7a967ae033f4141cfc2ee82b3659
+# pynetbox: Debian 13 has 7.4.1, tested by its authors with NetBox 4.0 only; the labs' NetBox is 4.7, which pynetbox
+# 7.9.0 is tested with (its README's compatibility table). Its dependencies (requests, urllib3, packaging) are Debian's.
+pynetbox==7.9.0 --hash=sha256:f0bc3c07f71ae9d564f14b37111fc749084601ed98d5c3c1ec8e94a08810892f
+# pre-commit: Debian's package depends on Debian's nodeenv, which pulls in a C compiler (images/auto/Dockerfile).
+# Its dependencies cfgv, identify, virtualenv and PyYAML are Debian's; nodeenv (pure Python) comes from here too.
+pre-commit==4.7.0 --hash=sha256:2e229038ad3656081b70c27913157e4b636ef306f643f024a8a8e3f0f7b2f877
+nodeenv==1.12.0 --hash=sha256:80644d65c10cc2be12e3e4b54b3367ff288c7ad24ae75c2dcc65454fc7449d4d
+# ansible-pylibssh: ansible.netcommon's preferred SSH transport for network_cli (its paramiko fallback is deprecated).
+# Not in Debian. A CPython 3.13 manylinux wheel with libssh built in; one hash per architecture (x86_64, aarch64).
+ansible-pylibssh==1.4.0 \
+    --hash=sha256:736fb126b981085a45113cc5b4d864b533b9065c1248e3e87b1c19d9344b71ac \
+    --hash=sha256:5af9bec14acd3939acac14668b5acbd91e87f870379aa6f1eec5690045346306

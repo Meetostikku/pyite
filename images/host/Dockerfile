@@ -66,6 +66,34 @@ RUN apk add --no-cache haproxy=2.8.22-r0
 # rsyslog (a syslog relay and central collector).
 RUN apk add --no-cache hostapd=2.10-r6 wpa_supplicant=2.10-r11 freeradius-eap=3.0.27-r0 \
     suricata=7.0.7-r0 rsyslog=8.2404.0-r0
+# 37-cyber-detect-respond (alert triage), not started by default: Loki with its ruler (a log store that alerts
+# through Alertmanager, above), Promtail (ships log files to Loki), logcli (queries Loki from a shell), lnav (reads
+# raw log files side by side in time order) and ulogd with its JSON output (writes the packets a firewall rule
+# logs to NFLOG as one JSON line each). Loki and Promtail have their analytics reporting off in the labs' configs.
+RUN apk add --no-cache loki=2.9.4-r7 loki-promtail=2.9.4-r7 loki-logcli=2.9.4-r7 lnav=0.12.2-r0 \
+    ulogd=2.0.8-r3 ulogd-json=2.0.8-r3
+# cyber-firewalls (firewalls in depth), not started by default: keepalived (VRRP, moves a firewall pair's virtual
+# addresses to the backup when the active one fails; conntrackd, above, copies the connection table across),
+# vsftpd and lftp (an FTP server and client for the connection-tracking helper part) and tftp-hpa (a TFTP client
+# and in.tftpd, the other helper example). nftables, Suricata and ndisc6 are above.
+RUN apk add --no-cache keepalived=2.2.8-r0 vsftpd=3.0.5-r2 lftp=4.9.2-r6 tftp-hpa=5.2-r7
+# cyber-dns-email (DNS and email security), not started by default: ldns-tools (ldns-signzone signs the lab's root
+# zone offline for NSD, ldns-walk walks an NSEC chain) and bind-dnssec-tools (dnssec-keygen, dnssec-verify,
+# dnssec-dsfromkey, dnssec-settime beside BIND's dnssec-policy); Postfix (the two mail domains' MTAs) and rspamd
+# (SPF, DKIM signing and checking, DMARC and ARC as one Postfix milter, no Redis needed for those; its map updates
+# are off in the labs' configs) with rspamc (rspamd-client, shows a message's symbols); Valkey (the open-source
+# Redis fork) for the DMARC aggregate reports, which rspamd keeps in Redis-compatible storage; iodine for the DNS
+# tunnelling lab. BIND, NSD, Unbound and curl (the SMTP client) are above.
+RUN apk add --no-cache ldns-tools=1.8.3-r2 bind-dnssec-tools=9.18.49-r0 postfix=3.9.11-r0 rspamd=3.8.4-r0 \
+    rspamd-client=3.8.4-r0 valkey=7.2.13-r0 valkey-cli=7.2.13-r0 iodine=0.8.0-r1
+# cyber-web (web applications and TLS), not started by default: Flask and SQLite for the PYITE Shop (ours,
+# deliberately weak, never reachable outside the lab), step-ca and step-cli (an offline ACME certificate authority)
+# and lego (the ACME client, which talks only to the lab's step-ca). nginx and openssl are above.
+RUN apk add --no-cache py3-flask=3.0.3-r0 sqlite=3.45.3-r3 step-certificates=0.25.2-r7 step-cli=0.25.2-r7 lego=4.16.1-r4
+# cyber-wireless, not started by default: iw (drives the simulated mac80211_hwsim radios: scan, monitor mode,
+# channels), aircrack-ng (reads a captured WPA handshake in the lab) and wireless-regdb (the channel rules).
+# hostapd, wpa_supplicant and FreeRADIUS are above.
+RUN apk add --no-cache iw=6.9-r0 aircrack-ng=1.7-r3 wireless-regdb=2024.05.08-r0
 COPY nf-traffic nf-services nf-links nf-srv6 /usr/local/bin/
 RUN chmod +x /usr/local/bin/nf-*
 ENV NF_LISTEN="tcp:22,tcp:80,tcp:443,udp:53"

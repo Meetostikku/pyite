@@ -1,0 +1,13 @@
+type: reading
+title: From business flows to a rule base
+uid: 01MA3TV2S8W33RETASBCNMV1TR
+level: intermediate
+duration: 30
+tags: [security, firewall, policy, zones, zone-pair-matrix, default-deny, rule-review, hit-count, change-control, ipv6, icmpv6, rh0, nist-sp-800-53, srg]
+summary: How a firewall policy is designed and kept healthy. A flow inventory with owners, zones by trust, a zone-pair matrix with deny in every cell nobody asked for, the controls that ask for it (SC-7, SC-7(5), AC-4) and the Firewall SRG requirements that restate them; rule order, objects, comments, owners, expiry and change control; the five findings of a rule-base review and what hit counts can and can't prove; and IPv6 policy with ICMPv6 per RFC 4890 and type 0 routing headers.
+objectives:
+  - Turn a flow inventory into zones and a zone-pair matrix with default deny
+  - Say what SC-7, SC-7(5) and AC-4 ask for and how a zone policy meets them
+  - Explain why rule order, objects, comments with owners and expiry, and change control keep a rule base maintainable
+  - Name the five kinds of review finding (shadowed, redundant, stale, too broad, undocumented) and read a zero hit count with care
+  - List the ICMPv6 messages a firewall must let through and say how to treat type 0 routing headers

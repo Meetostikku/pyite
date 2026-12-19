@@ -227,7 +227,7 @@ function deleteUserLayout(name) {
 const panelMissing = p => {
   const params = p.params || {};
   if (params.node && !lab.nodes.some(n => n.id === params.node)) return true;
-  if (params.link && !lab.links.some(l => l.id === params.link)) return true;
+  if (params.link && !capLink(params.link)) return true;   // a link, or a node's radio (ADR-0018)
   return false;
 };
 function applyUserLayout(name) {
@@ -313,6 +313,7 @@ function nodeMenu(x, y, id, doc = document) {
     ...webPages(id).map(w => ({label: `${w.label} ↗ (web page, new tab)`, fn: () => openWeb(w)})),
     "-", {hdr: "Capture on"},
     ...ifs.map(({l, ifc, peer}) => ({label: `${ifc}  →  ${peer}`, fn: () => openCapture(l.id, id)})),
+    ...nodeRadios(id).map(ifc => ({label: `${ifc}  (Wi-Fi radio)`, fn: () => openCapture(`${RADIO}${id}:${ifc}`, id)})),
   ], doc);
 }
 
@@ -1710,6 +1711,14 @@ setInterval(() => {
 
 // ---------------------------------------------------------------- flows (overlay + panel)
 const linkById = id => lab.links.find(l => l.id === id);
+// A node's simulated Wi-Fi radio (ADR-0018) as a capture point: "radio:<node>:<iface>", one end, no peer
+const RADIO = "radio:";
+const nodeRadios = id => (lab.nodes.find(v => v.id === id) || {}).radios || [];
+const capLink = id => {
+  if (!String(id).startsWith(RADIO)) return linkById(id);
+  const [node, ifc] = id.slice(RADIO.length).split(":");
+  return nodeRadios(node).includes(ifc) ? {id, a: node, a_if: ifc, b: "", b_if: "", radio: true} : undefined;
+};
 // A node's label without its own name: most labels start with it ("pc3 · Sales"), and the name is already
 // shown next to them, so "pc3 / pc3 · Sales" read twice (#342). "pc3" alone adds nothing.
 const labelRest = (id, label) => { const s = String(label ?? ""); return s === id ? "" : s.startsWith(id + " · ") ? s.slice(id.length + 3) : s; };
@@ -2434,8 +2443,8 @@ const presetChip = p => `<button data-f="${esc(p.filter)}" data-name="${esc(p.na
 const PKT_RE = /^\s*(\d+)\s+([\d.]+)\s+(\S+)\s+(?:→|->)\s+(\S+)\s+(\S+)\s+(\d+)\s*(.*)$/;
 
 function openCapture(linkId, side) {
-  const l = linkById(linkId);
-  return openPanel(`cap:${linkId}`, "capture", `⦿ ${l.a}–${l.b}`, {link: linkId, side}, "cap:*", ...WORK);
+  const l = capLink(linkId);
+  return openPanel(`cap:${linkId}`, "capture", l.radio ? `⦿ ${l.a}:${l.a_if} (radio)` : `⦿ ${l.a}–${l.b}`, {link: linkId, side}, "cap:*", ...WORK);
 }
 function pktCard(text) {
   const lines = text.split("\n"), m = lines[0].match(PKT_RE);
@@ -2449,14 +2458,14 @@ function pktCard(text) {
   return d;
 }
 components.capture = (params, el) => {
-  const l = linkById(params.link);
+  const l = capLink(params.link);
   if (!l) { el.innerHTML = '<div class="empty">This link is not in the current lab.</div>'; return; }
   const ep = (n, i) => `<option value="${esc(n)}|${esc(i)}" ${params.side === n ? "selected" : ""}>${esc(n)} ${esc(i)}</option>`;
   // Edgeshark's packetflix link for the chosen end: opens Wireshark live, if Wireshark and Edgeshark's plugin are installed
   const pflix = (node, ifc) => "packetflix:ws://localhost:5001/capture?container=" + encodeURIComponent(JSON.stringify({"network-interfaces": [ifc], name: `${lab.container_prefix || `nf-${lab.id}-`}${node}`, type: "docker", prefix: ""})) + "&nif=" + encodeURIComponent(ifc);
   el.innerHTML = `<div class="panel" style="display:flex;flex-direction:column">
-    <div class="row" style="margin-top:0"><b>${esc(l.a)}:${esc(l.a_if)} ⟷ ${esc(l.b)}:${esc(l.b_if)}</b>
-      <span style="flex:1"></span>on <select class="ep">${ep(l.a, l.a_if)}${ep(l.b, l.b_if)}</select>
+    <div class="row" style="margin-top:0"><b>${l.radio ? `${esc(l.a)}:${esc(l.a_if)} (simulated Wi-Fi radio)` : `${esc(l.a)}:${esc(l.a_if)} ⟷ ${esc(l.b)}:${esc(l.b_if)}`}</b>
+      <span style="flex:1"></span>on <select class="ep">${ep(l.a, l.a_if)}${l.radio ? "" : ep(l.b, l.b_if)}</select>
       <select class="detail"><option value="auto">Decode protocol</option><option value="summary">Summary only</option><option value="full">Every layer</option></select></div>
     <div class="row" style="margin:2px 0"><input class="filter" style="flex:1" placeholder='BPF filter, e.g. "tcp port 179" — or pick a preset'></div>
     <div class="subtabs presets" style="margin:4px 0"></div>
@@ -3209,11 +3218,13 @@ async function showLive(card, spec) {
   if (!lab.running) return alert("Start the lab to watch real packets, or use Simulate.");
   const lv = spec.live, [node, iface] = lv.link.split(":");
   const link = lab.links.find(l => (l.a === node && l.a_if === iface) || (l.b === node && l.b_if === iface));
-  if (!link) return alert(`No link ${lv.link} in this lab.`);
+  // a radio (sensor:mon0, ADR-0018): the air is no drawn link, so the card shows the packets, not moving dots
+  const radio = !link && nodeRadios(node).includes(iface);
+  if (!link && !radio) return alert(`No link ${lv.link} in this lab.`);
   beginShow(card, "watching real packets… (waiting for the next one)");
   if (!addrMap) addrMap = await api(`/labs/${lab.id}/addrs`).catch(() => ({}));
   const ctl = show.ctl = new AbortController();
-  const peer = node === link.a ? link.b : link.a;
+  const peer = radio ? null : node === link.a ? link.b : link.a;
   const match = lv.match ? new RegExp(lv.match, "i") : null;
   let seen = 0, buf = "", named = "";   // named: the frame on the link that shows its label and tag
   // One labelled frame on the link at a time (#338): at BFD's or a flood's rate the next frame starts
@@ -3240,10 +3251,12 @@ async function showLive(card, spec) {
         const o = PDU.parseLive(ln), m = o ? null : ln.match(PKT_RE); if (!o && !m) continue;
         const [src, dst, proto, info] = o ? [o.src || "", o.dst || "", o.proto || "", o.info || ""] : [m[3], m[4], m[5], m[7]];
         if (match && !match.test(info + " " + proto)) continue;
-        const [from, to] = PDU.ends({src, dst, egress: o ? o.egress : undefined}, node, peer, addrMap);   // along the captured link (#337)
+        const [from, to] = radio ? [src || node, dst || "air"]
+          : PDU.ends({src, dst, egress: o ? o.egress : undefined}, node, peer, addrMap);   // along the captured link (#337)
         const fields = o ? PDU.live(o.pdu) : null;
         const tag = (info.match(/\b(OPEN|UPDATE|KEEPALIVE|NOTIFICATION)\b/) || [fields ? fields.proto : proto])[0];
-        if (bare()) sendPacket([from, to], "", lv.color, 900);
+        if (radio) { /* no link to draw on */ }
+        else if (bare()) sendPacket([from, to], "", lv.color, 900);
         else named = sendPacket([from, to], lv.label || tag, lv.color, 900, PDU.tagText(fields)) || "";
         if (fields) { latest = {n: fields, note: `${from} → ${to} · ${new Date().toLocaleTimeString()}`}; drawLatest(); }
         seen++;

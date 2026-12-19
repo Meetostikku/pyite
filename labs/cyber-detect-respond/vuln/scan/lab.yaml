@@ -1,0 +1,29 @@
+title: "An authenticated scan with the distribution's own data"
+uid: 01MA3PX632FCJYNW7DBHGXK4SF
+duration: 40
+summary: Scan srv1 and srv2 from scan1 with oscap-ssh and AlmaLinux's OVAL data, read the results file and the HTML report, and list the security advisories each server is missing.
+objectives:
+  - Say what an authenticated scan reads on a server, and why it beats guessing from the network
+  - Read which data the scan uses, and from which date, in the image's SNAPSHOT file
+  - Run an OVAL scan of a remote server with oscap-ssh and keep the results file and the HTML report
+  - Read a patch definition's tests and list the advisories that came back true
+
+checks:
+  - name: "Task 1: /srv/scans/srv1-1.xml is an OVAL scan of srv1 that matches what srv1 runs now"
+    node: scan1
+    via: sh
+    cmd: /usr/local/libexec/pyite/vuln-check scan srv1 /srv/scans/srv1-1.xml
+    contains: correct
+    hint: "ls -l /srv/scans. oscap-ssh takes the user and host, the SSH port, then the same words as oscap: oval eval --results FILE --report FILE OVAL_FILE."
+  - name: "Task 2: /srv/scans/srv2-1.xml is an OVAL scan of srv2 that matches what srv2 runs now"
+    node: scan1
+    via: sh
+    cmd: /usr/local/libexec/pyite/vuln-check scan srv2 /srv/scans/srv2-1.xml
+    contains: correct
+    hint: "The same command as for srv1, with srv2's name in the target and the file names."
+  - name: "Task 3: /root/answers/srv1-true lists exactly the advisories true on srv1"
+    node: scan1
+    via: sh
+    cmd: /usr/local/libexec/pyite/vuln-check true-list srv1 /srv/scans/srv1-1.xml /root/answers/srv1-true
+    contains: correct
+    hint: "One advisory id per line, such as ALSA-2025:11537. oval-findings prints the true ones; the report lists them first."

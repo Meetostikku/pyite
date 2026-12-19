@@ -14,12 +14,16 @@
 #   # galaxy        one "namespace.collection version" line per collection `ansible-galaxy collection list` shows
 #   # tofu: MIRROR  one "provider version hash ..." line per provider in MIRROR/.terraform.lock.hcl (the hashes
 #                   `tofu providers lock` wrote), each present in the mirror at that version
+#   # bin: LIST     one "path version" line per binary LIST names (/opt/pyite/binaries.txt: "path version sha256"
+#                   lines the build writes after checking each release download by its sha256 for that
+#                   architecture); a file that no longer has the sha256 LIST gives shows as "path changed"
 # A section the lock doesn't have isn't checked. In a section every difference fails, on any architecture: these
-# are the same files on every architecture (pure wheels, one hash list for every platform).
+# are the same files on every architecture (pure wheels, one hash list for every platform; a binary's version).
 #
 # pyite-lockcheck --print: print what is installed, in the lock's own format, with a pip section when
 # /opt/pyite/venv exists, a galaxy section when ansible-galaxy lists any collection, and a tofu section when
-# /opt/pyite/tofu-mirror/.terraform.lock.hcl exists (scripts/dev/image-locks.sh writes the locks from this).
+# /opt/pyite/tofu-mirror/.terraform.lock.hcl exists, and a bin section when /opt/pyite/binaries.txt exists
+# (scripts/dev/image-locks.sh writes the locks from this).
 set -eu
 installed() {
   if command -v apk >/dev/null 2>&1; then apk info -v 2>/dev/null
@@ -58,18 +62,27 @@ tofu_installed() {   # tofu_installed MIRROR
       if [ -f "$1/$addr/$ver.json" ] || [ -d "$1/$addr/$ver" ]; then echo "$addr $ver $rest"; fi
     done | sort
 }
+# one "path version" line per binary in LIST whose file still has the sha256 LIST gives, "path changed" otherwise
+bin_installed() {   # bin_installed LIST
+  [ -f "$1" ] || return 0
+  while read -r p v sum; do
+    case "$p" in ''|'#'*) continue ;; esac
+    if [ -f "$p" ] && [ "$(sha256sum "$p" | cut -d' ' -f1)" = "$sum" ]; then echo "$p $v"; else echo "$p changed"; fi
+  done < "$1" | sort
+}
 
 if [ "${1:-}" = "--print" ]; then
   installed | sort
   if [ -x /opt/pyite/venv/bin/python ]; then echo "# pip: /opt/pyite/venv"; pip_installed /opt/pyite/venv; fi
   g=$(galaxy_installed); [ -z "$g" ] || { echo "# galaxy"; echo "$g"; }
   t=$(tofu_installed /opt/pyite/tofu-mirror); [ -z "$t" ] || { echo "# tofu: /opt/pyite/tofu-mirror"; echo "$t"; }
+  b=$(bin_installed /opt/pyite/binaries.txt); [ -z "$b" ] || { echo "# bin: /opt/pyite/binaries.txt"; echo "$b"; }
   exit 0
 fi
 
 lock=$1
 section() {   # section NAME: the lock's lines in that section (os: the lines before the first header)
-  awk -v want="$1" '/^# (pip|galaxy|tofu)(:|$)/ {s = $2; sub(/:$/, "", s); next} (s == "" ? "os" : s) == want' "$lock"
+  awk -v want="$1" '/^# (pip|galaxy|tofu|bin)(:|$)/ {s = $2; sub(/:$/, "", s); next} (s == "" ? "os" : s) == want' "$lock"
 }
 has() { grep -Eq "^# $1(:|\$)" "$lock"; }
 headarg() { sed -n "s/^# $1: *//p" "$lock" | sed -n '1p'; }
@@ -114,6 +127,14 @@ if has tofu; then
   more="$more$(compare "$want" "$have" 0 "tofu ")
 "
   checked="$checked, tofu"
+fi
+if has bin; then
+  list=$(headarg bin); list=${list:-/opt/pyite/binaries.txt}
+  section bin | awk 'NF >= 2 {print $1, $2}' | sort -u > "$want"
+  bin_installed "$list" > "$have"
+  more="$more$(compare "$want" "$have" 0 "bin ")
+"
+  checked="$checked, bin"
 fi
 rm -f "$want" "$have"
 more=$(printf '%s' "$more" | sed '/^$/d')

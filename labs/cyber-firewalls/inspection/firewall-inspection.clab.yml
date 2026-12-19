@@ -1,0 +1,179 @@
+# Inspection: what a stateful firewall checks: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: firewall-inspection
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.10.10 client client-eth1
+        192.168.11.10 attacker attacker-eth1
+        192.168.10.1 ra ra-eth1
+        192.168.11.1 ra-eth2
+        10.0.1.0 ra-eth3
+        10.0.3.0 ra-eth4
+        10.0.1.1 fw1 fw1-eth1
+        192.168.20.1 fw1-eth2
+        192.168.21.1 fw1-eth4
+        10.0.2.0 fw1-eth3
+        192.168.20.10 web web-eth1
+        192.168.21.10 ftp1 ftp1-eth1
+        10.0.2.1 rb rb-eth1
+        192.168.30.1 rb-eth2
+        10.0.3.1 rb-eth3
+        192.168.30.10 srv1 srv1-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    client:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: client · users LAN
+      binds:
+      - configs/client.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    attacker:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: attacker · guest LAN
+        nf-role: attacker
+      binds:
+      - configs/attacker.sh:/pyite-init.sh:ro
+      - ../../../security/attacks:/opt/attacks:ro
+      exec:
+      - bash /pyite-init.sh
+    ra:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: ra · users router
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/ra.conf:/etc/pyite/start.conf:ro
+    fw1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: fw1 · nftables firewall
+      env:
+        NF_LISTEN: ''
+      binds:
+      - configs/fw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    web:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: web · DMZ
+      env:
+        NF_LISTEN: tcp:22,tcp:80
+      binds:
+      - configs/web.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    ftp1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: ftp1 · DMZ files
+      env:
+        NF_LISTEN: ''
+      binds:
+      - configs/ftp1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    rb:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: rb · servers router
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/rb.conf:/etc/pyite/start.conf:ro
+      - configs/rb-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    br1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: br1 · bridge
+      env:
+        NF_LISTEN: ''
+      binds:
+      - configs/br1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    srv1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: srv1 · servers LAN
+      env:
+        NF_LISTEN: tcp:22,tcp:80,tcp:443,tcp:5432
+      binds:
+      - configs/srv1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - client:eth1
+    - ra:eth1
+  - endpoints:
+    - attacker:eth1
+    - ra:eth2
+  - endpoints:
+    - ra:eth3
+    - fw1:eth1
+  - endpoints:
+    - ra:eth4
+    - rb:eth3
+  - endpoints:
+    - fw1:eth2
+    - web:eth1
+  - endpoints:
+    - fw1:eth4
+    - ftp1:eth1
+  - endpoints:
+    - fw1:eth3
+    - rb:eth1
+  - endpoints:
+    - rb:eth2
+    - br1:eth1
+  - endpoints:
+    - br1:eth2
+    - srv1:eth1

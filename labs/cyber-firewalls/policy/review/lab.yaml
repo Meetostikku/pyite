@@ -1,0 +1,56 @@
+title: "Reviewing an inherited rule base"
+uid: 01MA3TV9AZJZZG8DFCYRQ7Z076
+duration: 40
+summary: Take over a 43-rule base after a migration, with a month of hit counts, find its shadowed, redundant, stale, too-broad and undocumented rules with nft -j and jq and then a small review script, write a review record with an owner for each finding, and clean the rule base without losing a required flow.
+objectives:
+  - Name the five kinds of finding a rule-base review looks for and why each matters
+  - Find zero-hit, uncommented and port-range rules with nft -j and jq, and shadowed and redundant rules with nft-review
+  - Explain what a hit count proves and what it doesn't (a reset on reload, a yearly job, a broad rule above)
+  - Write a review record (rule, finding, action, owner) and clean the rule base to it
+
+checks:
+  - name: "Task 1: the review record has at least 8 complete findings"
+    node: fw1
+    via: sh
+    cmd: "n=$(grep -cE '^[0-9]+;[a-z_]+;(shadowed|redundant|stale|too-broad|undocumented);(remove|keep|change);[^;]+;.+' /root/review/record.txt 2>/dev/null); echo \"complete findings: ${n:-0}\"; [ \"${n:-0}\" -ge 8 ] && echo enough"
+    contains: enough
+    hint: "cat /root/review/record.txt on fw1. Each line: handle;chain;finding;action;owner;note."
+  - name: "Task 1: the record has at least one finding of each of the five kinds"
+    node: fw1
+    via: sh
+    cmd: "n=0; for k in shadowed redundant stale too-broad undocumented; do grep -q \";$k;\" /root/review/record.txt 2>/dev/null && n=$((n+1)); done; echo \"kinds: $n\""
+    contains: "kinds: 5"
+    hint: nft-review --from /root/review/month.json on fw1, and the jq queries in the workbook.
+  - name: "Task 2: every rule the record removes is gone from the running rule set"
+    node: fw1
+    via: sh
+    cmd: nft-review record /root/review/record.txt --month /root/review/month.json
+    regex: "record: [0-9]+ findings, 0 problems"
+    hint: nft-review record /root/review/record.txt --month /root/review/month.json on fw1 lists what is still there.
+  - name: "Task 2: no too-broad rule is left (no accept with any port, or more than 1024 ports)"
+    node: fw1
+    via: sh
+    cmd: "test -s /root/review/month.json || exit 1; echo \"too-broad: $(nft-review | grep -c too-broad)\""
+    contains: "too-broad: 0"
+    hint: nft-review on fw1.
+  - name: "Task 2: every accept rule that had no hits in November names an owner in its comment"
+    node: fw1
+    via: sh
+    cmd: "test -s /root/review/month.json || exit 1; echo \"zero hits, no owner: $(nft-review --counters /root/review/month.json | grep -c 'no owner')\""
+    contains: "zero hits, no owner: 0"
+    hint: nft-review --counters /root/review/month.json on fw1.
+  - name: "Baseline: the flow grid from inet-host (outside) still matches the matrix"
+    node: inet-host
+    via: sh
+    cmd: flowgrid
+    contains: ", 0 mismatches"
+  - name: "Baseline: the flow grid from staff1 still matches the matrix"
+    node: staff1
+    via: sh
+    cmd: flowgrid
+    contains: ", 0 mismatches"
+  - name: "Baseline: the flow grid from web (DMZ) still matches the matrix"
+    node: web
+    via: sh
+    cmd: flowgrid
+    contains: ", 0 mismatches"

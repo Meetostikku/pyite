@@ -30,7 +30,7 @@ import yaml
 
 START_FRR = "/etc/pyite/start.conf"
 START_INIT = "/pyite-init.sh"
-SYSTEMD_IMAGES = ("pyite/linux", "pyite/auto")   # images (systemd as process 1) whose host nodes start /pyite-init.sh through the image's pyite-init (#852)
+SYSTEMD_IMAGES = ("pyite/linux", "pyite/auto", "pyite/webapp")   # images (systemd as process 1) whose host nodes start /pyite-init.sh through the image's pyite-init (#852)
 INIT_WRAPPER = "pyite-init"
 
 
@@ -44,7 +44,9 @@ NODE_FIELDS = ("sysctls", "startup-delay", "memory", "cpu")   # PYITE node keys 
 MGMT_LABEL = "pyite-mgmt"     # on the group whose hosts keep their management default route (mgmt_default)
 ATTACKS = "security/attacks"
 WRITABLE = {"kind", "config", "init", "label", "pos", "level", "exec", "role", "image", "env", "mgmt_default",
-            "daemons", *NODE_FIELDS}
+            "daemons", "radios", "radio_init", *NODE_FIELDS}
+RADIOS_LABEL = "pyite-radios"     # a node's simulated Wi-Fi radios, `wlan0 mon0` (radios.py, ADR-0018)
+RADIO_INIT = "/pyite-radios.sh"   # where a node's `radio_init:` script is bound; labctl runs it once the radios are in
 DAEMONS_LABEL = "pyite-daemons"   # a node's own `daemons:` (all, or the names), so PYITE reads it back
 DERIVED_ENV = "PYITE_FRR_DAEMONS"
 
@@ -136,6 +138,11 @@ def topology(topo_file: Path) -> dict:
             spec["daemons"] = d if d == "all" else d.split()
         if labels.get(MGMT_LABEL) == "default":
             spec["mgmt_default"] = True
+        if labels.get(RADIOS_LABEL):
+            spec["radios"] = str(labels[RADIOS_LABEL]).split()
+        ri = _start_file(binds, RADIO_INIT)
+        if ri:
+            spec["radio_init"] = ri
         if mine.get("image"):
             spec["image"] = mine["image"]
         env = {k: v for k, v in (mine.get("env") or {}).items() if k != DERIVED_ENV}
@@ -217,6 +224,9 @@ def build(lab, topo_dir: Path) -> tuple[dict, dict]:
         if spec.get("daemons"):
             d = spec["daemons"]
             labels[DAEMONS_LABEL] = d if isinstance(d, str) else " ".join(d)
+        if spec.get("radios"):
+            from . import radios
+            labels[RADIOS_LABEL] = radios.label_value(radios.parse_label(spec["radios"]))
         n["labels"] = labels
         env = dict(spec.get("env") or {})
         if kind == "frr" and name in daemons:   # None (daemons: all): every daemon the base file turns on
@@ -231,6 +241,8 @@ def build(lab, topo_dir: Path) -> tuple[dict, dict]:
             binds.append(f"{cfg_rel}/{cfg}:{START_FRR if kind == 'frr' else START_INIT}:ro")
         if init:
             binds.append(f"{cfg_rel}/{init}:{START_INIT}:ro")
+        if spec.get("radio_init"):
+            binds.append(f"{cfg_rel}/{spec['radio_init']}:{RADIO_INIT}:ro")
         if spec.get("role") == "attacker":             # the attack scripts, read-only (security/attacks)
             binds.append(f"{attacks}:/opt/attacks:ro")
         if kind == "host" and cfg:

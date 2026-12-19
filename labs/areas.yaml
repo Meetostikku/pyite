@@ -11,13 +11,13 @@ areas:
     title: Cybersecurity
     color: attack
     note: "⚠ the attacks run inside your lab only"
-    modules: [security, cyber-compliance, cyber-hardening]
+    modules: [security, cyber-compliance, cyber-hardening, cyber-detect-respond, cyber-firewalls, cyber-dns-email, cyber-web, cyber-wireless]
   - id: infrastructure
     title: Linux                 # Linux administration: modules 25-34 (docs/CURRICULUM.md, Linux)
     modules: [linux-shell, linux-users, linux-systemd, linux-packages, linux-storage, linux-networking, linux-logs, linux-security, linux-scripting, linux-containers]
   - id: automation
-    title: Automation            # Python first (auto-python); Ansible, NetBox, OpenTofu, CI/CD to follow
-    modules: [auto-python]
+    title: Automation            # seven modules, Python first; docs/CURRICULUM.md, Automation
+    modules: [auto-python, auto-gitops, auto-ansible, auto-sot, auto-opentofu, auto-cicd, auto-network-testing]
   - id: voip
     title: Telephony
     modules: [pstn, ip-telephony]

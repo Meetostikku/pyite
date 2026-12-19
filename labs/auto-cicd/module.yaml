@@ -1,0 +1,10 @@
+title: "Pipelines for network changes"
+uid: 01MA67PZ0FWQY6R5CDG76X1833
+track: cicd
+after: auto-opentofu
+lab_sequence: yes   # the labs build on each other: one pipeline, grown stage by stage
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-workflows
+  - pipe
+  - troubleshooting

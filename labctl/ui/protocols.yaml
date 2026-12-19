@@ -555,6 +555,21 @@ presets:
   group: Everything
   filter: ''
   explain: 'No filter: every frame on the link.'
+# ---------------------------------------------------------------- added by cyber-firewalls (site)
+- name: conntrackd sync
+  group: Security
+  filter: udp port 3780
+  explain: 'conntrackd copying connection-tracking state between two firewalls (UDP 3780, the port in the conntrack-tools example configs).'
+  tags: [conntrackd, state-sync, ha]
+  source: 'no IANA assignment; 3780 is the port in conntrack-tools doc/sync/*/conntrackd.conf and these labs'
+
+- name: Syslog TCP
+  group: IP services
+  filter: tcp port 514
+  decode: syslog
+  explain: 'Syslog messages sent to a collector over TCP (514 by convention), one message after another on one connection.'
+  tags: [syslog, logging, rsyslog, siem]
+  source: 'RFC 6587 §3.3 (syslog over TCP, Historic): no standard port; TCP 514, the one most seen, is assigned to the shell protocol'
 
 # Glossary protocols with no preset of their own, and why (labctl validate does not warn about these).
 no_preset:
@@ -573,3 +588,6 @@ no_preset:
   PROXY: a header inside TCP connections (TCP preset)
   IPTV: a service, not a protocol (Multicast preset)
   LDAP: taught as a reading (users-reading-directory); no lab runs a directory server
+  CCMP: the cipher inside 802.11 data frames (wifi-reading-security); captured as 802.11, not its own preset
+  TKIP: WPA's deprecated cipher (wifi-reading-security); explained, not captured as its own protocol
+  OCSP: asked over HTTP to the CA's responder (HTTP preset); named in wifi-enterprise-eap-tls, not run in a lab

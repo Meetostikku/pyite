@@ -1,0 +1,76 @@
+title: "A web application firewall in front of the shop"
+uid: 01MA4M14P83H254VG1809G3CZE
+level: intermediate
+steps:   # order of the steps (ADR-0017)
+  - detect
+  - block
+  - tuning
+  - limits
+tags: [security, waf, modsecurity, crs, owasp, nginx, reverse-proxy, anomaly-scoring, paranoia-level, false-positives, rule-exclusions, virtual-patching, audit-log, syslog, nftables, frr]
+summary: Put nginx with ModSecurity and the OWASP Core Rule Set in front of the shop, read what it detects, turn blocking on and meet the first false positive, raise the paranoia level and tune it against a day of normal traffic with narrow exclusions and a virtual patch, then find what still passes the WAF and close the path around it.
+
+ipam:
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: the attacker's network on the internet (documentation range, RFC 5737)
+    hosts:
+      - {ip: 203.0.113.1, node: r1, iface: eth1}
+      - {ip: 203.0.113.66, node: attacker, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: a customer's network on the internet (documentation range, RFC 5737)
+    hosts:
+      - {ip: 198.51.100.1, node: r1, iface: eth2}
+      - {ip: 198.51.100.10, node: client, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 to fw1, the shop's internet link
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth3}
+      - {ip: 10.0.1.1, node: fw1, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: DMZ, fw1 eth2 - waf, the reverse proxy and WAF
+    hosts:
+      - {ip: 192.168.20.1, node: fw1, iface: eth2}
+      - {ip: 192.168.20.10, node: waf, iface: eth1}
+  - prefix: 192.168.30.0/24
+    use: lan
+    description: servers, fw1 eth3 - shop, the application
+    hosts:
+      - {ip: 192.168.30.1, node: fw1, iface: eth3}
+      - {ip: 192.168.30.10, node: shop, iface: eth1}
+  - prefix: 192.168.40.0/24
+    use: lan
+    description: mgmt (management), fw1 eth4 - log1, the log server
+    hosts:
+      - {ip: 192.168.40.1, node: fw1, iface: eth4}
+      - {ip: 192.168.40.10, node: log1, iface: eth1}
+
+tests:
+  - name: "Replay the security review's attacks (through waf)"
+    node: attacker
+    attack: true
+    cmd: web-attacks
+    description: Nine attack requests, one each, to http://waf. 200 means it reached the shop, 403 that the WAF stopped it.
+  - name: "Replay the attacks straight at shop (around the WAF)"
+    node: attacker
+    attack: true
+    cmd: web-attacks --target http://shop
+    description: The same nine requests, sent to the shop's own address instead of the WAF's.
+  - name: "A customer's visit (30 requests)"
+    node: client
+    cmd: shop-browse
+    description: Browse, search, log in, review and buy, through waf. Prints any request that was blocked.
+  - name: "A day of normal traffic (500 requests)"
+    node: client
+    cmd: shop-replay --blocked
+    description: Replays /root/corpus/normal-day.txt through waf and lists every request the WAF blocked.
+  - name: "waf: the audit log, one line per transaction"
+    node: waf
+    cmd: "jq -c '{uri: .transaction.request.uri, rules: [.transaction.messages[].details.ruleId]}' /var/log/nginx/modsec_audit.log | tail -20"
+    description: The last 20 audit log entries, each with its path and the ids of the rules that matched.
+  - name: "shop: what reached the application"
+    node: shop
+    cmd: tail -20 /var/log/shop/access.log
+    description: The shop's own access log - peer is who connected, xff the X-Forwarded-For header.

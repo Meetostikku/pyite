@@ -1,0 +1,31 @@
+title: Personal
+uid: 01MA4MCDXTW3862DS5GBPXWZBT
+level: intermediate
+tags: [wifi, wpa2, wpa3, sae, pmf, deauth, aircrack, owe, guest, hostapd]
+summary: WPA2-Personal and why one captured handshake is enough to crack a weak passphrase, then WPA3-Personal with SAE and Protected Management Frames against the same attacks, then a guest network that keeps visitors apart from the staff LAN.
+
+ipam:
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: staff Wi-Fi (bridged from ap1's wlan0), gateway gw; laptop1 has a fixed .50 lease, laptop2 gets .100-.200 by DHCP
+    hosts:
+      - {ip: 192.168.10.1, node: gw, iface: eth1}
+      - {ip: 192.168.10.50, node: laptop1, iface: wlan0}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: guest Wi-Fi (open, bridged from ap2's wlan0), gateway gw; phone/tablet get fixed DHCP leases
+    hosts:
+      - {ip: 192.168.20.1, node: gw, iface: eth3}
+      - {ip: 192.168.20.50, node: phone, iface: wlan0}
+      - {ip: 192.168.20.51, node: tablet, iface: wlan0}
+  - prefix: 192.168.30.0/24
+    use: lan
+    description: server LAN behind gw
+    hosts:
+      - {ip: 192.168.30.1, node: gw, iface: eth2}
+      - {ip: 192.168.30.10, node: srv1, iface: eth1}
+
+steps:   # order of the steps (ADR-0017)
+  - wpa2
+  - wpa3
+  - guest

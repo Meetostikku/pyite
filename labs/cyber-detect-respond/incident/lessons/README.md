@@ -1,0 +1,288 @@
+# Lessons learned: the report, and a detection for the gap
+
+## Before you start
+
+- `soc-incident-eradicate-recover`: srv1 is clean, the way in is closed and the web site is back.
+- `soc-reading-incident-response`, sections "Communicate, report, learn" and "From four phases to the CSF Functions" (Cybersecurity Framework).
+
+## Scenario
+
+IR-1 is over on `srv1`. What is left is the part that makes the next incident smaller: a post-incident
+report that someone who wasn't there can follow, and at least one change that closes a gap the incident
+showed. One gap is plain: when the intruder installed a timer, no alert fired. You will write the report
+on `siem`, then turn that gap into a Loki alert rule and prove it fires.
+
+| Node | Role in this lab | Addresses |
+|---|---|---|
+| `siem` | the analyst's workstation: the record `/root/cases/IR-1.md`, the evidence, Loki and Alertmanager | `eth1` `192.168.40.10/24` |
+| `srv1` | the timeline's source (its journal); the new rule watches its log | `eth1` `192.168.20.10/24` |
+
+## Concepts for this lab
+
+### What a post-incident report is for
+
+The report is for people who weren't in the response: leadership, the asset owner, the next on-call
+analyst, an auditor. It answers what happened, why, what helped, what didn't, and what changes now.
+The National Institute of Standards and Technology (NIST) puts lessons in its CSF 2.0 under the Identify Function's Improvement category (ID.IM): improvements are found from
+incidents and their handling (ID.IM-03), and the response plans are updated (ID.IM-04).
+
+| Section | Holds | Comes from |
+|---|---|---|
+| Timeline | each step with its time in Coordinated Universal Time (UTC) and the source that shows it | srv1's journal, the record, the custody log |
+| Root cause | what made it possible, not what the intruder did | the evidence and the fixes in `soc-incident-eradicate-recover` |
+| What worked | detections and steps that did their job | the alerts, the containment |
+| What didn't | gaps: what was missed or slow | the timeline's empty spots |
+| Actions | each change, with an owner and a due date | the gaps |
+
+### A timeline from sources, not from memory
+
+Every timeline entry carries a time and the place that time comes from. Memory says "about four o'clock";
+the journal says `2026-12-18T05:01:36+00:00`. Times in UTC from one clock make the entries comparable, and
+the source lets a reader check each line.
+
+### Turning a gap into a detection
+
+A lesson that only says "be more careful" changes nothing. A useful one changes a control or adds a
+detection, and comes with a test that proves it works. **Loki's ruler** evaluates LogQL queries on a
+schedule, like Prometheus alert rules, and sends alerts to Alertmanager when a query's result is above
+a threshold. A rule file is YAML (YAML Ain't Markup Language):
+
+| Field | Meaning |
+|---|---|
+| `groups[].name`, `interval` | a named group of rules and how often they are evaluated |
+| `alert` | the alert's name in Alertmanager |
+| `expr` | a LogQL metric query; the alert fires for each result above the threshold |
+| `labels` | added to the alert, for routing (`severity`) |
+| `annotations.summary` | a human sentence; `{{ $labels.host }}` is filled in per alert |
+
+### Testing a detection by replaying the behaviour
+
+The test of a rule is to do what the attacker did, safely, and see the alert. Here that is starting a
+harmless timer: `systemd-run --on-active=1h /bin/true` creates a transient timer that would run `/bin/true`
+in an hour. `systemd` logs `Started <name>.timer` exactly as it did for the intruder's timer.
+
+## Part 1 — The report
+
+### See it
+
+```show
+title: Building IR-1's timeline from three sources
+text: Step through the entries in the order they happened, each from its source.
+simplifies: Five entries; a real timeline has many more, including every containment step.
+tables:
+  "IR-1 timeline":
+    columns: [time (UTC), what, source]
+    rows: []
+simulate:
+  - caption: "The first failed password for deploy from 203.0.113.66: the attack starts."
+    send: [{path: [mallory, fw1, srv1], label: "guess", color: "#c92a2a"}]
+    tables: {"IR-1 timeline": {set: [["05:01:14", first failed password, srv1 journal]]}}
+  - caption: "The first successful login, the record's key time."
+    send: [{path: [mallory, fw1, srv1], label: "login", color: "#c92a2a"}]
+    tables: {"IR-1 timeline": {set: [["05:01:36", first login as deploy, IR-1.md]]}}
+  - caption: "sudo install drops the program; the timer starts a second later."
+    tables: {"IR-1 timeline": {set: [["05:01:39", "sudo install dbus-helper", srv1 journal], ["05:01:40", timer started, srv1 journal]]}}
+  - caption: "Evidence collection starts. The gap between 05:01:40 and the escalation is the time the timer ran with no alert of its own: that is the lesson."
+    send: [{path: [siem, sw1, fw1, srv1], label: "collect", color: "#1c7ed6"}]
+    tables: {"IR-1 timeline": {set: [["05:07:12", evidence collection, custody.tsv]]}}
+```
+
+### Do it
+
+**Task 1.** Write `/root/cases/IR-1-report.md` on `siem` with the sections Timeline, Root cause, What
+worked, What didn't and Actions. The timeline has at least five entries `- <time>Z what (source)` in time
+order, including the record's first login; each action has `owner:` and `due:`.
+
+Collect the times. From `siem`, read them from srv1's journal over Secure Shell (SSH):
+
+```bash on:siem
+ssh srv1 'sudo journalctl -u ssh -o short-iso -g "Failed password for deploy" | head -1'
+ssh srv1 'sudo journalctl -o short-iso -g "COMMAND=/usr/bin/install|Started dbus-helper.timer"'
+grep 'First login' /root/cases/IR-1.md
+cut -f1,2 /srv/evidence/IR-1/custody.tsv | sed -n 2p
+```
+
+`-g` takes a regular expression, so `A|B` finds both kinds of line. The second command also lists your
+own `analyst` sudo lines from earlier labs, since each `journalctl -g` you ran contains the pattern: use
+the `deploy` and `systemd[1]` lines. The journal prints
+`2026-12-18T05:01:14+00:00`; in the report write it as `2026-12-18T05:01:14Z` (the same instant, `Z`
+meaning UTC). Then write the report with your own times:
+
+```bash on:siem
+cat > /root/cases/IR-1-report.md <<'MD'
+# IR-1 post-incident report: srv1 compromised through the deploy account
+
+## Timeline
+- 2026-12-18T05:01:14Z first failed SSH password for deploy from 203.0.113.66 (srv1 journal)
+- 2026-12-18T05:01:36Z first successful password login as deploy from 203.0.113.66 (srv1 journal)
+- 2026-12-18T05:01:39Z deploy ran sudo install of /usr/local/sbin/dbus-helper (srv1 journal)
+- 2026-12-18T05:01:40Z dbus-helper.timer started: the implant calls 203.0.113.99 every 20 s (srv1 journal)
+- 2026-12-18T05:07:12Z evidence collection started (custody.tsv)
+
+## Root cause
+deploy had a guessable password, sshd accepted passwords from the Internet, and deploy could run any
+command with sudo without a password.
+
+## What worked
+SSHBruteForce and IDSAlert fired; the C2 block at fw1 stopped the beacons at once; evidence was collected
+before anything was removed.
+
+## What didn't
+No alert fired for the successful login after the failures, or for the new systemd timer; fw1 had no
+egress filtering, so srv1 could reach any address on the Internet.
+
+## Actions
+- Alert on a new systemd timer on any server. owner: SOC (analyst) due: 2027-01-08
+- Egress filtering on fw1: srv1 may reach only the update mirror. owner: network team due: 2027-01-15
+- Key-only login for the pipeline account, sudo limited to the deploy script. owner: platform team due: 2027-01-15
+MD
+```
+
+`<<'MD'` … `MD` is a here-document: the lines between become the file, with nothing expanded because the
+marker is quoted.
+
+### What happened
+
+The timeline shows the whole intrusion in under half a minute (26 seconds in this run), from the first
+guess to a running implant, and then
+a gap of several minutes before anyone acted on srv1. The gap is where the lessons are: two alerts fired,
+but neither said "an outsider is now in". Each "What didn't" line leads to an action, and each action
+can be checked when it is due. "SOC" in the owner field is the Security Operations Center, the team.
+
+```quiz
+question: "Why does each timeline entry name its source, like (srv1 journal)?"
+choices:
+  - text: "So a reader can check the time and fact, and tell evidence from someone's recollection"
+    correct: true
+    why: "A source makes the entry verifiable. It also shows which clock the time comes from."
+  - text: "Because the lab's check requires it"
+    why: "It checks the times and their order. The source is for the people who read the report."
+  - text: "To show who to blame"
+    why: "A post-incident report is about what failed in the system, not who; blame makes people hide mistakes."
+```
+
+## Part 2 — The detection for the gap
+
+### See it
+
+```show
+title: srv1's log lines on their way to siem
+text: "Press Live. srv1's rsyslog sends every line to siem on TCP port 514, the stream the new rule reads. Each line here is one log message, timers included."
+live:
+  link: srv1:eth1
+  filter: tcp port 514
+  label: syslog to siem
+  color: "#1c7ed6"
+```
+
+### Do it
+
+**Task 2.** Add a Loki alert rule `NewSystemdTimer` that fires, per host, when srv1's syslog shows a
+timer starting. Then replay a timer on srv1 and see the alert in Alertmanager.
+
+First try the query by hand. Loki already holds the intruder's timer:
+
+```bash on:siem
+logcli query --quiet --since=1h '{job="syslog"} |~ `systemd\[1\]: Started .+\.timer`'
+```
+
+```text
+2026-12-18T05:01:40Z {} 2026-12-18T05:01:40+00:00 srv1 systemd[1]: Started dbus-helper.timer - D-Bus session helper timer.
+```
+
+| Part | Meaning |
+|---|---|
+| `` `…` `` | a raw string in LogQL: backslashes are passed to the regular expression as they are |
+| `systemd\[1\]: Started` | written by process 1, systemd itself, not by another program pretending |
+| `.+\.timer` | any unit name ending in `.timer` |
+
+The rules live in `/etc/loki/rules/fake/` (`fake` is the tenant name Loki uses when multi-tenancy is
+off). Add a file next to `soc.yaml`:
+
+```bash on:siem
+cat > /etc/loki/rules/fake/ir-1.yaml <<'YML'
+groups:
+  - name: ir-1-lessons
+    interval: 15s
+    rules:
+      - alert: NewSystemdTimer
+        expr: 'sum by (host) (count_over_time({job="syslog"} |~ `systemd\[1\]: Started .+\.timer` [1m])) > 0'
+        labels: {severity: medium}
+        annotations: {summary: "a new systemd timer started on {{ $labels.host }}"}
+YML
+```
+
+The expression counts matching lines in the last minute per host and fires while the count is above zero.
+Loki rereads its rule files every 10 seconds in this lab. Check it loaded, then replay:
+
+```bash on:siem
+curl -s 127.0.0.1:3100/prometheus/api/v1/rules | jq -r '.data.groups[] | .name + ": " + ([.rules[].name] | join(", "))'
+ssh srv1 'sudo systemd-run --on-active=1h --unit=ir1-test /bin/true'
+sleep 20; curl -s 127.0.0.1:9093/api/v2/alerts | jq -c '.[] | select(.labels.alertname=="NewSystemdTimer") | [.labels.host, .status.state]'
+```
+
+```text
+ir-1-lessons: NewSystemdTimer
+soc: SSHBruteForce, IDSAlert
+Running timer as unit: ir1-test.timer
+Will run service as unit: ir1-test.service
+["srv1","active"]
+```
+
+The alert is also on [Alertmanager's page](web:siem:9093). In this lab it was active 9 seconds after the
+replay.
+
+### What happened
+
+The gap from the timeline is now a detection, and the replay proves it. The rule has a cost too: every
+legitimate timer started anywhere (a package upgrade, an administrator's job) raises it. That is a
+decision for the team: tune it (ignore known timer names), or accept a medium-severity alert that an
+analyst closes in seconds. Either way, it goes in the playbook, so the next incident is caught at the
+timer, minutes earlier than this one.
+
+```quiz
+question: "The new rule fires for every timer started on any server, including package upgrades. What is the best next step?"
+choices:
+  - text: "Measure how often it fires for normal work, then exclude known timers or accept it at a low severity"
+    correct: true
+    why: "A rule that is tuned on real data keeps its value; a rule that floods the queue gets ignored."
+  - text: "Delete it, since false positives are worse than no alert"
+    why: "Without it the next intruder's timer goes unseen again, which is the gap IR-1 found."
+  - text: "Make it severity 1 so analysts react faster"
+    why: "Severity follows the playbook's impact rows; a new timer alone is not an active compromise."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check soc-incident-lessons
+```
+
+## Security lens
+
+- An intruder who knows the rule can avoid it: a cron job, a `systemd` service with `Restart=always`, or
+  a timer started before logs reach `siem`. One rule closes one gap; the actions list is never done.
+- The report names accounts, addresses and the root cause. Share it with the people who need it, and keep
+  it out of public tickets: it is a guide to what was weak.
+- The replay (`ir1-test.timer`) is a harmless change on a production server. Remove it afterwards with
+  `systemctl stop ir1-test.timer`, and say in the change log that it was a test.
+
+## Further consideration
+
+1. Which other gap from the timeline would you turn into a detection: the successful login after many
+   failures? How would you write it in LogQL, and how would you test it without guessing passwords?
+2. Who should read the report, and which sections would each of them need: leadership, the asset owner,
+   the build pipeline's team?
+
+## Reference
+
+- [NIST CSWP 29, CSF 2.0](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf): ID.IM-03 and ID.IM-04 (Concepts)
+- [NIST SP 800-61 Rev. 3](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf): continuous improvement in the CSF-based model (§2.1)
+- [journalctl(1)](https://manpages.debian.org/trixie/systemd/journalctl.1.en.html): `-o short-iso`, `-g` (Part 1)
+- [Grafana Loki, alerting and recording rules](https://grafana.com/docs/loki/v2.9.x/alert/): the ruler, rule files, the `fake` tenant (Concepts, Part 2)
+- [Grafana Loki, LogQL](https://grafana.com/docs/loki/v2.9.x/query/): line filters, raw strings, `count_over_time` (Part 2)
+- [Alertmanager API v2](https://github.com/prometheus/alertmanager/blob/v0.27.0/api/v2/openapi.yaml): `/api/v2/alerts` (Part 2)
+- [systemd-run(1)](https://manpages.debian.org/trixie/systemd/systemd-run.1.en.html): `--on-active`, `--unit`, transient timers (Concepts, Part 2)
+- [MITRE ATT&CK T1053.006 Systemd Timers, detection](https://attack.mitre.org/techniques/T1053/006/): watching for new timers (Concepts)

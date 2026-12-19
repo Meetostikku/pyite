@@ -1,0 +1,14 @@
+type: reading
+title: "Configuration analysis: what Batfish answers without touching a router"
+uid: 01MA67K2VD7X1EXP4B4Z4B9B2H
+level: expert
+duration: 30
+tags: [automation, testing, batfish, configuration-analysis, reachability, acl, bgp, differential]
+summary: What configuration analysis adds to tests on a running network, shown with Batfish (Apache-2.0) and not run in these labs. How it parses configurations into a vendor-independent model and computes the data plane; snapshots and the pybatfish session; checking its input first; undefined references, BGP session compatibility and status, exhaustive reachability, shadowed ACL lines, differential questions between a before and an after snapshot; its assert helpers in pytest; and what a model can't prove that a twin can.
+objectives:
+  - Say what configuration analysis is, and what Batfish needs and doesn't need to answer a question
+  - Explain why a test suite built on Batfish checks parse status and warnings before trusting any answer
+  - Tell bgpSessionCompatibility from bgpSessionStatus, and say what NOT_ESTABLISHED points at
+  - Explain why an empty reachability answer for failing flows is a guarantee, unlike a ping
+  - Read a differential question's before and after, and say where configuration analysis sits in a pipeline
+  - Compare configuration analysis with a twin, and say what each catches that the other can't

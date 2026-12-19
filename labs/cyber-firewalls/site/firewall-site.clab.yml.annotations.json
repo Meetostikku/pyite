@@ -1,0 +1,191 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "ext-assessor",
+      "position": {
+        "x": 60,
+        "y": 100
+      }
+    },
+    {
+      "id": "inet-scan",
+      "position": {
+        "x": 60,
+        "y": 280
+      }
+    },
+    {
+      "id": "inet",
+      "position": {
+        "x": 210,
+        "y": 190
+      }
+    },
+    {
+      "id": "sw-out",
+      "position": {
+        "x": 360,
+        "y": 190
+      }
+    },
+    {
+      "id": "fw-a",
+      "position": {
+        "x": 510,
+        "y": 110
+      }
+    },
+    {
+      "id": "fw-b",
+      "position": {
+        "x": 510,
+        "y": 270
+      }
+    },
+    {
+      "id": "sw-tr",
+      "position": {
+        "x": 660,
+        "y": 190
+      }
+    },
+    {
+      "id": "fw-core",
+      "position": {
+        "x": 810,
+        "y": 190
+      }
+    },
+    {
+      "id": "sw-dmz",
+      "position": {
+        "x": 510,
+        "y": 430
+      }
+    },
+    {
+      "id": "web1",
+      "position": {
+        "x": 360,
+        "y": 560
+      }
+    },
+    {
+      "id": "dns1",
+      "position": {
+        "x": 510,
+        "y": 580
+      }
+    },
+    {
+      "id": "proxy1",
+      "position": {
+        "x": 660,
+        "y": 560
+      }
+    },
+    {
+      "id": "staff1",
+      "position": {
+        "x": 980,
+        "y": 20
+      }
+    },
+    {
+      "id": "guest1",
+      "position": {
+        "x": 980,
+        "y": 110
+      }
+    },
+    {
+      "id": "app1",
+      "position": {
+        "x": 980,
+        "y": 200
+      }
+    },
+    {
+      "id": "db1",
+      "position": {
+        "x": 980,
+        "y": 290
+      }
+    },
+    {
+      "id": "admin1",
+      "position": {
+        "x": 980,
+        "y": 380
+      }
+    },
+    {
+      "id": "log1",
+      "position": {
+        "x": 980,
+        "y": 470
+      }
+    },
+    {
+      "id": "int-assessor",
+      "position": {
+        "x": 980,
+        "y": 560
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 1160,
+        "y": 20
+      },
+      "script": "sudo labctl check firewall-site",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 1160,
+        "y": 80
+      },
+      "script": "sudo labctl solve firewall-site",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 1160,
+        "y": 140
+      },
+      "script": "sudo labctl reset firewall-site",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 1160,
+        "y": 200
+      },
+      "script": "sudo labctl next firewall-site",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

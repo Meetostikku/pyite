@@ -1,0 +1,90 @@
+# Finding rogue access points: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: wifi-rogue
+prefix: nf
+topology:
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+  nodes:
+    ap1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: ap1 · corporate AP
+        pyite-radios: wlan0
+      env:
+        NF_LISTEN: ''
+      binds:
+      - configs/ap1.sh:/pyite-init.sh:ro
+      - configs/ap1-radios.sh:/pyite-radios.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    sensor:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: sensor · WIDS
+        pyite-radios: wlan0 mon0
+      env:
+        NF_LISTEN: ''
+      binds:
+      - configs/sensor.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    attacker:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: attacker · twin / deauth
+        nf-role: attacker
+        pyite-radios: wlan0 mon0
+      env:
+        NF_LISTEN: ''
+      binds:
+      - configs/attacker.sh:/pyite-init.sh:ro
+      - ../../../security/attacks:/opt/attacks:ro
+      exec:
+      - bash /pyite-init.sh
+    rogue:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: rogue · open AP on the LAN
+        nf-role: attacker
+        pyite-radios: wlan0
+      env:
+        NF_LISTEN: ''
+      binds:
+      - configs/rogue.sh:/pyite-init.sh:ro
+      - ../../../security/attacks:/opt/attacks:ro
+      exec:
+      - bash /pyite-init.sh
+    sw1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: sw1 · LAN switch
+      env:
+        NF_LISTEN: ''
+      binds:
+      - configs/sw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - ap1:eth1
+    - sw1:eth1
+  - endpoints:
+    - rogue:eth1
+    - sw1:eth2
+  - endpoints:
+    - sensor:eth1
+    - sw1:eth3

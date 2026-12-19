@@ -1,0 +1,16 @@
+title: "Firewalls in depth"
+uid: 01MA3SVVVA72Q4XHV6SYFSP9JQ
+track: firewall
+# the home page's Cybersecurity group (labs/areas.yaml): zones and policies, inspection, and a segmented site
+# built and assessed against NIST SP 800-53 and the Firewall SRG (docs/CURRICULUM.md, cybersecurity)
+after: cyber-hardening
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-policy-design
+  - policy
+  - reading-inspection
+  - inspection
+  - reading-next-generation
+  - site
+  - site-assess
+  - troubleshooting

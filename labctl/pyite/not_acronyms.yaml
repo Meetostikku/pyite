@@ -28,8 +28,21 @@ words:
    EX200,
    # algorithm names (RFC 7748) and program output in capitals (gpg's BAD signature)
    X25519, BAD,
+   # MITRE ATT&CK: the lint splits the name at the & (ATT, CK); technique identifiers are names, not abbreviations
+   CK, T1046, T1070, T1078, T1110, T1562,
    # GNU is a recursive name ("GNU's Not Unix"), read as a word: spelling it out tells the reader nothing
-   GNU]
+   GNU,
+   # the Forum of Incident Response and Security Teams, an organisation's name (it owns CVSS and EPSS)
+   FIRST,
+   # CVSS v4.0's score names CVSS-BT and CVSS-BTE: Base and Threat (and Environmental) metrics, FIRST's own notation
+   BT, BTE,
+   # firewall inspection: Linux and Suricata names written in capitals (the NFQUEUE target, kernel log text
+   # "SEQ is over upper bound", Suricata's "behaves like ACCEPT" and its INVALID state, FTP's PASV command),
+   # the JA3 and JA4 TLS fingerprint methods (named after their authors, not abbreviations), README files
+   NFQUEUE, SEQ, ACCEPT, INVALID, PASV, JA3, JA4, README,
+   # DNS and email security: record type names (TLSA, the DANE record; NULL, RFC 1035's type iodine uses),
+   # DANE certificate-usage names (DANE-EE, DANE-TA: RFC 7218), and MITRE ATT&CK technique T1071
+   TLSA, 'NULL', DANE-EE, DANE-TA, T1071]   # NULL quoted: bare, YAML reads it as null
 
 fields:
   [IS, II, LS,
@@ -42,4 +55,16 @@ fields:
    # NIST CSF 2.0 Function codes inside outcome ids such as PR.AA-03 (NIST CSWP 29)
    GV, PR, DE, RC,
    # a STIG's version and release, as in "STIG V1R2" (DISA's own notation)
-   V1R2]
+   V1R2,
+   # NIST CSF 2.0 category codes inside ids such as RS.AN, ID.IM and RS.MI-01 (NIST CSWP 29)
+   AN, IM, MI,
+   # CVSS metric abbreviations inside vectors such as CVSS:3.1/AV:L/UI:N (FIRST CVSS v3.1 and v4.0 specifications), and the
+   # v3.1 Impact Sub-Score
+   AV, UI, VC, VI, VA, ISS,
+   # FreeBSD's three firewalls, by the names the FreeBSD Handbook gives them
+   PF, IPFW, IPFILTER,
+   # conntrackd's sync mode (FT-FW), which the conntrack-tools manual never expands (cyber-firewalls)
+   FTFW,
+   # ModSecurity and the OWASP Core Rule Set: rule severities (CRITICAL, ERROR, WARNING, NOTICE) and the OWASP
+   # Top 10:2025 category ids (A01 Broken Access Control ... A10), names in their own documents (cyber-web)
+   CRITICAL, ERROR, WARNING, NOTICE, A01, A02, A03, A04, A05, A06, A07, A08, A09, A10]

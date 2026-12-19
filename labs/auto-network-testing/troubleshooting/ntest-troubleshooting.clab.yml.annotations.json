@@ -1,0 +1,101 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "ctl",
+      "position": {
+        "x": 80,
+        "y": 110
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 280,
+        "y": 260
+      }
+    },
+    {
+      "id": "netbox",
+      "position": {
+        "x": 80,
+        "y": 260
+      }
+    },
+    {
+      "id": "pg",
+      "position": {
+        "x": 80,
+        "y": 410
+      }
+    },
+    {
+      "id": "valkey",
+      "position": {
+        "x": 230,
+        "y": 410
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 480,
+        "y": 90
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 480,
+        "y": 330
+      }
+    },
+    {
+      "id": "r3",
+      "position": {
+        "x": 680,
+        "y": 210
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 860,
+        "y": 90
+      },
+      "script": "sudo labctl check ntest-troubleshooting",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 860,
+        "y": 150
+      },
+      "script": "sudo labctl solve ntest-troubleshooting",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 860,
+        "y": 210
+      },
+      "script": "sudo labctl reset ntest-troubleshooting",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

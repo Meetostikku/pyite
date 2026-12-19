@@ -1,0 +1,60 @@
+title: "DNSSEC from the root down"
+uid: 01MA4K2CM1N33B58KNWMRE22PW
+level: advanced
+steps:   # course order (ADR-0017)
+  - sign
+  - chain
+  - bogus
+  - rollover
+tags: [security, dns, dnssec, bind, dnssec-policy, nsd, ldns, unbound, delv, rrsig, dnskey, ds, nsec3, trust-anchor, cache-poisoning, key-rollover, cds]
+summary: Sign a small DNS tree from the root down - pyite.lab with BIND's dnssec-policy, the lab. zone with split keys, the root offline with ldns on NSD - give the resolver the root's key and watch the chain validate, then let the provider's router forge answers and see validation turn them into failures, roll keys at both levels, and survive the classic outage of signatures that expire.
+names: off   # the series teaches DNS: names come from its own servers (#865)
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: site LAN, the laptop and its resolver (which is also the site's gateway)
+    hosts:
+      - {ip: 192.168.1.10, node: client, iface: eth1}
+      - {ip: 192.168.1.53, node: resolver, iface: eth1}
+  - prefix: 10.0.1.0/24
+    use: p2p
+    description: resolver's uplink to the provider's router (the attacker in dnsmail-dnssec-bogus)
+    hosts:
+      - {ip: 10.0.1.53, node: resolver, iface: eth2}
+      - {ip: 10.0.1.1, node: attacker, iface: eth1}
+  - prefix: 10.0.0.0/24
+    use: lan
+    description: one LAN standing in for the Internet, with the root, the TLD server, ns1 and web
+    hosts:
+      - {ip: 10.0.0.1, node: attacker, iface: eth2}
+      - {ip: 10.0.0.2, node: root, iface: eth1}
+      - {ip: 10.0.0.3, node: tld, iface: eth1}
+      - {ip: 10.0.0.4, node: ns1, iface: eth1}
+      - {ip: 10.0.0.80, node: web, iface: eth1}
+
+tests:
+  - name: "client: look up www.pyite.lab with DNSSEC records"
+    node: client
+    cmd: dig +dnssec www.pyite.lab @192.168.1.53
+    description: Ask the resolver. Look at the flags line (is ad there?) and at the RRSIG next to the A record.
+  - name: "client: open http://www.pyite.lab/"
+    node: client
+    cmd: curl -s -m 5 http://www.pyite.lab/
+    description: Which page comes back? web's page says "hello from web".
+  - name: "client: the chain, step by step (delv)"
+    node: client
+    cmd: "timeout 20 delv @192.168.1.53 -a /etc/delv/root.anchor +vtrace www.pyite.lab 2>&1 | tail -40"
+    description: delv validates on client itself, with the root key in /etc/delv/root.anchor (written in dnsmail-dnssec-chain).
+  - name: "resolver: last lines of Unbound's log"
+    node: resolver
+    cmd: tail -20 /var/log/unbound.log
+    description: Validation failures appear here once val-log-level is above 0.
+  - name: "ns1: DNSSEC state of pyite.lab"
+    node: ns1
+    cmd: rndc dnssec -status pyite.lab
+    description: Each key, its role and the state of its records (BIND's key manager).
+  - name: "tld: DNSSEC state of lab."
+    node: tld
+    cmd: rndc dnssec -status lab
+    description: The TLD's keys once lab. is signed.

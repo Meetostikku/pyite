@@ -1,0 +1,150 @@
+title: 'Protecting the router itself: infrastructure ACLs and control-plane policing'
+uid: 01MA3T0Y8VZB717TM4T651BJ2H
+variant_of: 01MA3RZ785XSSBKVN5DAJQSCCC
+level: intermediate
+duration: 75
+tags: [acl, iacl, copp, control-plane, policer, nftables, conntrack, ssh, bgp, ospf, frr]
+summary: Watch a cheap attack lock the engineer out of a Linux border router, then guard its own processor with an infrastructure ACL on nftables' input hook and police what's left, while transit traffic passes untouched.
+objectives:
+  - Tell traffic addressed to a router from traffic through it, and explain why the first is the router's weak spot
+  - Build a filter on the input hook that sees only traffic addressed to the router, and keep transit traffic out of its way
+  - Restrict management and routing-protocol traffic to the sources that need it, and see why a stateful filter has no source-port hole
+  - Police traffic that must stay open to everyone with a token bucket, and use classes so a flood from outside doesn't take the operators' share
+  - Prove each defence before and after with the same attack, and prove transit traffic still flows
+
+ipam:
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: the Internet beyond isp (attacker)
+    hosts:
+      - {ip: 198.51.100.1, node: isp, iface: eth2}
+      - {ip: 198.51.100.10, node: attacker, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ isp (eBGP)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth1}
+      - {ip: 10.0.1.1, node: isp, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r2 (OSPF area 0)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: eth2}
+      - {ip: 10.0.2.1, node: r2, iface: eth1}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: router loopbacks
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: server LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r2, iface: eth2}
+      - {ip: 192.168.2.10, node: srv, iface: eth1}
+  - prefix: 192.168.10.0/25
+    use: lan
+    description: operations network (NOC), first half
+    hosts:
+      - {ip: 192.168.10.1, node: r2, iface: eth3}
+      - {ip: 192.168.10.10, node: admin, iface: eth1}
+  - prefix: 192.168.10.128/25
+    use: lan
+    description: operations network (NOC), second half
+    hosts:
+      - {ip: 192.168.10.129, node: r2, iface: eth4}
+      - {ip: 192.168.10.130, node: mon, iface: eth1}
+
+tests:
+  - name: "Attack: hold r1's SSH login slots"
+    node: attacker
+    attack: true
+    cmd: ssh-hold 10.255.0.1 30 15
+    description: Thirty silent connections to r1's SSH port, held for 15 seconds. No password is tried.
+  - name: "Attack: hold r1's SSH slots from source port 22"
+    node: attacker
+    attack: true
+    cmd: 'for i in 1 2 3; do timeout 3 socat -T2 - TCP:10.255.0.1:22,sourceport=22,reuseaddr </dev/null | head -c 20; echo " (try $i)"; done'
+    description: The same door, knocked on from source port 22, which looks like a reply to r1's own SSH.
+  - name: "Attack: ping burst at r1 (200 a second for 3 s)"
+    node: attacker
+    attack: true
+    cmd: ping-burst 10.255.0.1 200 3
+    description: 600 echo requests to r1's loopback, and a count of the replies that come back.
+  - name: "Attack: ping flood at r1 in the background (8 s)"
+    node: attacker
+    attack: true
+    cmd: ping-burst 10.255.0.1 200 8 bg
+    description: The same flood, left running for 8 seconds while something else is measured.
+  - name: "admin logs in to r1 (SSH greeting)"
+    node: admin
+    cmd: 'timeout 5 socat -T4 - TCP:10.255.0.1:22 </dev/null | head -c 40; echo'
+    description: Does r1's SSH server greet the engineer, or turn them away?
+  - name: "attacker probes r1's BGP port"
+    node: attacker
+    cmd: 'timeout 4 socat -T3 /dev/null TCP:10.255.0.1:179,connect-timeout=3 && echo "TCP 179: connected" || echo "TCP 179: no connection"'
+    description: Can a stranger even open a TCP connection to r1's BGP port?
+  - name: "attacker fetches srv's web page through r1"
+    node: attacker
+    cmd: curl -s -m 4 http://192.168.2.10/ | head -3
+    description: Transit traffic. No filter in this lab may stop it.
+  - name: "mon pings r1 while the Internet floods it"
+    node: mon
+    cmd: 'ping -c 10 -i 0.2 -W 1 10.255.0.1 | tail -2'
+    description: Run the background ping flood first, then this. Do the operators' pings still get answers?
+
+checks:
+  - name: "Task 1: admin still gets r1's SSH greeting while the attacker holds the slots"
+    attack: "Attack: hold r1's SSH login slots"
+    node: admin
+    via: sh
+    cmd: 'timeout 5 socat -T4 - TCP:10.255.0.1:22 </dev/null | head -c 40'
+    contains: SSH-2.0
+    hint: "On r1: nft list ruleset. Which sources may reach TCP port 22, and is the rule on the input hook?"
+  - name: "Task 1: a connection from source port 22 can't reach r1's SSH server either"
+    node: attacker
+    via: sh
+    cmd: 'ping -c1 -W1 10.255.0.1 >/dev/null && echo reachable; timeout 4 socat -T3 - TCP:10.255.0.1:22,sourceport=22,reuseaddr,connect-timeout=3 </dev/null | head -c 20 | grep -q "SSH\|Exceeded" || echo NO-ANSWER'
+    regex: 'reachable\s+NO-ANSWER'
+    hint: "On r1: nft list ruleset. Does the SSH rule look at the destination port, the source address, or both?"
+  - name: "Task 2: a stranger can't open a TCP connection to r1's BGP port"
+    node: attacker
+    via: sh
+    cmd: 'ping -c1 -W1 10.255.0.1 >/dev/null && echo reachable; timeout 4 socat -T3 /dev/null TCP:10.255.0.1:179,connect-timeout=3 || echo BLOCKED; timeout 4 socat -T3 /dev/null TCP:10.255.0.1:179,sourceport=179,reuseaddr,connect-timeout=3 || echo BLOCKED-SPORT'
+    regex: 'reachable\s+BLOCKED\s+BLOCKED-SPORT'
+    hint: "On r1: nft list ruleset. From which address does r1 really need BGP, and what happens to a packet no rule accepts?"
+  - name: "Task 2: a closed port on r1 no longer answers strangers"
+    node: attacker
+    via: sh
+    cmd: 'ping -c1 -W1 10.255.0.1 >/dev/null && echo reachable; timeout 5 socat -T3 /dev/null TCP:10.255.0.1:8080,connect-timeout=3 2>&1 | grep -o "refused\|timed out"'
+    regex: 'reachable\s+timed out'
+    hint: "On r1: nft list chain inet iacl input. What is the chain's policy, and does anything accept TCP port 8080?"
+  - name: "Baseline: BGP with isp and OSPF with r2 stay up"
+    node: isp
+    via: sh
+    cmd: 'vtysh -c "show bgp neighbor 10.0.1.0 json" | jq -r ".[\"10.0.1.0\"].bgpState"; vtysh -c "show ip route 10.255.0.2/32 json" | jq -r "keys[0]"'
+    regex: 'Established\s+10\.255\.0\.2/32'
+    wait: 60
+    hint: "A filter that drops your own neighbours is an outage. On r1: vtysh -c 'show bgp summary' and vtysh -c 'show ip ospf neighbor'."
+  - name: "Baseline: transit traffic passes: the attacker still reaches srv's web page"
+    node: attacker
+    via: sh
+    cmd: curl -s -m 4 http://192.168.2.10/
+    contains: hello from srv
+    hint: "On r1: nft list ruleset. Is any rule on the forward hook, which carries transit traffic?"
+  - name: "Task 3: r1 answers at most a policed share of a ping burst from the Internet"
+    attack: "Attack: ping burst at r1 (200 a second for 3 s)"
+    node: r1
+    via: sh
+    cmd: 'nft list ruleset | grep -c limit'
+    regex: 'sent [0-9]+ echo requests[^\n]*, ([0-9]|[1-9][0-9]|1[0-4][0-9]) replies came back'
+    hint: "Count the replies in the attack output. On r1: nft list ruleset. Is there a limit on echo requests?"
+  - name: "Baseline: mon's pings to r1 get through while the Internet floods it"
+    attack: "Attack: ping flood at r1 in the background (8 s)"
+    pause: 1
+    node: mon
+    via: sh
+    cmd: 'ping -c 10 -i 0.2 -W 1 10.255.0.1'
+    regex: ' (9|10) received'
+    hint: "Do mon's echo requests share a bucket with the attacker's? On r1: nft list ruleset, and read the rules in order."

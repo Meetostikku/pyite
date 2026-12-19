@@ -1,0 +1,11 @@
+title: "OpenTofu in depth"
+uid: 01MA67WJZ93C8C9FYE1SPGRAGF
+track: tofu
+# the home page's Automation group (labs/areas.yaml): modules with inputs and outputs, state shared in PostgreSQL with locking, staging and prod from one code base, and tofu test, starting where the Networking course's auto-iac-tofu labs stopped (docs/CURRICULUM.md, Automation)
+after: auto-sot
+lab_sequence: yes   # the labs build on each other
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-state
+  - infra
+  - troubleshooting

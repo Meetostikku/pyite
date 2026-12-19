@@ -1,0 +1,146 @@
+# Protecting the router itself: infrastructure ACLs and control-plane policing: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: services-router-protection
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        198.51.100.10 attacker attacker-eth1
+        198.51.100.1 isp isp-eth2
+        10.0.1.1 isp-eth1
+        10.255.0.1 r1 r1-system0
+        10.0.1.0 r1-e1-1
+        10.0.2.0 r1-e1-2
+        10.255.0.2 r2 r2-lo
+        10.0.2.1 r2-eth1
+        192.168.2.1 r2-eth2
+        192.168.10.1 r2-eth3
+        192.168.10.129 r2-eth4
+        192.168.2.10 srv srv-eth1
+        192.168.10.10 admin admin-eth1
+        192.168.10.130 mon mon-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    srl:
+      kind: nokia_srlinux
+      image: ghcr.io/nokia/srlinux:25.10.1
+      type: ixr-d2l
+      labels:
+        nf-kind: srl
+  nodes:
+    attacker:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: attacker · on the Internet
+        nf-role: attacker
+      env:
+        NF_LISTEN: tcp:80
+      binds:
+      - configs/attacker.sh:/pyite-init.sh:ro
+      - ../../../security/attacks:/opt/attacks:ro
+      exec:
+      - bash /pyite-init.sh
+    isp:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: isp · AS65002
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/isp.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip link set eth1 mtu 1500
+    r1:
+      group: srl
+      labels:
+        graph-level: 1
+        pyite-label: r1 · border router, AS65001
+      startup-config: configs/r1.cli
+    r2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r2 · core router
+      env:
+        PYITE_FRR_DAEMONS: ospfd staticd
+      binds:
+      - configs/r2.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip link set eth1 mtu 1500
+    srv:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: srv · web server
+      binds:
+      - configs/srv.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    admin:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: admin · engineer, NOC
+      binds:
+      - configs/admin.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    mon:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: mon · monitoring, NOC
+      binds:
+      - configs/mon.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - attacker:eth1
+    - isp:eth2
+  - endpoints:
+    - isp:eth1
+    - r1:e1-1
+  - endpoints:
+    - r1:e1-2
+    - r2:eth1
+  - endpoints:
+    - r2:eth2
+    - srv:eth1
+  - endpoints:
+    - r2:eth3
+    - admin:eth1
+  - endpoints:
+    - r2:eth4
+    - mon:eth1

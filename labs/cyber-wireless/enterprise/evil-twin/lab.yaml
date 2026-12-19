@@ -1,0 +1,40 @@
+title: "The evil twin"
+uid: 01MA4KXHYVQWPHGF3G7WQHXZGE
+duration: 25
+summary: An attacker stands up a look-alike access point with the same SSID and its own authentication server. A laptop that does not check the server's certificate hands the attacker its password proof. Watch the twin collect alice's MSCHAPv2 exchange, then turn on the certificate check and shut the twin out.
+objectives:
+  - Explain why a laptop that skips the server-certificate check can be lured onto an evil twin
+  - Show how a twin's own EAP server collects the identity and the MSCHAPv2 response from a victim
+  - Configure ca_cert and domain_suffix_match on the supplicant so it refuses an unverified server
+  - Say why PEAP's safety depends entirely on the client, not the server or the network
+
+checks:
+  - name: "Task 1: alice refuses the evil twin"
+    node: laptop1
+    attack: "Run the evil twin"
+    pause: 3
+    cmd: "sh /opt/try-twin.sh"
+    contains: "RESULT refused-twin"
+    hint: Does alice's network block have ca_cert and domain_suffix_match? Run /opt/try-twin.sh on laptop1.
+  - name: "Task 1: alice rejects the twin's certificate"
+    node: laptop1
+    attack: "Run the evil twin"
+    pause: 3
+    cmd: "sh /opt/try-twin.sh"
+    contains: "CERTCHECK rejected"
+    hint: With ca_cert set, wpa_supplicant logs a certificate error when the server is not signed by the lab CA.
+
+tests:
+  - name: "Run the evil twin"
+    node: attacker
+    attack: true
+    cmd: "sh /opt/twin/run.sh"
+    description: Put the attacker's look-alike pyite-ent on the air (channel 1) with its own EAP server, and start a fresh capture log.
+  - name: "attacker: what the twin collected"
+    node: attacker
+    cmd: "grep -iE 'alice|identity|EAP-MSCHAPV2: (Challenge|Peer-Challenge|NT-Response)' /var/log/twin.log 2>/dev/null | tail -12 || echo 'no twin log yet'"
+    description: The identity and MSCHAPv2 values a victim sent to the twin (hex), as the twin's log recorded them.
+  - name: "alice tries the twin"
+    node: laptop1
+    cmd: "sh /opt/try-twin.sh"
+    description: Have alice attempt pyite-ent on the twin's channel and report whether she joined and whether she rejected the certificate.

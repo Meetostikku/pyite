@@ -1,0 +1,14 @@
+type: reading
+title: "How Ansible works, and what this module adds"
+uid: 01MA60BCMMP6PPTRW0ZPN3V9GY
+level: intermediate
+duration: 35
+tags: [automation, ansible, push, pull, agentless, ssh, collections, fqcn, inventory, variables, vault, no_log, ansible-lint, check-mode, assert, testing]
+summary: Push against pull, what really happens on a Linux server and on a router when a task runs, modules and collections and why a fully qualified name and a pinned version matter, where a variable's value comes from, keeping secrets out of the repository with Ansible Vault and out of the output with no_log, and testing a playbook with lint, check mode and assert, starting where the Networking course's auto-iac labs stopped.
+objectives:
+  - Compare Ansible's push model with ansible-pull, and say which one fits a machine the controller can't reach
+  - Describe what happens on a Linux managed node when a task runs, and why a router's module runs on the control node instead
+  - Name a module by its fully qualified collection name, explain why it beats the collections keyword, and find which version of a collection a controller has
+  - Place role defaults, group_vars, host_vars, play vars and extra vars in Ansible's precedence order, and predict which value a host gets
+  - Keep a password out of the repository with Ansible Vault and out of the run's output with no_log, and say what each one does not protect
+  - Choose between ansible-lint, check mode with diff, and an assert task for a given mistake you want to catch

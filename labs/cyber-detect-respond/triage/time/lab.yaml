@@ -1,0 +1,54 @@
+title: "Event time, not arrival time"
+uid: 01MA3PW2YGQJNYZPKZETRANHYD
+duration: 40
+summary: "Read the three ways your sources write time (an offset from UTC, UTC itself, and syslog's stamp with no year and no zone), make Promtail store each line at the time written in it rather than the time it arrived, and give all three the same src_ip label."
+objectives:
+  - Tell event time from ingest time, and say why a timeline built on ingest time misleads
+  - Read an RFC 3339 time with an offset, a UTC time and an RFC 3164 syslog stamp, and convert each to UTC
+  - Parse a line with Promtail's json and regex stages and set its time with the timestamp stage, including the zone a stamp leaves out
+  - Normalise the source address into one label across sources, and weigh what a label costs Loki
+
+checks:
+  - name: "Task 1: in all three jobs, Loki stores the newest line at the time written in it"
+    node: siem
+    attack: "Attack from mallory"
+    pause: 5
+    wait: 45
+    via: sh
+    cmd: |
+      python3 - <<'PY'
+      import json, subprocess, re
+      from datetime import datetime, timezone
+      from zoneinfo import ZoneInfo
+      out = []
+      for job in ("firewall", "suricata", "auth"):
+          r = subprocess.run(["logcli", "--addr=http://127.0.0.1:3100", "--quiet", "query", "--since=5m", "--limit=1",
+                              "--output=jsonl", '{job="%s"}' % job], capture_output=True, text=True).stdout.strip().splitlines()
+          if not r:
+              out.append(f"{job}=no-lines"); continue
+          e = json.loads(r[0]); line = e["line"]
+          stored = datetime.fromisoformat(e["timestamp"].replace("Z", "+00:00"))
+          if job == "auth":
+              m = re.match(r"([A-Z][a-z]{2} [ 0-9][0-9] [0-9:]{8}) ", line)
+              written = datetime.strptime(f"{stored.year} {m.group(1)}", "%Y %b %d %H:%M:%S").replace(tzinfo=ZoneInfo("America/Chicago"))
+          else:
+              written = datetime.strptime(json.loads(line)["timestamp"], "%Y-%m-%dT%H:%M:%S.%f%z")
+          d = abs((stored - written).total_seconds())
+          out.append(f"{job}={'same' if d < 0.001 else 'off by %.3f s' % d}")
+      print(" ".join(out))
+      PY
+    regex: '^firewall=same suricata=same auth=same$'
+    hint: "Compare one line's own time with the time Loki shows for it: logcli --addr=http://127.0.0.1:3100 query --since=5m --limit=1 --output=jsonl '{job=\"auth\"}'. Is there a timestamp stage in each job of /etc/promtail/promtail.yaml, and did Promtail restart (tail /var/log/promtail.log)?"
+  - name: "Task 2: all three jobs have lines labelled src_ip=203.0.113.66"
+    node: siem
+    attack: "Attack from mallory"
+    pause: 5
+    wait: 45
+    via: sh
+    cmd: |
+      for j in firewall suricata auth; do
+        n=$(logcli --addr=http://127.0.0.1:3100 --quiet query --since=5m --limit=500 "{job=\"$j\", src_ip=\"203.0.113.66\"}" 2>/dev/null | wc -l)
+        printf '%s=%s ' $j $n
+      done
+    regex: 'firewall=[1-9][0-9]* suricata=[1-9][0-9]* auth=[1-9][0-9]*'
+    hint: "logcli --addr=http://127.0.0.1:3100 labels src_ip lists the values Loki has. Does each job's pipeline extract src_ip and end with a labels stage?"

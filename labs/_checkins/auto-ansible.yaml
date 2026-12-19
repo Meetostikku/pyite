@@ -1,0 +1,111 @@
+# Check-in for auto-ansible, Ansible in depth (docs/CHECKIN_DESIGN.md). The first option is the right one;
+# the UI shuffles. Every question was checked against the lab it names (Dec 18).
+module: auto-ansible
+ask: 8
+pass: 6
+questions:
+  - q: 'A branch-office server accepts no SSH connection from head office, but it may fetch from the company''s Git server. How can Ansible keep it configured?'
+    options:
+      - 'Run ansible-pull on the server from cron, so it fetches the playbooks and applies them to itself'
+      - 'Push from the controller as usual, since Ansible finds another way in'
+      - 'It can''t: Ansible only pushes'
+    lab: ans-primer
+    why: 'ansible-pull inverts the default push: the managed node starts the connection and runs the playbook on itself.'
+  - q: 'A task uses the network_cli connection against a router that has no Python. Where does the module''s code run?'
+    options:
+      - 'On the control node, which sends CLI commands to the router over SSH'
+      - 'On the router, after Ansible copies it there'
+      - 'Nowhere: network_cli tasks need no module'
+    lab: ans-primer
+    why: 'Most network devices can''t run Python, so Ansible runs network modules on the control node and talks to the device.'
+  - q: 'A play sets collections: [ansible.posix] and calls sysctl by its short name. The same short name inside a role the play uses fails. Why?'
+    options:
+      - 'Roles don''t inherit the play''s collections search path; ansible.posix.sysctl works everywhere'
+      - 'The role needs its own copy of ansible.posix installed'
+      - 'Short names never work for collection modules'
+    lab: ans-primer
+    why: 'The collections keyword is only a search path for that play; an FQCN needs no search.'
+  - q: 'The router password is Vault-encrypted in the repository. A run with -v prints it. Why, and what stops it?'
+    options:
+      - 'Vault only protects data at rest; no_log: true on the task hides its arguments and results'
+      - 'The vault password was wrong, so Ansible fell back to plain text'
+      - 'Vault encrypts the output too, unless -v turns that off'
+    lab: ans-primer
+    why: 'Once decrypted for the run, the value is ordinary data; keeping it out of the output is the play author''s job.'
+  - q: 'A change passes ansible-lint and shows the expected diff in check mode, and then the service won''t start after the real run. What would have caught it?'
+    options:
+      - 'An assert task after the change that tests the service itself'
+      - 'Running check mode a second time'
+      - 'A stricter ansible-lint profile'
+    lab: ans-primer
+    why: 'Lint reads the code and check mode simulates the change; only a test after the real change sees the result.'
+  - q: 'group_vars/webservers.yml sets web_port: 8080 and host_vars/web2.yml sets 8081. The play runs with -e web_port=9000. What does web2 get?'
+    options:
+      - '9000, because extra vars always win'
+      - '8081, because the host''s own file is the most specific'
+      - '8080, because the group file is read last'
+    lab: ans-reading-precedence
+    why: 'Host variables beat group variables, and extra vars beat everything.'
+  - q: 'web2 is in groups paris and webservers, both directly under all, and both set ntp_server. No ansible_group_priority is set. Which value wins?'
+    options:
+      - 'webservers'' value: same-level groups merge alphabetically and the last one loaded wins'
+      - 'paris'' value, because it is merged first'
+      - 'Ansible stops with an error about the duplicate'
+    lab: ans-reading-precedence
+    why: 'paris is merged first and webservers overwrites it; a higher ansible_group_priority in the inventory would change that.'
+  - q: 'group_vars sets sshd: {port: 22, permit_root_login: "no"} and host_vars/web2.yml sets sshd: {port: 2222}. What does web2''s sshd hold?'
+    options:
+      - 'Only port 2222: by default the whole dictionary is replaced, not merged'
+      - 'port 2222 and permit_root_login "no", merged'
+      - 'port 22 and permit_root_login "no", because group_vars is read first'
+    lab: ans-reading-precedence
+    why: 'DEFAULT_HASH_BEHAVIOUR is replace; use flat names or the combine filter to merge on purpose.'
+  - q: 'The inventory sets ansible_user: deploy. You run ansible-playbook -u admin. Who logs in?'
+    options:
+      - 'deploy: -u is a command-line value below every variable'
+      - 'admin: the command line always wins'
+      - 'Ansible asks which one you meant'
+    lab: ans-reading-precedence
+    why: 'Options such as -u are not variables and sit at the bottom of the order; -e ansible_user=admin would win.'
+  - q: 'ansible-inventory --host web2 shows log_level: info, but a debug task in the play prints debug. Where is the cause?'
+    options:
+      - 'In something the play adds: play vars, role vars, set_fact, include_vars or -e'
+      - 'In group_vars or host_vars, which ansible-inventory read wrong'
+      - 'Nowhere: ansible-inventory is out of date'
+    lab: ans-reading-precedence
+    why: 'ansible-inventory sees only the inventory side; a different value in the play was set above it.'
+  - q: 'A playbook installs a package and templates its configuration file with a handler that restarts the service. You run it twice. What does the second run report?'
+    options:
+      - 'changed=0, and the handler doesn''t run, because nothing differed'
+      - 'changed for the template, because it is rendered again every run'
+      - 'The handler runs again to make sure the service is up'
+    lab: ans-play-linux-hosts
+    why: 'Modules act only on a difference, and a handler runs only when a task that notifies it reports changed.'
+  - q: 'ansible-galaxy collection list shows community.general twice, in two directories at two versions. What does that tell you?'
+    options:
+      - 'Two copies are on the search path, and a run may not use the version the team pinned and tested'
+      - 'Nothing: Ansible merges the two copies'
+      - 'The list is wrong, since only one copy can be installed'
+    lab: ans-play-collections
+    why: 'Collections are searched in several directories; installing only from a pinned requirements file keeps one known copy.'
+  - q: 'Secrets go in group_vars/routers/vault, encrypted. Why keep a readable group_vars/routers/vars that says router_password: "{{ vault_router_password }}"?'
+    options:
+      - 'So every variable name stays findable with grep while only the values are encrypted'
+      - 'Because Ansible can''t read variables from an encrypted file'
+      - 'So the password is stored twice in case one copy is lost'
+    lab: ans-play-vault
+    why: 'Encrypting names along with values hides where a value comes from; the vault_ prefix points to it.'
+  - q: 'A task decides what to do from a command''s registered result. In check mode it reports nothing useful. Why?'
+    options:
+      - 'Check mode is a simulation: the command didn''t really run, so its registered result can''t decide the next task'
+      - 'Registered variables are switched off in check mode'
+      - 'The task has a bug that check mode found'
+    lab: ans-play-testing
+    why: 'Check mode can''t judge tasks that depend on an earlier task''s real result; an assert after the real run can.'
+  - q: 'Why does nokia.srlinux need no Python on the SR Linux node?'
+    options:
+      - 'It uses the httpapi connection: the module runs on the controller and sends JSON-RPC requests to SR Linux'
+      - 'SR Linux runs the module in its own Python'
+      - 'It sends CLI commands over SSH and parses the text'
+    lab: ans-play-network
+    why: 'Network modules run on the control node; this collection talks to SR Linux''s JSON-RPC interface over HTTP or HTTPS.'

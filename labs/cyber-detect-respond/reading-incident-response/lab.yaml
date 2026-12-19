@@ -1,0 +1,13 @@
+type: reading
+title: "Incident response as a process"
+uid: 01MA3Q1R0FA99F9PQS87X8XGA4
+level: intermediate
+duration: 35
+tags: [security, soc, incident-response, nist-800-61, csf-2.0, containment, evidence, order-of-volatility, chain-of-custody, rfc-3227, nist-800-86, lessons-learned, playbook]
+summary: How an organisation responds to a security incident, from NIST SP 800-61 Revision 3's model built on the Cybersecurity Framework 2.0 to the old four-phase life cycle many playbooks still use; roles, severity and escalation; what a playbook holds; containment choices and what each costs; evidence in order of volatility, hashing and chain of custody; recovery, reporting and lessons learned.
+objectives:
+  - Say what makes an event an incident, and place incident response in the CSF 2.0 Functions as SP 800-61r3 does, against the older four-phase life cycle
+  - Name the Respond and Recover categories (RS.MA, RS.AN, RS.CO, RS.MI, RC.RP, RC.CO) and give an action from an incident for each
+  - Choose a containment step by what it stops, what it costs and what evidence it destroys, and say why powering off comes last
+  - Order evidence by volatility (RFC 3227, SP 800-86), and say what a hash manifest and a chain-of-custody record each prove
+  - Describe what eradication, recovery and a lessons-learned review produce, and how they feed back into preparation

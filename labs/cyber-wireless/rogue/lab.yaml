@@ -1,0 +1,65 @@
+title: "Finding rogue access points"
+uid: 01MA4K1K7SJYYQCXVBYZMRNRNT
+level: intermediate
+duration: 35
+summary: Not every access point broadcasting your SSID is yours, and not every AP on your LAN was approved. Build a small wireless intrusion-detection sensor, write an allowlist of the access points you trust, run three things an attacker does — an evil twin, an open rogue plugged into the LAN, a deauthentication burst — read the alerts, and shut the rogue off at its switch port.
+objectives:
+  - Explain how a WIDS tells an authorised AP from a rogue using BSSID, SSID, channel and security
+  - Write an allowlist from a trusted baseline and detect an evil twin and an unknown open AP
+  - Use the switch's MAC table to find where a LAN-side rogue is plugged in, and contain it
+  - Say why BSSID and the wired side matter more than signal strength, and where containment is legally limited
+
+checks:
+  - name: "Task 1: the WIDS recognises the corporate AP as authorised"
+    node: sensor
+    cmd: "sh /opt/wids/scan-check.sh"
+    regex: "OK authorised:.*pyite-corp"
+    hint: Write /root/wids/authorised.yaml from a baseline scan (Task 1), then run /opt/wids/scan-check.sh.
+  - name: "Task 1: the WIDS flags the evil twin"
+    node: sensor
+    attack: "Run the evil twin"
+    pause: 3
+    cmd: "sh /opt/wids/scan-check.sh"
+    contains: "ALERT evil-twin"
+    hint: The twin advertises pyite-corp from an unknown BSSID. Is the allowlist written and the twin on the air?
+  - name: "Task 1: the WIDS flags the rogue open AP"
+    node: sensor
+    attack: "Run the LAN-side rogue"
+    pause: 3
+    cmd: "sh /opt/wids/scan-check.sh"
+    contains: "ALERT rogue-open"
+    hint: The rogue broadcasts an unknown open SSID. Run the rogue, then scan.
+  - name: "Task 2: the rogue's switch port is shut"
+    node: sw1
+    cmd: "ip -br link show eth2"
+    regex: "eth2\\S*\\s+DOWN"
+    hint: Use the MAC table (/opt/wids/lan-check.sh) to find the rogue's port, then take it down (Task 2).
+
+tests:
+  - name: "sensor: scan and classify the air"
+    node: sensor
+    cmd: "sh /opt/wids/scan-check.sh"
+    description: Scan every channel and label each AP OK, ALERT or neighbour against the allowlist.
+  - name: "Run the evil twin"
+    node: attacker
+    attack: true
+    cmd: "sh /opt/run-twin.sh"
+    description: Put a look-alike pyite-corp (open) on the air from the attacker, on channel 11.
+  - name: "Run the LAN-side rogue"
+    node: rogue
+    attack: true
+    cmd: "sh /opt/run-rogue.sh"
+    description: Put an open free-wifi AP on the air and bridge it onto the corporate LAN.
+  - name: "Deauth burst from the attacker"
+    node: attacker
+    attack: true
+    cmd: "sh /opt/run-deauth.sh"
+    description: Send a burst of broadcast deauthentication frames into the air.
+  - name: "sensor: count deauth frames"
+    node: sensor
+    cmd: "sh /opt/wids/deauth-check.sh"
+    description: Listen on the monitor radio and count deauthentication frames in a short window.
+  - name: "sw1: MAC table and unknown devices"
+    node: sw1
+    cmd: "sh /opt/wids/lan-check.sh"
+    description: The switch's learned MAC addresses, and any that are not on the known-good list.

@@ -9,6 +9,68 @@ the workbooks and the UI can still change between releases.
 
 ### Added
 
+- **OpenTofu in depth (`auto-opentofu`).** A new Automation module after `auto-sot`, starting where the Networking
+  course's `auto-iac-tofu` labs stopped: a primer (declarative against procedural, providers and the dependency
+  lock file, state as one shared and locked record, modules with inputs and outputs and `moved` into them,
+  staging and prod as workspaces or as separate root modules, `tofu test`, and when Ansible fits better), a
+  reading on state (what a snapshot holds, the `pg` backend's table and PostgreSQL advisory locks, lock errors,
+  moving local state into a backend, drift with a refresh-only plan, the state commands, secrets in state and
+  state encryption), and a check-in. New glossary terms: state lock, advisory lock, root module.
+- **Pipelines for network changes (`auto-cicd`).** A new Automation module after `auto-opentofu`: a primer
+  (continuous integration and deployment and why a required status check binds where a hook can't, a workflow
+  as jobs, steps and `needs:` gates, runners and their labels, why a runner in host mode has no isolation and
+  the labs keep it in its own container, Actions secrets and what log masking protects, staging and a
+  person's approval through a protected `prod` branch since Gitea Actions ignores `environment:`, and rollback
+  by `git revert` through the pipeline), a reading on the workflow file line by line (`on:`, `runs-on`,
+  `needs`, `if`, `run:` as `bash -e`, the job token and a checkout by `git clone`, status check names, why no
+  `uses:` offline), and a check-in. New glossary terms: pipeline, workflow, Gitea Actions, runner, host mode,
+  job token, status check; CD now also means Continuous Deployment in Automation.
+- **Testing a change before it ships (`auto-network-testing`), readings.** The Automation subject's last
+  module, after `auto-cicd`: a primer (a change the router accepts that still breaks the network; unit,
+  integration, pre-check and post-check tests and where each runs in a pipeline; pytest's fixtures,
+  `parametrize`, test ids and exit status; config tests against intent tests; Nornir snapshots compared with
+  an expected list and a short ignore list; tests generated from the source of truth, the empty-list trap
+  and an input test; a twin from the same design and what it can't prove; proving each test fails on its
+  fault), a reading on configuration analysis with Batfish (parse, model, computed data plane; input
+  questions first; undefined references, BGP session compatibility and status, exhaustive reachability,
+  shadowed ACL lines, differential questions, pybatfish asserts in pytest; shown, not run in the labs), and a
+  check-in. New glossary terms: pytest, intent test, Batfish.
+- **NetBox as the source of truth (`auto-sot`).** A new Automation module after `auto-ansible`: a primer
+  (intended against actual state and drift, why one agreed source of truth, what NetBox models from sites to
+  IP addresses and in which order, its REST API with v2 tokens narrowed to read-only, expiry and allowed
+  IPs, the change log, NetBox as Ansible's dynamic inventory, and which side to fix when NetBox and a router
+  disagree), a reading on IPAM (the hierarchy NetBox builds itself, utilization, duplicates in the global
+  table and in VRFs, /31 links, the next free prefix or address from the API, pynetbox, Ansible and OpenTofu,
+  and the lock that keeps two clients from taking the same one), and a check-in. New glossary term: DCIM.
+- **Simulated Wi-Fi radios for wireless labs** (ADR-0018). A host node's `radios:` (`pyite-radios: wlan0 mon0`
+  in the .clab.yml) gets it `mac80211_hwsim` radios after the deploy, all of a lab's radios in one group, so two
+  labs on one channel never hear each other; `radio_init:` starts hostapd or wpa_supplicant once they are in;
+  `labctl capture`, the web UI's capture menu and live show cards work on a sensor's monitor radio, and nothing
+  is left after stop. labctl loads the module with `radios=0`; `scripts/install.sh` sets that option too.
+- **Wireless security (`cyber-wireless`).** A new Cybersecurity module after `security`, on the simulated
+  radios: two readings (how 802.11 works and what the lab's radios are; WEP to WPA3), the `wifi-personal`
+  series (a WPA2 handshake captured and cracked offline, WPA3-SAE with protected management frames against
+  forged deauthentication, an isolated guest network), the `wifi-enterprise` series (PEAP with a VLAN per
+  user, an evil twin stopped by the certificate check, EAP-TLS with a revoked laptop), a rogue access point
+  sensor, a troubleshooting lab with three tickets, and a check-in. Its labs can be taken in any order.
+  `pyite/host` gains `iw`, aircrack-ng and wireless-regdb.
+- **Web applications and the WAF (`cyber-web`).** A new Cybersecurity module after `security`: a primer (how a
+  request carries an attack, where input meets code, the same-origin policy, trust boundaries and the OWASP
+  Top 10:2025, with Juice Shop, DVWA and WebGoat named for self-study), a reading on what a WAF can and can't
+  do, the `websec-waf` series (nginx with ModSecurity 3.0.18 and the OWASP Core Rule Set 4.25.2 in front of a
+  stand-in shop: detection only, blocking, tuning at paranoia level 2 with narrow exclusions and a virtual
+  patch, and what passes the WAF), the `websec-tls` series (TLS at the reverse proxy in front of OWASP Juice
+  Shop: a step-ca certificate, HSTS, a protocol and cipher policy, ACME with lego, client certificates), a
+  troubleshooting lab with four tickets, and a check-in. Its labs can be taken in any order. A series of
+  attacks against an application was left out by decision. New image `pyite/webapp` (OWASP Juice Shop
+  20.5.0 on `pyite/linux`). Glossary: WAF, CRS, IDOR, HSTS, ACME, ASVS, DVWA and others, and PL now also
+  means Paranoia Level.
+- **Ansible in depth (`auto-ansible`).** A new Automation module after `auto-gitops`, starting where the
+  Networking course's `auto-iac` labs stopped: a primer (push against pull, what runs where on a Linux server
+  and on a router, collections, FQCNs and versions, Vault and `no_log`, testing with ansible-lint, check mode
+  and `assert`), a reading on variable precedence and how to find which value a host got, and a check-in.
+  New glossary terms: Ansible, FQCN, idempotent, check mode, Ansible Vault, no_log, ansible-lint, variable
+  precedence.
 - **A new subject: Automation, starting with Python for infrastructure** (`auto-python`). It starts from zero
   Python: two reading lessons (why automate and where Python, Ansible and OpenTofu fit; JSON, YAML and Jinja2,
   with the YAML values that load as something else), a series of five labs on FRR routers and an SR Linux node
@@ -16,9 +78,47 @@ the workbooks and the UI can still change between releases.
   many devices, NETCONF with ncclient), a troubleshooting lab with three tickets, and a check-in. It also covers
   Linux+ objective 4.3, Python basics. New glossary terms: Python, interpreter, venv, pip, PyPI, PEP, Jinja2,
   REST, JSON-RPC, status code, Netmiko, Nornir, ncclient and datastore.
+- **Automation: Git and review for infrastructure changes** (`auto-gitops`). Two reading lessons: a change
+  as a reviewed diff (pull requests, reviews, Gitea's protected-branch rules, what the history proves and how
+  a revert undoes a change, client-side hooks against server-side checks, and the response to a leaked
+  secret in order), and reading a diff with the history each merge style leaves (merge commit, rebase,
+  squash, fast-forward only, the revert-of-a-merge trap, conflicts); a check-in. The `gitops-repo` series
+  on an in-lab, offline Gitea and its troubleshooting lab follow. New glossary terms: Git, GitOps, Gitea, PR,
+  pull request, protected branch, pre-commit, yamllint, CI, fast-forward, merge commit, squash merge, rebase.
+- **New lab: protecting the router itself** (`services-router-protection`, and `-frr`). A cheap SSH
+  slot-holding attack locks the engineer out of a border router; the learner then builds an
+  infrastructure ACL (SR Linux's CPM filter, or nftables' input hook) and polices ICMP with a token
+  bucket and classes, each measured before and after, while transit traffic passes untouched.
+- **Firewalls in depth (`cyber-firewalls`).** A new Cybersecurity module after `cyber-hardening`, all on
+  Linux (nftables, conntrack, conntrackd, keepalived, Suricata): four readings (where firewalls sit, policy
+  design, inspection, next-generation firewalls), the `firewall-policy` series (zones, objects, order,
+  review, IPv6), the `firewall-inspection` series (state, asymmetry, SYN proxy, inline IPS, transparent
+  firewall), the `firewall-site` series (edge, pair with state sync, internal zones, evidence), an
+  assessment lab against SP 800-53 and the Firewall SRG, a troubleshooting lab with four tickets, and a
+  check-in. `pyite/host` gains keepalived, vsftpd, lftp and tftp-hpa.
+- **DNS and email security (`cyber-dns-email`).** A new Cybersecurity module after `security`, labs in any
+  order: two readings and a primer (what DNS and SMTP trust; DNSSEC records, keys and rollovers; SPF, DKIM,
+  DMARC to RFC 9989, MTA-STS and DANE), the `dnsmail-dnssec` series (sign with BIND's `dnssec-policy`, a chain
+  up to a root signed with ldns on NSD, an on-path forger stopped by Unbound's validation, ZSK and CSK rolls
+  with CDS, an expiry monitor), the `dnsmail-email` series (SPF, DKIM and DMARC on Postfix with rspamd, DANE
+  against a STARTTLS stripper), a DNS tunnelling lab (iodine and exfiltration, detected and stopped with an
+  RPZ and an egress rule), a troubleshooting lab with three tickets, and a check-in. `pyite/host` gains
+  ldns-tools, the BIND DNSSEC tools, Postfix, rspamd and iodine. New glossary terms: RRSIG, DNSKEY, NSEC,
+  NSEC3, KSK, ZSK, CSK, CDS, CDNSKEY, DO, CD, EDNS, DKIM, DMARC, DANE, MTA-STS, ARC, SRS, RPZ and SPKI.
 - **Strict or suggested order per module.** `lab_sequence: yes` (the default) in a module.yaml means its
   labs are done in order: the drawer and the VS Code tree number them and say "Do these in order".
   `lab_sequence: no` makes the list a suggested order ("Any order"); the big labs and your own labs use it.
+- **A new Cybersecurity module, `cyber-detect-respond`: the security operations analyst's work.** Three
+  readings, three series and a troubleshooting lab. `soc-triage` sends a firewall's drops (nftables through
+  ulogd), Suricata's alerts and a server's SSH log to Loki, gives each line its own event time, follows one
+  attacker through all three, writes alert rules (a threshold and a correlation) and works a queue of four
+  alerts. `soc-incident` takes one intrusion through incident response as NIST SP 800-61 Rev. 3 describes it:
+  scope, containment that keeps the evidence, collection in order of volatility with hashes and a custody
+  log, eradication and recovery, and a lessons-learned report that becomes a new alert. `soc-vuln` scans two
+  AlmaLinux servers with OpenSCAP and AlmaLinux's OVAL data, ranks the findings with CISA's Known Exploited
+  Vulnerabilities list, exposure and CVSS, patches from a signed mirror and scans again. A check-in closes it.
+  The images gain Loki, Promtail, lnav and ulogd (`pyite/host`), sshpass (`pyite/linux`), and the cvss
+  library, a pinned KEV list and the OVAL file fetched at build (`pyite/linux-el`).
 
 ## [0.2.0] - 2026-12-17 (public beta)
 

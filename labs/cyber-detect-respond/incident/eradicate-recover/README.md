@@ -1,0 +1,346 @@
+# Eradicate and recover: remove it all, close the way in, watch
+
+## Before you start
+
+- `soc-incident-evidence`: the evidence of IR-1 is collected, hashed and logged in `/srv/evidence/IR-1` on `siem`.
+- `hardening-ssh-server` if `sshd_config` and `sshd -T` are new to you.
+
+## Scenario
+
+The evidence is safe. Now `srv1` must be cleaned and brought back. The intruder left four things: a
+timer, the service it starts, a program in `/usr/local/sbin` and a key in `deploy`'s `authorized_keys`.
+The way in is still open too: Secure Shell (SSH) takes passwords from anywhere, and `deploy` can run
+anything as root. When all of that is gone, you lift the quarantine so the web site is back, and you watch
+for the implant calling home.
+
+| Node | Role in this lab | Addresses |
+|---|---|---|
+| `srv1` | the server to clean; sshd and sudo to fix | `eth1` `192.168.20.10/24` |
+| `fw1` | the quarantine to lift, the command-and-control (C2) block to keep, and its counter to watch | `eth2` `192.168.20.1/24`, `eth4` `192.168.40.1/24` |
+| `mon1` | uptime monitoring: proves the web site is back | `eth1` `192.168.40.30/24` |
+| `siem` | the analyst; the evidence lists what to remove | `eth1` `192.168.40.10/24` |
+
+## Concepts for this lab
+
+### Eradication works from the evidence
+
+**Eradication** removes every foothold the attacker left; the Cybersecurity Framework (CSF) 2.0 of the
+National Institute of Standards and Technology (NIST) lists it in the Respond (RS) Function as RS.MI-02, "incidents are eradicated". It
+works from a list, not from memory: everything the journal and the evidence show the intruder created.
+Here, from `soc-incident-scope` and `soc-incident-evidence`:
+
+| Foothold | Evidence | How it is removed |
+|---|---|---|
+| `dbus-helper.timer` | `sudo tee` in the journal; `dbus-helper.timer` collected | `systemctl disable --now`, then delete the file |
+| `dbus-helper.service` | same | stop, delete the file, `systemctl daemon-reload` |
+| `/usr/local/sbin/dbus-helper` | `sudo install` in the journal; its hash | delete |
+| the added key | `Accepted publickey … SHA256:W0VG…` in the journal; `authorized_keys` collected | delete that one line |
+
+After each step you check with the **system's own view**, not the file you edited: `systemctl` for
+units, `ssh-keygen -lf` for keys, `sshd -T` for the SSH settings in force.
+
+### Root cause: the three gaps together
+
+The **root cause** is what made the intrusion possible, not what the intruder did after. On `srv1` it is
+three gaps that only worked together:
+
+| Gap | Fix | Why the password alone isn't enough |
+|---|---|---|
+| a guessable password on `deploy` | no password logins over SSH | a new password can be guessed or leaked again |
+| SSH open to every account | only members of a group `ssh-users` may log in | an account nobody watches is the easiest target |
+| `deploy` may run anything as root without a password | remove `/etc/sudoers.d/90-deploy` | without root, the intruder couldn't have written to `/etc/systemd/system` |
+
+### sshd settings and their order
+
+`sshd` reads `/etc/ssh/sshd_config`, which starts with `Include /etc/ssh/sshd_config.d/*.conf`. For most
+settings the **first** value read wins, so a file in `sshd_config.d` overrides what follows in the main
+file. `sshd -T` prints the settings `sshd` would really use, after every file; `sshd -t` only tests the
+syntax. A reload (`systemctl reload ssh`) applies them to new connections, without dropping open ones.
+
+| Setting | Meaning |
+|---|---|
+| `PasswordAuthentication no` | no logins with a password |
+| `KbdInteractiveAuthentication no` | no "keyboard-interactive" logins either, the other way the Pluggable Authentication Modules (PAM) can ask for a password |
+| `AllowGroups ssh-users` | only accounts in this group may log in at all |
+
+### Recovery, and the proof it worked
+
+**Recovery** restores the service and checks it is clean (CSF 2.0's RC.RP-05: the integrity of restored
+assets is verified). Here that has two parts: `mon1` gets srv1's page again, and the implant no longer
+calls home. You keep the C2 block, so a call that still happens shows up as a rising drop counter on `fw1`.
+A counter that **stands still** over several timer periods is the proof.
+
+## Part 1 — Remove every foothold
+
+### See it
+
+```show
+title: Four footholds, removed in an order that sticks
+text: Step through the removal, and why the timer goes first.
+tables:
+  "srv1: intruder's footholds":
+    columns: [foothold, state]
+    rows:
+      - [dbus-helper.timer, active]
+      - [dbus-helper.service, runs every 20 s]
+      - [/usr/local/sbin/dbus-helper, present]
+      - [deploy's added key, present]
+simulate:
+  - caption: "While the timer is active, the service is started every 20 seconds, and the SYN it sends is dropped at fw1."
+    send: [{path: [srv1, fw1, c2], label: SYN, color: "#c92a2a", drop: "C2 block"}]
+  - caption: "systemctl disable --now stops the timer and removes its link from timers.target, so it won't come back at the next boot."
+    tables: {"srv1: intruder's footholds": {set: [[dbus-helper.timer, "stopped, disabled"]]}}
+  - caption: "Then stop any running service, and delete both unit files and the program. daemon-reload makes systemd forget the units."
+    tables: {"srv1: intruder's footholds": {set: [[dbus-helper.service, gone], [dbus-helper.timer, gone], [/usr/local/sbin/dbus-helper, gone]]}}
+  - caption: "Last, the key line whose fingerprint matches the journal's SHA256:W0VG…. The other keys, if any, stay."
+    tables: {"srv1: intruder's footholds": {set: [["deploy's added key", gone]]}}
+  - caption: "In the end nothing is left to start, and nothing sends to 203.0.113.99 any more."
+```
+
+### Do it
+
+**Task 1.** On `srv1`, remove the timer, the service, the program and the attacker's key.
+
+Match the key first. `ssh-keygen -lf` prints the fingerprint of each key in a file:
+
+```bash on:srv1
+ssh-keygen -lf /home/deploy/.ssh/authorized_keys
+```
+
+```text
+256 SHA256:W0VGHqdpJm9nwj9sT/P58bo7P8YFHf4Yxv0k0Xbj9tI deploy@build-runner (ED25519)
+```
+
+The fields are the key size in bits, its fingerprint, the comment (which anyone can write: this one
+pretends to be a build machine) and the key type. The fingerprint is the one in the journal's `Accepted
+publickey` lines: this is the intruder's key. Now remove everything:
+
+```bash on:srv1
+systemctl disable --now dbus-helper.timer
+systemctl stop dbus-helper.service
+rm -f /etc/systemd/system/dbus-helper.timer /etc/systemd/system/dbus-helper.service /usr/local/sbin/dbus-helper
+systemctl daemon-reload
+systemctl reset-failed
+grep -v 'AAAAC3NzaC1lZDI1NTE5AAAAIBZMHFSuuPY9tP5E8ZzUNITjANa0dEsh+B+J+d/HIml7' /home/deploy/.ssh/authorized_keys > /tmp/ak; cat /tmp/ak > /home/deploy/.ssh/authorized_keys; rm /tmp/ak
+```
+
+| Command | Meaning |
+|---|---|
+| `disable --now` | remove the unit's link from `timers.target` and stop it now |
+| `daemon-reload` | reread unit files: the deleted units disappear from systemd |
+| `reset-failed` | forget units that ended in a failed state |
+| `grep -v 'KEY'` | every line **except** the one holding the key's base64 body |
+| `cat /tmp/ak > …` | write back into the same file, keeping its owner and permissions |
+
+Check with systemd's own view:
+
+```bash on:srv1
+systemctl list-units --all --no-legend 'dbus-helper*'
+ls /usr/local/sbin
+```
+
+The first prints nothing; `/usr/local/sbin` has only the lab's own `pyite-*` helpers.
+
+### What happened
+
+Four commands removed what the intruder installed in under three seconds. The order mattered a little:
+with the timer stopped first, nothing could start the service again halfway through. The file was rewritten
+with `cat >` rather than replaced, which keeps the file's owner `deploy` and its permissions.
+
+```quiz
+question: "Why match the key by its fingerprint instead of deleting the line whose comment says deploy@build-runner?"
+choices:
+  - text: "The comment is free text the intruder chose; the fingerprint is computed from the key itself"
+    correct: true
+    why: "Anyone can write any comment. The fingerprint in sshd's log ties the login to one exact key."
+  - text: "ssh-keygen can't read comments"
+    why: "It prints them, third field. They just can't be trusted."
+  - text: "Deleting by comment would also delete analyst's key"
+    why: "analyst's key is in analyst's own file; the reason is that comments prove nothing."
+```
+
+## Part 2 — Close the way in
+
+### See it
+
+```show
+title: Three gaps, three fixes
+text: Step through the same attack against srv1 after each fix.
+tables:
+  "srv1: the way in":
+    columns: [gap, state]
+    rows:
+      - [password logins, open]
+      - [any account may log in, open]
+      - [deploy runs anything as root, open]
+simulate:
+  - caption: "Before: a guessed password gets a shell, and sudo turns it into root."
+    send: [{path: [mallory, fw1, srv1], label: "password", color: "#c92a2a"}]
+  - caption: "PasswordAuthentication no and KbdInteractiveAuthentication no: sshd no longer asks for a password at all. The guess has nothing to guess."
+    send: [{path: [mallory, fw1, srv1], label: "password", color: "#c92a2a", drop: "keys only"}]
+    tables: {"srv1: the way in": {set: [[password logins, closed]]}}
+  - caption: "AllowGroups ssh-users: even an account with a valid key is refused unless it is in the group. analyst is; deploy isn't."
+    tables: {"srv1: the way in": {set: [[any account may log in, "ssh-users only"]]}}
+  - caption: "Removing 90-deploy from sudoers.d: if deploy were ever used again, it would stay an ordinary user, unable to write to /etc/systemd/system."
+    tables: {"srv1: the way in": {set: [[deploy runs anything as root, "no sudo"]]}}
+  - caption: "In the end each gap is closed on its own, so a single mistake in the future no longer opens all three."
+```
+
+### Do it
+
+**Task 2.** On `srv1`, allow SSH only with keys and only for members of `ssh-users` (with `analyst` in
+it), and take away `deploy`'s sudo.
+
+```bash on:srv1
+groupadd ssh-users
+usermod -aG ssh-users analyst
+printf '%s\n' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'AllowGroups ssh-users' > /etc/ssh/sshd_config.d/10-ir1.conf
+rm /etc/sudoers.d/90-deploy
+sshd -t && systemctl reload ssh
+```
+
+| Command | Meaning |
+|---|---|
+| `usermod -aG ssh-users analyst` | add (`-a`) the group to analyst's supplementary groups (`-G`), keeping the others |
+| `10-ir1.conf` | read early through the `Include` line, so its values win |
+| `sshd -t && …` | reload only if the configuration's syntax is valid; a broken file would otherwise stop new logins |
+
+```bash on:srv1
+sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication|allowgroups) '
+sudo -l -U deploy
+```
+
+```text
+passwordauthentication no
+kbdinteractiveauthentication no
+allowgroups ssh-users
+User deploy is not allowed to run sudo on srv1.
+```
+
+From `siem`, `ssh srv1 id` still works: `analyst` logs in with its key and is in `ssh-users`.
+
+### What happened
+
+`sshd -T` prints names in lower case, with the value in force after every file. The reload applied the new
+settings to new connections; your open sessions stayed. `deploy` is still locked and expired from
+`soc-incident-contain`; with these fixes, unlocking it later for the pipeline wouldn't reopen the hole.
+
+```quiz
+question: "Someone suggests only changing deploy's password to a long random one. What remains open?"
+choices:
+  - text: "Passwords still work over SSH for every account, and deploy still has root through sudo"
+    correct: true
+    why: "The next weak password on any account is the next way in, and any compromise of deploy is root at once."
+  - text: "Nothing: a long random password can't be guessed"
+    why: "It can't be guessed easily, but it can leak (a script, a pipeline log), and other accounts keep their passwords."
+  - text: "The intruder's key, since a password change removes keys"
+    why: "A password change doesn't touch authorized_keys. You removed the key in Task 1."
+```
+
+## Part 3 — Recover, and watch
+
+### See it
+
+```show
+title: mon1's checks reaching srv1 again
+text: "Press Live. Before Task 3 nothing from mon1 reaches srv1; after it, mon1's probe arrives every 30 seconds."
+live:
+  link: srv1:eth1
+  filter: tcp port 80
+  label: mon1 probe
+  color: "#2b8a3e"
+```
+
+### Do it
+
+**Task 3.** On `fw1`, lift the quarantine and keep the C2 block. Then show that the C2 drop counter stands
+still.
+
+Rules are deleted by their **handle**, a number nftables gives each rule, shown with `-a`:
+
+```bash on:fw1
+nft -a list chain inet fw forward
+```
+
+```text
+		ip daddr @c2 counter packets 16 bytes 960 log prefix "IR-1 c2 " group 1 drop # handle 3
+		ip saddr 192.168.20.10 jump quarantine # handle 9
+		ip daddr 192.168.20.10 jump quarantine # handle 10
+```
+
+Your handles will differ: use the ones your output shows. Delete the two `jump` rules, then the chain:
+
+```bash on:fw1
+nft delete rule inet fw forward handle 9
+nft delete rule inet fw forward handle 10
+nft delete chain inet fw quarantine
+```
+
+A chain that a rule still jumps to can't be deleted, so the order matters. Then check both outcomes:
+
+```bash on:mon1
+curl -s -o /dev/null -w '%{http_code}\n' http://192.168.20.10/
+```
+
+```bash on:fw1
+nft list chain inet fw forward | grep -o 'packets [0-9]*'; sleep 15; nft list chain inet fw forward | grep -o 'packets [0-9]*'
+```
+
+`curl` prints `200`. The counter shows the same number twice, `packets 16` here: during 15 seconds,
+nothing tried to reach 203.0.113.99. Run **fw1: beacon drops** from **Tests** a few minutes later: still
+the same number.
+
+### What happened
+
+The web site is back for everyone, and `srv1` is still unable to reach the C2 address. In this lab the
+counter rose with every timer run while the implant existed, and not once after Task 1. Recovery is not done when the service comes up; it is done when the watch you chose
+shows the attack has stopped. For IR-1, the watch is this counter, plus the alerts that already caught
+the intrusion once.
+
+```quiz
+question: "Why keep the C2 block after eradication, instead of removing every IR-1 rule?"
+choices:
+  - text: "A still counter is proof nothing calls home, and a missed second implant would be stopped and seen"
+    correct: true
+    why: "Without the rule, a second foothold you missed would reach c2 unnoticed. With it, a rising counter shows it at once."
+  - text: "Removing the set would break fw1's other rules"
+    why: "The set is used only by this rule; the reason to keep it is the watch it gives you."
+  - text: "Because recovery forbids changing the firewall"
+    why: "You did change it: the quarantine is gone. The block stays for a reason, not by rule."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check soc-incident-eradicate-recover
+```
+
+## Security lens
+
+- An intruder with root may have left more than you found: a second timer, a cron job, a changed binary.
+  On a real server, rebuilding from a known-good image and restoring data is safer than cleaning; the
+  evidence then tells you which data and settings to trust.
+- `AllowGroups` is a list of who may log in, kept in one file. Review it at every change of staff, and
+  alert on changes to `/etc/ssh/sshd_config.d`.
+- The C2 address will change for the next attack. Egress filtering on `fw1` (srv1 may reach only what it
+  needs) would have stopped this implant without knowing its address; it is in the lessons-learned actions.
+
+## Further consideration
+
+1. How long would you keep watching the counter before declaring recovery (RC.RP-06), and what would you
+   want to have seen in that time?
+2. The build pipeline used `deploy` with a password and full sudo. What would a safer design for the
+   pipeline look like, and who would have to agree to it?
+
+## Reference
+
+- [NIST CSWP 29, CSF 2.0](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf): RS.MI-02, RC.RP-05 and RC.RP-06 (Concepts, Further consideration)
+- [systemctl(1)](https://manpages.debian.org/trixie/systemd/systemctl.1.en.html): `disable --now`, `daemon-reload`, `reset-failed`, `list-units` (Part 1)
+- [ssh-keygen(1), `-l` and `-f`](https://manpages.debian.org/trixie/openssh-client/ssh-keygen.1.en.html) and [sshd(8), AUTHORIZED_KEYS FILE FORMAT](https://manpages.debian.org/trixie/openssh-server/sshd.8.en.html): fingerprints and key lines (Part 1)
+- [sshd_config(5)](https://manpages.debian.org/trixie/openssh-server/sshd_config.5.en.html): `PasswordAuthentication`, `KbdInteractiveAuthentication`, `AllowGroups`, `Include`, first value wins (Concepts, Part 2); [sshd(8), `-t` and `-T`](https://manpages.debian.org/trixie/openssh-server/sshd.8.en.html)
+- [sudoers(5)](https://www.sudo.ws/docs/man/sudoers.man/) and [sudo(8), `-l -U`](https://www.sudo.ws/docs/man/sudo.man/): the pipeline's rule and listing another user's rights (Part 2)
+- [usermod(8)](https://manpages.debian.org/trixie/passwd/usermod.8.en.html): `-a -G` (Part 2)
+- [nftables wiki: simple rule management](https://wiki.nftables.org/wiki-nftables/index.php/Simple_rule_management): handles and deleting rules and chains (Part 3)
+- [curl(1), `-w`](https://curl.se/docs/manpage.html): `%{http_code}` (Part 3)

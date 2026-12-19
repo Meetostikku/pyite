@@ -1,0 +1,14 @@
+type: reading
+title: "Testing a network change: what to check, when, and against what"
+uid: 01MA67K2VDJWHHQ49BP38GGYJ2
+level: expert
+duration: 40
+tags: [automation, testing, pytest, nornir, pre-post-checks, intent, snapshots, source-of-truth, twin, pipeline]
+summary: Why a change the router accepts can still break the network, and the tests that catch it before and after it ships. Unit and integration tests, pre and post checks, pytest's fixtures, parametrize and exit status, config tests against intent tests, snapshots compared with an expected list and a short ignore list, tests generated from the source of truth (and the empty-list trap), a twin started from the same design and what it can't prove, and where each test sits in a pipeline.
+objectives:
+  - Explain why a configuration the router accepts is not proof the network still works, with an example
+  - Place a test as unit, integration, pre-check or post-check, and say where in a pipeline each one runs
+  - Read a short pytest file and its output, and say what a fixture, parametrize and the exit status do
+  - Tell a config test from an intent test, and predict which one fails on a broken session or a redesign
+  - Sort the differences between two snapshots into expected, noise and unexpected, and say which fail a post-check
+  - Name what a twin built from the source of truth proves, and three things it cannot

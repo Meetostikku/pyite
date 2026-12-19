@@ -1,0 +1,138 @@
+# A web application firewall in front of the shop: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: websec-waf
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        203.0.113.66 attacker attacker-eth1
+        198.51.100.10 client client-eth1
+        203.0.113.1 r1 r1-eth1
+        198.51.100.1 r1-eth2
+        10.0.1.0 r1-eth3
+        10.0.1.1 fw1 fw1-eth1
+        192.168.20.1 fw1-eth2
+        192.168.30.1 fw1-eth3
+        192.168.40.1 fw1-eth4
+        192.168.20.10 waf waf-eth1
+        192.168.30.10 shop shop-eth1
+        192.168.40.10 log1 log1-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    attacker:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: attacker · the internet
+        nf-role: attacker
+      binds:
+      - configs/attacker.sh:/pyite-init.sh:ro
+      - ../../../security/attacks:/opt/attacks:ro
+      exec:
+      - bash /pyite-init.sh
+    client:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: client · a customer
+      binds:
+      - configs/client.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    r1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r1 · internet router
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/r1.conf:/etc/pyite/start.conf:ro
+    fw1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: fw1 · the shop's firewall
+      binds:
+      - configs/fw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    waf:
+      group: host
+      image: pyite/linux:latest
+      labels:
+        graph-level: 1
+        pyite-label: waf · nginx + ModSecurity (Debian)
+      binds:
+      - configs/waf.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    shop:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: shop · the application
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/shop.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    log1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: log1 · log server
+      binds:
+      - configs/log1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - attacker:eth1
+    - r1:eth1
+  - endpoints:
+    - client:eth1
+    - r1:eth2
+  - endpoints:
+    - r1:eth3
+    - fw1:eth1
+  - endpoints:
+    - fw1:eth2
+    - waf:eth1
+  - endpoints:
+    - fw1:eth3
+    - shop:eth1
+  - endpoints:
+    - fw1:eth4
+    - log1:eth1

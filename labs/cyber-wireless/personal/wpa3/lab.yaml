@@ -1,0 +1,47 @@
+title: "WPA3-Personal: SAE and protected management frames"
+uid: 01MA4P1H950K4XS4FYR2802F1Q
+duration: 25
+summary: Migrate the staff Wi-Fi from WPA2-PSK to WPA3-Personal with SAE, so a captured handshake no longer cracks offline, and turn on Protected Management Frames so a forged deauthentication no longer knocks clients off. See the trade-off SAE-only makes - an old WPA2-only client can no longer join - and why the transition mode that would re-admit it reopens the attack.
+objectives:
+  - Explain how SAE replaces the pre-shared-key handshake and removes the offline dictionary attack
+  - Migrate an access point and a client to WPA3-SAE with Protected Management Frames
+  - Show that a forged deauthentication is ignored by a PMF client but still knocks a non-PMF client off
+  - Explain the transition-mode downgrade weakness and when to drop WPA2 entirely
+
+checks:
+  - name: "Baseline: laptop1 is associated and reaches the staff server"
+    baseline: true
+    node: laptop1
+    via: sh
+    cmd: ping -c3 -W1 192.168.30.10
+    contains: " 0% packet loss"
+    hint: laptop1 should be on the staff Wi-Fi and able to reach srv1 both before and after the migration.
+  - name: "Task 1: laptop1 authenticates with WPA3-SAE"
+    node: laptop1
+    via: sh
+    cmd: wpa_cli -p /run/wpa status
+    contains: "key_mgmt=SAE"
+    hint: Move ap1 to a key management set that includes SAE (transition mode) and set laptop1's network to key_mgmt=SAE with ieee80211w=2. wpa_cli status then reports key_mgmt=SAE.
+
+tests:
+  - name: "laptop1: Wi-Fi status"
+    node: laptop1
+    cmd: wpa_cli -p /run/wpa status
+    description: "laptop1's key management: WPA2-PSK before the migration, SAE after."
+  - name: "laptop2: Wi-Fi status"
+    node: laptop2
+    cmd: wpa_cli -p /run/wpa status
+    description: "laptop2 only speaks WPA2. It is on the staff Wi-Fi before the migration; once the AP is SAE-only it keeps scanning and cannot rejoin."
+  - name: "laptop1: reach the staff server"
+    node: laptop1
+    cmd: ping -c3 -W1 192.168.30.10
+    description: A ping from laptop1 to srv1, to confirm connectivity after the migration.
+  - name: "sensor: watch the air"
+    node: sensor
+    cmd: timeout 15 tcpdump -i mon0 -nn -e type mgt subtype deauth or 'ether proto 0x888e'
+    description: Deauthentication and EAPOL frames on the air. Run it while you deauthenticate the clients.
+  - name: "Deauthenticate every client (broadcast)"
+    node: attacker
+    attack: true
+    cmd: sh /root/deauth.sh
+    description: For this lab only. Forges a broadcast deauthentication from the AP's BSSID. A non-PMF client obeys and reconnects; a PMF (SAE) client logs it as unprotected and stays associated.

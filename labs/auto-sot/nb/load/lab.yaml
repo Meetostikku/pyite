@@ -1,0 +1,29 @@
+title: "Loading the design into NetBox with Ansible"
+uid: 01MA61SK5KZAYMP3XC821GKBSZ
+duration: 30
+summary: Keep Kestrel Water's design as code, a Python file that checks itself and writes YAML, and load it into NetBox with the netbox.netbox Ansible collection; add the IP plan, change one fact, and prove a second run changes nothing.
+objectives:
+  - Keep a network design as code that checks its own consistency before anything reaches NetBox
+  - Load sites, catalogue, devices, interfaces and cables with netbox.netbox modules
+  - Load prefixes and IP addresses assigned to interfaces, and set primary IPs
+  - Show that the loader is idempotent, a second run reporting changed=0
+checks:
+  - name: "Task 1: NetBox holds the three routers, their twelve interfaces and the two planned cables"
+    node: ctl
+    via: sh
+    cmd: '. /root/sot/netbox.env; c() { curl -s -m 10 -H "Authorization: Bearer $NETBOX_TOKEN" "$NETBOX_URL/api/$1/?limit=1" | jq .count; }; echo "devices=$(c dcim/devices) interfaces=$(c dcim/interfaces) cables=$(c dcim/cables)"; curl -s -m 10 -H "Authorization: Bearer $NETBOX_TOKEN" "$NETBOX_URL/api/dcim/cables/?limit=0" | jq -r "[.results[].label] | sort | join(\" \")"'
+    regex: 'devices=3 interfaces=12 cables=\d+\n(\S+ )?r1-r2 r1-r3'
+    hint: "Run python3 gen_design.py in /root/sot/design, then ansible-playbook load.yml in /root/sot/ansible, and read the PLAY RECAP: failed=0?"
+  - name: "Task 2: NetBox holds the five prefixes, the ten addresses and a primary IPv4 on every router"
+    node: ctl
+    via: sh
+    cmd: '. /root/sot/netbox.env; c() { curl -s -m 10 -H "Authorization: Bearer $NETBOX_TOKEN" "$NETBOX_URL/api/$1&limit=1" | jq .count; }; echo "prefixes=$(c "ipam/prefixes/?q=") addresses=$(c "ipam/ip-addresses/?q=") without_primary=$(c "dcim/devices/?has_primary_ip=false")"'
+    contains: prefixes=5 addresses=10 without_primary=0
+    hint: "Which of the three IPAM lists from network.yml does load.yml loop over? Look at IPAM → IP Addresses in NetBox: does each address show an interface?"
+  - name: "Task 3: NetBox has the r2–r3 cable, and a run of load.yml changes nothing"
+    node: ctl
+    via: sh
+    cmd: '. /root/sot/netbox.env; export PATH=/opt/pyite/venv/bin:$PATH; curl -s -m 10 -H "Authorization: Bearer $NETBOX_TOKEN" "$NETBOX_URL/api/dcim/cables/?label=r2-r3" | jq -r "\"r2-r3 cables: \(.count)\""; cd /root/sot/ansible && timeout 240 ansible-playbook load.yml 2>&1 | grep -E "^localhost +:" | sed "s/  */ /g"'
+    regex: 'r2-r3 cables: 1\nlocalhost : ok=\d+ changed=0 unreachable=0 failed=0'
+    timeout: 300
+    hint: "Add the r2–r3 cable to CABLES_ONLY in gen_design.py, run gen_design.py again, then load.yml twice: which tasks report changed the second time?"

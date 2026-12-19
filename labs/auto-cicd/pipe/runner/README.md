@@ -1,0 +1,351 @@
+# A runner in host mode, and a pipeline that lints every pull request
+
+## Before you start
+
+- `gitops-repo-push` and `gitops-repo-review`: Gitea, access tokens, branch protection, pull requests and reviews. This lab uses them without teaching them again.
+- `cicd-primer`: why a team puts a pipeline between a change and the network. This lab builds the first stage of one.
+
+## Scenario
+
+The team's router repository, `netops/routers`, lives on Gitea, and `main` is protected: every change is a pull request that alex reviews. But alex reads every diff by eye, and last week a stray space in a YAML Ain't Markup Language (YAML) file got through and nobody noticed until a render failed. The team now has two copies of the network, **staging** (s1, s2) and **prod** (p1, p2), and a machine called `runner` for automation. Today you make Gitea check every pull request by itself.
+
+| Node | Role | Address |
+|---|---|---|
+| `ctl` | your workstation: the repository in `/root/routers`, the helper `pr` | `eth1` `192.168.0.10/24` |
+| `git` | Gitea 28.5 with Gitea Actions turned on, `http://git:3000/` | `eth1` `192.168.0.20/24` |
+| `runner` | the Gitea runner 6.2.1 (`gitea-runner`), not registered yet | `eth1` `192.168.0.30/24` |
+| `s1`, `s2` | staging: FRRouting (FRR) 10.4, autonomous systems (AS) 65001 and 65002, loopbacks `10.255.1.1`, `10.255.1.2` | `eth1` `.11`, `.12`; `s1–s2` `10.0.1.0/31` |
+| `p1`, `p2` | prod: FRR 10.4, AS65001 and AS65002, loopbacks `10.255.0.1`, `10.255.0.2` | `eth1` `.1`, `.2`; `p1–p2` `10.0.2.0/31` |
+| `sw1` | the management switch joining every `eth1` | |
+
+Each pair runs the Border Gateway Protocol (BGP) over its own link. Your Gitea account is `sam` (test password in `/root/gitea-login.txt`); ctl already has a token for it in Git's credential store, as you set up in `gitops-repo-push`.
+
+## Concepts for this lab
+
+### Continuous integration: check every change, every time
+
+**The problem.** A reviewer reading a diff catches design mistakes, but not every missing space or misspelt key. Those break the tools that read the files, and they surface later, when someone renders or deploys. **Continuous integration (CI)** means every change is built and tested automatically as soon as it is proposed, so a broken change is caught before it is merged, and the result is shown on the pull request.
+
+The test is the same every time and runs on a machine nobody logs in to, so "it works on my laptop" stops being an argument. Here the checks are small: `yamllint`, a linter that reads every YAML file and reports syntax errors and style problems (yamllint docs), and `tools/render.py`, which fills `templates/frr.conf.j2` with the data in `network.yaml` and `envs/<environment>.yaml` and fails on a missing key.
+
+### A pipeline as code: workflows, jobs, steps
+
+Gitea Actions is Gitea's CI system, "similar and mostly compatible to GitHub Actions" (Gitea docs, Overview). A **workflow** is a YAML file in `.gitea/workflows/` of the repository itself (Gitea docs, Quick start). So the pipeline is versioned, reviewed and merged like any other change. A workflow has:
+
+| Part | What it says | In this lab |
+|---|---|---|
+| `on:` | which events start a **run** | `pull_request`, and `push` to `main` |
+| `jobs:` | one or more **jobs**; each runs on one runner, in a fresh directory | `lint` |
+| `runs-on:` | the label a runner must offer to take the job | `pyite` |
+| `steps:` | commands run one after another; a step that exits non-zero fails the job | check out, `yamllint`, render |
+| `${{ … }}` | an expression filled in before the step runs, such as `gitea.sha` (the commit) or `gitea.ref` (the branch or pull request) | |
+
+A step is either `run:` (a shell command) or `uses:` (an *action*, a packaged step that the runner downloads, by default from github.com: Gitea docs, Comparison). This lab has no internet, so every step here is `run:`. That also means nothing runs that you can't read in the workflow file.
+
+Each job ends as **success** or **failure**, and Gitea records it as a **commit status** (a check) on the commit, named `<workflow> / <job> (<event>)`, for example `pipeline / lint (pull_request)`. Branch protection can require a check to be green before a merge (Gitea docs, Protected branches).
+
+### The runner, its labels and host mode
+
+Gitea doesn't run jobs itself: it "delegates the jobs to runners" (Gitea docs, Overview). A **runner** is a program on another machine that asks Gitea every few seconds whether there is a job for it, runs the job, and sends back the log and the result. It connects out to Gitea; Gitea never connects to it.
+
+A runner **registers** once with a **registration token**, which Gitea issues "for the whole instance, an organization, a user, or a single repository"; the runner then takes jobs only from that scope (Gitea docs, Runner registration). Registration writes the runner's own credentials to the file `.runner`, which the docs say to treat as a secret.
+
+**Labels** decide where a job runs: "Gitea sends a job to a runner that has the labels specified in the job's `runs-on`" (Gitea docs, Runner labels). A label is a name and how to run it: `ubuntu-latest:docker://…` runs jobs in a container from that image; `pyite:host` runs them in **host mode**, straight on the runner's machine. Host mode needs no Docker, which is why it fits this lab, and the docs are blunt about the price: "Host jobs run as the runner's user without isolation. Use them only for trusted repositories." So here the runner has a machine of its own and runs as `ci`, an account with no special rights.
+
+### The job token
+
+Each job needs to fetch the commit it tests, and the repository is private. Gitea gives "every Actions job … a built-in token (`GITEA_TOKEN`)", valid for that job, with access to the job's own repository (Gitea docs, Job token permissions). A workflow reads it as `${{ gitea.token }}`. With `permissions: contents: read` at the top, the token can read the code and nothing more; without it, the token gets Gitea's default permissions, which may include writing.
+
+## Part 1 — A runner for netops
+
+### The idea
+
+The runner is installed but unregistered: `/etc/gitea-runner/config.yaml` is written (read it on runner) and a systemd unit waits for `/var/lib/gitea-runner/.runner`. The configuration's main lines:
+
+| Key | Value | Why |
+|---|---|---|
+| `runner.labels` | `pyite:host` | jobs with `runs-on: pyite` run here, in host mode |
+| `runner.file` | `/var/lib/gitea-runner/.runner` | where registration stores the runner's identity |
+| `runner.fetch_interval` | `2s` | how often it asks Gitea for a job |
+| `runner.node_download` | `false` | never download Node.js, which only JavaScript actions need |
+| `cache.enabled` | `false` | no cache server; nothing here uses `actions/cache` |
+
+```show
+title: "The runner asks Gitea for work"
+text: "Live: after Task 1, the runner on runner:eth1 sends Gitea a request every 2 seconds (FetchTask), the runner's side of the connection. Nothing comes from Gitea unasked."
+live:
+  link: runner:eth1
+  filter: tcp port 3000
+```
+
+**Predict.** You register the runner with a token for the organization `netops`. Could it run a job for a repository in another organization?
+
+**Task 1.** On runner, get a registration token for `netops` from Gitea's application programming interface (API), register as the account `ci`, then start the service:
+
+```bash on:runner
+TOKEN=$(curl -sS -u sam:sam-lab-pw1 -X POST \
+  http://git:3000/api/v1/orgs/netops/actions/runners/registration-token | jq -r .token)
+runuser -u ci -- gitea-runner -c /etc/gitea-runner/config.yaml register \
+  --no-interactive --instance http://git:3000 --token "$TOKEN" --name runner
+systemctl enable --now gitea-runner
+systemctl --no-pager status gitea-runner | head -n 4
+```
+
+| Part | What it does |
+|---|---|
+| `POST /orgs/netops/actions/runners/registration-token` | a registration token for the organization; an owner (sam) may ask for one (Gitea API) |
+| `runuser -u ci --` | runs the command as `ci`, so `.runner` belongs to the account the service runs as |
+| `--instance http://git:3000` | Gitea's address, its `ROOT_URL` (Gitea docs, Runner registration) |
+| `--no-interactive` | no questions: the name comes from `--name`, the labels from `runner.labels` in the file |
+| `enable --now` | start it now and at every boot |
+
+### What happened
+
+```text
+level=info msg="Registering runner, arch=arm64, os=linux, version=v6.2.1."
+level=debug msg="Successfully pinged the Gitea instance server"
+level=info msg="Runner registered successfully."
+● gitea-runner.service - Gitea runner (host mode) for netops
+     Active: active (running)
+```
+
+On ctl, ask Gitea which runners netops has:
+
+```bash on:ctl
+curl -sS -H "Authorization: token $(cat ~/.config/gitea/token)" \
+  http://git:3000/api/v1/orgs/netops/actions/runners | jq -c '.runners[] | {name, status, labels: [.labels[].name]}'
+```
+
+```text
+{"name":"runner","status":"online","labels":["pyite"]}
+```
+
+Gitea knows the label's name, `pyite`; how to run it (`host`) stays on the runner. The registration token did its job once: from now on the runner proves who it is with the credentials in `.runner`. The Predict: no. A token for `netops` makes a runner that takes jobs from netops' repositories only. An instance-wide runner would need a token from the site administrator, or `gitea actions generate-runner-token` on the server.
+
+```quiz
+question: "Someone copies /var/lib/gitea-runner/.runner to their own machine and starts a runner there. What can they do?"
+choices:
+  - text: "Take jobs from netops' repositories, with their secrets and job tokens, as if they were this runner"
+    correct: true
+    why: "The file is the runner's identity. Gitea hands jobs to whoever presents it, which is why the docs say to treat it as a secret."
+  - text: "Nothing: a runner needs a new registration token every time it starts"
+    why: "The registration token is used once; after that the runner authenticates with what register wrote into .runner."
+  - text: "Only read the job logs"
+    why: "A runner's job is to run jobs, not read logs; with this file a stranger's machine receives the jobs themselves."
+```
+
+## Part 2 — A workflow of run steps
+
+### The idea
+
+The first job, `lint`, has three steps. The first is the checkout: a fresh, empty Git repository in the job's directory, a fetch of the ref the run is for, using the job token in the Uniform Resource Locator (URL) of that one command (so it is never written to `.git/config`), and a checkout of the exact commit.
+
+```show
+title: "One pull request, one run"
+text: Step through what happens after you open the pull request.
+simplifies: "The runner's polling is drawn as one request; each HTTP exchange is one dot."
+tables:
+  "checks on the head commit":
+    columns: [check, state]
+    rows: []
+simulate:
+  - caption: "ctl pushes the branch ci and opens a pull request. Gitea reads .gitea/workflows/pipeline.yaml on that branch: on pull_request matches, so it queues a run with one job, lint, for label pyite."
+    send: [{path: [ctl, sw1, git], label: "push + POST /pulls", color: "#e8590c"}]
+    tables: {"checks on the head commit": {set: [["pipeline / lint (pull_request)", waiting]]}}
+  - caption: "The runner's next poll gets the job: the workflow, the commit, the event and a job token."
+    send: [{path: [runner, sw1, git], label: FetchTask, color: "#1c7ed6"}, {path: [git, sw1, runner], label: "job: lint", color: "#2b8a3e", at: 0.9}]
+    tables: {"checks on the head commit": {set: [["pipeline / lint (pull_request)", running]]}}
+  - caption: "The checkout step fetches refs/pull/1/head from Gitea with the job token."
+    send: [{path: [runner, sw1, git], label: "git fetch (token)", color: "#1c7ed6"}]
+  - caption: "yamllint and render.py run on runner as ci. Each step's output streams back to Gitea as the job log; the last report carries the result."
+    send: [{path: [runner, sw1, git], label: "log + result", color: "#2b8a3e"}]
+    tables: {"checks on the head commit": {set: [["pipeline / lint (pull_request)", success]]}}
+  - caption: "alex-bot sees a green check and approves; you merge. The push to main starts a second run, with the same job."
+    tables: {"checks on the head commit": {set: [["pipeline / push to main", "lint again"]]}}
+```
+
+**Predict.** The workflow says `on: pull_request` and `push: branches: [main]`. You push your branch `ci` before you open the pull request. Does that push start a run?
+
+**Task 2.** On a branch `ci`, add the workflow, then open the pull request with `pr` and merge it once alex approves:
+
+```bash on:ctl
+cd /root/routers
+git switch -c ci
+mkdir -p .gitea/workflows
+cat > .gitea/workflows/pipeline.yaml <<'EOF'
+# netops/routers' pipeline: Gitea Actions runs it for every pull request and every push to main.
+# Only run: steps, so nothing is fetched from outside the lab.
+name: pipeline
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: pyite
+    steps:
+      - name: Check out the commit under test
+        env:
+          TOKEN: ${{ gitea.token }}
+        run: |
+          git init -q .
+          git fetch -q "http://ci:${TOKEN}@git:3000/${{ gitea.repository }}.git" "${{ gitea.ref }}"
+          git checkout -q --detach "${{ gitea.sha }}"
+          git log --oneline -1
+      - name: The YAML files are well formed
+        run: yamllint -f parsable .
+      - name: Every router of both environments renders
+        run: python3 tools/render.py staging prod
+EOF
+git add .gitea
+git commit -m "A pipeline: lint and render every pull request"
+pr open
+```
+
+`pr` is a short script on ctl around the Gitea API calls you made with `curl` in the gitops labs (read it: `cat /usr/local/bin/pr`). `pr open` pushes the branch and opens a pull request into `main`; `pr runs` lists the last runs with each job's state; `pr checks N` shows the checks and reviews of pull request N; `pr merge N` merges once the rules allow; `pr log JOB` prints a job's log.
+
+| Part | What it does |
+|---|---|
+| `env: TOKEN: ${{ gitea.token }}` | the job token, given to this step only, as an environment variable |
+| `"${{ gitea.ref }}"` | `refs/pull/1/head` for the pull request, `refs/heads/main` for a push to main |
+| `--detach "${{ gitea.sha }}"` | the exact commit the run is for, whatever the branch does next |
+| `yamllint -f parsable .` | every YAML file, one problem per line as `file:line:column: [level] message` |
+
+Watch it, then merge:
+
+```bash on:ctl
+sleep 15; pr runs 2; pr checks 1
+pr merge 1
+```
+
+### What happened
+
+```text
+run 1: pull_request, 08a7f083f5 A pipeline: lint and render every pull request: completed success
+    job 1 lint: completed success
+pull request #1, head 08a7f083f5:
+  check  pipeline / lint (pull_request): success (Successful in 0s)
+  review alex: APPROVED on 08a7f083f5
+merged #1 (merge)
+```
+
+The Predict: no. The branch filter limits `push` runs to `main`; your branch got its run from the `pull_request` event instead. One commit, one run, no duplicates. Read the job's log with `pr log` and the job's number: each step's commands and output, in order. The job token never shows in it: the runner masks secrets and the token wherever they would appear. After the merge, `pr runs` shows a second run, `push` on `main`, testing the merge commit. [Open Gitea](web:git:3000) as sam: **Actions** in netops/routers shows the same runs, and each step's log.
+
+```quiz
+question: "Why does the checkout step pass the token in the fetch URL rather than with git remote add?"
+choices:
+  - text: "A remote is saved in .git/config, where any later step, or anything that copies the directory, would find the token"
+    correct: true
+    why: "A URL given to one git fetch is used for that command only. The token lives in the step's environment and dies with the job."
+  - text: "git remote add doesn't accept a token"
+    why: "It accepts any URL, token included. The question is where the URL is stored afterwards."
+  - text: "The job token only works with git fetch"
+    why: "The job token works for Git over HTTP and the API alike (Gitea docs, Job token permissions)."
+```
+
+## Part 3 — A red check blocks the merge
+
+### The idea
+
+A check that nobody has to wait for is only advice. Branch protection's **status check** turns it into a rule: `main` merges a pull request only when the named checks on its newest commit are green ("Enable status checks to require one or more CI jobs to succeed before merging", Gitea docs, Protected branches). The names are matched as patterns against the context names Actions reports.
+
+```show
+title: "The rule, and a red pull request"
+text: Step through Task 3.
+simplifies: "Each API call is one dot; alex-bot runs on git."
+simulate:
+  - caption: "ctl adds a required check to main's rule: pipeline / lint (pull_request)."
+    send: [{path: [ctl, sw1, git], label: "PATCH branch_protections", color: "#1c7ed6"}]
+  - caption: "ctl opens a pull request whose network.yaml has one space too few in front of asn. The runner's lint job fails."
+    send: [{path: [ctl, sw1, git], label: "pull request #2", color: "#e8590c"}, {path: [runner, sw1, git], label: "lint: failure", color: "#c92a2a", at: 0.9}]
+  - caption: "alex-bot sees a red check and only comments. A merge attempt is refused: no approval, and the required check isn't green."
+    send: [{path: [ctl, sw1, git], label: "POST /merge", color: "#e8590c"}, {path: [git, sw1, ctl], label: "refused", color: "#c92a2a", at: 0.9}]
+```
+
+**Predict.** `render.py` would have failed on this file too. Which step of `lint` fails first, and why does the order matter?
+
+**Task 3.** Require the lint check on `main`, then propose a broken change and see it stopped:
+
+```bash on:ctl
+T=$(cat ~/.config/gitea/token)
+curl -sS -H "Authorization: token $T" -H "Content-Type: application/json" -X PATCH \
+  http://git:3000/api/v1/repos/netops/routers/branch_protections/main \
+  -d '{"enable_status_check": true, "status_check_contexts": ["pipeline / lint (pull_request)"]}' \
+  | jq -c '{rule_name, required_approvals, enable_status_check, status_check_contexts}'
+git switch main && git pull -q
+git switch -c r2-tidy
+sed -i 's/^    asn: 65002/   asn: 65002/' network.yaml
+git commit -am "r2: tidy network.yaml"
+pr open
+sleep 15; pr checks 2
+```
+
+| Part | What it does |
+|---|---|
+| `PATCH …/branch_protections/main` | changes only the fields sent; the approval rules from `gitops-repo-push` stay (Gitea API, Edit a branch protection) |
+| `status_check_contexts` | patterns for the checks that must pass; here one exact name |
+
+### What happened
+
+```text
+pull request #2, head 49d0a12f90:
+  check  pipeline / lint (pull_request): failure (Failing after 0s)
+```
+
+`pr runs 1` shows the failed job; `pr log` with its number shows why:
+
+```text
+./network.yaml:9:4: [error] wrong indentation: expected 4 but found 3 (indentation)
+./network.yaml:10:14: [error] syntax error: mapping values are not allowed here (syntax)
+```
+
+The Predict: `yamllint` fails first, and the job stops there: a failed step skips the rest. The order matters for the reader: yamllint names the file, the line and the column, while a render failure would only say PyYAML couldn't parse the file. Try `pr merge 2`: Gitea refuses it, and alex has commented that he'll review once it's green. Leave this pull request open; it shows the rule at work.
+
+```quiz
+question: "Could a colleague with write access merge pull request #2 by approving it themselves?"
+choices:
+  - text: "No: the required check is red, and an approval doesn't change that"
+    correct: true
+    why: "The rule needs both: one approval and every listed check green on the newest commit."
+  - text: "Yes: an approval overrides a failed check"
+    why: "Approvals and status checks are separate conditions of the same rule; each must hold."
+  - text: "Yes, if they push to main directly instead"
+    why: "Pushing to main is off for everyone in this rule (gitops-repo-push)."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check cicd-pipe-runner
+```
+
+## Security lens
+
+- A host-mode runner runs whatever a workflow says, as `ci`, on this machine. Anyone who can open a pull request can change the workflow in it, and that run executes the changed workflow. Keep host runners for repositories whose writers you trust, as the Gitea docs say, and never run them as root.
+- `/var/lib/gitea-runner/.runner` is the runner's identity: with it another machine can take netops' jobs. Watch the runners list (`GET /orgs/netops/actions/runners`) for a runner you don't know, and delete it there.
+- `permissions: contents: read` keeps the job token from writing to the repository or its pull requests if a step is compromised. Without it the job token gets Gitea's configured default, which may allow writes.
+- No `uses:` means no code from outside the lab runs in the pipeline. In a real setup, actions pinned to a full commit, or mirrored onto your own Gitea (`DEFAULT_ACTIONS_URL = self`, as in this lab's `app.ini`), keep a supply-chain change out.
+
+## Further consideration
+
+1. The lint job takes a second here. What would you put in CI for a network repository if it could take ten minutes, and what would you leave to the later stages?
+2. A runner polls Gitea; Gitea never connects to it. What does that let you do with where runners sit in a network, and what does it cost?
+
+## Reference
+
+- [Gitea docs, Actions overview](https://docs.gitea.com/usage/actions/overview): "mostly compatible to GitHub Actions", Gitea delegates jobs to runners (Concepts)
+- [Gitea docs, Actions quick start](https://docs.gitea.com/usage/actions/quickstart): workflows in `.gitea/workflows/`, registration tokens per instance, organization and repository (Concepts, Part 1)
+- [Gitea docs, Gitea Runner](https://docs.gitea.com/runner/): host jobs run "without isolation", `gitea-runner daemon` (Concepts, Security lens)
+- [Gitea docs, Runner registration](https://docs.gitea.com/runner/registration/): token scopes, `register` flags, `.runner` to be treated as a secret (Part 1)
+- [Gitea docs, Runner labels](https://docs.gitea.com/runner/labels/): label format, how `runs-on` is matched (Concepts, Part 1)
+- [Gitea docs, Runner configuration](https://docs.gitea.com/runner/configuration/) and `gitea-runner config generate`: `runner.labels`, `runner.file`, `fetch_interval`, `node_download`, `cache.enabled` (Part 1)
+- [Gitea docs, Comparison with GitHub Actions](https://docs.gitea.com/usage/actions/comparison): actions without a host come from github.com unless `DEFAULT_ACTIONS_URL` is `self`; `permissions` control `GITEA_TOKEN` (Concepts, Security lens)
+- [Gitea docs, Job token permissions](https://docs.gitea.com/usage/actions/token-permissions/): `GITEA_TOKEN` per job, its access, `permissions:` and default modes (Concepts, Part 2)
+- [Gitea docs, Protected branches](https://docs.gitea.com/usage/access-control/protected-branches/): status checks and their patterns (Part 3)
+- [Gitea API, Edit a branch protection](https://docs.gitea.com/api/operations/repo-edit-branch-protection/) and [Get an organization's runner registration token](https://docs.gitea.com/api/): the calls in Tasks 1 and 3
+- [GitHub Docs, Workflow syntax for GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax): `on`, `push` branch filters, `jobs`, `runs-on`, `steps`, `env`, `permissions` (Concepts, Part 2)
+- [yamllint documentation](https://yamllint.readthedocs.io/en/stable/): rules, configuration in `.yamllint`, the `parsable` output format (Concepts, Part 3)

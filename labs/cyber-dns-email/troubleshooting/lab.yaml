@@ -1,0 +1,198 @@
+title: "DNS and email security troubleshooting"
+uid: 01MA4S0B84N22MWR51QDSMXGBG
+level: advanced
+duration: 75
+tags: [security, troubleshooting, dns, dnssec, bind, unbound, delv, ds, email, smtp, spf, dkim, dmarc, postfix, rspamd, authentication-results]
+summary: Three tickets at pyite.lab, a week after its DNS and mail controls went live. Ask the authoritative servers, then the resolver, then the resolver with checking disabled; read Authentication-Results before guessing; and fix each ticket with validation still on, DMARC still at reject and SPF still ending in -all.
+objectives:
+  - Find where a DNSSEC chain breaks by asking each authoritative server, then the validating resolver, then the resolver with checking disabled
+  - Compare what a parent zone holds for its child with what the child publishes, and put them back in step without turning validation off
+  - Read an Authentication-Results header field by field and tell an SPF, a DKIM and a DMARC failure apart
+  - Count the DNS lookups an SPF record costs a receiver, and match a DKIM signature's selector to the key in DNS
+  - Work out which DMARC policy a receiver applies to a subdomain, and make a legitimate sender pass it without weakening the policy
+
+ipam:
+  - prefix: 10.0.0.0/24
+    use: lan
+    description: one LAN standing in for the Internet (sw1), with every organisation's servers and alice's computer
+    hosts:
+      - {ip: 10.0.0.10, node: client, iface: eth1}
+      - {ip: 10.0.0.53, node: resolver, iface: eth1}
+      - {ip: 10.0.0.4, node: ns1, iface: eth1}
+      - {ip: 10.0.0.80, node: web, iface: eth1}
+      - {ip: 10.0.0.25, node: mta1, iface: eth1}
+      - {ip: 10.0.0.26, node: news, iface: eth1}
+      - {ip: 10.0.0.30, node: mx2, iface: eth1}
+
+web:
+  - {node: mx2, port: 8080, label: carol's mailbox, path: /carol}
+
+checks:
+  - name: "Ticket 1: a customer behind a validating resolver opens the shop, and the answer is validated"
+    node: client
+    via: sh
+    cmd: >-
+      r=$(dig +time=3 +tries=2 www.shop.pyite.lab @10.0.0.53);
+      echo "$r" | grep -q 'flags:[^;]* ad' && echo "validated" || echo "not validated";
+      echo "$r" | awk '$1 == "www.shop.pyite.lab." && $4 == "A" {print "address", $5}';
+      curl -s -m 5 http://www.shop.pyite.lab/ || echo "no page"
+    regex: "validated\\s+address 10\\.0\\.0\\.80\\s+.*hello from web"
+    wait: 90
+    hint: "Ask each server on the way for the shop's name yourself: the shop's own server, the zone above it, then the resolver, with and without checking disabled. Where do the answers start to differ, and what does each level publish about the next?"
+  - name: "Baseline: the resolver still validates every answer, with no exceptions"
+    baseline: true
+    node: resolver
+    via: sh
+    cmd: >-
+      echo "permissive=$(unbound-control -c /etc/unbound/unbound.conf get_option val-permissive-mode 2>&1)";
+      echo "insecure=$(unbound-control -c /etc/unbound/unbound.conf list_insecure 2>&1 | wc -l)";
+      echo "domain-insecure=$(unbound-control -c /etc/unbound/unbound.conf get_option domain-insecure 2>&1 | grep -c .)";
+      echo "modules=$(unbound-control -c /etc/unbound/unbound.conf get_option module-config 2>&1)"
+    regex: "permissive=no\\s+insecure=0\\s+domain-insecure=0\\s+modules=validator iterator"
+    hint: "The plan keeps validation on, for every name: no permissive mode, no negative trust anchors (unbound-control insecure_add) and no domain-insecure. Fix the data, not the validator."
+  - name: "Ticket 2: alice's mail to carol passes SPF at partner.lab"
+    node: client
+    via: sh
+    cmd: >-
+      t=chk$(date +%s%N);
+      printf 'From: Alice <alice@pyite.lab>\r\nTo: carol@partner.lab\r\nSubject: Invoice check %s\r\n\r\nInvoice attached in spirit.\r\n' "$t" |
+      curl -s -m 10 smtp://10.0.0.25 --mail-from alice@pyite.lab --mail-rcpt carol@partner.lab -T - >/dev/null;
+      for i in $(seq 1 20); do r=$(curl -s -m 3 "http://10.0.0.30:8080/carol?find=$t&header=Authentication-Results");
+      case "$r" in ""|"no message"*) sleep 1 ;; *) break ;; esac; done; echo "${r:-no message reached carol}"
+    regex: "spf=pass \\([^)]*\\) smtp\\.mailfrom=alice@pyite\\.lab"
+    wait: 30
+    hint: "Send alice's mail from Tests and read what mx2 logged for it, then the record mx2 evaluated, term by term. How many DNS lookups does a receiver make for it, and what does RFC 7208 allow?"
+  - name: "Ticket 2: alice's mail to carol carries a DKIM signature that partner.lab verifies for pyite.lab"
+    node: client
+    via: sh
+    cmd: >-
+      t=chk$(date +%s%N);
+      printf 'From: Alice <alice@pyite.lab>\r\nTo: carol@partner.lab\r\nSubject: Invoice check %s\r\n\r\nInvoice attached in spirit.\r\n' "$t" |
+      curl -s -m 10 smtp://10.0.0.25 --mail-from alice@pyite.lab --mail-rcpt carol@partner.lab -T - >/dev/null;
+      for i in $(seq 1 20); do r=$(curl -s -m 3 "http://10.0.0.30:8080/carol?find=$t&header=Authentication-Results");
+      case "$r" in ""|"no message"*) sleep 1 ;; *) break ;; esac; done; echo "${r:-no message reached carol}"
+    regex: "dkim=pass header\\.d=pyite\\.lab"
+    wait: 30
+    hint: "A receiver checks a DKIM signature with the public key it finds in DNS at the name the signature itself names. Compare the signature's tags in a message mta1 signed with what DNS has at that name."
+  - name: "Baseline: pyite.lab's SPF record still ends with -all and still includes the vendors that send for it"
+    baseline: true
+    node: client
+    via: sh
+    cmd: dig +short TXT pyite.lab | grep 'v=spf1' || echo "no SPF record"
+    regex: "^\"v=spf1 (?=.*include:_spf\\.mailcloud\\.lab)(?=.*include:spf\\.helpdesk\\.lab)(?!.*[~?+]all)[^\"]* -all\"$"
+    hint: "The mail team's plan (/root/plan/mail-senders.txt on mta1) lists who may send as pyite.lab, and how the vendors that still do are listed."
+  - name: "Baseline: mta1's DKIM private keys are readable by rspamd only"
+    baseline: true
+    node: mta1
+    via: sh
+    cmd: >-
+      n=0; for f in /var/lib/rspamd/dkim/*.key; do n=$((n+1)); stat -c '%a %U %n' "$f"; done;
+      bad=$(find /var/lib/rspamd/dkim -name '*.key' \( -perm /077 -o ! -user rspamd \) | wc -l); echo "keys=$n wrong=$bad"
+    regex: "keys=[1-9]\\d* wrong=0"
+    hint: "A DKIM private key signs as pyite.lab: mode 600, owned by rspamd."
+  - name: "Ticket 3: this week's newsletter reaches carol and passes DMARC"
+    node: news
+    via: sh
+    cmd: >-
+      t=chk$(date +%s%N); send-newsletter "$t" >/dev/null;
+      for i in $(seq 1 25); do r=$(curl -s -m 3 "http://10.0.0.30:8080/carol?find=$t&header=Authentication-Results");
+      case "$r" in ""|"no message"*) sleep 1 ;; *) break ;; esac; done; echo "${r:-no newsletter reached carol}"
+    regex: "dmarc=pass"
+    wait: 40
+    hint: "Send the newsletter from Tests, then read mx2's verdict for it. Which domain's DMARC policy did mx2 apply to a From address in news.pyite.lab, and which of the two methods could pass for that sender?"
+  - name: "Baseline: pyite.lab's DMARC policy is still reject, for the domain and its subdomains"
+    baseline: true
+    node: client
+    via: sh
+    cmd: >-
+      echo "pyite.lab: $(dig +short TXT _dmarc.pyite.lab | tr -d '\"')";
+      echo "news.pyite.lab: $(dig +short TXT _dmarc.news.pyite.lab | tr -d '\"')"
+    regex: "^pyite\\.lab: v=DMARC1;(?![^\\n]*sp=(none|quarantine))[^\\n]*p=reject[^\\n]*\\nnews\\.pyite\\.lab: (|v=DMARC1;(?![^\\n]*p=(none|quarantine))[^\\n]*)$"
+    hint: "The plan moved pyite.lab to p=reject after six months of reports. Fix the sender, not the policy: no sp= weaker than reject, and no weaker record of its own for the subdomain."
+  - name: "Baseline: a newsletter forged from outside pyite.lab is still refused"
+    baseline: true
+    node: mx2
+    via: sh
+    cmd: >-
+      printf 'From: PYITE News <news@news.pyite.lab>\r\nTo: carol@partner.lab\r\nSubject: forged newsletter\r\n\r\nClick here.\r\n' |
+      curl -sv -m 10 smtp://10.0.0.30 --mail-from bounce@news.pyite.lab --mail-rcpt carol@partner.lab -T - 2>&1 | grep -E '^< [245][0-9][0-9] ' | tail -1
+    regex: "^< 5\\d\\d "
+    hint: "mx2 sends this test from its own address, 10.0.0.30, which is no sender of pyite.lab's. Whatever lets the real newsletter pass must not let this one through."
+
+tests:
+  - name: "client: the shop's address, through the resolver"
+    node: client
+    cmd: dig +dnssec www.shop.pyite.lab @10.0.0.53
+    description: The validating resolver's answer. Read the status, the flags line (is ad there?) and the answer section.
+  - name: "client: the same, with checking disabled (+cd)"
+    node: client
+    cmd: dig +dnssec +cd www.shop.pyite.lab @10.0.0.53
+    description: The resolver hands back what it got, without validating (the CD bit).
+  - name: "client: open the shop"
+    node: client
+    cmd: curl -s -m 5 http://www.shop.pyite.lab/ || echo "no page"
+    description: The shop's page says "hello from web".
+  - name: "client: validate it here, step by step (delv)"
+    node: client
+    cmd: "timeout 20 delv @10.0.0.53 -a /etc/delv/pyite.anchor +root=pyite.lab +vtrace www.shop.pyite.lab 2>&1 | tail -40"
+    description: delv validates on client itself, from pyite.lab's key (the same trust anchor the resolver has), and says which step fails.
+  - name: "resolver: last lines of Unbound's log"
+    node: resolver
+    cmd: tail -n 20 /var/log/unbound.log
+    description: Unbound logs each validation failure with the name, the type and the reason (val-log-level 2).
+  - name: "ns1: DNSSEC state of pyite.lab"
+    node: ns1
+    cmd: rndc dnssec -status pyite.lab
+    description: pyite.lab's key, its role and the state of its records (BIND's key manager).
+  - name: "web: DNSSEC state of shop.pyite.lab"
+    node: web
+    cmd: rndc dnssec -status shop.pyite.lab
+    description: The shop zone's keys, their roles and the state of each key's records.
+  - name: "alice writes to carol"
+    node: client
+    cmd: |
+      printf 'From: Alice <alice@pyite.lab>\r\nTo: carol@partner.lab\r\nSubject: Invoice 2026-118 %s\r\n\r\nPlease find the invoice for December.\r\n' "$(date +%T)" |
+        curl -s -m 10 smtp://mta1.pyite.lab --mail-from alice@pyite.lab --mail-rcpt carol@partner.lab -T - && echo "mta1 accepted it"
+    description: alice hands an invoice for carol to pyite.lab's mail server, mta1, with curl's SMTP client.
+  - name: "mta1: the last mail log lines"
+    node: mta1
+    cmd: tail -n 12 /var/log/postfix.log
+    description: What mta1 accepted from alice and how delivery went (relay, status, the remote server's reply).
+  - name: "mta1: alice's mailbox (bounces)"
+    node: mta1
+    cmd: mailbox alice | head -20
+    description: alice's own mailbox, where bounce messages for her mail arrive.
+  - name: "alice writes to herself"
+    node: client
+    cmd: |
+      printf 'From: Alice <alice@pyite.lab>\r\nTo: alice@pyite.lab\r\nSubject: Note to self %s\r\n\r\nCall the partner.\r\n' "$(date +%T)" |
+        curl -s -m 10 smtp://mta1.pyite.lab --mail-from alice@pyite.lab --mail-rcpt alice@pyite.lab -T - && echo "mta1 accepted it"
+    description: A message that stays on mta1, so you can read it as mta1 sends it, headers and all, with mta1's alice's newest message.
+  - name: "mta1: alice's newest message, headers and body"
+    node: mta1
+    cmd: mailbox alice 1
+    description: The newest message in alice's mailbox on mta1, as it was stored.
+  - name: "news: send this week's newsletter"
+    node: news
+    cmd: send-newsletter
+    description: The newsletter server mails this week's newsletter to its subscribers (carol at partner.lab).
+  - name: "news: the last mail log lines"
+    node: news
+    cmd: tail -n 12 /var/log/postfix.log
+    description: How the newsletter's delivery went.
+  - name: "news: the bounce mailbox"
+    node: news
+    cmd: mailbox bounce | head -20
+    description: Bounce messages for the newsletter (its envelope sender is bounce@news.pyite.lab).
+  - name: "carol's mailbox"
+    node: mx2
+    cmd: mailbox carol | head -24
+    description: carol's messages on mx2, newest first, each with rspamd's Authentication-Results.
+  - name: "mx2: rspamd's last verdicts"
+    node: mx2
+    cmd: tail -n 4 /var/log/rspamd/rspamd.log
+    description: One line per message rspamd scanned on mx2, with its action and the symbols that fired, each with its details.
+  - name: "mx2: the last mail log lines"
+    node: mx2
+    cmd: tail -n 12 /var/log/postfix.log
+    description: What Postfix on mx2 accepted, rejected or delivered.

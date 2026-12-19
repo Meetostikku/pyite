@@ -1,0 +1,52 @@
+title: "Contain: stop the damage, keep the evidence"
+uid: 01MA3PWXVE1JT4NYDBNY6EWN15
+duration: 35
+summary: Cut srv1's command-and-control channel at fw1 with a named nftables set, quarantine srv1 so only the analyst can reach it, end the attacker's session and lock the account, all without rebooting or powering off the server.
+objectives:
+  - Choose a containment step by what it stops, what it costs and what evidence it keeps
+  - Block the C2 address at fw1 with an nftables set and a counting, logging drop rule, and prove the beacon no longer arrives
+  - Quarantine srv1 to analyst-only SSH while its logs still reach siem, and explain why open connections survive a new rule
+  - Lock an account so neither a password nor a key works, and end its running sessions
+
+checks:
+  - name: "Task 1: the beacon no longer reaches c2"
+    node: c2
+    attack: "c2: wait for the next beacon"
+    pause: 0
+    cmd: cat /tmp/beacon-test
+    contains: no beacon in 25 s
+    hint: "On fw1, nft list ruleset: is there a rule that drops packets to 203.0.113.99, before anything accepts them?"
+  - name: "Task 1: fw1's c2 set holds 203.0.113.99, and its drop rule counts the implant still trying"
+    node: fw1
+    via: sh
+    cmd: >-
+      nft list set inet fw c2 2>/dev/null | grep -q '203.0.113.99' &&
+      n=$(nft list chain inet fw forward | grep '@c2' | grep -o 'packets [0-9]*' | cut -d' ' -f2) && [ "${n:-0}" -gt 0 ] && echo "correct ($n packets dropped)" || echo "not yet"
+    contains: correct
+    hint: "nft list set inet fw c2 and nft list chain inet fw forward; the rule needs the counter keyword to count."
+  - name: "Task 2: srv1 is quarantined: mon1 can't reach its web or SSH port, mon1 still reaches fw1"
+    node: mon1
+    via: sh
+    cmd: >-
+      ping -c1 -W2 192.168.40.1 >/dev/null || { echo "not yet: mon1 can't reach fw1"; exit 0; };
+      nc -z -w3 192.168.20.10 80 || nc -z -w3 192.168.20.10 22 || r=closed; echo "${r:-not yet: srv1 still answers mon1}" | sed 's/^closed$/correct/'
+    contains: correct
+    hint: "On fw1, nft list chain inet fw forward: does traffic to and from 192.168.20.10 go through a chain that drops it?"
+  - name: "Task 2: mallory can't open a new SSH session to srv1"
+    node: mallory
+    attack: "mallory logs in to srv1 with its key"
+    pause: 0
+    cmd: cat /tmp/login-test
+    contains: refused
+    hint: "Read the quarantine chain on fw1 top to bottom. Which rule would let mallory's new connection in?"
+  - name: "Task 3: deploy is locked and expired, has no process left, and srv1 was never restarted"
+    node: siem
+    via: sh
+    cmd: >-
+      ssh -n srv1 'sudo passwd -S deploy; sudo chage -l deploy | grep "Account expires"; echo procs=$(pgrep -u deploy | wc -l);
+      echo boot=$(date -d "$(ps -o lstart= -p 1)" +%s);
+      echo login=$(sudo journalctl -u ssh -o short-unix -g "Accepted password for deploy" | head -1 | cut -d. -f1)' 2>&1 > /tmp/t3;
+      grep -q '^deploy L ' /tmp/t3 && grep -q '1970' /tmp/t3 && grep -q '^procs=0$' /tmp/t3 &&
+      [ "$(sed -n 's/^boot=//p' /tmp/t3)" -lt "$(sed -n 's/^login=//p' /tmp/t3)" ] && echo correct || { echo "not yet:"; cat /tmp/t3; }
+    contains: correct
+    hint: "On srv1: passwd -S deploy, chage -l deploy and pgrep -u deploy -a. A key login ignores a locked password."

@@ -1,0 +1,66 @@
+title: "TLS at the shop's front door"
+uid: 01MA4KDFDR3J86Q5NJ4BNPC8HB
+level: intermediate
+steps:   # order of the steps (ADR-0017)
+  - terminate
+  - policy
+  - acme
+tags: [security, web, tls, https, nginx, reverse-proxy, hsts, certificates, x509, step-ca, cipher-suites, mozilla, nist, testssl, acme, lego, mutual-tls]
+summary: Put TLS on the reverse proxy in front of OWASP Juice Shop with a certificate from the lab CA, redirect HTTP and send HSTS, protect the plain-HTTP leg to the shop and mark its token cookie Secure, hold the protocols and cipher suites to Mozilla's intermediate profile and NIST SP 800-52 and check them from outside with testssl.sh, then let ACME renew a 24-hour certificate by itself and lock the admin page's user list to a client certificate.
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the internet side, where customers are (client)
+    hosts:
+      - {ip: 192.168.1.1, node: fw1, iface: eth1}
+      - {ip: 192.168.1.10, node: client, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: the internet side, the outside assessor (auditor)
+    hosts:
+      - {ip: 192.168.2.1, node: fw1, iface: eth2}
+      - {ip: 192.168.2.10, node: auditor, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: the internet side, the lab CA (ca.pyite.lab)
+    hosts:
+      - {ip: 192.168.3.1, node: fw1, iface: eth3}
+      - {ip: 192.168.3.10, node: ca, iface: eth1}
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: the DMZ, the shop's front door (shop.pyite.lab is 192.168.10.10)
+    hosts:
+      - {ip: 192.168.10.1, node: fw1, iface: eth4}
+      - {ip: 192.168.10.10, node: waf, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: the shop's own network, behind waf
+    hosts:
+      - {ip: 192.168.20.1, node: waf, iface: eth2}
+      - {ip: 192.168.20.10, node: shop, iface: eth1}
+
+tests:
+  - name: "The shop over HTTP, from client"
+    node: client
+    cmd: curl -sS -m 5 -i http://shop.pyite.lab/ | head -12
+    description: One plain HTTP request to the shop's public name and the start of the answer, with its status line and headers.
+  - name: "The shop over HTTPS, from client"
+    node: client
+    cmd: curl -sS -m 5 -i https://shop.pyite.lab/ 2>&1 | head -14
+    description: One HTTPS request, checked against client's trust store (which holds the lab root CA), and the start of the answer.
+  - name: "The TLS handshake from client, briefly"
+    node: client
+    cmd: "timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab -verify_return_error -brief </dev/null 2>&1 | head -12"
+    description: A TLS handshake with waf, checked against the lab root CA; prints the protocol version, the cipher suite, the key exchange group, the server's certificate subject and the verification result.
+  - name: "The served certificate, from client"
+    node: client
+    cmd: "timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -serial -dates -ext subjectAltName"
+    description: The certificate waf presents for shop.pyite.lab, with its issuer, serial number and validity dates.
+  - name: "Which TLS versions waf accepts"
+    node: client
+    cmd: 'for v in tls1 tls1_1 tls1_2 tls1_3; do r=(eval):1: command not found: timeout; case "" in *"CONNECTION ESTABLISHED"*) echo ": accepted";; *) echo ": refused";; esac; done'
+    description: Tries a handshake with each TLS version in turn, with client's OpenSSL set to allow even old ones, and prints which ones waf accepts.
+  - name: "fw1: forward rules with counters"
+    node: fw1
+    cmd: nft list chain inet fw forward
+    description: What fw1 lets through to waf and the CA, and how many packets its last rule dropped.

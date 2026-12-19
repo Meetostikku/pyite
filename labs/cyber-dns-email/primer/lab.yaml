@@ -1,0 +1,13 @@
+type: reading
+title: DNS and mail trust whoever answers
+uid: 01MA4K2CASC0MT232DZDYBN15N
+level: intermediate
+duration: 30
+tags: [security, dns, dnssec, cache-poisoning, kaminsky, smtp, spoofing, envelope, header-from, dns-tunnelling, dot, doh, spf, dkim, dmarc, dane, mta-sts]
+summary: What the Domain Name System and Simple Mail Transfer Protocol were built to trust, and how that is abused - an off-path forged answer racing the real one, a liar on the path, a forged From line, and DNS as a covert channel - then the question each control answers (DNSSEC, encrypted DNS, SPF, DKIM, DMARC, DANE and MTA-STS) and what it leaves open, and the map of this module.
+objectives:
+  - Explain why an off-path attacker can poison a resolver's cache, and what source-port randomisation did and didn't fix
+  - Say what an on-path attacker can do to DNS answers that randomisation can't stop
+  - Tell the SMTP envelope sender from the From header, and explain why neither is checked by SMTP itself
+  - Explain how DNS queries can carry data out of a network
+  - Match each control (DNSSEC, DoT and DoH, SPF, DKIM, DMARC, DANE and MTA-STS) to the question it answers and name one thing it does not do

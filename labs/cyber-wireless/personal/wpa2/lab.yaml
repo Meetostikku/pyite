@@ -1,0 +1,51 @@
+title: "WPA2-Personal and the captured handshake"
+uid: 01MA4MCDXTRTNEDEGKQ6TY29AC
+duration: 25
+summary: Join a WPA2-Personal Wi-Fi, capture its 4-way handshake off the air, crack the weak passphrase offline with a word list, then replace it with a long passphrase that defeats the same attack.
+objectives:
+  - Explain how a WPA2-Personal client associates and where the 4-way handshake is on the air
+  - Capture a handshake with a monitor radio and read the EAPOL key frames
+  - Run an offline word-list attack on a captured handshake and say why one capture is enough
+  - Replace a weak passphrase with a strong one and show the same attack now fails
+
+checks:
+  - name: "Baseline: laptop1 is associated to the staff Wi-Fi"
+    baseline: true
+    node: laptop1
+    via: sh
+    cmd: wpa_cli -p /run/wpa status
+    contains: "wpa_state=COMPLETED"
+    hint: Run laptop1's Wi-Fi status from Tests. wpa_supplicant should report COMPLETED.
+  - name: "Baseline: laptop1 reaches the staff server over the Wi-Fi"
+    baseline: true
+    node: laptop1
+    via: sh
+    cmd: ping -c3 -W1 192.168.30.10
+    contains: " 0% packet loss"
+    hint: laptop1 gets a DHCP address over the bridged AP and routes to srv1 through gw.
+  - name: "Task 1: the captured handshake no longer cracks"
+    node: attacker
+    via: sh
+    attack: "Capture and crack the staff passphrase"
+    cmd: '[ -s /tmp/wpa2key ] && echo CRACKED || echo SAFE'
+    contains: "SAFE"
+    hint: Run "Capture and crack the staff passphrase" in Tests. While the passphrase is weak it is in the word list and aircrack-ng finds it; a long passphrase is not in the list.
+
+tests:
+  - name: "laptop1: Wi-Fi status"
+    node: laptop1
+    cmd: wpa_cli -p /run/wpa status
+    description: "What wpa_supplicant reports for laptop1: its state, SSID, BSSID and key management."
+  - name: "laptop1: reach the staff server"
+    node: laptop1
+    cmd: ping -c3 -W1 192.168.30.10
+    description: A ping from laptop1 to srv1 (192.168.30.10), over the bridged AP and through gw.
+  - name: "sensor: watch the air for a handshake"
+    node: sensor
+    cmd: timeout 15 tcpdump -i mon0 -nn -e 'ether proto 0x888e'
+    description: The sensor's monitor radio shows EAPOL key frames. Run it, then reconnect laptop1 (wpa_cli reconnect) to see a fresh 4-way handshake.
+  - name: "Capture and crack the staff passphrase"
+    node: attacker
+    attack: true
+    cmd: sh /root/crack-wifi.sh
+    description: For this lab only. The attacker forces the clients to reconnect, captures the 4-way handshakes on its monitor radio, and runs aircrack-ng with a word list.

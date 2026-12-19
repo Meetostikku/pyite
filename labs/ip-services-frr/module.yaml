@@ -6,5 +6,6 @@ labs:   # course order (ADR-0017)
   - acls
   - device-management
   - logging-snmp
+  - router-protection
   - troubleshooting
 aliases: [04-ip-services-frr]   # the module's key before ADR-0017 (check-ins, links, test-labs)

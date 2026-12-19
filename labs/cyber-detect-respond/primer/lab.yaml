@@ -1,0 +1,13 @@
+type: reading
+title: What a security operations analyst does
+uid: 01MA3Q1HCSQ5DN0VV29M860Q3G
+level: intermediate
+duration: 30
+tags: [security, soc, siem, triage, alerts, incident-response, false-positives, playbooks, nist-csf]
+summary: "Events, alerts and incidents told apart with this module's own examples; where a security operations analyst works in NIST's Detect, Respond and Recover; an alert's life from raised to closed or escalated; the four outcomes of a detection and why too many false alarms are a security problem; playbooks and case records."
+objectives:
+  - Tell an event, an alert and an incident apart, with an example of each from one network
+  - Say which NIST CSF 2.0 Functions a security operations analyst works in, and what each asks of them
+  - Follow an alert from raised to closed as a false positive, closed as benign, or escalated
+  - Explain true and false positives and negatives, and why alert fatigue is itself a risk
+  - Say what a playbook and a case record are for, and what goes in each

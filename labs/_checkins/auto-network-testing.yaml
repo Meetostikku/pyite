@@ -1,0 +1,90 @@
+# Check-in for auto-network-testing, Testing a change before it ships (docs/CHECKIN_DESIGN.md). The first
+# option is the right one; the UI shuffles. Every question was checked against the lab it names (Dec 18).
+module: auto-network-testing
+ask: 8
+pass: 6
+questions:
+  - q: 'A change is applied and the router accepts every line. What has that proved?'
+    options:
+      - 'That the configuration is valid, and nothing about whether the network still does its job'
+      - 'That the change is safe, because a router refuses anything harmful'
+      - 'That every route is still in place'
+    lab: ntest-primer
+    why: 'A router checks syntax and validity; a filter that silently drops a route is perfectly valid, so only a test of the outcome catches it.'
+  - q: 'A unit test renders a router''s new filter and finds the new prefix in it. What does it not tell you?'
+    options:
+      - 'How the routers behave with the filter, such as whether other routes are still passed on'
+      - 'Whether the template wrote the new prefix'
+      - 'Whether the rendered file exists'
+    lab: ntest-primer
+    why: 'A unit test needs no network and checks only the piece it tests; behaviour is a question for an integration test or a post-check.'
+  - q: 'A config test finds the BGP neighbor line on r1; an intent test finds the session not Established. Which is right about the network?'
+    options:
+      - 'The intent test: it asks what the network does, while the config test only asks what was typed'
+      - 'The config test, because the configuration is the source of the behaviour'
+      - 'Neither, until both agree'
+    lab: ntest-primer
+    why: 'Intent states the outcome (RFC 9315: what, not how); a line can be present while the session is down for many reasons.'
+  - q: 'A post-check diff shows a new route the change listed, a reset uptime, and a lost loopback route. Which fails the post-check?'
+    options:
+      - 'The lost loopback route, because it is neither expected nor noise'
+      - 'The reset uptime, because every difference fails'
+      - 'The new route, because routes must not change'
+    lab: ntest-primer
+    why: 'Expected changes come from the change itself, noise fields are left out by name, and anything else is unexpected and fails.'
+  - q: 'Why does a post-check wait for routing to settle, instead of taking the snapshot at once?'
+    options:
+      - 'Routing protocols need time to send their updates, so an early snapshot compares a network still moving'
+      - 'Because pytest cannot run during a change'
+      - 'Because Nornir only connects once a minute'
+    lab: ntest-primer
+    why: 'A snapshot taken before the updates have spread can show differences that disappear, or miss ones that are coming.'
+  - q: 'A suite generated from the source of truth reports 0 failed. The token it reads the design with had expired. What happened?'
+    options:
+      - 'The design came back empty, so no per-device tests were made and nothing could fail, unless an input test checks the design itself'
+      - 'Every test failed, because the routers were unreachable'
+      - 'pytest used the last design it saw'
+    lab: ntest-primer
+    why: 'An empty parameter list makes zero tests; a test of the suite''s own input is what turns that into a failure.'
+  - q: 'A twin is started from the source of truth and every test passes there. What can it not prove about the real network?'
+    options:
+      - 'That the real routers match the design, and anything about hardware, load or outside neighbours'
+      - 'That the design works with the change'
+      - 'That the change applies without errors on this software'
+    lab: ntest-primer
+    why: 'A twin is the design on the same software; drift, hardware and real traffic are outside it, which is why the real network''s pre-check still runs.'
+  - q: 'In a pipeline, where should a test that needs a twin run, compared with a template unit test?'
+    options:
+      - 'After it: cheapest tests first, so a twin is only started for a change that already passed the quick checks'
+      - 'Before it, because the twin is more thorough'
+      - 'At the same time, on the real network'
+    lab: ntest-primer
+    why: 'Gates run cheapest first; a failure in a second on the controller should stop the change before a twin is ever started.'
+  - q: 'A reachability question for failing flows from 10.1.0.0/16 to a server returns zero rows. What does that mean?'
+    options:
+      - 'As configured, no flow in that set fails: the search considered every flow, not a sample'
+      - 'Batfish sent a few packets and they all arrived'
+      - 'The question did not run'
+    lab: ntest-reading-batfish
+    why: 'Batfish''s reachability is an exhaustive search over the flows described, so an empty answer for failures is a guarantee about the modelled network.'
+  - q: 'Batfish says a BGP session is NOT_ESTABLISHED though both routers'' BGP lines match. Where do you look?'
+    options:
+      - 'At what stops the two routers reaching each other, such as an access list dropping TCP port 179'
+      - 'At the AS numbers, which must be wrong'
+      - 'Nowhere: NOT_ESTABLISHED means Batfish could not parse the files'
+    lab: ntest-reading-batfish
+    why: 'NOT_ESTABLISHED means configured compatibly but unable to come up because the peers cannot reach each other.'
+  - q: 'Nornir collects the pre snapshot, and one router fails to answer. What should the pre-check do?'
+    options:
+      - 'Fail before any comparing, because a snapshot with a router missing is not a snapshot of the network'
+      - 'Carry on with the routers that answered'
+      - 'Retry the router forever'
+    lab: ntest-check-prepost
+    why: 'result.failed and failed_hosts say which hosts failed; comparing an incomplete snapshot would hide that router''s changes.'
+  - q: 'A change passed every test and still broke something. After service is restored, what makes the new test trustworthy?'
+    options:
+      - 'Seeing it fail on the broken state and pass after the fix'
+      - 'Seeing it pass once on the fixed network'
+      - 'Marking it xfail until the next incident'
+    lab: ntest-troubleshooting
+    why: 'A test that has never failed may be unable to fail; fail before, pass after is what proves it checks the fault.'

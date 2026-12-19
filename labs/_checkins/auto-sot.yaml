@@ -1,0 +1,90 @@
+# Check-in for auto-sot, NetBox as the source of truth (docs/CHECKIN_DESIGN.md). The first option is the
+# right one; the UI shuffles. Every question was checked against the lab it names (Dec 18).
+module: auto-sot
+ask: 8
+pass: 6
+questions:
+  - q: 'A script copies every router''s running configuration into NetBox each night as the new truth. What has NetBox become?'
+    options:
+      - 'A record of how the network is, so it can no longer say how the network should be'
+      - 'A better source of truth, because it is always up to date'
+      - 'Nothing changes, because NetBox ignores imported data'
+    lab: sot-primer
+    why: 'NetBox holds the intended state; NetBox''s documentation strongly discourages automated import of live network state, which turns every unreviewed change into the plan.'
+  - q: 'Two teams each keep a spreadsheet of link prefixes, and both are edited. What is missing for either to be a source of truth?'
+    options:
+      - 'Agreement on which one is authoritative, and for which domain'
+      - 'A newer spreadsheet format'
+      - 'Nothing: two copies are safer than one'
+    lab: sot-primer
+    why: 'A source of truth needs everyone to agree it is correct for a well-defined domain; two edited copies is the conflicting-sources problem.'
+  - q: 'You add an interface to a device type. What happens to the devices already created from it?'
+    options:
+      - 'Nothing: devices get the type''s interfaces only when they are created'
+      - 'They all get the new interface at once'
+      - 'NetBox refuses the change while such devices exist'
+    lab: sot-primer
+    why: 'Components are copied from the device type at creation time; type changes are not applied to existing devices.'
+  - q: 'An inventory token only ever reads NetBox. What should it be?'
+    options:
+      - 'A v2 token with write disabled, ideally limited to the controller''s address'
+      - 'The admin user''s token, so it never hits a permission error'
+      - 'No token at all, because reads never need one'
+    lab: sot-primer
+    why: 'A read-only token limits the damage if it leaks; reads need a token wherever NetBox has not exempted them from permissions.'
+  - q: 'A drift report shows an address on r1 that NetBox doesn''t have, and nobody approved the change. Which side do you fix?'
+    options:
+      - 'The router, from NetBox, by re-running the normal automation after a person has looked'
+      - 'NetBox, by copying the router''s address in automatically'
+      - 'Neither: drift is normal'
+    lab: sot-primer
+    why: 'An unapproved difference is drift on the device; the fix comes from the intended state, and only a reviewed change updates NetBox.'
+  - q: 'Why is "nothing answered a ping" not proof that an address is free?'
+    options:
+      - 'The owner may be off, not yet installed, or filtered; only the record of who was given it can say'
+      - 'It is proof if you ping twice'
+      - 'Pings don''t reach addresses in a /24'
+    lab: sot-reading-ipam
+    why: 'A ping tests the actual state right now; whether an address is taken is a question about the plan.'
+  - q: 'A /24 with status container holds ten IP addresses and no child prefixes. What utilization does NetBox show?'
+    options:
+      - '0%, because a container is measured by its child prefixes'
+      - 'About 4%, ten addresses out of 254'
+      - '100%, because addresses are not allowed in a container'
+    lab: sot-reading-ipam
+    why: 'Container prefixes are measured by the space their child prefixes cover; addresses count only for other prefixes.'
+  - q: 'Two scripts read GET available-ips, take the first address listed, and each create it with their own POST. What can go wrong?'
+    options:
+      - 'Both pick the same address, because reading and creating are separate requests with no lock between them'
+      - 'Nothing: the GET reserves the address'
+      - 'NetBox gives them different addresses automatically'
+    lab: sot-reading-ipam
+    why: 'One POST to available-ips finds and creates the address under NetBox''s lock; a separate read and create is outside it.'
+  - q: 'An allocation task uses netbox_ip_address with a prefix and state new. What does a second run of the playbook do?'
+    options:
+      - 'Allocates another address, because new never looks for the existing one'
+      - 'Nothing, because Ansible modules are always idempotent'
+      - 'Fails, because the address already exists'
+    lab: sot-reading-ipam
+    why: 'state new forces a new allocation every run; state present with the interface finds the existing address and leaves it.'
+  - q: 'You run the load playbook a second time without changing the design file. What should it report?'
+    options:
+      - 'changed=0, because every object already exists with the fields the design gives'
+      - 'Every object changed, because it was written again'
+      - 'Errors, because the objects already exist'
+    lab: sot-nb-load
+    why: 'The netbox.netbox modules with state present only change what differs, so a second run of an unchanged design changes nothing.'
+  - q: 'A router is in NetBox with role core-router but status planned and no primary IP. The inventory filters on status active and has_primary_ip. Where is it in the inventory?'
+    options:
+      - 'Nowhere: the plugin''s query filters leave it out, so no play runs on it'
+      - 'In the device_roles_core-router group, like the others'
+      - 'In an ungrouped list, with a warning'
+    lab: sot-nb-inventory
+    why: 'The inventory plugin passes its query filters to NetBox and only the devices that match become hosts.'
+  - q: 'A new link needs a /31. What does the playbook give NetBox, and what does it get back?'
+    options:
+      - 'The container prefix and a length of 31; it gets back the first free /31, already recorded as taken'
+      - 'The /31 it chose from a spreadsheet; NetBox confirms it'
+      - 'Nothing; NetBox configures the routers itself'
+    lab: sot-nb-ipam
+    why: 'POST to the container''s available-prefixes with a prefix_length allocates the first free child prefix in one step, and NetBox never configures routers.'

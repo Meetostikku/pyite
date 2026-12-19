@@ -1,0 +1,110 @@
+# Check-in for cyber-web, Web applications and the WAF (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: cyber-web
+ask: 7
+pass: 5
+questions:
+  - q: A page sends a hidden form field with the price of each order. What should the application do with it?
+    options:
+      - Ignore it and take the price from its own data, since the client can send any value in any field
+      - Trust it, since customers can't see hidden fields
+      - Trust it if the site uses HTTPS
+    lab: websec-primer
+    why: Every part of a request is text the client chose; hidden only means the browser doesn't display it.
+  - q: Why does a parameterised query stop SQL injection?
+    options:
+      - The query and the values go to the database separately, so a value is never read as part of the query
+      - It removes every quote character from the input
+      - It encrypts the input before the database sees it
+    lab: websec-primer
+    why: Injection happens when input changes the instruction; keeping data and instruction apart is the fix, not filtering characters.
+  - q: A customer changes /orders/1 to /orders/2 and sees another customer's order. Which OWASP Top 10:2025 category is it?
+    options:
+      - A01 Broken Access Control
+      - A05 Injection
+      - A02 Security Misconfiguration
+    lab: websec-primer
+    why: The request is ordinary in form; the application failed to check that this person may read that object.
+  - q: What does the browser's same-origin policy stop a script from another site doing to the shop?
+    options:
+      - Reading the shop's responses; it may still be able to make the browser send requests there
+      - Sending any request to the shop at all
+      - Running in the browser while the shop is open
+    lab: websec-primer
+    why: The policy limits reading across origins, which is why cross-site request forgery still needs its own fixes.
+  - q: Under CRS anomaly scoring at the default inbound threshold of 5, a request matches one NOTICE rule (2 points). What happens?
+    options:
+      - It passes, because its score of 2 is below the threshold
+      - It is blocked, because a rule matched
+      - It is blocked only in DetectionOnly mode
+    lab: websec-reading-waf
+    why: CRS adds the points of every rule that matched and blocks only when the total reaches the threshold.
+  - q: A new WAF is put in front of a busy shop. Why run it in detection only first?
+    options:
+      - To see what it would block, including customers' normal requests, before it blocks anyone
+      - Because blocking mode needs a licence
+      - Because detection only checks more rules than blocking mode
+    lab: websec-waf-detect
+    why: DetectionOnly runs every rule and logs, but lets requests through, so false positives show in the audit log instead of as angry customers.
+  - q: Raising CRS from paranoia level 1 to level 2 does what?
+    options:
+      - Runs every level 1 rule plus more, so it catches more and blocks more normal requests
+      - Replaces the level 1 rules with stricter versions of the same rules
+      - Raises the anomaly threshold, so fewer requests are blocked
+    lab: websec-waf-block
+    why: Each paranoia level is a superset of the one below; the extra rules are the ones more likely to match normal text.
+  - q: Customers' searches with "--" in them are blocked by one rule. Which exclusion is the narrowest fix?
+    options:
+      - Remove that one rule from the one search argument, on the search page only
+      - Turn the rule engine off for the search page
+      - Remove the rule for every page
+    lab: websec-waf-tuning
+    why: An exclusion should take out as little as possible - one rule, one field, one path - so the rest of the rule set still guards that field.
+  - q: What is a virtual patch?
+    options:
+      - A WAF rule written for one known flaw, so the attack is stopped at the proxy while the code fix waits
+      - An update that changes the application's code without a restart
+      - Turning the WAF to a higher paranoia level for one page
+    lab: websec-waf-tuning
+    why: It buys time; it doesn't fix the code, and it should be removed when the fix ships.
+  - q: Why can't a WAF stop a customer from reading someone else's order?
+    options:
+      - The request is normal in form; only the application knows who owns which order
+      - Because the order number is encrypted by TLS
+      - It can, at paranoia level 4
+    lab: websec-waf-limits
+    why: A WAF judges a request's form; authorisation depends on the application's own data.
+  - q: The firewall still lets the internet reach the application's own address. What does that do to the WAF?
+    options:
+      - An attacker can send requests straight to the application, and the WAF never sees or logs them
+      - Nothing, because the WAF inspects all traffic on the network
+      - It makes the WAF block everything
+    lab: websec-waf-limits
+    why: A reverse proxy protects only traffic that goes through it; the network must send web traffic to the proxy only.
+  - q: What does HSTS stop?
+    options:
+      - A browser that has seen the header connecting to the site over plain HTTP again, where an attacker on the path could intercept it
+      - Attacks inside the HTTPS session, such as injection
+      - The server using an expired certificate
+    lab: websec-tls-terminate
+    why: HSTS tells the browser to use only HTTPS for the site for max-age seconds; it does nothing about what the requests contain.
+  - q: The shop's TLS policy still accepts TLS 1.1. Why refuse it?
+    options:
+      - TLS 1.0 and 1.1 are deprecated (RFC 8996) because of weaknesses in their handshakes and ciphers
+      - TLS 1.1 can't carry HTTP
+      - Browsers send TLS 1.1 only to attackers
+    lab: websec-tls-policy
+    why: RFC 8996 deprecated both; current guidance (RFC 9325, Mozilla, NIST SP 800-52) asks for TLS 1.2 and 1.3.
+  - q: Why do ACME certificates often last only days or weeks?
+    options:
+      - Renewal is automatic, so short lifetimes cost nothing and limit how long a stolen or wrong certificate is useful
+      - Because ACME can't sign certificates longer than a day
+      - Because short certificates are faster to verify
+    lab: websec-tls-acme
+    why: With a program renewing on a schedule, a short lifetime is free, and a compromised key expires soon.
+  - q: A customer gets 403 from the shop. Where do you look first to learn whether the WAF or the application refused the request?
+    options:
+      - The WAF's audit log for that request, then the application's own log
+      - The WAF's rule files, to see which rule could have matched
+      - The firewall's rules
+    lab: websec-troubleshooting
+    why: The audit log says which rule matched, in which field, on which page; if it has no entry and the application logged the request, the 403 came from the application.

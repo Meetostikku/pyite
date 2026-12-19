@@ -1,0 +1,42 @@
+title: "Review a colleague's pull request, merge two ways, watch it land"
+uid: 01MA60X4V2VYQC6QHH8NACC7N3
+duration: 45
+summary: Merge your approved pull request with a merge commit and watch the routers apply it, review alex's change line by line and request a change, then squash-merge his fix and compare the two shapes the history now has.
+objectives:
+  - Merge a pull request through Gitea's API once it has its approval, and follow the change from main to the router's routing table
+  - Read a pull request's diff against what its description promises, and request changes with a comment on the line
+  - Explain why a new commit dismisses the earlier review, and approve the fixed version
+  - Tell a merge commit from a squash in git log --graph, and say what each keeps for later
+checks:
+  - name: "Task 1: your pull request from r1-customer is merged with a merge commit"
+    node: git
+    via: sh
+    cmd: 'B=/var/lib/gitea/data/gitea-repositories/netops/routers.git; s=$(curl -sS -H "Authorization: token $(cat /root/.gitea-admin-token)" "http://127.0.0.1:3000/api/v1/repos/netops/routers/pulls?state=closed" | jq -r ''[.[] | select(.head.label == "r1-customer" and .merged)][0].merge_commit_sha // empty''); [ -n "$s" ] && [ "$(runuser -u git -- git -C $B rev-list --parents -n1 "$s" | wc -w)" = 3 ] && runuser -u git -- git -C $B merge-base --is-ancestor "$s" main && echo correct || echo "not yet"'
+    contains: correct
+    hint: "On ctl: get the pull request with curl and read merged and merge_commit_sha. Merging needs alex's approval first."
+  - name: "Task 1: r2 learned 10.1.1.0/24 in BGP from r1"
+    node: r2
+    cmd: show ip route 10.1.1.0/24 json
+    jq: '."10.1.1.0/24"[0].protocol'
+    equals: bgp
+    wait: 60
+    hint: "Has r1's agent applied the merged main yet (its log)? Then look at show bgp ipv4 unicast on r1 and r2."
+  - name: "Task 2: you requested changes on alex's pull request, with a comment on a line"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; n=$(curl -sS -H "$A" "http://127.0.0.1:3000/api/v1/repos/netops/routers/pulls?state=all" | jq -r ''[.[] | select(.head.label == "alex/r2-office")][0].number // empty''); [ -n "$n" ] && curl -sS -H "$A" "http://127.0.0.1:3000/api/v1/repos/netops/routers/pulls/$n/reviews" | jq -e ''[.[] | select(.user.login == "sam" and .state == "REQUEST_CHANGES" and .comments_count >= 1)] | length >= 1'' >/dev/null && echo correct || echo "not yet"'
+    contains: correct
+    hint: "On ctl: list the reviews of alex's pull request with curl. A review with event REQUEST_CHANGES needs a comment on a line in its comments list."
+  - name: "Task 3: alex's pull request is squash-merged: one new commit on main with one parent"
+    node: git
+    via: sh
+    cmd: 'B=/var/lib/gitea/data/gitea-repositories/netops/routers.git; s=$(curl -sS -H "Authorization: token $(cat /root/.gitea-admin-token)" "http://127.0.0.1:3000/api/v1/repos/netops/routers/pulls?state=closed" | jq -r ''[.[] | select(.head.label == "alex/r2-office" and .merged)][0].merge_commit_sha // empty''); [ -n "$s" ] && [ "$(runuser -u git -- git -C $B rev-list --parents -n1 "$s" | wc -w)" = 2 ] && runuser -u git -- git -C $B merge-base --is-ancestor "$s" main && echo correct || echo "not yet"'
+    contains: correct
+    hint: "On ctl: read the pull request's merged and merge_commit_sha, then git log --graph --oneline after a git pull."
+  - name: "Task 3: r1 learned the office LAN 10.2.2.0/24 from r2, and nothing for 10.2.20.0/24"
+    node: r1
+    via: sh
+    cmd: 'vtysh -c "show ip route 10.2.2.0/24 json" | grep -q "\"protocol\":\"bgp\"" && ! vtysh -c "show bgp ipv4 unicast" | grep -q "10.2.20.0/24" && echo correct || echo "not yet"'
+    contains: correct
+    wait: 60
+    hint: "What does r2's agent log say it applied last? show bgp ipv4 unicast on r1 lists what r2 announces."

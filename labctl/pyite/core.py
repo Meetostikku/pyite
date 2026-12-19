@@ -14,6 +14,7 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -1117,6 +1118,12 @@ def validate(lab: Lab) -> list[str]:
     errs += webproxy.validate(lab)
     from . import names   # `names: off` (#865)
     errs += names.validate(lab)
+    from . import radios   # simulated Wi-Fi radios (`radios:`, `radio_init:`; ADR-0018)
+    errs += radios.errors(lab.nodes)
+    for n, spec in lab.nodes.items():
+        ri = spec.get("radio_init")
+        if ri and ("/" in str(ri) or not (lab.cfg_dir / str(ri)).is_file()):
+            errs.append(f"node {n}: radio_init must be a file in configs/ (configs/{ri} not found)")
     if d.get("type", "lab") != "lab":
         errs.append(f"type must be 'lab' or 'reading', not '{d.get('type')}'")
     if not lab.nodes:
@@ -1543,7 +1550,7 @@ def stage_card_errors(sb: dict) -> list[str]:
     return errs + show_errors({k: v for k, v in sb.items() if k not in ("stage", "simplifies")}, nodes, adj, ends)
 
 
-def show_block_errors(sb, nodes: set, adj: dict, ends: set, reading: bool = False) -> list[str]:
+def show_block_errors(sb, nodes: set, adj: dict, ends: set, reading: bool = False, radio_ends: frozenset = frozenset()) -> list[str]:
     """One parsed ```show block: an engine card checks its engine's inputs (reading lessons only), a stage
     card against its own stage, others against the lab."""
     if not isinstance(sb, dict):
@@ -1553,7 +1560,7 @@ def show_block_errors(sb, nodes: set, adj: dict, ends: set, reading: bool = Fals
         return engine_card_errors(sb, reading)
     if "stage" in sb:
         return stage_card_errors(sb)
-    return show_errors(sb, nodes, adj, ends)
+    return show_errors(sb, nodes, adj, ends, radio_ends)
 
 
 def show_lint(text: str, nodes: set, adj: dict, ends: set, reading: bool = False) -> list[str]:
@@ -1650,7 +1657,7 @@ def pdu_lint(sb, text: str, fm) -> list[str]:
     return [f"README line {hits[n] if 0 <= n < len(hits) else base - 1}: {e}" for n, e in pdu_errors(sb)]
 
 
-def show_errors(sb: dict, nodes: set, adj: dict, ends: set) -> list[str]:
+def show_errors(sb: dict, nodes: set, adj: dict, ends: set, radio_ends: frozenset = frozenset()) -> list[str]:
     """Errors in one `show` block (ICD §6.1). `simulate:` is either timed sends or, when its entries
     have a `caption`, steps that also set port chips, link states and table rows."""
     errs = []
@@ -1660,8 +1667,8 @@ def show_errors(sb: dict, nodes: set, adj: dict, ends: set) -> list[str]:
     if not sb.get("live") and not sb.get("simulate"):
         errs.append(f"show '{title}' needs live and/or simulate")
     live = sb.get("live")
-    if live and live.get("link") not in ends:
-        errs.append(f"show '{title}': live.link '{live.get('link')}' is not a link endpoint")
+    if live and live.get("link") not in ends and live.get("link") not in radio_ends:   # a radio: sensor:mon0 (ADR-0018)
+        errs.append(f"show '{title}': live.link '{live.get('link')}' is not a link endpoint or a node's radio")
     lf = str((live or {}).get("filter") or "").strip()
     if lf and re.fullmatch(r"[\w.+-]+", lf) and lf != lf.lower() and not protocols.by_name(lf):
         errs.append(f"show '{title}': live.filter '{lf}' is not a capture preset (labctl/ui/protocols.yaml)")
@@ -2564,6 +2571,8 @@ def validate_workbook(lab: Lab) -> list[str]:
         adj.setdefault(l.a, set()).add(l.b)
         adj.setdefault(l.b, set()).add(l.a)
     ends = {f"{l.a}:{l.a_if}" for l in lab.links} | {f"{l.b}:{l.b_if}" for l in lab.links}
+    from . import radios   # a node's radio (sensor:mon0) is a capture point too (ADR-0018)
+    radio_ends = frozenset(f"{n}:{i}" for n, names in radios.radio_nodes(lab.nodes).items() for i in names)
     prev_info, prev_end = None, 0
     plays = 0
     for fm in FENCE_RE.finditer(text):
@@ -2597,7 +2606,7 @@ def validate_workbook(lab: Lab) -> list[str]:
         except yaml.YAMLError as e:
             errs.append(f"README: show block {yaml_block_error(e, fm.group(2), _line_of(text, fm.start()))} (ICD §6.1)")
             continue
-        errs += [f"README: {e}" for e in show_block_errors(sb, set(lab.nodes), adj, ends)]
+        errs += [f"README: {e}" for e in show_block_errors(sb, set(lab.nodes), adj, ends, radio_ends=radio_ends)]
         errs += pdu_lint(sb, text, fm)
     if plays and is_troubleshooting(lab):
         errs.append("README: troubleshooting labs have no play steps: playing the fixes gives the tickets away (ICD §6.5)")
@@ -2674,6 +2683,8 @@ def render(lab: Lab) -> Path:
         if spec.get("role") == "attacker":       # the attack scripts, read-only (security/attacks)
             binds.append(f"{REPO}/security/attacks:/opt/attacks:ro")
             node["labels"]["nf-role"] = "attacker"
+        if spec.get("radio_init"):   # the node's radio start script, run once labctl hands it its radios (ADR-0018)
+            binds.append(f"{cfg_dir / spec['radio_init']}:/pyite-radios.sh:ro")
         if binds:
             node["binds"] = binds
         # kind-level defaults first, then the lab's own node settings; list fields accumulate
@@ -2763,13 +2774,19 @@ def kernel_needs(lab: Lab) -> list[str]:
     for rx, mods in KERNEL_NEEDS.values():
         if any(re.search(rx, t, re.M) for t in texts):
             need += mods
+    from . import radios
+    if radios.radio_nodes(lab.nodes):   # simulated Wi-Fi (ADR-0018)
+        need.append(radios.MODULE)
     return need
+
+
+MODULE_ARGS = {"mac80211_hwsim": ["radios=0"]}   # loaded without radios: labctl makes each lab's own (ADR-0018)
 
 
 def _module_ok(mod: str) -> bool:
     if Path(f"/sys/module/{mod}").exists():
         return True
-    return subprocess.run(["modprobe", mod], capture_output=True).returncode == 0
+    return subprocess.run(["modprobe", mod, *MODULE_ARGS.get(mod, [])], capture_output=True).returncode == 0
 
 
 def kernel_preflight(lab: Lab) -> None:
@@ -2941,6 +2958,10 @@ def post_deploy(lab: Lab, force: bool = False) -> bool:
             if up is None or done >= up:
                 return False
         wait_ready(lab)
+        from . import radios   # the lab's simulated Wi-Fi radios, into its nodes (ADR-0018)
+        note = radios.setup(lab)
+        if note:
+            print(note, file=sys.stderr)
         try:   # when the lab came up: the "BGP still converging" hint counts from here (peers.bgp_wait)
             started.write_text(f"{time.time():.0f}")
         except OSError:
@@ -3167,6 +3188,8 @@ def post_destroy(lab: Lab) -> str:
     left = clock_reset()
     out = f"\n{STOP_NOTE}removed the AppArmor namespaces of nodes that are gone: {', '.join(gone)}" if gone else ""
     out += f"\n{STOP_NOTE}reset the VM clock frequency this lab left at {left:+.1f} ppm" if left else ""
+    from . import radios   # the kernel removes the lab's radios with its nodes: say so if one is left (ADR-0018)
+    out += radios.after_destroy(lab)
     return out + disks_release(lab)
 
 

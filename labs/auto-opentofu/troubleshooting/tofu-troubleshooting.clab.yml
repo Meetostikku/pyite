@@ -1,0 +1,87 @@
+# OpenTofu troubleshooting: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: tofu-troubleshooting
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.0.10 ctl ctl-eth1
+        192.168.0.11 ctl2 ctl2-eth1
+        192.168.0.30 pg pg-eth1
+        192.168.0.53 ns1 ns1-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    ctl:
+      group: host
+      image: pyite/auto:latest
+      labels:
+        graph-level: 1
+        pyite-label: ctl · you (OpenTofu)
+      binds:
+      - configs/ctl.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    ctl2:
+      group: host
+      image: pyite/auto:latest
+      labels:
+        graph-level: 1
+        pyite-label: ctl2 · Sam (OpenTofu)
+      binds:
+      - configs/ctl2.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    sw1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: sw1 · lab LAN
+      binds:
+      - configs/sw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    pg:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: pg · PostgreSQL 16 (state)
+      binds:
+      - configs/pg.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    ns1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: ns1 · DNS (BIND)
+      binds:
+      - configs/ns1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - ctl:eth1
+    - sw1:eth1
+  - endpoints:
+    - ctl2:eth1
+    - sw1:eth2
+  - endpoints:
+    - pg:eth1
+    - sw1:eth3
+  - endpoints:
+    - ns1:eth1
+    - sw1:eth4

@@ -1,0 +1,51 @@
+title: "ModSecurity in detection only"
+uid: 01MA4M14P9307APFBN4V3NB99S
+duration: 30
+summary: Put nginx on waf in front of the shop, load ModSecurity with the OWASP Core Rule Set at paranoia level 1 in detection only, replay the attacks from the shop's security review and read the audit log rule by rule, find the attack it missed, and send the WAF's messages to the log server.
+objectives:
+  - Publish the shop through an nginx reverse proxy that passes the client's address on in X-Forwarded-For
+  - Load ModSecurity and CRS in DetectionOnly and say what that mode does and doesn't do
+  - Read a JSON audit log entry - the rule ids, the matched argument, the anomaly score - and name the rule family of each attack
+  - Find an attack the rule set didn't flag, and say why a generic rule set misses some attacks
+  - Send ModSecurity's messages off the WAF to a log server by syslog
+
+checks:
+  - name: "Task 1: client gets the shop's page through waf, and shop sees waf as the peer and client in X-Forwarded-For"
+    node: client
+    via: sh
+    cmd: curl -s -m3 http://waf/
+    regex: 'reached the application, from 192\.168\.20\.10, for 198\.51\.100\.10'
+    hint: "On waf: nginx -t, systemctl status nginx, and ls -l /etc/nginx/sites-enabled/."
+  - name: "Task 2: waf's nginx loads the Core Rule Set, with the rule engine in DetectionOnly"
+    node: waf
+    via: sh
+    cmd: "nginx -t 2>&1 | grep -o 'inline/local/remote: [0-9/]*' | head -1; grep -E '^SecRuleEngine' /etc/nginx/modsecurity.conf"
+    regex: 'inline/local/remote: 0/[1-9][0-9]{2,}/0\s+SecRuleEngine DetectionOnly'
+    hint: "nginx -t on waf prints how many rules ModSecurity loaded. Are crs-setup.conf and the rules included in modsecurity_includes.conf, and is modsecurity on in the site?"
+  - name: "Task 2: in detection only, every replayed attack still reaches the shop"
+    node: attacker
+    via: sh
+    cmd: web-attacks | grep -c '^200 '
+    regex: '^9$'
+    hint: Run the attack replay from Tests and read the status codes.
+  - name: "Task 2: the audit log has the attacker's requests under SQLi (942), XSS (941), traversal (930), command injection (932) and SSRF (934) rules"
+    node: waf
+    via: sh
+    attack: "Replay the security review's attacks (through waf)"
+    cmd: "jq -rs '[.[].transaction | select(.client_ip == \"203.0.113.66\") | .messages[].details.ruleId[0:3]] | unique | join(\" \")' /var/log/nginx/modsec_audit.log 2>/dev/null"
+    regex: '930.*932.*934.*941.*942'
+    hint: "Is SecAuditLogFormat JSON set in /etc/nginx/modsecurity.conf? jq . /var/log/nginx/modsec_audit.log on waf."
+  - name: "Task 2: /root/waf/missed.txt on waf names the attack the audit log has no entry for"
+    node: waf
+    via: sh
+    cmd: "tr -s ' \\t' '\\n' < /root/waf/missed.txt 2>/dev/null | grep -v '^$' | sort -u | tr '\\n' ' '"
+    regex: '^cmd-semicolon $'
+    hint: Compare web-attacks' list of paths with the uri of every audit log entry.
+  - name: "Task 3: log1 received ModSecurity's message for the SQL injection (rule 942100) from waf"
+    node: log1
+    via: sh
+    attack: "Replay the security review's attacks (through waf)"
+    pause: 3
+    cmd: "grep -c 'ModSecurity: .*id \"942100\"' /var/log/remote/waf.log"
+    regex: '^[1-9]'
+    hint: "On waf, nginx -T | grep error_log; on log1, tail /var/log/remote/waf.log. Is the level low enough for ModSecurity's messages?"

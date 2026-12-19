@@ -1,0 +1,107 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "mallory",
+      "position": {
+        "x": 80,
+        "y": 110
+      }
+    },
+    {
+      "id": "scan1",
+      "position": {
+        "x": 80,
+        "y": 310
+      }
+    },
+    {
+      "id": "fw1",
+      "position": {
+        "x": 300,
+        "y": 210
+      }
+    },
+    {
+      "id": "srv1",
+      "position": {
+        "x": 540,
+        "y": 90
+      }
+    },
+    {
+      "id": "ids",
+      "position": {
+        "x": 540,
+        "y": 240
+      }
+    },
+    {
+      "id": "mon1",
+      "position": {
+        "x": 300,
+        "y": 400
+      }
+    },
+    {
+      "id": "siem",
+      "position": {
+        "x": 540,
+        "y": 390
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 720,
+        "y": 90
+      },
+      "script": "sudo labctl check soc-triage",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 720,
+        "y": 150
+      },
+      "script": "sudo labctl solve soc-triage",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 720,
+        "y": 210
+      },
+      "script": "sudo labctl reset soc-triage",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 720,
+        "y": 270
+      },
+      "script": "sudo labctl next soc-triage",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

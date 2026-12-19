@@ -1,0 +1,81 @@
+title: "The Internet edge: published servers, egress and spoofing filters"
+uid: 01MA3TYASMDQVGYX7H8RW8P3J5
+duration: 45
+summary: Turn fw-a from an open router into the site's edge firewall, from its written plan, publish the DMZ's web and DNS servers through destination NAT, let only the DMZ's relays out, drop spoofed inside sources from the Internet, and prove each step from the assessor's nodes.
+objectives:
+  - Read a site's security plan and turn its zones and flows into an nftables rule set built from parts
+  - Publish two DMZ servers to the Internet with destination NAT, and nothing else, over IPv4 and IPv6
+  - Filter egress so only the DMZ's DNS server and web proxy reach the Internet
+  - Drop packets from the Internet that claim an inside or private source address, before connection tracking
+  - Test every rule from outside the firewall with a flow grid, never by reading the firewall's files
+
+checks:
+  - name: "Task 1: from the Internet, only web1's tcp/80 and tcp/443 and dns1's port 53 answer (IPv4 and IPv6)"
+    node: ext-assessor
+    via: sh
+    cmd: assess grid
+    contains: " 0 differ"
+    hint: "Run Grid from ext-assessor in Tests and read the DIFFERS lines. Which published address doesn't answer yet?"
+  - name: "Task 1: the DMZ can't open anything in the inside zones"
+    node: web1
+    via: sh
+    cmd: assess grid --to staff,guest,app,db,mgmt
+    contains: " 0 differ"
+    hint: "assess grid --to staff,guest,app,db,mgmt on web1. Which zone pair does fw-a still forward?"
+  - name: "Task 2: proxy1 reaches the Internet on tcp/80 and tcp/443 only"
+    node: proxy1
+    via: sh
+    cmd: assess grid --to outside
+    contains: " 0 differ"
+    hint: "assess grid --to outside on proxy1. Is there an accept in dmz_to_outside, and a source NAT to 192.0.2.1?"
+  - name: "Task 2: dns1 reaches the Internet on port 53 only"
+    node: dns1
+    via: sh
+    cmd: assess grid --to outside
+    contains: " 0 differ"
+    hint: "assess grid --to outside on dns1."
+  - name: "Task 2: web1 reaches nothing on the Internet"
+    node: web1
+    via: sh
+    cmd: assess grid --to outside
+    contains: " 0 differ"
+    hint: "assess grid --to outside on web1. The plan lets only dns1 and proxy1 out."
+  - name: "Task 2: staff1 reaches the Internet only through proxy1"
+    node: staff1
+    via: sh
+    cmd: assess grid --to outside,dmz
+    contains: " 0 differ"
+    hint: "assess grid --to outside,dmz on staff1. Users get proxy1, never a direct way out."
+  - name: "Task 2: guest1 reaches proxy1 and nothing else outside its zone's way out"
+    node: guest1
+    via: sh
+    cmd: assess grid --to outside,dmz
+    contains: " 0 differ"
+    hint: "assess grid --to outside,dmz on guest1."
+  - name: "Task 3: a packet from the Internet that claims an inside source never reaches web1"
+    node: web1
+    via: sh
+    attack: "Spoofed inside sources from the Internet"
+    cmd: >-
+      now=$(date +%s); awk -v n=$now '$1 > n-30 && / IP6? .*[.]31337 > /{s++}
+      $1 > n-30 && / IP 198[.]51[.]100[.]138[.]31338 > /{a++} $1 > n-30 && / IP6 2001:db8:e2::10[.]31338 > /{b++}
+      END{if (s==0 && a>0 && b>0) print "correct"; else print "not yet: spoofed " s+0 ", real IPv4 " a+0 ", real IPv6 " b+0}' /var/log/sensor.log
+    contains: correct
+    hint: "Run the attack from Tests, then read web1's /var/log/sensor.log: lines from port 31337 claim an inside source."
+
+tests:
+  - name: "Spoofed inside sources from the Internet"
+    node: inet-scan
+    attack: true
+    cmd: >-
+      python3 -c "from scapy.all import *; conf.verb=0; g4=getmacbyip('198.51.100.129'); g6=getmacbyip6('2001:db8:e2::1');
+      sendp([Ether(dst=g4)/IP(src='10.1.10.10',dst='192.0.2.80')/TCP(sport=31337,dport=80,flags='S'),
+      Ether(dst=g6)/IPv6(src='2001:db8:1:110::10',dst='2001:db8:1:20::10')/TCP(sport=31337,dport=80,flags='S'),
+      Ether(dst=g4)/IP(src='198.51.100.138',dst='192.0.2.80')/TCP(sport=31338,dport=80,flags='S'),
+      Ether(dst=g6)/IPv6(src='2001:db8:e2::10',dst='2001:db8:1:20::10')/TCP(sport=31338,dport=80,flags='S')],iface='eth1',inter=0.2);
+      print('sent 2 SYNs to web1 that claim staff1 as their source (port 31337), and 2 with inet-scan as the source (port 31338)')"
+    description: Four TCP SYNs to web1's tcp/80, two of them with staff1's addresses forged as their source.
+  - name: "web1: what the sensor saw"
+    node: web1
+    cmd: tail -8 /var/log/sensor.log
+    description: The last marked test packets (source ports 31337 and 31338) that reached web1.

@@ -1,0 +1,10 @@
+title: "Git and review for infrastructure changes"
+uid: 01MA606CEDE3DD14K2P4BKHP1C
+track: gitops
+after: auto-python
+lab_sequence: yes   # the labs build on each other: one repository, pushed, reviewed, hooked, cleaned
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-review
+  - repo
+  - troubleshooting

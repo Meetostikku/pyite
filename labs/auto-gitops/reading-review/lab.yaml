@@ -1,0 +1,13 @@
+type: reading
+title: "Reading a diff, and the history each merge style leaves"
+uid: 01MA606CEEPYT0WKFPC5VZKA69
+level: intermediate
+duration: 30
+tags: [automation, git, gitops, gitea, review, diff, merge, squash, rebase, fast-forward, revert, conflict]
+summary: How to read a unified diff of a router configuration line by line and what a reviewer asks of it; then the five ways Gitea can merge a pull request (merge commit, rebase, rebase with a merge commit, squash, fast-forward only), the shape each leaves in main's history, measured with git log --graph, what that shape lets you prove and undo later, and what a merge conflict looks like.
+objectives:
+  - Read a git diff hunk (header, index line, hunk range, context, added and removed lines) and say exactly which lines a change touches
+  - Draw main's history after a merge commit, a squash and a rebase of the same pull request, and say which commits get new hashes
+  - Predict what git log --first-parent shows after each merge style, and which style keeps one commit per pull request
+  - Undo a merged pull request under each style, including git revert -m 1 for a merge commit, and say why re-merging a reverted branch needs care
+  - Read a merge conflict's markers and explain why Git can't decide which configuration line is right

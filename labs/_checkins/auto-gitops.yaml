@@ -1,0 +1,104 @@
+# Check-in for auto-gitops, Git and review for infrastructure changes (docs/CHECKIN_DESIGN.md). The first
+# option is the right one; the UI shuffles. Every question was checked against the lab it names (Dec 18).
+module: auto-gitops
+ask: 8
+pass: 6
+questions:
+  - q: 'A BGP peer was added to r1 by typing it on the router. A month later, what can''t anyone find out from r1 itself?'
+    options:
+      - 'Who added it, when, why, and who agreed to it'
+      - 'Which lines were added'
+      - 'Whether the peer is up'
+    lab: gitops-primer
+    why: 'The running configuration holds only the result; a merged pull request also records the author, the time, the reason and the approval.'
+  - q: 'main requires one approval and Dismiss stale approvals is on. Ana approves, then Ben pushes one more commit to the branch. What happens?'
+    options:
+      - 'Ana''s approval is removed, and the pull request can''t be merged until someone approves again'
+      - 'The approval stays, because Ana already read the pull request'
+      - 'Gitea refuses Ben''s push to his own branch'
+    lab: gitops-primer
+    why: 'A new commit that changes the content makes the old approval stale, so the change that merges is the one that was read.'
+  - q: 'Why can''t a pre-commit hook on its own guarantee that no broken YAML reaches main?'
+    options:
+      - 'It runs on the author''s machine: a clone doesn''t copy it and --no-verify skips it, so the server must check too'
+      - 'It only checks files that are not staged'
+      - 'Git runs it after the commit is made, too late to stop it'
+    lab: gitops-primer
+    why: 'Client-side hooks are a convenience the author controls; a status check that main''s protection requires is what enforces the rule.'
+  - q: 'An API token was committed, pushed, and deleted in the next commit. What should happen first?'
+    options:
+      - 'Revoke the token and issue a new one'
+      - 'Nothing: the file is gone, so the token is safe'
+      - 'Rewrite the history and force-push'
+    lab: gitops-primer
+    why: 'The token is still in the earlier commit of every clone; only revoking it makes those copies useless, and the history is cleaned after.'
+  - q: 'A bad change is in main and colleagues have pulled it. How should it be undone?'
+    options:
+      - 'With git revert, which adds a commit that reverses it and rewrites nothing'
+      - 'By resetting main to the commit before and force-pushing'
+      - 'By deleting main and pushing it again'
+    lab: gitops-primer
+    why: 'Rewriting a shared branch leaves everyone''s copy with commits main no longer has; a revert keeps the record of the change and of its undoing.'
+  - q: 'A pull request''s branch is a week old and main has moved since. Which diff shows only the pull request''s own change?'
+    options:
+      - 'git diff main...branch, from the commit where the branch split off'
+      - 'git diff main branch, tip against tip'
+      - 'git diff branch, against the working tree'
+    lab: gitops-reading-review
+    why: 'Three dots compare the merge base with the branch, so main''s later changes don''t show up as if the branch had removed them.'
+  - q: 'The same pull request of two commits is merged once by squash and once by rebase. What differs in main?'
+    options:
+      - 'Squash leaves one new commit; rebase leaves two commits, each with a new hash'
+      - 'Squash keeps the two commits with their hashes; rebase makes one commit'
+      - 'Nothing: both make a merge commit'
+    lab: gitops-reading-review
+    why: 'A squash combines the changes into one commit with one parent; a rebase replays each commit on a new parent, which gives each a new hash.'
+  - q: 'A merge commit for pull request #4 was reverted with git revert -m 1. The author fixes the branch and merges it again. What comes in?'
+    options:
+      - 'Only the new fix: Git treats the earlier commits as already merged, so the revert must itself be reverted first'
+      - 'The whole pull request again, as if it were new'
+      - 'Nothing: Git refuses to merge a reverted branch'
+    lab: gitops-reading-review
+    why: 'Reverting a merge declares its changes unwanted; later merges bring in only commits that are not ancestors of the reverted merge.'
+  - q: 'With fast-forward only, a merge is refused with "Not possible to fast-forward". What does that mean?'
+    options:
+      - 'main has new commits that the branch doesn''t contain; update the branch first'
+      - 'The branch has a merge conflict that Git can''t show'
+      - 'The pull request has no approvals yet'
+    lab: gitops-reading-review
+    why: 'A fast-forward only moves main forward along existing commits, which is possible only when main''s tip is an ancestor of the branch''s tip.'
+  - q: 'You push straight to a protected main and the push is rejected. What happened to main on the server?'
+    options:
+      - 'Nothing: the server''s hook refused the update, and main is where it was'
+      - 'Your commit is on main but marked as unreviewed'
+      - 'main was moved to a new branch with your commit'
+    lab: gitops-repo-push
+    why: 'A refused push updates no branch; the change has to come in through a pull request.'
+  - q: 'A reviewer wants a change to one line of a pull request before it is merged. What does the reviewer do?'
+    options:
+      - 'Comment on that line and request changes; the author pushes a fix to the same branch'
+      - 'Approve it and fix the line herself on main afterwards'
+      - 'Close the pull request and open her own'
+    lab: gitops-repo-review
+    why: 'A request for changes keeps the discussion on the line it is about, and the pull request updates when its branch gets the fix.'
+  - q: 'A repository''s .pre-commit-config.yaml lists a yamllint hook. A colleague clones it and commits broken YAML without any error. Why?'
+    options:
+      - 'Nobody ran pre-commit install in that clone, so Git has no hook to run'
+      - 'pre-commit only checks files that were already committed'
+      - 'yamllint accepts any YAML that Python can load'
+    lab: gitops-repo-hooks
+    why: 'The configuration file is committed, but the hook is installed into .git/hooks per clone, and a clone doesn''t copy hooks.'
+  - q: 'A leaked BGP password was rotated, rewritten out of the history, and main was force-pushed. What must the people with older clones do?'
+    options:
+      - 'Clone again, rather than merge their old copies, which still hold the password'
+      - 'Nothing: the force-push removed the key from their clones too'
+      - 'Run git pull, which removes commits the server no longer has'
+    lab: gitops-repo-secrets
+    why: 'A push changes only the server; an old clone still has the old commits, and merging from it can bring the password back.'
+  - q: 'A ticket says a line disappeared from r2''s configuration after two pull requests were merged. Where do you look first?'
+    options:
+      - 'At the history: which commits touched that line, and how any conflict between them was resolved'
+      - 'At the router, since Git never loses lines'
+      - 'Nowhere: a clean merge can''t lose a line'
+    lab: gitops-troubleshooting
+    why: 'Git merges by lines of text and accepts any resolution a person commits, so git log and the merge commit show where the line went.'

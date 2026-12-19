@@ -1,0 +1,46 @@
+title: "Collect three log sources in one place"
+uid: 01MA3PW2YFJY6SPP6SDX40Y6K8
+duration: 45
+summary: "Turn on the three feeds a small site's security team needs: fw1's dropped packets as JSON through ulogd, the IDS's alerts and srv1's SSH log, all sent to siem over syslog, then shipped into the Loki log store with Promtail, labelled by source."
+objectives:
+  - Say what a firewall, an intrusion detection system and a server's authentication log each can and can't see of one attack
+  - Log dropped and newly allowed packets with nftables to NFLOG, and write them as JSON with ulogd
+  - Forward a program's log file with rsyslog imfile and a syslog facility with omfwd, over TCP with a queue
+  - Ship files into Loki with Promtail, give each stream job and host labels, and query them with logcli
+
+checks:
+  - name: "Task 1: siem holds fw1's JSON line for a packet it dropped from mallory"
+    node: siem
+    attack: "Attack from mallory"
+    pause: 3
+    wait: 30
+    via: sh
+    cmd: |
+      grep -h '"oob.prefix": "DROP-IN ' /var/log/remote/fw1/firewall.json 2>/dev/null | grep -c '"src_ip": "203.0.113.66"'
+    regex: '^[1-9][0-9]*'
+    hint: "On fw1: nft list ruleset (is there a log group 1 rule?), pgrep -a ulogd, tail /var/log/ulogd/firewall.json, pgrep -a rsyslogd. On siem: run the siem newest lines per source test."
+  - name: "Task 2: siem holds the IDS's alert and srv1's failed logins for mallory"
+    node: siem
+    attack: "Attack from mallory"
+    pause: 3
+    wait: 30
+    via: sh
+    cmd: |
+      a=$(grep -c '"signature_id":1000101' /var/log/remote/ids/suricata.json 2>/dev/null)
+      b=$(grep -c 'Failed password for .* from 203.0.113.66 ' /var/log/remote/srv1/auth.log 2>/dev/null)
+      echo "ids=${a:-0} auth=${b:-0}"
+    regex: 'ids=[1-9][0-9]* auth=[1-9][0-9]*'
+    hint: "On ids: tail /var/log/suricata/eve.json and look in /etc/rsyslog.d/. On srv1: /etc/rsyslog.d/ and systemctl status rsyslog. On siem: ls -R /var/log/remote."
+  - name: "Task 3: Loki answers with lines from all three jobs: firewall, suricata and auth"
+    node: siem
+    attack: "Attack from mallory"
+    pause: 5
+    wait: 45
+    via: sh
+    cmd: |
+      for j in firewall suricata auth; do
+        n=$(logcli --addr=http://127.0.0.1:3100 --quiet query --since=15m --limit=500 "{job=\"$j\"}" 2>/dev/null | wc -l)
+        printf '%s=%s ' $j $n
+      done
+    regex: 'firewall=[1-9][0-9]* suricata=[1-9][0-9]* auth=[1-9][0-9]*'
+    hint: "pgrep -a promtail; tail /var/log/promtail.log; is each __path__ in /etc/promtail/promtail.yaml a file that exists?"

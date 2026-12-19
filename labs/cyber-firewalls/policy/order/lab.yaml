@@ -1,0 +1,58 @@
+title: "Rule order and logged denies"
+uid: 01MA3TV9AZ4JJQ2F7YW5ZW01SR
+duration: 30
+summary: Replay a change that an on-call engineer put at the top of fw1's forward chain and watch first-match evaluation let everything through to app1, fix it by putting the rule where it belongs, then end every zone-pair chain with a counted, rate-limited, logged deny whose lines reach the log server.
+objectives:
+  - Predict which rule a packet meets first and why a broad accept placed early defeats every rule after it
+  - Find a rule's position and handle with nft -a and remove it without touching the rest
+  - End each zone-pair chain with an explicit, counted, rate-limited deny that logs to netfilter log group 1
+  - Read deny counters as hit counts and find the log lines on the central log server
+
+checks:
+  - name: "Task 1: CHG-1042 works - staff1 reaches app1 on TCP 8443 and still not on TCP 22"
+    node: staff1
+    via: sh
+    cmd: flowgrid -f /etc/flowgrid/chg-1042.txt
+    contains: ", 0 mismatches"
+    hint: Run flowgrid -f /etc/flowgrid/chg-1042.txt on staff1, then nft -a list chain ip fw staff_to_servers on fw1.
+  - name: "Task 1: nothing in the forward chain accepts by destination before the zone map, and the file says the same"
+    node: fw1
+    via: sh
+    cmd: "if nft list chain ip fw forward | grep -q CHG-1042; then echo 'CHG-1042 still in forward'; elif grep -q 'dport 8443' /root/policy/fw1.nft; then echo 'fixed in the file'; else echo 'not in the file'; fi"
+    contains: "fixed in the file"
+    hint: nft -a list chain ip fw forward on fw1; grep 8443 /root/policy/fw1.nft.
+  - name: "Task 2: every zone-pair chain, and forward, ends in a rate-limited log to group 1 and a counted drop"
+    node: fw1
+    via: sh
+    cmd: nft -j list table ip fw
+    jq: '[.nftables[] | select(.chain and (.chain.name | test("_to_|^forward$"))) | .chain.name] as $c | [ $c[] as $n | [.nftables[] | select(.rule and .rule.chain == $n) | .rule.expr] | (.[-2] | any(.[]; .limit) and any(.[]; .log.group == 1)) and (.[-1] | any(.[]; .counter) and any(.[]; has("drop"))) ] | (length == 9 and all)'
+    equals: "true"
+    hint: nft list table ip fw on fw1. Look at the last two rules of each chain.
+  - name: "Task 2: the forbidden flows from outside hit the deny counters"
+    node: fw1
+    via: sh
+    attack: "Flow grid from inet-host (outside)"
+    pause: 3
+    cmd: nft -j list table ip fw
+    jq: '[.nftables[] | select(.rule and ((.rule.comment // "") | test("^deny (outside_to_dmz|no-pair)$"))) | .rule.expr[] | select(.counter) | .counter.packets > 0] | (length == 2 and all)'
+    equals: "true"
+    hint: nft list table ip fw on fw1 after the flow grid from inet-host. Which deny rules counted?
+  - name: "Task 2: log1 has the denied flow from outside to app1, and none of the allowed web flows"
+    node: log1
+    via: sh
+    attack: "Flow grid from inet-host (outside)"
+    pause: 5
+    cmd: "f=/var/log/remote/fw1/messages.log; if grep -q '198.51.100.10[.][0-9]* > 192.168.2.10[.]80:' $f 2>/dev/null; then echo 'an allowed flow was logged'; elif grep -q '198.51.100.10[.][0-9]* > 192.168.5.10[.]443:' $f 2>/dev/null; then echo 'denied flow logged'; else echo 'no line yet'; fi"
+    contains: "denied flow logged"
+    hint: tail /var/log/remote/fw1/messages.log on log1; on fw1, tail /var/log/fw1/nflog.log.
+  - name: "Baseline: every base chain in table ip fw has policy drop"
+    node: fw1
+    via: sh
+    cmd: nft -j list table ip fw
+    jq: '[.nftables[] | select(.chain.hook?) | .chain.policy == "drop"] | (length >= 1 and all)'
+    equals: "true"
+  - name: "Baseline: the flow grid from guest1 still matches the matrix"
+    node: guest1
+    via: sh
+    cmd: flowgrid
+    contains: ", 0 mismatches"

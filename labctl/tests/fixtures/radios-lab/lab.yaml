@@ -1,0 +1,8 @@
+# Fixture for labctl/tests/vm_radios_check.py (not a curriculum lab): three nodes with simulated Wi-Fi radios.
+title: Radios fixture
+topology:
+  nodes:
+    ap1: {kind: host, radios: [wlan0], radio_init: ap1-radios.sh}
+    sta1: {kind: host, radios: [wlan0], radio_init: sta1-radios.sh}
+    sensor: {kind: host, radios: [mon0]}
+  links: []

@@ -1,0 +1,14 @@
+type: reading
+title: "Reading a workflow file: on, jobs, runs-on, needs and run"
+uid: 01MA686GFG8RQHE56HT07WM9XB
+level: intermediate
+duration: 30
+tags: [automation, cicd, gitea-actions, workflow, yaml, runner, job-token, status-check, offline]
+summary: "A Gitea Actions workflow read line by line: where the file lives, the events in on:, jobs and their runs-on labels, needs: and what a failed job does to the ones after it, run: steps and the bash -e shell each one gets, the gitea and secrets contexts, the job token and what it can reach, a checkout written as a git clone, the status check each job reports and how main's protection requires it, and why these labs never use uses: actions offline."
+objectives:
+  - Find a repository's workflows and say which push or pull request starts each one
+  - "Draw the job graph a workflow describes from its needs: lines, and predict what a failed job skips"
+  - "Read a run: step as the shell script it becomes, including why a failing command stops the step"
+  - Clone the repository inside a job with the job token, and say which repositories that token can and can't reach
+  - Name the status check a job reports and write the protected-branch pattern that requires it
+  - "Explain why a uses: step fails in an offline lab, and what the labs do instead"

@@ -1,0 +1,93 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "ctl",
+      "position": {
+        "x": 80,
+        "y": 90
+      }
+    },
+    {
+      "id": "ctl2",
+      "position": {
+        "x": 80,
+        "y": 290
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 260,
+        "y": 190
+      }
+    },
+    {
+      "id": "pg",
+      "position": {
+        "x": 440,
+        "y": 90
+      }
+    },
+    {
+      "id": "ns1",
+      "position": {
+        "x": 440,
+        "y": 290
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 620,
+        "y": 90
+      },
+      "script": "sudo labctl check tofu-infra",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 620,
+        "y": 150
+      },
+      "script": "sudo labctl solve tofu-infra",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 620,
+        "y": 210
+      },
+      "script": "sudo labctl reset tofu-infra",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 620,
+        "y": 270
+      },
+      "script": "sudo labctl next tofu-infra",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

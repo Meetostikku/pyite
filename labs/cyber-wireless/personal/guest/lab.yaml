@@ -1,0 +1,58 @@
+title: "A guest network kept apart from the staff LAN"
+uid: 01MA4Q51CACDG2G9XNWN2E5238
+duration: 25
+summary: An open guest Wi-Fi shares the access point with the staff network. As set up, a guest device can reach the staff server and other guests. Turn on client isolation at the access point and a firewall at the gateway so guests reach only the internet, and see where open Wi-Fi still leaks and why OWE helps.
+objectives:
+  - Explain how one access point runs a separate guest network on a second BSS and VLAN-like bridge
+  - Show that an unisolated guest network exposes the staff LAN and other guests
+  - Turn on AP client isolation and a gateway firewall so guests reach only the gateway
+  - Explain what an open network still leaks and how OWE (Enhanced Open) addresses it
+
+checks:
+  - name: "Baseline: a guest device gets an address and reaches the guest gateway"
+    baseline: true
+    node: phone
+    via: sh
+    cmd: ping -c3 -W1 192.168.20.1
+    contains: " 0% packet loss"
+    wait: 60
+    hint: phone joins the open guest Wi-Fi and should get a 192.168.20.x lease and reach the guest gateway 192.168.20.1 throughout.
+  - name: "Task 1: a guest cannot reach the staff server"
+    node: phone
+    via: sh
+    cmd: "ping -c2 -W1 192.168.20.1 >/dev/null 2>&1 && ping -c2 -W1 192.168.30.10 || echo 'phone is not on the guest network yet'"
+    contains: "100% packet loss"
+    wait: 30
+    hint: The gateway must drop traffic from the guest subnet (192.168.20.0/24) to the server LAN (192.168.30.0/24).
+  - name: "Task 1: a guest cannot reach the staff gateway"
+    node: phone
+    via: sh
+    cmd: "ping -c2 -W1 192.168.20.1 >/dev/null 2>&1 && ping -c2 -W1 192.168.10.1 || echo 'phone is not on the guest network yet'"
+    contains: "100% packet loss"
+    wait: 30
+    hint: The gateway must drop guest traffic to the staff subnet (192.168.10.0/24), including its own staff-side address 192.168.10.1.
+  - name: "Task 1: guests cannot reach each other"
+    node: phone
+    via: sh
+    cmd: "ping -c2 -W1 192.168.20.1 >/dev/null 2>&1 && ping -c2 -W1 192.168.20.51 || echo 'phone is not on the guest network yet'"
+    contains: "100% packet loss"
+    wait: 30
+    hint: Turn on ap_isolate on the guest AP so two guest devices (phone and tablet) cannot talk to each other.
+
+tests:
+  - name: "phone: Wi-Fi status and address"
+    node: phone
+    cmd: sh -c "wpa_cli -p /run/wpa status; ip -4 addr show wlan0"
+    description: "The guest device's connection (open network, key_mgmt=NONE) and its DHCP address."
+  - name: "phone: reach the staff server"
+    node: phone
+    cmd: ping -c2 -W1 192.168.30.10
+    description: A ping from the guest device to the staff server srv1. It should succeed before the fix and fail after.
+  - name: "phone: reach the other guest (tablet)"
+    node: phone
+    cmd: ping -c2 -W1 192.168.20.51
+    description: A ping from phone to the other guest device tablet (192.168.20.51). Client isolation should make this fail.
+  - name: "sensor: watch the guest air"
+    node: sensor
+    cmd: timeout 12 tcpdump -i mon0 -nn -e type mgt subtype beacon
+    description: Beacons on the air, including the open guest SSID. Open networks send and accept frames with no encryption.

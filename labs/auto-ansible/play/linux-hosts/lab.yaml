@@ -1,0 +1,53 @@
+title: "Linux servers: packages, users and a service with a handler"
+uid: 01MA611HFDF97K3015CHMVFT79
+duration: 60
+summary: Manage two Debian web servers from ctl with one playbook, offline, a package from the lab's own signed repository, a group and a user, and nginx serving a templated site, reloaded by a handler only when its configuration changes, until a second run reports changed=0.
+objectives:
+  - Explain what Ansible does on a Linux server for one task, over SSH and with the server's own Python, and what become adds
+  - Point Debian servers at a signed local repository and install a package from it with ansible.builtin.apt
+  - Manage a group and a user with ansible.builtin.group and ansible.builtin.user, and say what append changes
+  - Deploy a templated nginx configuration whose change notifies a handler, and keep the service running and enabled
+  - Read a play recap and show that a second run of the same playbook changes nothing
+checks:
+  - name: "Task 1: hello, from ctl's repository, is installed on srv1"
+    node: srv1
+    via: sh
+    cmd: 'grep -qs "^URIs: http://192.168.0.10/debian" /etc/apt/sources.list.d/lab.sources && hello 2>&1'
+    contains: "Hello, world!"
+    hint: "On ctl, run ansible-playbook site.yml in /root/ans and read the first failed task. On srv1, apt-cache policy hello shows where the package can come from."
+  - name: "Task 1: hello, from ctl's repository, is installed on srv2"
+    node: srv2
+    via: sh
+    cmd: 'grep -qs "^URIs: http://192.168.0.10/debian" /etc/apt/sources.list.d/lab.sources && hello 2>&1'
+    contains: "Hello, world!"
+    hint: "Did the play run on both servers? The PLAY RECAP has one line per host."
+  - name: "Task 2: webadmin exists on srv1, in the webadmins group"
+    node: srv1
+    via: sh
+    cmd: 'id -nG webadmin 2>&1'
+    regex: '(^| )webadmins( |$)'
+    hint: "Run ansible servers -m ansible.builtin.command -a 'id webadmin' in /root/ans: does each server list webadmins among the groups?"
+  - name: "Task 2: webadmin exists on srv2, in the webadmins group"
+    node: srv2
+    via: sh
+    cmd: 'id -nG webadmin 2>&1'
+    regex: '(^| )webadmins( |$)'
+    hint: "Did the user task run on both servers? The PLAY RECAP has one line per host."
+  - name: "Task 3: nginx is enabled on srv1 and serves the site on port 8080"
+    node: srv1
+    via: sh
+    cmd: 'systemctl is-enabled nginx 2>&1; curl -s -m 3 http://192.168.0.21:8080/'
+    regex: '(?s)^enabled.*Served by srv1'
+    hint: "On srv1, systemctl status nginx and ss -ltn show whether nginx runs and what it listens on."
+  - name: "Task 3: nginx is enabled on srv2 and serves the site on port 8080"
+    node: srv2
+    via: sh
+    cmd: 'systemctl is-enabled nginx 2>&1; curl -s -m 3 http://192.168.0.22:8080/'
+    regex: '(?s)^enabled.*Served by srv2'
+    hint: "curl -s http://srv2:8080/ from ctl. If nothing answers, look at the nginx tasks in the recap."
+  - name: "Task 3: a second run of site.yml changes nothing on either server"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ans 2>/dev/null && grep -q "notify: Reload nginx" site.yml && out=$(timeout 120 ansible-playbook site.yml 2>&1) && echo "$out" | grep -Eq "^srv1 +: ok=[0-9]+ +changed=0 +unreachable=0 +failed=0" && echo "$out" | grep -Eq "^srv2 +: ok=[0-9]+ +changed=0 +unreachable=0 +failed=0" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run ansible-playbook site.yml twice. Which task reports changed on the second run, and why does it think something is different?"

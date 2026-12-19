@@ -1,0 +1,58 @@
+title: Sign a zone
+uid: 01MA4K2CM16HQH0G0WSJWGKE4B
+duration: 25
+summary: Sign pyite.lab on ns1 with a BIND dnssec-policy (one combined key, algorithm 13, NSEC3 with no extra iterations), read its DNSKEY, RRSIG and NSEC3 records with dig, watch BIND sign a change by itself, and verify the whole zone with dnssec-verify.
+objectives:
+  - Write a dnssec-policy and explain each choice in it (key role, algorithm, NSEC3 parameters, timers)
+  - Read a DNSKEY and an RRSIG field by field, including the signature's inception and expiry
+  - Explain what inline signing does with a change to the unsigned zone file
+  - Verify a signed zone with dnssec-verify and explain why a combined key needs -z
+
+checks:
+  - name: "Baseline: client still reaches www.pyite.lab by name"
+    baseline: true
+    node: client
+    via: sh
+    cmd: curl -s -m 5 http://www.pyite.lab/
+    contains: hello from web
+    hint: Ask the resolver (dig www.pyite.lab @192.168.1.53). Is ns1 still answering?
+  - name: "Task 1: ns1 signs www.pyite.lab with algorithm 13 (ECDSA P-256 with SHA-256)"
+    node: client
+    via: sh
+    cmd: dig +dnssec +norec +noall +answer www.pyite.lab A @10.0.0.4
+    regex: 'RRSIG\s+A 13 3 60 '
+    hint: Ask ns1 directly with dig +dnssec. Is there an RRSIG next to the A record? Look in /var/log/named.log on ns1.
+  - name: "Task 1: pyite.lab publishes a key-signing DNSKEY (flags 257, algorithm 13)"
+    node: client
+    via: sh
+    cmd: dig +norec +noall +answer pyite.lab DNSKEY @10.0.0.4
+    regex: 'DNSKEY\s+257 3 13 '
+    hint: dig pyite.lab DNSKEY @10.0.0.4
+  - name: "Task 1: NSEC3 with no extra iterations and no salt (NSEC3PARAM 1 0 0 -)"
+    node: client
+    via: sh
+    cmd: dig +short pyite.lab NSEC3PARAM @10.0.0.4
+    regex: '^1 0 0 -\s*$'
+    hint: dig +short pyite.lab NSEC3PARAM @10.0.0.4. What does the nsec3param line of the policy say?
+  - name: "Task 2: mail.pyite.lab (10.0.0.25) is in the zone and signed"
+    node: client
+    via: sh
+    cmd: dig +dnssec +norec +noall +answer mail.pyite.lab A @10.0.0.4
+    regex: '(?s)10\.0\.0\.25.*RRSIG\s+A 13 '
+    hint: Did the serial go up? BIND only re-reads the unsigned file when the serial is higher (rndc reload pyite.lab).
+  - name: "Task 2: dnssec-verify finds the whole zone fully signed"
+    node: ns1
+    via: sh
+    cmd: "dig +noall +answer +onesoa pyite.lab AXFR @127.0.0.1 > /tmp/pyite.lab.signed && dnssec-verify -z -o pyite.lab /tmp/pyite.lab.signed 2>&1"
+    contains: Zone fully signed
+    hint: Run the same two commands on ns1 and read what dnssec-verify complains about.
+
+tests:
+  - name: "ns1: signed records of www.pyite.lab"
+    node: ns1
+    cmd: dig +dnssec +norec +multiline www.pyite.lab A @127.0.0.1
+    description: The A record and its RRSIG, with dig's comments on each field.
+  - name: "ns1: the zone's keys"
+    node: ns1
+    cmd: dig +norec +multiline pyite.lab DNSKEY @127.0.0.1
+    description: The DNSKEY records, with their key tags in dig's comments.

@@ -1,0 +1,14 @@
+title: "Wireless security"
+uid: 01MA4JP2CSQVMSXMFMHJ4Y4FDC
+track: wifi
+# the home page's Cybersecurity group (labs/areas.yaml): WPA2 and WPA3, personal and enterprise, evil twins and
+# rogue access points on simulated radios (docs/CURRICULUM.md, cybersecurity)
+after: security
+lab_sequence: no   # each lab lists its own prerequisites: take them in any order (plan Q3, 2026-12-18)
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-security
+  - personal
+  - enterprise
+  - rogue
+  - troubleshooting

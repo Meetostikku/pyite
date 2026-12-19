@@ -1,0 +1,465 @@
+# Automatic certificates with ACME
+
+## Before you start
+
+- `websec-tls-terminate` and `websec-tls-policy`: waf serves `shop.pyite.lab` with a 90-day certificate it got from the lab's certificate authority (CA) with a password, under Mozilla's intermediate Transport Layer Security (TLS) policy, over Hypertext Transfer Protocol Secure (HTTPS).
+
+## Scenario
+
+The shop's certificate was issued by hand, with a password anyone on the server team knows, and it expires in 90 days. Someone has to remember. Public certificates are going the same way: the CA/Browser Forum's ballot SC-081v3 (April 2025) cuts their maximum lifetime from 398 days to 47, in steps from March 2026 to March 2029. In this lab the lab CA learns the Automatic Certificate Management Environment (ACME), waf proves it controls `shop.pyite.lab` and gets a 24-hour certificate without any password, renews it on its own, and finally the data behind the shop's admin page asks for something stronger than a password: alice's own certificate.
+
+| Node | Interface | Address | Role |
+|---|---|---|---|
+| `client` | eth1 | `192.168.1.10/24` | alice's computer |
+| `ca` | eth1 | `192.168.3.10/24` | step-ca 0.25 at `ca.pyite.lab`; its log is `/var/log/step-ca.log` |
+| `fw1` | eth3 / eth4 | `192.168.3.1` / `192.168.10.1` | lets anyone reach waf on 80 and 443, and ca on 443 |
+| `waf` | eth1 | `192.168.10.10/24` | nginx and lego 4.16, the ACME client |
+
+## Concepts for this lab
+
+### What ACME automates
+
+**The gist:** a CA must not sign a certificate for a name unless the requester controls that name. A public CA used to check by email or by hand. ACME (Request for Comments (RFC) 8555) makes the check a protocol a program can run: the CA hands out a random token, and the requester proves control by publishing it where only the name's owner could.
+
+The pieces, in the order they appear (RFC 8555 §7):
+
+| Object | What it is | In this lab |
+|---|---|---|
+| Directory | a JSON (JavaScript Object Notation) list of the CA's addresses | `https://ca.pyite.lab/acme/acme/directory` |
+| Account | a key pair the client makes once; every later request is signed with it (§6.2) | `/etc/lego/accounts/` on waf |
+| Order | "I want a certificate for these names" | `shop.pyite.lab` |
+| Authorization and challenge | for each name, the ways the client may prove control | `http-01`, `dns-01`, `tls-alpn-01` |
+| Finalize | once every authorization is valid, the client sends its signing request | the CA signs |
+
+**HTTP-01** (§8.3): the client puts a file at `http://shop.pyite.lab/.well-known/acme-challenge/<token>` holding the **key authorization**, the token, a dot and a hash of the account's public key (§8.1). The CA fetches it, on port 80, as anyone on the internet would. Only whoever runs the web server for that name can put the file there, and only the account holder can compute its content.
+
+```mermaid
+sequenceDiagram
+  participant L as lego on waf
+  participant C as step-ca on ca
+  L->>C: new-account (signed with the account key)
+  L->>C: new-order: shop.pyite.lab
+  C->>L: authorization: challenges with a token
+  L->>L: write token file under /var/www/acme
+  L->>C: "ready for http-01"
+  C->>L: GET http://shop.pyite.lab/.well-known/acme-challenge/token
+  L->>C: finalize: signing request
+  C->>L: certificate (24 h)
+```
+
+### Why short-lived
+
+A certificate that leaks is valid until it expires, unless the CA revokes it and every client checks; in practice many clients don't. A 24-hour certificate limits the damage to a day without anyone revoking anything. It is only practical when no person is involved in renewing it.
+
+## Part 1 — An ACME provisioner
+
+### The idea
+
+step-ca speaks ACME through a provisioner of type `ACME`. Unlike `ops`, it has no password: anyone may ask, and the challenge decides. You set its default and maximum lifetime to 24 hours.
+
+```show
+title: Two ways to be allowed a certificate for shop.pyite.lab
+text: Simulated. The ops provisioner trusts a password; the ACME provisioner trusts proof.
+simplifies: One request each; the CA's checks are shown as one step.
+simulate:
+  - caption: With ops, step on waf signs a token with the provisioner's password-protected key. Whoever knows the password may ask for any name.
+    send:
+      - {path: [waf, fw1, ca], label: "token (password)", color: "#e8590c"}
+    ports: {ca:eth1: {text: "ops: password", tone: warn}}
+  - caption: With ACME, waf asks with no secret but its own account key, and ca checks the name by fetching a token from it over HTTP.
+    send:
+      - {path: [waf, fw1, ca], label: "new-order", color: "#1c7ed6"}
+      - {path: [ca, fw1, waf], label: "GET challenge", color: "#1c7ed6"}
+    ports: {ca:eth1: {text: "acme: proof", tone: ok}}
+```
+
+**Task 1.** Add the provisioner, then tell the running step-ca to read its configuration again:
+
+```bash on:ca
+step ca provisioner add acme --type ACME --x509-default-dur 24h --x509-max-dur 24h
+kill -HUP $(pidof step-ca)
+tail -2 /var/log/step-ca.log
+```
+
+`--type ACME` makes an ACME provisioner named `acme`; `--x509-default-dur` and `--x509-max-dur` set the lifetime it gives and the most it allows. `step ca provisioner add` only edits `/root/.step/config/ca.json`; `SIGHUP` makes step-ca reload it (`reloading ...`, then `Serving HTTPS on :443 ...`).
+
+```bash on:client
+curl -sS https://ca.pyite.lab/acme/acme/directory | python3 -m json.tool
+```
+
+### What happened
+
+Before the reload the same address answered `"provisioner acme not found"`. Now it lists `newNonce`, `newAccount`, `newOrder`, `revokeCert` and `keyChange`: everything a client needs, from one well-known address. The `acme` in the path twice is the provisioner's name after step-ca's `/acme/` prefix, so one CA can serve several ACME provisioners with different rules.
+
+```quiz
+question: "The ACME provisioner has no password. What stops someone on client from getting a certificate for shop.pyite.lab from it?"
+choices:
+  - text: "They can't make ca fetch the token from shop.pyite.lab, because that name points at waf"
+    correct: true
+    why: "The CA checks control of the name, not knowledge of a secret. Only waf's web server answers for shop.pyite.lab."
+  - text: "fw1 blocks client from reaching ca"
+    why: "fw1 lets anyone reach ca on 443, as anyone can reach a public CA."
+  - text: "ACME only issues certificates to servers on the CA's own network"
+    why: "ACME has no such rule; the challenge is the only check."
+```
+
+## Part 2 — HTTP-01 and the first certificate
+
+### How
+
+The port-80 site redirects everything to HTTPS since `websec-tls-terminate`. RFC 8555 §8.3 says the CA "SHOULD follow redirects", but serving the challenge directly is simpler and keeps working if HTTPS is broken. So the challenge path gets its own `location`, before the redirect:
+
+| lego option | Meaning |
+|---|---|
+| `LEGO_CA_CERTIFICATES=/etc/pyite/root.crt` | trust the lab root when talking to ca (lego trusts only public roots by default) |
+| `--server …/directory` | the CA's directory |
+| `--email`, `--accept-tos` | the account's contact, and accepting the CA's terms |
+| `--domains shop.pyite.lab` | the name to order |
+| `--http --http.webroot /var/www/acme` | answer HTTP-01 by writing the file under nginx's webroot |
+| `--path /etc/lego` | where to keep the account and the certificates |
+| `run` | register if needed, order, prove, finalize, save |
+
+```show
+title: The CA fetches the token over plain HTTP
+text: Live on fw1–waf. Run lego (Task 2) while this card is live; ca's GET for /.well-known/acme-challenge/ crosses this link on port 80.
+live:
+  link: waf:eth1
+  filter: HTTP
+  match: acme-challenge|HTTP/1
+```
+
+**Task 2.** Serve the challenge path, get the certificate, then switch nginx to it. First the site, with only the port-80 block changed:
+
+```bash on:waf
+install -d /var/www/acme
+cat > /etc/nginx/http.d/shop.conf <<'EOF'
+server {
+    listen 80;
+    server_name shop.pyite.lab;
+    location /.well-known/acme-challenge/ {
+        root /var/www/acme;
+    }
+    location / {
+        return 301 https://shop.pyite.lab$request_uri;
+    }
+}
+server {
+    listen 443 ssl;
+    server_name shop.pyite.lab;
+    ssl_certificate     /etc/nginx/tls/shop.crt;
+    ssl_certificate_key /etc/nginx/tls/shop.key;
+    include /etc/nginx/tls-policy.conf;
+    add_header Strict-Transport-Security "max-age=63072000" always;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_cookie_flags token secure;
+    location / {
+        proxy_pass http://shop:3000;
+    }
+}
+EOF
+nginx -t && nginx -s reload
+```
+
+Then the certificate, and the switch:
+
+```bash on:waf
+LEGO_CA_CERTIFICATES=/etc/pyite/root.crt lego --server https://ca.pyite.lab/acme/acme/directory \
+  --email ops@pyite.lab --accept-tos --domains shop.pyite.lab \
+  --http --http.webroot /var/www/acme --path /etc/lego run
+sed -i 's#/etc/nginx/tls/shop.crt#/etc/lego/certificates/shop.pyite.lab.crt#; s#/etc/nginx/tls/shop.key#/etc/lego/certificates/shop.pyite.lab.key#' /etc/nginx/http.d/shop.conf
+nginx -t && nginx -s reload
+```
+
+```bash on:client
+step certificate inspect https://shop.pyite.lab --short
+```
+
+```text
+X.509v3 TLS Certificate (ECDSA P-256) [Serial: 4371...4259]
+  Subject:     shop.pyite.lab
+  Issuer:      PYITE Lab Intermediate CA
+  Provisioner: acme
+  Valid from:  2026-12-18T13:20:00Z
+          to:  2026-12-19T13:21:00Z
+```
+
+### What happened
+
+Read the order in the CA's log:
+
+```bash on:ca
+grep -E 'acme/acme/(new-account|new-order|authz|challenge|order|certificate)' /var/log/step-ca.log | sed -E 's/.*method=([A-Z]+).* path=([^ ]+).* status=([0-9]+).*/\1 \2 \3/'
+```
+
+```text
+GET /acme/acme/directory 200
+GET /acme/acme/directory 200
+POST /acme/acme/new-account 201
+POST /acme/acme/new-order 201
+POST /acme/acme/authz/r8APCMRopCdRpTds411dLC6Mu3Foi258 200
+POST /acme/acme/challenge/r8APCMRopCdRpTds411dLC6Mu3Foi258/fLslRpSVCz5WUj9h76hwZzM5zwOiw2n6 200
+POST /acme/acme/order/RloRj4wePr4p7yhycSqsVO7nr4PoQMah/finalize 200
+POST /acme/acme/certificate/hp1jGICEJUfkwuD5Nst6i18M2kcFN96m 200
+```
+
+After reading the directory (once by you, once by lego), every step is a `POST`, even fetching the authorization and the certificate: ACME signs reads too ("POST-as-GET", §6.3), so the CA knows which account asks. Between the challenge and the finalize, waf's access log shows ca's own request, `GET /.well-known/acme-challenge/9MrR3Qyp… 200 76` from `192.168.3.10`: 76 bytes, the 32-character token, a dot and the 43-character hash. lego deletes the file afterwards. The certificate is valid for 24 hours and one minute, as step-ca back-dates `Valid from` by a minute, and its issuer is the same intermediate as before: what changed is who was allowed to ask.
+
+```quiz
+question: "fw1 is changed to allow only port 443 to waf. What happens at the next issuance?"
+choices:
+  - text: "HTTP-01 fails: the CA must fetch the token on port 80"
+    correct: true
+    why: "RFC 8555 §8.3 fixes port 80. A site that closes 80 uses tls-alpn-01 (443) or dns-01 instead."
+  - text: "Nothing: lego retries on 443 by itself"
+    why: "http-01 never uses 443; lego would need to be told to use a different challenge."
+  - text: "The CA follows the redirect to 443"
+    why: "The redirect is served on port 80, which is now closed; there is nothing to follow."
+```
+
+## Part 3 — Renewal without a person
+
+### The idea
+
+lego renews a certificate when fewer than `--days` days are left. With a 24-hour certificate and the default 30, every run renews. Renewal is a whole new order: new key, new challenge, new serial number. nginx must then load the new files, which `--renew-hook` does, and only when a renewal happened. A daily job does the rest.
+
+```show
+title: A 24-hour certificate on a daily renewal
+text: Simulated over two days.
+simplifies: Times rounded; the challenge on each renewal is the same as in Part 2.
+stage:
+  nodes:
+    waf: {at: [60, 120], kind: server, label: lego + nginx}
+    ca: {at: [420, 120], kind: server, label: step-ca}
+  links:
+    - waf-ca
+start:
+  ports: {waf:ca: {text: "cert A · 24 h", tone: ok}}
+simulate:
+  - caption: "03:17, day 1: crond runs lego renew. Certificate A has about 23 hours left, under 30 days, so lego orders again."
+    send: [{from: waf, to: ca, label: "new-order", color: "#1c7ed6"}]
+  - caption: ca checks the challenge and signs certificate B with a new serial. lego saves it and runs the hook, nginx -s reload.
+    send: [{from: ca, to: waf, label: "certificate B", color: "#2b8a3e"}]
+    ports: {waf:ca: {text: "cert B · 24 h", tone: ok}}
+  - caption: "If ca is down at 03:17, nothing changes: A still has hours left, and the next run tries again. A missed day longer than the lifetime is an outage."
+    send: [{from: waf, to: ca, label: "new-order", color: "#c92a2a", drop: "ca down"}]
+    ports: {waf:ca: {text: "cert B · ageing", tone: warn}}
+```
+
+**Predict.** After a renewal, will the served certificate have the same serial number as before?
+
+**Task 3.** Renew now, with nginx reloaded by the hook, then schedule it every day:
+
+```bash on:waf
+LEGO_CA_CERTIFICATES=/etc/pyite/root.crt lego --server https://ca.pyite.lab/acme/acme/directory \
+  --email ops@pyite.lab --accept-tos --domains shop.pyite.lab \
+  --http --http.webroot /var/www/acme --path /etc/lego \
+  renew --days 30 --no-random-sleep --renew-hook "nginx -s reload"
+cat > /etc/crontabs/root <<'EOF'
+# renew shop.pyite.lab's certificate every day at 03:17 (lego renews when under 30 days are left)
+17 3 * * * LEGO_CA_CERTIFICATES=/etc/pyite/root.crt lego --server https://ca.pyite.lab/acme/acme/directory --email ops@pyite.lab --accept-tos --domains shop.pyite.lab --http --http.webroot /var/www/acme --path /etc/lego renew --days 30 --renew-hook "nginx -s reload"
+EOF
+pidof crond >/dev/null || crond
+```
+
+lego prints `Trying renewal with 23 hours remaining`. `--no-random-sleep` skips the random wait lego adds before a renewal (about a minute in our run): useful by hand, but the cron line keeps it, so thousands of servers on the same schedule don't hit a CA at the same second.
+
+### What happened
+
+```bash on:ca
+grep provisioner=acme /var/log/step-ca.log | grep -o 'serial=[0-9]*'
+```
+
+Two serial numbers now (`4371…4259`, then `4619…5838` in our run), and `step certificate inspect https://shop.pyite.lab --short` on client shows the second. Nobody touched a password, and nobody will in 24 hours. What still needs a person is watching that it keeps happening: lego's exit status and the certificate's end date are what a monitor should read.
+
+```quiz
+question: "Why does the cron line use --renew-hook rather than a plain nginx -s reload after lego?"
+choices:
+  - text: "The hook runs only when a certificate was renewed, so nginx isn't reloaded for nothing"
+    correct: true
+    why: "lego's own help: the hook runs only when the certificates are effectively renewed."
+  - text: "nginx can't read lego's files without the hook"
+    why: "nginx reads the files at every reload; the hook only decides when to reload."
+  - text: "The hook makes lego renew earlier"
+    why: "When to renew is --days; the hook runs after."
+```
+
+## Part 4 — Mutual TLS for the admin data
+
+### The idea
+
+So far only the server proves who it is. In **mutual TLS** the server also asks the client for a certificate, and the client proves it holds the key (RFC 8446 §4.3.2, §4.4.2). That is a login nobody can phish: there is no password to type into a fake page.
+
+Juice Shop's administration page is `https://shop.pyite.lab/#/administration`. Everything after `#` stays in the browser, so waf never sees that path. What it does see is the data the page fetches, such as the list of users from `/rest/user/authentication-details/`. Juice Shop only asks that the request carries a valid login token (`security.isAuthorized()` in its `server.ts`), so any customer can read it:
+
+```bash on:client
+T=$(shop-login)
+curl -sS -H "Authorization: Bearer $T" https://shop.pyite.lab/rest/user/authentication-details/ | head -c 120; echo
+```
+
+```text
+{"status":"success","data":[{"id":1,"username":"","email":"admin@juice-sh.op","password":"******************************
+```
+
+jim, a customer, gets every user's email address. Fixing the application's check is the app series' business; here waf puts a second gate in front of it, which only staff with a certificate from the lab CA pass.
+
+### How
+
+alice gets her certificate from the lab CA's `staff` provisioner (30 days; her enrolment password is in `/etc/pyite/staff.pass` on client, a lab test credential). On waf:
+
+| Directive | Meaning |
+|---|---|
+| `ssl_client_certificate /etc/pyite/root.crt;` | the CA to check client certificates against; its name is sent to clients as "acceptable" |
+| `ssl_verify_client optional;` | ask every client for a certificate, but let the handshake go on without one |
+| `ssl_verify_depth 2;` | allow an intermediate between the client's certificate and the root |
+| `$ssl_client_verify` | `SUCCESS`, `FAILED:reason` or `NONE` |
+| `$ssl_client_s_dn` | the certificate's subject, such as `CN=alice@pyite.lab` |
+| `location ~* ^/rest/user/authentication-details` | a regular expression, `~*` without regard to case |
+
+`optional` keeps the shop open to customers without certificates; the user list then refuses anything but `SUCCESS`. A certificate from the right CA isn't enough on its own: waf's server certificate is signed by the same intermediate and, as Part 1 of `websec-tls-terminate` showed, allows Client Authentication. So a `map` lists the subjects allowed in.
+
+Why `~*`? Juice Shop runs on Express, whose routing ignores case unless the application turns "case sensitive routing" on (Express documentation); Juice Shop doesn't. nginx's prefix locations do care about case. With `location /rest/user/authentication-details`, a request for `/REST/User/Authentication-Details/` skips the gate and Juice Shop still answers it (measured below).
+
+```show
+title: The handshake asks alice for her certificate
+text: Simulated. In TLS 1.3 these messages are encrypted, so a capture shows only Application Data.
+simplifies: TLS 1.3, one handshake; the key exchange and finished messages are left out; jim's token is shown in the request.
+simulate:
+  - caption: alice's client says hello; waf answers with its certificate and a CertificateRequest naming the lab root as acceptable.
+    send:
+      - {path: [client, fw1, waf], label: ClientHello, color: "#1c7ed6"}
+      - {path: [waf, fw1, client], label: "Certificate + CertificateRequest", color: "#1c7ed6"}
+  - caption: client sends alice's certificate and a CertificateVerify, a signature made with her private key over the handshake so far.
+    send:
+      - {path: [client, fw1, waf], label: "Certificate + CertificateVerify", color: "#e8590c"}
+    ports: {waf:eth1: {text: "verify: SUCCESS", tone: ok}}
+  - caption: waf checks the chain to the root and the subject, then passes the request to Juice Shop, which still checks the login token.
+    send:
+      - {path: [waf, shop], label: "GET /rest/user/authentication-details", color: "#2b8a3e"}
+```
+
+**Predict.** After the task, which answer will jim's token get without a certificate, and which with alice's?
+
+**Task 4.** Get alice's certificate:
+
+```bash on:client
+step ca certificate alice@pyite.lab /root/alice/alice.crt /root/alice/alice.key \
+  --ca-url https://ca.pyite.lab --root /etc/pyite/root.crt \
+  --provisioner staff --provisioner-password-file /etc/pyite/staff.pass
+```
+
+Then require it for the user list:
+
+```bash on:waf
+cat > /etc/nginx/http.d/shop.conf <<'EOF'
+map $ssl_client_s_dn $admin_allowed {
+    "CN=alice@pyite.lab"  1;
+    default               0;
+}
+server {
+    listen 80;
+    server_name shop.pyite.lab;
+    location /.well-known/acme-challenge/ {
+        root /var/www/acme;
+    }
+    location / {
+        return 301 https://shop.pyite.lab$request_uri;
+    }
+}
+server {
+    listen 443 ssl;
+    server_name shop.pyite.lab;
+    ssl_certificate     /etc/lego/certificates/shop.pyite.lab.crt;
+    ssl_certificate_key /etc/lego/certificates/shop.pyite.lab.key;
+    include /etc/nginx/tls-policy.conf;
+    add_header Strict-Transport-Security "max-age=63072000" always;
+    ssl_client_certificate /etc/pyite/root.crt;
+    ssl_verify_client optional;
+    ssl_verify_depth 2;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_cookie_flags token secure;
+    location / {
+        proxy_pass http://shop:3000;
+    }
+    location ~* ^/rest/user/authentication-details {
+        if ($ssl_client_verify != SUCCESS) {
+            return 403 "a client certificate from the lab CA is required\n";
+        }
+        if ($admin_allowed = 0) {
+            return 403 "this certificate may not read the user list\n";
+        }
+        proxy_pass http://shop:3000;
+    }
+}
+EOF
+nginx -t && nginx -s reload
+```
+
+Try it, with jim's token each time:
+
+```bash on:client
+T=$(shop-login)
+curl -sS -H "Authorization: Bearer $T" https://shop.pyite.lab/rest/user/authentication-details/
+curl -sS -H "Authorization: Bearer $T" https://shop.pyite.lab/REST/User/Authentication-Details/
+curl -sS --cert /root/alice/alice.crt --key /root/alice/alice.key -H "Authorization: Bearer $T" https://shop.pyite.lab/rest/user/authentication-details/ | head -c 60; echo
+```
+
+```bash on:waf
+curl -sS --cert /etc/lego/certificates/shop.pyite.lab.crt --key /etc/lego/certificates/shop.pyite.lab.key https://shop.pyite.lab/rest/user/authentication-details/
+```
+
+### What happened
+
+Without a certificate, in either spelling: `a client certificate from the lab CA is required`. With alice's certificate: `{"status":"success","data":[…` from Juice Shop. With the server's own certificate, valid and from the same CA: `this certificate may not read the user list`. The shop's front page still answers 200 to anyone. With alice's certificate but no token, Juice Shop itself answers `UnauthorizedError: No Authorization header was found`: the certificate opens waf's gate, and the application still wants its login.
+
+**What if** the location were a plain prefix? On waf, `sed -i 's#location ~\* ^/rest/user/authentication-details#location /rest/user/authentication-details#' /etc/nginx/http.d/shop.conf`, reload, and fetch `/REST/User/Authentication-Details/` with jim's token from client: the list comes back with no certificate. Run Task 4's waf command again to put it right.
+
+`openssl s_client` on client shows the CertificateRequest's contents under `Acceptable client certificate CA names`: `O=PYITE Lab, CN=PYITE Lab Root CA`. Authentication at waf is now something alice has, not something she knows; what she may do is waf's `map` and the application's own checks.
+
+```quiz
+question: "alice's laptop is stolen with alice.key on it. What limits the damage?"
+choices:
+  - text: "The certificate's 30-day lifetime, and removing her subject from the map at once"
+    correct: true
+    why: "The key works until her certificate expires or waf stops accepting her subject; the map is the fast lever, short lifetimes the backstop."
+  - text: "Nothing: the attacker can also get new certificates"
+    why: "New ones need the staff password, which isn't on the laptop in a real deployment."
+  - text: "HSTS"
+    why: "HSTS forces HTTPS; it says nothing about who the client is."
+```
+
+## Security lens
+
+- **ACME trusts the network path to the name.** Whoever can answer for `shop.pyite.lab` on port 80, through a Domain Name System (DNS) change or a hijacked route, can get a certificate. On ca, `grep provisioner=acme /var/log/step-ca.log` lists every certificate it issued; public CAs publish theirs in Certificate Transparency logs for the same reason.
+- **The account key is a credential.** `/etc/lego/accounts/` can order and revoke certificates for the shop's names. Keep it mode `700`, like the certificate keys.
+- **Renewal that fails silently becomes an outage.** Alert on lego's exit status and on the served `notAfter` (`step certificate inspect https://shop.pyite.lab --short`).
+- **A gate at the proxy must read paths as the application does.** Juice Shop ignores case in paths, so a case-sensitive nginx location left a way round. Percent-encoding, trailing slashes and doubled slashes are the same kind of gap; test the spellings, as the Task 4 checks do.
+- **Client certificates need an exit.** Short lifetimes, a subject list on the server, and a CA that issues client certificates only through its own provisioner (`staff`) keep a lost key from staying useful.
+
+## Verify
+
+```console
+labctl check websec-tls-acme
+```
+
+## Further consideration
+
+1. The shop adds `api.pyite.lab` behind a load balancer of three nginx servers. How does HTTP-01 work when the CA's request may land on any of them, and when would you choose `dns-01` instead?
+2. Mutual TLS moves the login from a password to a key on alice's laptop. What would you add so that losing the laptop costs an hour, not 30 days?
+
+## Reference
+
+- [RFC 8555](https://www.rfc-editor.org/rfc/rfc8555): ACME: §6.2 signed requests, §6.3 POST-as-GET, §7.1 directory, §7.3 accounts, §7.4 orders and finalize, §7.5 authorizations, §8.1 key authorization, §8.3 HTTP-01 on port 80 (Parts 1–3)
+- [CA/Browser Forum ballot SC-081v3](https://cabforum.org/2025/04/11/ballot-sc081v3-introduce-schedule-of-reducing-validity-and-data-reuse-periods/): from 398 to 47 days, March 2026 to March 2029 (Scenario)
+- [RFC 8446 §4.3.2, §4.4.2](https://www.rfc-editor.org/rfc/rfc8446#section-4.3.2): CertificateRequest, the client's Certificate and CertificateVerify (Part 4)
+- [step-ca ACME basics](https://smallstep.com/docs/step-ca/acme-basics/) and [provisioners](https://smallstep.com/docs/step-ca/provisioners/): the ACME provisioner and its claims (Part 1)
+- [step ca provisioner add](https://smallstep.com/docs/step-cli/reference/ca/provisioner/add/): `--type ACME`, `--x509-default-dur`, `--x509-max-dur`, and the reload by SIGHUP (Part 1)
+- [lego CLI documentation](https://go-acme.github.io/lego/usage/cli/): `run`, `renew`, `--http.webroot`, `--renew-hook`, `LEGO_CA_CERTIFICATES` (Parts 2, 3)
+- [nginx ngx_http_ssl_module](https://nginx.org/en/docs/http/ngx_http_ssl_module.html): `ssl_verify_client`, `ssl_client_certificate`, `ssl_verify_depth`, `$ssl_client_verify`, `$ssl_client_s_dn` (Part 4)
+- [nginx ngx_http_map_module](https://nginx.org/en/docs/http/ngx_http_map_module.html): `map` (Part 4)
+- [nginx `location`](https://nginx.org/en/docs/http/ngx_http_core_module.html#location): prefix and `~*` (case-insensitive) regular-expression locations (Part 4)
+- [Express 4.x application settings](https://expressjs.com/en/4x/api/application): "case sensitive routing", off unless set (Part 4)
+- [OWASP Juice Shop v20.5.0 `server.ts`](https://github.com/juice-shop/juice-shop/blob/v20.5.0/server.ts): `/rest/user/authentication-details` behind `security.isAuthorized()` only (Part 4)

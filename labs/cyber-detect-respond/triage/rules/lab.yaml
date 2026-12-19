@@ -1,0 +1,29 @@
+title: "Rules that raise alerts"
+uid: 01MA3PW2YGFKDMHPJK4TTJH30F
+duration: 45
+summary: "Turn what you found by hand into rules Loki's ruler runs every 10 seconds: a threshold on failed SSH logins per address, and a correlation that fires only when the IDS and the server agree about the same address, routed by severity in Alertmanager."
+objectives:
+  - Explain how a LogQL metric query becomes an alert in Loki's ruler, one alert per label set, and what the window and threshold trade
+  - Write a threshold rule that counts failed SSH logins per source address
+  - Join two sources by src_ip with and on (src_ip), and say why a correlated alert is worth more than either half
+  - Route alerts by severity to different Alertmanager receivers and read the result through Alertmanager's API
+
+checks:
+  - name: "Task 1: Alertmanager holds an SSHBruteForce alert for 203.0.113.66 with severity warning"
+    node: siem
+    attack: "Attack from mallory"
+    pause: 10
+    wait: 90
+    via: sh
+    cmd: wget -qO- http://127.0.0.1:9093/api/v2/alerts
+    jq: 'any(.[]; .labels.alertname == "SSHBruteForce" and .labels.src_ip == "203.0.113.66" and .labels.severity == "warning" and .status.state != "unprocessed")'
+    hint: "Does the ruler have the rule (wget -qO- http://127.0.0.1:3100/prometheus/api/v1/rules)? Try the expression with logcli instant-query, and look in /var/log/loki.log for a rule file error."
+  - name: "Task 2: a critical IDSAlertAndSSHFailures alert for 203.0.113.66 goes to the soc-oncall receiver"
+    node: siem
+    attack: "Attack from mallory"
+    pause: 10
+    wait: 90
+    via: sh
+    cmd: wget -qO- http://127.0.0.1:9093/api/v2/alerts
+    jq: 'any(.[]; .labels.alertname == "IDSAlertAndSSHFailures" and .labels.src_ip == "203.0.113.66" and .labels.severity == "critical" and any(.receivers[]; .name == "soc-oncall"))'
+    hint: "Check the rule's two halves one at a time with logcli instant-query. amtool check-config /etc/alertmanager/alertmanager.yml, then amtool config routes test severity=critical."

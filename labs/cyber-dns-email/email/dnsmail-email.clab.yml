@@ -1,0 +1,152 @@
+# Email authentication and transport security: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: dnsmail-email
+prefix: nf
+topology:
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+  nodes:
+    ns1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: ns1 · DNS (BIND)
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/ns1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    resolver:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: resolver · Unbound
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/resolver.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    clients:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: clients · alice (pyite.lab)
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/clients.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    mta1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: mta1 · pyite.lab out
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/mta1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    mx1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: mx1 · pyite.lab in
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/mx1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    r1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r1 · the internet
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/r1.conf:/etc/pyite/start.conf:ro
+    fwd1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: fwd1 · lists
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/fwd1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    attacker:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: attacker · on the path
+        nf-role: attacker
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/attacker.sh:/pyite-init.sh:ro
+      - ../../../security/attacks:/opt/attacks:ro
+      exec:
+      - bash /pyite-init.sh
+    mx2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: mx2 · partner.lab in
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/mx2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - r1:eth1
+    - ns1:eth1
+  - endpoints:
+    - r1:eth2
+    - resolver:eth1
+  - endpoints:
+    - r1:eth3
+    - mta1:eth1
+  - endpoints:
+    - r1:eth4
+    - mx1:eth1
+  - endpoints:
+    - r1:eth5
+    - clients:eth1
+  - endpoints:
+    - r1:eth6
+    - fwd1:eth1
+  - endpoints:
+    - r1:eth7
+    - attacker:eth1
+  - endpoints:
+    - attacker:eth2
+    - mx2:eth1

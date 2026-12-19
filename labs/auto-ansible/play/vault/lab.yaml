@@ -1,0 +1,41 @@
+title: "Ansible Vault: secrets out of plain text, and out of the output"
+uid: 01MA611HFDEM3AJX0S5BBDNFBV
+duration: 50
+summary: Move the servers' sudo password into a Vault-encrypted file, protect a status page with a token kept as a vaulted variable and hidden from the output with no_log, and keep the routers' passwords under a second vault ID with a vault password of its own.
+objectives:
+  - Explain what Ansible Vault encrypts, with what, and what it leaves readable
+  - Encrypt a variables file with a vault ID and have every run decrypt it without a prompt
+  - Encrypt a single variable with encrypt_string, and say when to choose a file or a variable
+  - Show how a secret leaks into a run's output, and stop it with no_log
+  - Keep two sets of secrets under two vault IDs, so one vault password doesn't open both
+checks:
+  - name: "Task 1: no file in the project holds the servers' password in plain text"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ans 2>/dev/null && [ -f group_vars/servers/vault.yml ] && ! grep -rqsF "srv-lab-pw" --exclude-dir=collections . && echo correct || echo "not yet"'
+    contains: correct
+    hint: "grep -r srv-lab-pw /root/ans lists every file that still holds it in plain text."
+  - name: "Task 1: group_vars/servers/vault.yml is encrypted under the vault ID lab, and sudo on both servers still works"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ans 2>/dev/null && head -1 group_vars/servers/vault.yml | grep -qx "\$ANSIBLE_VAULT;1.2;AES256;lab" && [ "$(timeout 60 ansible servers -b -m ansible.builtin.command -a "id -un" 2>&1 | grep -cx root)" = 2 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "head -1 group_vars/servers/vault.yml shows the format and the vault ID. Can ansible servers -b -m ansible.builtin.command -a 'id -un' decrypt it without asking (vault_identity_list in ansible.cfg)?"
+  - name: "Task 2: the status page answers only with the token, on srv1 and srv2"
+    node: ctl
+    via: sh
+    cmd: 'for s in srv1 srv2; do [ "$(curl -s -o /dev/null -w "%{http_code}" -m 3 http://$s:8080/status)" = 403 ] && curl -s -m 3 -H "X-Status-Token: st-7d41-lab-token" http://$s:8080/status | grep -q "^Active connections" || { echo "not yet on $s"; exit 0; }; done; echo correct'
+    contains: correct
+    hint: "curl -i http://srv1:8080/status with and without -H 'X-Status-Token: …'. Does /etc/nginx/snippets/status-token.conf exist on the server?"
+  - name: "Task 2: the token is a vaulted variable, and a run with --diff doesn't print it"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ans 2>/dev/null && grep -q "^status_token: !vault" group_vars/servers/web.yml && out=$(timeout 120 ansible-playbook site.yml --check --diff -e status_token=probe-5e2c 2>&1) && echo "$out" | grep -q "The status token for nginx" && ! echo "$out" | grep -q "probe-5e2c" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run ansible-playbook site.yml --check --diff -e status_token=test and look for test in the output. Which task prints it?"
+  - name: "Task 3: the routers' passwords are encrypted under the vault ID net, and Ansible can read them"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ans 2>/dev/null && head -1 group_vars/routers/vault.yml | grep -qx "\$ANSIBLE_VAULT;1.2;AES256;net" && ! grep -rqsF -e "frr-lab-pw" -e "NokiaSrl1!" --exclude-dir=collections . && timeout 60 ansible r1 -m ansible.builtin.debug -a var=vault_frr_password 2>&1 | grep -q "frr-lab-pw" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "head -1 group_vars/routers/vault.yml shows its vault ID. Does vault_identity_list in ansible.cfg name both IDs?"

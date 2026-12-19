@@ -1,0 +1,230 @@
+# SYN floods and the firewall's SYN proxy
+
+## Before you start
+
+- `firewall-inspection-state`: conntrack's states and timers, and `nf_conntrack_max`.
+- `firewall-inspection-asymmetry`: both directions to srv1 now cross fw1, which this lab's proxy needs.
+
+## Scenario
+
+srv1's web page is the staff's time-sheet system. A guest machine starts sending it Transmission
+Control Protocol (TCP) synchronise (SYN) segments from made-up addresses, hundreds a second. Nobody ever answers
+srv1's replies. You measure what the flood costs fw1, then let fw1 answer the handshakes itself so
+only real clients reach srv1 or fw1's table.
+
+| Node | Interface | Address | Role |
+|---|---|---|---|
+| `client` | eth1 | `192.168.10.10/24` | a staff PC |
+| `attacker` | eth1 | `192.168.11.10/24` | sends the flood, from addresses in `198.51.100.0/24` |
+| `fw1` | eth1 / eth3 | `10.0.1.1/31`, `10.0.2.0/31` | the firewall |
+| `srv1` | eth1 | `192.168.30.10/24` | the server, Hypertext Transfer Protocol (HTTP) on 80 |
+
+`198.51.100.0/24` is a documentation range (Request for Comments, RFC, 5737): no real host has those addresses, so the
+SYN-ACKs go nowhere.
+
+## Concepts for this lab
+
+### What a SYN flood exhausts
+
+A SYN asks the server to remember a half-open connection until the handshake finishes or times out.
+RFC 4987 §2: the attack exhausts the server's backlog of half-open connections, and new clients are
+refused. A stateful firewall in front of the server has the same weakness one step earlier: every
+SYN it forwards becomes a conntrack entry: `SYN_SENT` for 120 seconds
+(`nf_conntrack_tcp_timeout_syn_sent`), or `SYN_RECV` for 60 once fw1 sees the server's reply
+(`nf_conntrack_tcp_timeout_syn_recv`). All of them count against the table's `nf_conntrack_max`.
+
+Modern Linux servers defend themselves with SYN cookies (`net.ipv4.tcp_syncookies=1`, srv1's
+setting): when the backlog fills, the server stops remembering and encodes the connection in the
+sequence number of its SYN-ACK instead (RFC 4987 §3.6). That protects the server, not the firewall
+in front of it.
+
+### A SYN proxy
+
+RFC 4987 §3.8 lists firewalls and proxies among the mitigations: something in front of the server
+finishes the handshake first. The nftables `synproxy` statement does that with SYN cookies of its
+own. fw1 answers the client's SYN, and only when a valid acknowledgement (ACK) comes back does it open a connection to
+the server and join the two.
+
+The cost: a cookie has room for little of what the client asked for. RFC 4987 §3.6 says cookies
+lose TCP options; the `synproxy` statement therefore states them itself (`mss`, `wscale`,
+`timestamp`, `sack-perm`), and they must match what the server would have said.
+
+## Part 1 — Measure the flood
+
+**Predict.** The flood sends 2000 SYNs in about 12 seconds. How many conntrack entries will fw1 hold
+for srv1's port 80 afterwards?
+
+```show
+title: The flood at fw1's servers side
+text: Run SYN flood on srv1's HTTP while this card is live.
+live:
+  link: fw1:eth3
+  filter: TCP
+```
+
+Run **SYN flood on srv1's HTTP** from **Tests**, then **fw1: half-open entries for srv1**:
+
+```bash on:fw1
+conntrack -L -p tcp --dport 80 -d 192.168.30.10 | awk '{print $4}' | sort | uniq -c
+```
+
+`-p tcp --dport 80 -d 192.168.30.10` keeps srv1's HTTP entries; `awk '{print $4}'` takes the state
+column. Look at one entry:
+
+```text
+tcp      6 108 SYN_SENT src=198.51.100.254 dst=192.168.30.10 sport=53918 dport=80 [UNREPLIED] src=192.168.30.10 dst=198.51.100.254 sport=80 dport=53918 mark=0 use=1
+```
+
+`SYN_SENT` and `[UNREPLIED]`: fw1 forwarded the SYN and saw no answer. 108 seconds remain of
+`nf_conntrack_tcp_timeout_syn_sent`'s 120. srv1 did answer, but rb has no route to
+`198.51.100.0/24`, so the SYN-ACKs died at rb. On srv1, `nstat TcpExtSyncookiesSent` shows srv1's own
+defence at work.
+
+### What happened
+
+In our run fw1 held 2,000 `SYN_SENT` entries for srv1's port 80 after the flood, one per spoofed
+SYN, each for two minutes. srv1 sent 1,991 SYN cookies, so its own backlog never filled, and
+**client fetches srv1** during the flood still returned 200 in 8 ms. Nothing broke yet: 2,000 entries
+is far from fw1's `nf_conntrack_max` of 262,144. But the attacker chose that number. A flood a hundred
+times longer, or from many attackers, fills fw1's table, and then every new connection through fw1
+fails, not only srv1's.
+
+```quiz
+question: "srv1 answered every SYN, yet fw1's entries say SYN_SENT. Why?"
+choices:
+  - text: "srv1's SYN-ACKs never crossed fw1: rb has no route to 198.51.100.0/24 and dropped them"
+    correct: true
+    why: "conntrack only knows what crosses fw1. SYN_RECV would mean fw1 had seen the reply."
+  - text: "srv1's SYN cookies aren't real SYN-ACKs"
+    why: "A cookie is only a choice of sequence number; the segment is a normal SYN-ACK."
+  - text: "conntrack skips SYN_RECV for spoofed addresses"
+    why: "conntrack can't tell a spoofed address from a real one."
+```
+
+## Part 2 — Put fw1 in front of the handshake
+
+Three pieces, each needed:
+
+| Piece | Why |
+|---|---|
+| `notrack` on the SYN, in a `raw` priority chain | so the SYN makes no entry; synproxy works on untracked SYNs |
+| `ct state invalid,untracked … synproxy mss 1460 wscale 7 timestamp sack-perm` | answer the untracked SYN and the client's ACK (which conntrack calls invalid: it has no entry) |
+| `nf_conntrack_tcp_loose=0` | otherwise conntrack would pick the client's ACK up as a new mid-stream flow and never pass it to synproxy |
+
+The nft(8) manual's synproxy example uses the same three. The options state what srv1 would have
+said, or less: a Maximum Segment Size (MSS) of 1460, the value for a standard 1500-byte Ethernet
+link (srv1 itself offers 9460 on the lab's 9500-byte links, so 1460 is safe), window scale 7 and
+timestamps as in srv1's own SYN-ACK, and selective acknowledgement (SACK) permitted.
+
+```show
+title: fw1 finishes the handshake before srv1 hears of it
+text: Simulated. A spoofed SYN gets an answer that goes nowhere, and costs fw1 nothing.
+start:
+  ports:
+    fw1:eth3: {text: "synproxy", tone: info}
+simulate:
+  - caption: The attacker sends a SYN from 198.51.100.7. The raw-table rule marks it notrack, so conntrack makes no entry.
+    send:
+      - {path: [attacker, ra, fw1], label: "SYN from 198.51.100.7", color: "#c92a2a"}
+  - caption: fw1's synproxy answers with a SYN-ACK whose sequence number is a cookie. It goes toward 198.51.100.7, which doesn't exist. fw1 remembers nothing.
+    send:
+      - {path: [fw1, ra], label: "SYN-ACK cookie", color: "#868e96", drop: "no such host"}
+  - caption: client sends a SYN, gets the cookie SYN-ACK, and answers with an ACK that carries it. fw1 checks the cookie.
+    send:
+      - {path: [client, ra, fw1], label: "SYN · ACK", color: "#1c7ed6"}
+  - caption: The cookie is valid, so fw1 opens its own handshake with srv1, then joins the two halves. Only now is there a conntrack entry.
+    send:
+      - {path: [fw1, rb, br1, srv1], label: "SYN", color: "#2b8a3e"}
+    ports: {fw1:eth3: {text: "ESTABLISHED", tone: ok}}
+```
+
+**Task 1.** Protect srv1's port 80:
+
+```bash on:fw1
+sysctl -w net.netfilter.nf_conntrack_tcp_loose=0
+cat > /etc/fw1/synproxy.nft <<'NFT'
+table inet fw1_synproxy
+delete table inet fw1_synproxy
+table inet fw1_synproxy {
+  chain raw_prerouting {
+    type filter hook prerouting priority raw; policy accept;
+    iifname "eth1" ip daddr 192.168.30.10 tcp dport 80 tcp flags syn notrack
+  }
+  chain forward {
+    type filter hook forward priority filter - 20; policy accept;
+    iifname "eth1" ip daddr 192.168.30.10 tcp dport 80 ct state invalid,untracked counter synproxy mss 1460 wscale 7 timestamp sack-perm
+  }
+}
+NFT
+nft -f /etc/fw1/synproxy.nft
+```
+
+`tcp flags syn` matches segments with only SYN set. The forward chain runs at `filter - 20`, before
+`fw1_sanity` drops invalid packets at `filter - 10`. The proxy only stops new half-open entries;
+clear the ones the first flood left (`conntrack -D -p tcp --dport 80 -d 192.168.30.10 --state
+SYN_RECV`), then run the flood again and count.
+
+Run **client's handshake, as client sees it**:
+
+```text
+… 192.168.30.10.80 > 192.168.10.10.57478: Flags [S.], seq 654741224, ack 2992569903, win 0, options [mss 1460,sackOK,TS val 627096151 ecr 2282228840,nop,wscale 7], length 0
+```
+
+The SYN-ACK came from fw1, not srv1: window 0 and exactly the options the rule states, MSS 1460
+where srv1 itself would have offered 9460.
+
+### What happened
+
+After the second flood, `conntrack -C` on fw1 printed 3: the whole table, flood included. The
+synproxy rule's counter read 4,002 packets, the 4,000 spoofed SYNs of both floods and client's own
+SYN and ACK, and srv1's `TcpExtSyncookiesSent` didn't move: srv1 never heard of the second flood.
+fw1 answered every spoofed SYN with a cookie and forgot it at once. Only client's handshake, which
+returned a valid cookie, became a connection to srv1.
+
+```quiz
+question: "You forget `nf_conntrack_tcp_loose=0`. What happens to client's connections?"
+choices:
+  - text: "conntrack picks up client's ACK as a new flow, synproxy never sees it, and the connection never reaches srv1"
+    correct: true
+    why: "With loose on, the ACK gets an entry and is no longer invalid or untracked, so the synproxy rule doesn't match it."
+  - text: "Nothing; tcp_loose only matters after a reboot"
+    why: "It matters for every segment with no entry, which is what synproxy's ACK is."
+  - text: "srv1 refuses the connection"
+    why: "srv1 never hears of it."
+```
+
+## Security lens
+
+- A SYN proxy turns a flood into work fw1 does with no memory per SYN. It doesn't help against a
+  flood of complete handshakes from real addresses; that needs per-source limits, as in
+  `firewall-inspection-state`.
+- The proxy's options must match the server's. Wrong `mss` or `wscale` values break large transfers
+  quietly, long after the change.
+- Spoofed floods work because networks forward packets with source addresses that can't be theirs.
+  RFC 2827 (Best Current Practice, BCP, 38) ingress filtering on `ra` would stop the attacker's `198.51.100.x` packets at the
+  first hop.
+- Keep `nf_conntrack_tcp_loose=0` in mind: from now on fw1 picks up no flow mid-stream, so after a
+  restart of fw1 every open connection must start again.
+
+## Verify
+
+```console
+labctl check firewall-inspection-synproxy
+```
+
+## Further consideration
+
+1. Protecting every port on every server with synproxy costs processor time per SYN. How would you decide which
+   services get it, and what would you watch to know it's working?
+2. Many attackers, real addresses, full handshakes, then nothing: which of this series' tools
+   helps, and what's left for the server?
+
+## Reference
+
+- [RFC 4987](https://www.rfc-editor.org/rfc/rfc4987): TCP SYN flooding attacks and common mitigations, §2, §3.6 SYN cookies, §3.8 firewalls and proxies (Concepts)
+- [nft(8) manual](https://www.netfilter.org/projects/nftables/manpage.html): `synproxy` statement, its options, the example with `notrack` and `tcp_loose` (Part 2)
+- [Linux kernel: Netfilter conntrack sysctl variables](https://docs.kernel.org/networking/nf_conntrack-sysctl.html): `nf_conntrack_tcp_loose`, `nf_conntrack_tcp_timeout_syn_recv` (Concepts, Part 2)
+- [Linux kernel: IP sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `tcp_syncookies` (Concepts)
+- [conntrack(8)](https://manpages.debian.org/bookworm/conntrack/conntrack.8.en.html): `-L` and `-D` with filters (Parts 1–2)
+- [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737): documentation address ranges (Scenario)
+- [RFC 2827](https://www.rfc-editor.org/rfc/rfc2827): network ingress filtering against spoofed sources (Security lens)

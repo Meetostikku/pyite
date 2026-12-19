@@ -1,0 +1,43 @@
+title: "Push the router repository to Gitea, protect main, open a pull request"
+uid: 01MA60X4V2PT2S4RGJZT6SF2GF
+duration: 45
+summary: Give the team's router repository a home on an in-lab Gitea server, pushed over HTTP with an access token, watch both routers' GitOps agents apply main, lock main so that changes arrive only through reviewed pull requests, and open the first one.
+objectives:
+  - Make a Gitea access token with only the scopes a task needs, and push over HTTP without putting the token in the remote's URL
+  - Explain how a pull-based GitOps agent turns a commit on main into a change on a router, and read its log
+  - Protect main with a branch protection rule made through Gitea's API, and see a direct push refused
+  - Propose a change as a branch and a pull request, and read the diff the pull request holds
+
+checks:
+  - name: "Task 1: main on Gitea is ctl's main, pushed to http://git:3000/netops/routers.git with no token in the URL"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/routers 2>/dev/null && [ "$(git remote get-url origin 2>/dev/null)" = http://git:3000/netops/routers.git ] && t=$(timeout 20 git ls-remote origin refs/heads/main 2>/dev/null | cut -f1) && [ -n "$t" ] && [ "$t" = "$(git rev-parse main)" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "git remote -v shows where origin points; git ls-remote origin shows what Gitea holds. Is the token in the URL instead of in the credential store?"
+  - name: "Task 1: r1's agent applied r1/frr.conf from main"
+    node: r1
+    via: sh
+    cmd: 'grep -q "applied r1/frr.conf from main@" /var/log/gitops-agent.log 2>/dev/null && echo correct || echo "not yet"'
+    contains: correct
+    wait: 30
+    hint: "tail /var/log/gitops-agent.log on r1: what did the agent get from Gitea on its last poll?"
+  - name: "Task 1: r2's agent applied r2/frr.conf from main"
+    node: r2
+    via: sh
+    cmd: 'grep -q "applied r2/frr.conf from main@" /var/log/gitops-agent.log 2>/dev/null && echo correct || echo "not yet"'
+    contains: correct
+    wait: 30
+    hint: "tail /var/log/gitops-agent.log on r2: what did the agent get from Gitea on its last poll?"
+  - name: "Task 2: main is protected: no direct push or force push, one approval, stale approvals dismissed, merge blocked while changes are requested"
+    node: git
+    via: sh
+    cmd: 'curl -sS -H "Authorization: token $(cat /root/.gitea-admin-token)" http://127.0.0.1:3000/api/v1/repos/netops/routers/branch_protections/main | jq -e ''.enable_push == false and .enable_force_push == false and .required_approvals >= 1 and .dismiss_stale_approvals == true and .block_on_rejected_reviews == true'' >/dev/null 2>&1 && echo correct || echo "not yet"'
+    contains: correct
+    hint: "On ctl: curl the branch_protections endpoint of netops/routers with your token and read each field of the rule."
+  - name: "Task 3: your pull request from r1-customer to main is open and adds 10.1.1.0/24 to r1/frr.conf"
+    node: git
+    via: sh
+    cmd: 'n=$(curl -sS -H "Authorization: token $(cat /root/.gitea-admin-token)" "http://127.0.0.1:3000/api/v1/repos/netops/routers/pulls?state=open" | jq -r ''[.[] | select(.user.login == "sam" and .head.label == "r1-customer" and .base.ref == "main")] | length''); d=$(runuser -u git -- git -C /var/lib/gitea/data/gitea-repositories/netops/routers.git diff main...r1-customer -- r1/frr.conf 2>/dev/null); [ "$n" = 1 ] && echo "$d" | grep -q "^+ip route 10.1.1.0/24 blackhole" && echo "$d" | grep -q "^+  network 10.1.1.0/24" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "git diff main...r1-customer -- r1/frr.conf on ctl shows what the pull request changes in the rendered file. Did you run tools/render.py before the commit?"

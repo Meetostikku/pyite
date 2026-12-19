@@ -1,0 +1,83 @@
+title: "Evidence: deny logs, an inline IPS and the checklist"
+uid: 01MA3TYB7RGD280AYDXR5J9V5E
+duration: 50
+summary: Log every packet the three firewalls deny, with time, source, destination and action, to the central log server over TCP; put an inline intrusion prevention system on the DMZ path of both edge firewalls; then test each requirement from the assessor's nodes and fill the site's checklist with a verdict and its evidence.
+objectives:
+  - Log denied packets with nftables, ulogd and rsyslog, and send them to a central server over TCP
+  - Prove from the log server that each forbidden flow is logged within 5 s with the four fields the requirements name
+  - Put Suricata inline on the DMZ path of both edge firewalls, failing closed, and block an attack without breaking clean traffic
+  - Record a verdict and its evidence for every requirement, in the STIG checklist's terms
+
+checks:
+  - name: "Task 1: each forbidden flow from log1 is logged on log1 over TCP within 5 s, with time, source, destination and action"
+    node: log1
+    via: sh
+    cmd: assess logcheck
+    contains: " 0 missing"
+    hint: "Log check on log1 in Tests. MISSING means no line reached /var/log/fw/tcp.log: which firewall drops that flow?"
+  - name: "Task 1: probes from the Internet are logged by the edge firewall"
+    node: log1
+    via: sh
+    attack: "Forbidden probes from the Internet"
+    cmd: assess logcheck --from 2001:db8:e2::10 --ports 22,3389 --since 30
+    contains: " 0 missing"
+    hint: "Run the probes from Tests, then look for SRC=2001:db8:e2::10 in log1's /var/log/fw/tcp.log."
+  - name: "Task 2: the IPS blocks the path traversal attack over IPv4 and IPv6, and clean requests still get web1's page"
+    node: ext-assessor
+    via: sh
+    cmd: >-
+      r=""; for u in http://192.0.2.80/ "http://192.0.2.80/../../etc/passwd" "http://[2001:db8:1:20::10]/" "http://[2001:db8:1:20::10]/../../etc/passwd";
+      do r="$r $(curl -s -o /dev/null -w '%{http_code}' -m 3 --path-as-is "$u")"; done;
+      [ "$r" = " 200 000 200 000" ] && echo correct || echo "not yet: answers$r (000 = no answer)"
+    contains: correct
+    hint: "Run the traversal attack from Tests. Which packets does fw-a hand to queue 0, and is Suricata reading it?"
+  - name: "Task 2: the IPS fails closed on fw-a: its queue rules have no bypass, so without Suricata the DMZ path stops"
+    node: fw-a
+    via: sh
+    cmd: "c=$(nft list chain inet site ips 2>/dev/null); echo \"$c\" | grep -q 'queue to 0' && ! echo \"$c\" | grep -q bypass && echo correct || echo 'not yet'"
+    contains: correct
+    hint: "On fw-a: nft list chain inet site ips. A queue rule with the bypass flag lets packets through when nothing reads the queue."
+  - name: "Task 2: fw-b runs the same IPS, so a failover keeps the inspection"
+    node: fw-b
+    via: sh
+    cmd: "pgrep -x suricata >/dev/null && nft list chain inet site ips 2>/dev/null | grep -q 'queue to 0' && echo correct || echo 'not yet'"
+    contains: correct
+    hint: "On fw-b: pgrep -l Suricata, and nft list chain inet site ips."
+  - name: "Task 3: ext-assessor kept its outside grid as evidence, and it matches the plan"
+    node: ext-assessor
+    via: sh
+    cmd: "grep -h summary /root/evidence/grid-ext-assessor.txt 2>/dev/null || echo 'no saved grid'"
+    contains: " 0 differ"
+    hint: "assess grid --save on ext-assessor."
+  - name: "Task 3: log1 kept its log check as evidence, with nothing missing"
+    node: log1
+    via: sh
+    cmd: "grep -h summary /root/evidence/logcheck-log1.txt 2>/dev/null || echo 'no saved log check'"
+    contains: " 0 missing"
+    hint: "assess logcheck --save on log1."
+  - name: "Task 3: every requirement in the checklist has a verdict and finding details"
+    node: admin1
+    via: sh
+    cmd: assess checklist
+    contains: " 0 to do"
+    hint: "assess checklist on admin1 lists the rows still to do; assess mark records one."
+
+tests:
+  - name: "Forbidden probes from the Internet"
+    node: inet-scan
+    attack: true
+    cmd: 'for a in 2001:db8:1:20::10/22 2001:db8:ff::1/3389; do timeout 2 bash -c "</dev/tcp/$a" 2>/dev/null && echo "$a: answered" || echo "$a: no answer"; done'
+    description: Two TCP connection attempts from the Internet that the plan forbids, to web1's tcp/22 and to the edge's own tcp/3389.
+  - name: "Path traversal attack on web1"
+    node: inet-scan
+    attack: true
+    cmd: "for u in 'http://192.0.2.80/../../etc/passwd' 'http://[2001:db8:1:20::10]/../../etc/passwd'; do printf '%s: ' \"$u\"; curl -s -o /dev/null -w '%{http_code}\\n' -m 3 --path-as-is \"$u\" || echo 'no answer'; done"
+    description: Two HTTP requests to web1 with ../ in the path, over IPv4 (the published address) and IPv6.
+  - name: "fw-a: what the IPS dropped"
+    node: fw-a
+    cmd: tail -5 /var/log/suricata/fast.log
+    description: The last entries in Suricata's alert log on fw-a.
+  - name: "log1: the last deny lines"
+    node: log1
+    cmd: tail -5 /var/log/fw/tcp.log
+    description: The last lines log1 received over TCP.

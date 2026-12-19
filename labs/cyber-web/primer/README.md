@@ -1,0 +1,405 @@
+# How a request carries an attack
+
+Every web application spends its day answering requests from people it has never met. A request is a
+few lines of text, and every one of those lines was written by whoever sent it: a customer's browser, a
+script, or an attacker typing by hand. This lesson follows one request from the browser to the
+application and back, shows where the text in it meets the application's code, and explains why that
+meeting is where most web attacks happen. Then it walks through the ten risks of the Open Worldwide
+Application Security Project (OWASP) Top 10:2025, and the three layers this module builds against them:
+secure code, a web application firewall (WAF) and Transport Layer Security (TLS).
+
+This module teaches the defences. It shows no working attacks: for those, it points you at practice
+applications built for the purpose, at the end of this lesson.
+
+```mermaid
+flowchart LR
+  B["browser: writes the request"] --> P["proxy / WAF: reads it"]
+  P --> A["application: acts on it"]
+  A --> D["database, files, other services"]
+  A --> P
+  P --> B
+```
+
+## Words this lesson uses
+
+- **Hypertext Transfer Protocol (HTTP)**: the protocol a browser and a web server speak: one request, one
+  response. **HTTPS** is HTTP inside a TLS session, so nobody on the path can read or change it.
+- **Client** and **server**: the client sends the request (usually a browser), the server answers it.
+- **Application**: the program on the server that decides what to answer: a shop, a bank, a mail
+  client. It usually talks to a **database** behind it.
+- **Input**: any part of a request the client chose. For the application, that is all of it.
+- **Session**: the application's memory that a series of requests come from one logged-in person,
+  usually kept by a **cookie**, a short value the browser sends back with every request to that site.
+- **Origin**: a site's scheme, host and port together, such as `https://shop.pyite.lab:443`. Browsers
+  keep sites with different origins apart (below).
+- **Reverse proxy**: a server in front of the application that receives the requests first and passes
+  them on (`hostnet-firewall-reverse-proxy`). A WAF usually sits in it.
+
+## A request and its answer
+
+When you search a shop for "desk lamp", your browser sends a request like this one (an example, in the
+form RFC 9110 defines):
+
+```text
+GET /search?q=desk+lamp HTTP/1.1
+Host: shop.pyite.lab
+User-Agent: Mozilla/5.0
+Cookie: session=7f3a9c
+Accept: text/html
+```
+
+The first line holds the **method** (`GET`, to fetch something; `POST` sends a form), the **path**
+(`/search`) and the **query string** (`?q=desk+lamp`), which carries one **argument**, `q`, with the
+value `desk lamp`. The lines after it are **headers**: the site's name (`Host`), what the browser is
+(`User-Agent`), the session cookie. A form sent with `POST` adds a **body** after a blank line, such as
+`user=alice&pass=…`.
+
+The server answers with a status, its own headers and the page:
+
+```text
+HTTP/1.1 200 OK
+Content-Type: text/html
+Set-Cookie: session=7f3a9c; Secure; HttpOnly; SameSite=Lax
+
+<html>… 3 lamps found …</html>
+```
+
+The status code says how it went: 200 OK, 301 "it moved, ask over there", 403 Forbidden, 404 Not Found,
+500 "the server failed" (RFC 9110 §15). `Set-Cookie` asks the browser to keep a cookie and send it
+back; its attributes limit where it goes (RFC 6265 §4.1.2): `Secure` only over HTTPS, `HttpOnly` never
+to page scripts, `SameSite` not with requests started by other sites.
+
+Here is the point of this section: **nothing in that request is checked by HTTP**. The method, the
+path, every argument, every header and the cookie are text the client chose. A browser fills them in
+politely; a script can put anything at all in any of them. An application that believes a header, an
+argument or a hidden form field because "our page always sends that" has already trusted its
+attacker.
+
+```show
+title: "What the client chose"
+text: "Simulated. One request from a browser to the shop, and who decided each part of it."
+simplifies: "One request and no proxy; the next sections add the proxy and the database."
+stage:
+  nodes:
+    browser: {at: [60, 130], kind: host, label: browser}
+    app: {at: [600, 130], kind: server, label: "shop application"}
+  links:
+    - browser-app
+simulate:
+  - caption: "The browser builds the request from what the page and the person gave it: a path, an argument, the cookie it holds for this site."
+    send: [{from: browser, to: app, label: "GET /search?q=desk lamp", color: "#1c7ed6", pdu: {proto: HTTP GET, Path: /search, Arg q: desk lamp, Cookie: session=7f3a9c}}]
+  - caption: "A script can send the same request with any value in any field, or with fields the page never had. The application receives text either way."
+    send: [{from: browser, to: app, label: "GET /search?q=(anything)", color: "#e8590c", pdu: {proto: HTTP GET, Path: /search, Arg q: "any text at all", Cookie: "any value"}}]
+  - caption: "The application answers with a status, headers and the page. What it does with the input in between decides whether it is safe."
+    send: [{from: app, to: browser, label: "200 OK + page", color: "#2b8a3e"}]
+```
+
+## Where user input meets code
+
+An application turns input into actions. The search box's `q` becomes part of a database query; a
+file name in a download link becomes a path on disk; a review becomes part of a page other customers
+read; an order number becomes "fetch order 2". Each of these is a place where text from outside is
+handed to another program with its own language: Structured Query Language (SQL) for the database,
+the file system's paths, HTML and JavaScript for the browser, a shell for commands.
+
+The danger is the same at every one of these places. As long as the input stays **data**, a value
+inside an instruction the application wrote, all is well. When the input can change the
+**instruction** itself, because the application pasted text into a query or a page and the other
+program read part of it as its own language, the client is now writing instructions. That is what
+injection means, and the fixes keep data and instructions apart: a parameterised query sends the SQL
+and the values separately, and output encoding turns characters with a meaning in HTML into harmless
+text (OWASP Cheat Sheet Series: SQL Injection Prevention, Cross Site Scripting Prevention).
+
+The second danger needs no special characters at all. "Fetch order 2" is a perfectly ordinary request.
+Whether the person asking may see order 2 is a question only the application can answer, from its own
+data about who owns what. An application that forgets to ask gives away data to anyone who changes a
+number. That is broken access control, the first risk on the Top 10.
+
+```show
+title: "Data, or instruction?"
+text: "Simulated. The same search argument handed to the database two ways. The values are placeholders, not working input."
+simplifies: "One argument and one database query; the same split applies to pages, paths and commands."
+stage:
+  nodes:
+    req: {at: [40, 130], icon: "✉", label: "argument q"}
+    code: {at: [320, 130], icon: "⚙", label: "application code"}
+    db: {at: [620, 130], icon: "🗄", label: database}
+  links:
+    - req-code
+    - code-db
+tables:
+  "what the database gets":
+    columns: [part, "what it is"]
+    rows: []
+simulate:
+  - caption: "The argument arrives as text. The code needs a query that finds products whose name matches it."
+    send: [{from: req, to: code, label: "q = (text)", color: "#1c7ed6"}]
+  - caption: "Safe: the code sends a fixed query with a placeholder, and the text separately as its value. Whatever the text says, the database treats it as a name to look for."
+    send: [{from: code, to: db, label: "query + value", color: "#2b8a3e"}]
+    tables: {"what the database gets": {set: [[query, "fixed by the code"], [value, "the text, as data"]]}}
+  - caption: "Unsafe: the code pastes the text into the query string. If the text holds characters SQL gives a meaning to, the database reads them as part of the query: the client now writes instructions."
+    send: [{from: code, to: db, label: "query with text in it", color: "#c92a2a"}]
+    tables: {"what the database gets": {set: [[query, "partly written by the client"], [value, "none"]]}}
+```
+
+## The browser's same-origin policy
+
+A browser runs pages from many sites at once, and it holds a cookie for each of them. If a page from
+one site could read another site's pages, any site you visit could read your mail. So browsers enforce
+the **same-origin policy**: a script loaded by one origin may not read responses from another (Mozilla's web documentation,
+Same-origin policy). Two addresses share an origin when they have "the same scheme, host, and port"
+(RFC 6454 §3.2): `https://shop.pyite.lab` and `http://shop.pyite.lab` are two origins, because the
+scheme differs.
+
+Two things follow, and both matter for this module. First, the policy limits **reading**, not
+**sending**: another site's page can still make your browser send a request to the shop, with the
+shop's cookie attached, even if it can't read the answer. That is cross-site request forgery, and
+`SameSite` cookies and per-form tokens are its fixes. Second, the policy trusts everything that runs
+**inside** an origin. A script that gets into the shop's own page, through cross-site scripting (XSS),
+runs with all the shop's rights in that browser: it can read the page and act as the customer.
+
+```show
+title: "Two sites, one browser"
+text: "Simulated. What a page from another site can and can't do to the shop in your browser."
+simplifies: "One browser, two sites; cross-origin resource sharing (CORS), which lets a site relax the policy on purpose, is left out."
+stage:
+  nodes:
+    other: {at: [60, 60], kind: server, label: "other.example"}
+    browser: {at: [340, 130], kind: host, label: "your browser"}
+    shop: {at: [640, 130], kind: server, label: "shop.pyite.lab"}
+  links:
+    - other-browser
+    - browser-shop
+tables:
+  "same-origin policy":
+    columns: [action, verdict]
+    rows: []
+simulate:
+  - caption: "You open a page from another site. Its script runs in your browser, in that site's origin."
+    send: [{from: other, to: browser, label: "page + script", color: "#1c7ed6"}]
+  - caption: "The script asks your browser to send a request to the shop. The browser may send it, with the shop's cookie, unless the cookie is SameSite."
+    send: [{from: browser, to: shop, label: "request + cookie?", color: "#e8590c"}]
+  - caption: "The shop's answer comes back, but the browser won't let the other site's script read it: different origin."
+    send: [{from: shop, to: browser, label: "answer (unreadable)", color: "#2b8a3e"}]
+    tables: {"same-origin policy": {set: [["send to the shop", "often allowed"], ["read the shop's answer", "refused"], ["script inside the shop's page", "full rights"]]}}
+```
+
+## Trust boundaries
+
+A **trust boundary** is a line where data passes from something you don't control to something you
+do: from a customer's browser to your proxy, from your proxy to your application, from your
+application to its database or to another company's service. Data that crosses a boundary inwards has
+to be checked there, because nothing on the other side promised anything.
+
+Follow the request again and count the boundaries. The internet to the proxy: anyone can send
+anything, so the proxy ends TLS and the WAF judges the request's form. The proxy to the application:
+the application should accept requests only from its proxy, and believe the proxy's headers (such as
+which address the customer came from) only because nobody else can reach it. The application to the
+database: the application decides what the database is asked, so the customer's text must stay a value.
+Each layer of defence in this module sits on one of these lines, and none of them can check what
+belongs to another.
+
+```show
+title: "Four places a request is trusted"
+text: "Simulated. The boundaries one request crosses, and the question asked at each."
+simplifies: "One path; real sites add content delivery networks, load balancers and many back-end services."
+stage:
+  nodes:
+    customer: {at: [40, 130], kind: host, label: customer}
+    proxy: {at: [240, 130], kind: server, label: "proxy + WAF"}
+    app: {at: [460, 130], kind: server, label: application}
+    db: {at: [680, 130], icon: "🗄", label: database}
+  links:
+    - customer-proxy
+    - proxy-app
+    - app-db
+tables:
+  "checked here":
+    columns: [what, question]
+    rows: []
+simulate:
+  - caption: "Internet → proxy: is the connection encrypted and the server who it claims (TLS)? Does the request's form look like an attack (WAF)?"
+    send: [{from: customer, to: proxy, label: "HTTPS request", color: "#1c7ed6"}]
+  - caption: "Proxy → application: did this really come through the proxy? Only then do its forwarded headers mean anything."
+    send: [{from: proxy, to: app, label: "request + headers", color: "#1c7ed6"}]
+  - caption: "Inside the application: who is this person, and may they do this to this object? Only the application knows."
+    tables: {"checked here": {set: [[session, "who"], [authorisation, "may they?"]]}}
+  - caption: "Application → database: the customer's text goes in as values, never as part of the query."
+    send: [{from: app, to: db, label: "query + values", color: "#2b8a3e"}]
+```
+
+## The OWASP Top 10:2025
+
+The OWASP Top 10 is a list of the ten most important risk categories for web applications, drawn up
+from data contributed by many organisations and a community survey, and revised every few years. The
+2025 edition is published at top10.owasp.org. Each category groups many specific weaknesses; read them
+as kinds of mistake, not as single bugs. Where a category comes back in this module, the table says
+where.
+
+| Id | Category | What it means, plainly | In this module |
+|---|---|---|---|
+| A01 | Broken Access Control | Users can act outside what they are allowed: read someone else's order, open an admin page, make the server fetch an address it shouldn't (server-side request forgery is mapped here) | `websec-waf-limits`: why a WAF passes it |
+| A02 | Security Misconfiguration | The software is set up insecurely: default accounts, features left on, detailed error pages, missing security headers | `websec-tls-terminate`, `websec-tls-policy`, the troubleshooting lab |
+| A03 | Software Supply Chain Failures | Something you build on is weak or malicious: a library with a known flaw, a compromised build tool, an update from the wrong place | reading only |
+| A04 | Cryptographic Failures | Missing or weak cryptography, or keys handled badly: data sent unencrypted, old protocols, a leaked key | the `tls` series |
+| A05 | Injection | Input reaches an interpreter and is run as part of a command: SQL, operating-system commands, and cross-site scripting, which the 2025 list includes here | `websec-reading-waf`, `websec-waf-detect` |
+| A06 | Insecure Design | The design itself lacks a control, such as business logic that lets a one-off coupon be used five times; no implementation fixes a missing design | `websec-waf-limits` |
+| A07 | Authentication Failures | The application accepts someone who isn't who they claim: guessable passwords, no limit on guessing, sessions that can be stolen or reused | `websec-tls-acme` (client certificates as a second gate) |
+| A08 | Software or Data Integrity Failures | Code or data is used without checking it is genuine: unsigned updates, scripts from an untrusted host, objects rebuilt from untrusted data | reading only |
+| A09 | Security Logging and Alerting Failures | Attacks aren't logged, or the logs alert no one, so nobody notices in time | `websec-waf-detect` (the audit log to a log server) |
+| A10 | Mishandling of Exceptional Conditions | The application handles errors and unusual states badly: it crashes, leaks details, or "fails open" and lets the request through | reading only |
+
+Two notes on the 2025 edition, from its own pages. Mishandling of Exceptional Conditions is a new
+category for 2025. And the A03 category first appeared in 2013 as "Using Components with Known
+Vulnerabilities", and now covers every failure in how software is built, distributed and updated.
+
+```quiz
+question: "A customer changes the number in /orders/1 to /orders/2 and sees another customer's order. Which category is it, and which layer can stop it?"
+choices:
+  - text: "A01 Broken Access Control; only the application, which knows who owns order 2"
+    correct: true
+    why: "The request is ordinary in form. Whether this person may read order 2 depends on the application's data, so the check belongs in its code."
+  - text: "A05 Injection; the WAF, since the path was changed by hand"
+    why: "Nothing in /orders/2 is read as an instruction: it is a valid number. A WAF judges form, and the form is normal."
+  - text: "A04 Cryptographic Failures; TLS would hide the number from the customer"
+    why: "TLS protects the request on the path. The customer wrote the number; hiding it from them is neither possible nor the point."
+```
+
+## Three layers, three different jobs
+
+**Secure code** is the only layer that knows what a request means. It keeps input as data (parameterised
+queries, output encoding), checks every action against who is asking, and handles errors without
+leaking or failing open. Every risk on the list is, in the end, fixed here, and the OWASP Cheat Sheet
+Series and the Application Security Verification Standard (ASVS) describe how.
+
+A **WAF** reads each request at the proxy and blocks those whose form matches known attack patterns
+(`websec-reading-waf`). It can stop many injection attempts on code that hasn't been fixed yet, and a
+**virtual patch** can cover one known flaw while its fix waits. It can't see anything that looks
+normal: access control, business logic, an attack sent around it straight to the application, or
+traffic still encrypted when it reaches it.
+
+**TLS** protects the request on the way: nobody on the path can read or change it, and the browser
+knows it reached the real server (`websec-tls-terminate`). It says nothing about what the request asks
+for: an attack sent over HTTPS arrives encrypted, intact and authenticated. A WAF that is to read it
+must sit where TLS ends.
+
+```show
+title: "Which layer sees what"
+text: "Simulated. Three requests to the shop, and what each layer does with them."
+simplifies: "One request of each kind; the layers' real checks are taught in the module's labs."
+stage:
+  nodes:
+    client: {at: [40, 130], kind: host, label: client}
+    tls: {at: [240, 130], icon: "🔒", label: "TLS ends"}
+    waf: {at: [420, 130], icon: "🛡", label: WAF}
+    code: {at: [640, 130], kind: server, label: "application code"}
+  links:
+    - client-tls
+    - tls-waf
+    - waf-code
+tables:
+  "who stops what":
+    columns: [threat, layer]
+    rows: []
+simulate:
+  - caption: "A normal search: TLS decrypts it, the WAF scores it 0, the code runs a parameterised query. All three pass it."
+    send: [{path: [client, tls, waf, code], label: "search", color: "#2b8a3e"}]
+  - caption: "A request whose argument looks like an injection: TLS passes it (it is encrypted and genuine), the WAF blocks it with 403. The code is still the place to fix the flaw."
+    send: [{path: [client, tls, waf], label: "injection-shaped", color: "#c92a2a", drop: "403 at the WAF"}]
+  - caption: "A request for someone else's order: TLS and the WAF see nothing wrong. Only the code's owner check can refuse it."
+    send: [{path: [client, tls, waf, code], label: "order 2", color: "#e8590c"}]
+    tables: {"who stops what": {set: [["eavesdropping", TLS], ["known attack patterns", "WAF (and code)"], ["access control, logic", "code only"]]}}
+```
+
+## Practising the attacks, safely
+
+Understanding a defence is easier once you have seen the attack work, and that is what deliberately
+vulnerable applications are for. They are built to be broken, they explain each flaw, and several
+publish the fixed code next to the broken one. Run them only on your own computer or a lab network,
+never exposed to the internet, and never test a site you don't own or aren't allowed to test: that is
+illegal in most countries.
+
+- **OWASP Juice Shop**: a modern web shop, insecure on purpose, with over a hundred challenges in
+  categories such as injection and broken access control, and a free guide to solving them. This module's `tls` series puts TLS in front of it, as its
+  back-end; its own challenges are for your self-study.
+- **DVWA** (Damn Vulnerable Web Application): a small PHP application with each flaw in four security
+  levels, the last one showing the safe code.
+- **OWASP WebGoat**: lessons, each with a deliberately insecure page, for Java-based applications.
+
+The `waf` series of this module uses a stand-in back-end instead: a program that answers every request
+by saying what reached it, so you can see exactly what the WAF let through.
+
+## The map of this module
+
+```mermaid
+flowchart LR
+  P["websec-primer"] --> RW["websec-reading-waf"]
+  RW --> W1["waf: detect"] --> W2["block"] --> W3["tuning"] --> W4["limits"]
+  P --> T1["tls: terminate"] --> T2["policy"] --> T3["acme"]
+  W4 --> TS["websec-troubleshooting"]
+  T3 --> TS
+```
+
+Labs in this module can be taken in any order; each says what it builds on. The `waf` series puts
+ModSecurity and the OWASP Core Rule Set in front of the stand-in shop. The `tls` series puts TLS in
+front of Juice Shop. The troubleshooting lab hides configuration faults in both.
+
+## Check your understanding
+
+```quiz
+question: "A page sends a hidden form field price=40 with every order. Can the application trust it?"
+choices:
+  - text: "No: the client chooses every field, hidden or not, so the price must come from the application's own data"
+    correct: true
+    why: "Hidden only means the browser doesn't show it. A script can send any value, so anything that matters is checked or looked up on the server."
+  - text: "Yes, because the field is hidden from the customer"
+    why: "Hidden fields are in the page's source and in the request; anyone can change them."
+  - text: "Yes, if the site uses HTTPS"
+    why: "HTTPS stops others on the path changing the request. The customer writes it, and can change it before it is encrypted."
+```
+
+```quiz
+question: "Why is cross-site scripting worse than a page from another site simply sending requests to the shop?"
+choices:
+  - text: "A script inside the shop's own page runs in the shop's origin, so the same-origin policy lets it read the shop's pages and act as the customer"
+    correct: true
+    why: "The policy separates origins; it trusts everything inside one. A script injected into the shop's page is inside."
+  - text: "Because the other site's requests are always blocked by the browser"
+    why: "Sending is often allowed, which is why cross-site request forgery exists; reading the answer is what's refused."
+  - text: "Because XSS breaks TLS"
+    why: "The script arrives in the shop's own page over the shop's own TLS session; TLS is untouched."
+```
+
+```quiz
+question: "The shop's WAF blocks every injection-shaped request at the proxy. Why must the code still be fixed?"
+choices:
+  - text: "The WAF matches the forms of attack it has rules for; a form nobody wrote a rule for, or a path around the proxy, still reaches the flaw"
+    correct: true
+    why: "A WAF is a second layer and a way to buy time (a virtual patch), not the fix. The flaw is in the code."
+  - text: "Because the WAF slows the site down"
+    why: "It adds some work per request, but that is not why the code needs fixing."
+  - text: "It doesn't need to be: a WAF that blocks every attack makes the flaw harmless"
+    why: "No rule set knows every form of an attack, and a WAF can be bypassed or misconfigured."
+```
+
+## Where you'll see this
+
+- `websec-reading-waf`: how a WAF scores requests, false positives, and what it can't see.
+- `websec-waf-detect`, `websec-waf-block`, `websec-waf-tuning`, `websec-waf-limits`: a WAF built,
+  tuned and tested in front of the stand-in shop.
+- `websec-tls-terminate`, `websec-tls-policy`, `websec-tls-acme`: TLS in front of Juice Shop.
+- `websec-troubleshooting`: four tickets in the WAF and TLS setups.
+- `hostnet-firewall-reverse-proxy`: the reverse proxy everything here sits in.
+- `security-reading-threat-model`: defence in layers, and zones.
+
+## Reference
+
+- [OWASP Top 10:2025](https://top10.owasp.org/2025): the ten categories; [A01](https://top10.owasp.org/2025/A01_2025-Broken_Access_Control/) (CWE-918 SSRF mapped), [A02](https://top10.owasp.org/2025/A02_2025-Security_Misconfiguration/), [A03](https://top10.owasp.org/2025/A03_2025-Software_Supply_Chain_Failures/) (its history from 2013), [A04](https://top10.owasp.org/2025/A04_2025-Cryptographic_Failures/), [A05](https://top10.owasp.org/2025/A05_2025-Injection/) (includes cross-site scripting), [A06](https://top10.owasp.org/2025/A06_2025-Insecure_Design/), [A07](https://top10.owasp.org/2025/A07_2025-Authentication_Failures/), [A08](https://top10.owasp.org/2025/A08_2025-Software_or_Data_Integrity_Failures/), [A09](https://top10.owasp.org/2025/A09_2025-Security_Logging_and_Alerting_Failures/), [A10](https://top10.owasp.org/2025/A10_2025-Mishandling_of_Exceptional_Conditions/) (new for 2025)
+- [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110): HTTP semantics; methods (§9), status codes (§15)
+- [RFC 6265 §4.1.2](https://www.rfc-editor.org/rfc/rfc6265#section-4.1.2): `Set-Cookie` attributes `Secure` and `HttpOnly`
+- [MDN: Set-Cookie](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie): the `SameSite` attribute
+- [RFC 6454 §3.2](https://www.rfc-editor.org/rfc/rfc6454#section-3.2): the origin of a URI
+- [MDN: Same-origin policy](https://developer.mozilla.org/en-US/docs/Web/Security/Same-origin_policy): what the policy restricts
+- [OWASP Cheat Sheet Series](https://cheatsheetseries.owasp.org/): [SQL Injection Prevention](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html), [Cross Site Scripting Prevention](https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html), [Cross-Site Request Forgery Prevention](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
+- [OWASP Application Security Verification Standard](https://owasp.org/www-project-application-security-verification-standard/)
+- [OWASP Juice Shop](https://owasp.org/www-project-juice-shop/), [DVWA](https://github.com/digininja/DVWA), [OWASP WebGoat](https://owasp.org/www-project-webgoat/): practice applications

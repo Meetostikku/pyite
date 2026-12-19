@@ -1,0 +1,11 @@
+title: "NetBox as the source of truth"
+uid: 01MA60C00RFDJHQ4ZG13Y3ZVYQ
+track: sot
+# the home page's Automation group (labs/areas.yaml): intended state kept in NetBox, loaded as code, read back as Ansible's inventory and IP plan, and compared with the live network (docs/CURRICULUM.md, Automation)
+after: auto-ansible
+lab_sequence: yes
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-ipam
+  - nb
+  - troubleshooting

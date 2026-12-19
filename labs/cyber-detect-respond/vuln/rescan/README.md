@@ -1,0 +1,262 @@
+# Scan again, prove the fix, record the exception
+
+## Before you start
+
+- `soc-vuln-patch`: the upgrade of `sudo` and `git-core` on `srv1` and `srv2` that this lab checks.
+- `baseline-scan-deviations` (cyber-hardening), helpful, not required: the same kind of record for settings a server can't meet.
+
+Open a terminal on `scan1`; you are `root`. The reports open from `scan1`'s [Scan reports](web:scan1:8000) page; `srv1-2.html` shows the rescan.
+
+## Scenario
+
+`dnf` says the upgrade is complete. The shop's owner wants more than that: proof that the exploited flaws are gone, and an honest list of what is still open. In this lab you scan both servers again with the same data, compare before and after, and write an exception for a finding the team can't fix this week.
+
+| Node | Role | Address |
+|---|---|---|
+| `srv1` | web server, internet-facing, patched | `192.168.1.10` |
+| `srv2` | build server, internal, patched | `192.168.1.11` |
+| `scan1` | the scanner, where you work | `192.168.1.20` |
+| `repo1` | package mirror | `192.168.1.5` |
+
+## Concepts for this lab
+
+### Why scan again
+
+A package manager reports what it installed. A scan reports what the server now has, judged by the vendor's data. They can disagree: a package was skipped, a second copy of a library stayed behind, an update came from somewhere else, or the mirror served an old list. The patch management guide of the National Institute of Standards and Technology (NIST), Special Publication (SP) 800-40, calls this step verifying that the patch is installed and has taken effect. Only a rescan with the **same** data tells you that the change you made fixed the findings you ranked. With newer data you couldn't tell the effect of your patch from the effect of new advisories.
+
+### What is left, and the exception record
+
+Most scans after a patch still list findings: advisories for packages you didn't touch tonight, for which the mirror has no tested update yet. Each one still needs an answer. An **exception** is that answer, written down, for a finding you accept for a while:
+
+| Field | What it holds |
+|---|---|
+| `advisory` | which finding, by its advisory id |
+| `host` | on which server |
+| `reason` | why it isn't fixed now |
+| `compensating_control` | what reduces the risk in the meantime |
+| `owner` | who accepts the risk, by role |
+| `review_by` | the date by which it is fixed or decided again |
+
+An exception without a review date becomes permanent by accident. That is why the date matters most.
+
+## Part 1 — Before and after
+
+### Why
+
+The ranked list named two advisories on each server. The rescan must show those false, and say what else changed, so that the report to the owner holds numbers you can trace back to files.
+
+### How
+
+```show
+title: "The rescan of srv1 and srv2"
+text: "Run Task 1 and watch the two SSH sessions from scan1, one per server."
+live:
+  link: scan1:eth1
+  filter: SSH
+```
+
+**Predict.** After the upgrade, which advisories will be gone from the rescan: only ALSA-2025:11537 and ALSA-2025:11533, or more?
+
+**Task 1.** Scan both servers again, with the same Open Vulnerability and Assessment Language (OVAL) file, into `-2` files:
+
+```bash on:scan1
+cd /srv/scans
+for h in srv1 srv2; do
+  oscap-ssh root@$h 22 oval eval --results $h-2.xml --report $h-2.html \
+    /opt/pyite/vulndata/org.almalinux.alsa-10.xml > $h-2.txt
+done
+```
+
+`for h in srv1 srv2; do … done` runs the scan once for each server, with `$h` standing for its name.
+
+Then put each scan's true advisories in a file, one per line, and compare:
+
+```bash on:scan1
+cd /srv/scans
+for h in srv1 srv2; do
+  oval-findings $h-1.xml | cut -f2 | sort -u > $h-1.true
+  oval-findings $h-2.xml | cut -f2 | sort -u > $h-2.true
+done
+wc -l srv1-1.true srv1-2.true
+comm -23 srv1-1.true srv1-2.true
+comm -13 srv1-1.true srv1-2.true
+```
+
+| Part | Meaning |
+|---|---|
+| `oval-findings … \| cut -f2 \| sort -u` | the advisories true in a scan, each once, sorted |
+| `wc -l` | lines in each file: true advisories before and after |
+| `comm -23 A B` | lines only in A: true before, not after, **fixed** |
+| `comm -13 A B` | lines only in B: true after, not before, **new** |
+
+`comm` compares two sorted files in three columns (only in the first, only in the second, in both); `-23` hides the second and third.
+
+```show
+title: "Before and after on srv1"
+text: "Step through the comparison of srv1's two scans. The rows are an example from one build of the image (December 2026): yours come from the OVAL file your image fetched, so other advisories may appear."
+simplifies: "Four advisories stand for the lists. The krb5 advisory is one of those the mirror had no update for in one build; yours may be another."
+stage:
+  nodes:
+    before: {at: [40, 60], icon: "🧾", label: "srv1-1.true"}
+    after: {at: [40, 230], icon: "🧾", label: "srv1-2.true"}
+    comm: {at: [260, 140], icon: "⌨", label: "comm"}
+    report: {at: [470, 140], icon: "📝", label: "rescan report"}
+  links:
+    - before-comm
+    - after-comm
+    - comm-report
+tables:
+  "srv1":
+    columns: [advisory, before, after, status]
+    rows:
+      - ["ALSA-2025:11537", "true", "", ""]
+      - ["ALSA-2025:11533", "true", "", ""]
+      - ["ALSA-2026:68692", "true", "", ""]
+      - ["ALSA-2026:99624", "true", "", ""]
+simulate:
+  - caption: "Before the patch, srv1 had both KEV-listed advisories, a later sudo advisory, and advisories for other packages such as krb5."
+    send: [{from: before, to: comm, label: "before", color: "#1c7ed6"}]
+  - caption: "After the upgrade, sudo and git-core are at the mirror's versions, later than every fix those advisories name, so their definitions are false."
+    send: [{from: after, to: comm, label: "after", color: "#1c7ed6"}]
+    tables: {"srv1": {set: [["ALSA-2025:11537", "true", "false", "fixed"], ["ALSA-2025:11533", "true", "false", "fixed"], ["ALSA-2026:68692", "true", "false", "fixed"]]}}
+  - caption: "krb5 wasn't upgraded, the mirror had no tested update for it, so its advisory is still true."
+    tables: {"srv1": {set: [["ALSA-2026:99624", "true", "true", "open"]]}}
+  - caption: "comm -23 lists the fixed ones, comm -13 would list any new ones (none, since the data didn't change). The open ones need an exception or a plan."
+    send: [{from: comm, to: report, label: "fixed, open", color: "#2b8a3e"}]
+```
+
+**Task 2.** Write `/srv/scans/rescan-report.txt`: for each server a line `HOST before N after M` with the counts of true advisories, then a line `fixed HOST ADVISORY` for every advisory fixed:
+
+```bash on:scan1
+cd /srv/scans
+{ for h in srv1 srv2; do echo "$h before $(wc -l < $h-1.true) after $(wc -l < $h-2.true)"; done
+  for h in srv1 srv2; do comm -23 $h-1.true $h-2.true | sed "s/^/fixed $h /"; done
+} > rescan-report.txt
+cat rescan-report.txt
+```
+
+`wc -l < FILE` prints only the count (no file name), because it reads the file on its input. `sed "s/^/fixed $h /"` puts the words in front of each line. The braces `{ … }` send both loops' output into one file.
+
+### What happened
+
+The report starts with the two count lines, then the `fixed` lines, such as `fixed srv1 ALSA-2025:11533`. Your counts come from your image's data, so they can differ from anyone else's; the check compares your report with your own scans. What holds on every build: both KEV-listed advisories are gone, along with any later `sudo` and `git` advisories the mirror's versions also fix, and the advisories for other packages are still there. `comm -13` printed nothing: with the same data, nothing new can appear. The report says what the patch did, in a form anyone can check against the two scans.
+
+```quiz
+question: "A colleague rescans srv1 a week later with the image's newer OVAL file, and finds an advisory that wasn't in the first scan. Did tonight's patch cause it?"
+choices:
+  - text: "Not necessarily: newer data has advisories published since, so the comparison mixes two changes"
+    correct: true
+    why: "Comparing before and after with the same data isolates the effect of the patch; newer data adds new findings."
+  - text: "Yes: anything new after a patch was caused by the patch"
+    why: "The servers' packages didn't change during the week; the data did."
+  - text: "No: new advisories are always false positives"
+    why: "A new advisory is a real missing update, published after the first scan."
+```
+
+## Part 2 — An exception for what is left
+
+### Why
+
+The open advisories don't go away by not looking at them. Some will be patched when the mirror gets a tested update next week. Until then, someone has to accept the risk knowingly, say what lowers it, and say when it is looked at again.
+
+### How
+
+Read the open findings on `srv2` with their severity, and choose one:
+
+```bash on:scan1
+oval-findings /srv/scans/srv2-2.xml | cut -f2,3 | sort -u
+```
+
+For the one you choose, ask: what would an attacker need to use it? `srv2` takes no connections from outside the server network, and every login to it is in its journal. That doesn't fix the flaw; it narrows who could use it and makes its use visible. That is a **compensating control**.
+
+```show
+title: "From open finding to a reviewed exception"
+text: "Step through the life of one exception."
+simplifies: "One finding on srv2. Real exception processes add an approval step and a register that many teams read."
+stage:
+  nodes:
+    find: {at: [40, 140], icon: "🧾", label: "open on srv2"}
+    exc: {at: [250, 40], icon: "📝", label: "exceptions.csv"}
+    ctl: {at: [250, 240], icon: "🛡", label: "compensating control"}
+    review: {at: [460, 140], icon: "📅", label: "review_by"}
+  links:
+    - find-exc
+    - find-ctl
+    - exc-review
+    - ctl-review
+tables:
+  "exception":
+    columns: [field, value]
+    rows: []
+simulate:
+  - caption: "The rescan still finds an advisory on srv2 that the mirror has no tested update for. It is recorded, not hidden."
+    send: [{from: find, to: exc, label: "advisory, host", color: "#1c7ed6"}]
+    tables: {"exception": {set: [[advisory, "an open one, from srv2-2.xml"], [host, srv2]]}}
+  - caption: "The reason and the control go in: no tested update yet; srv2 takes no outside connections and its logins are watched daily."
+    send: [{from: find, to: ctl, label: "reduce risk", color: "#2b8a3e"}]
+    tables: {"exception": {set: [[reason, "no tested update yet"], [compensating_control, "no outside access; logins watched"]]}}
+  - caption: "An owner accepts the risk, and a review date within 90 days stops it becoming permanent."
+    send: [{from: exc, to: review, label: "owner, date", color: "#e8590c"}]
+    tables: {"exception": {set: [[owner, "build team lead"], [review_by, "within 90 days"]]}}
+  - caption: "On that date the finding is rescanned: fixed, or decided again with a new date. An exception is a decision with an end, not a place findings go to disappear."
+    send: [{path: [review, ctl, find], label: "rescan", color: "#1c7ed6"}]
+```
+
+**Predict.** The exception check accepts a `review_by` date within the next 90 days. Why would a check refuse a date a year away?
+
+**Task 3.** Record one exception in `/srv/scans/exceptions.csv`, for an advisory that is still open in a rescan, with every field filled and a review date within the next 90 days. Replace `ADVISORY` with your choice:
+
+```bash on:scan1
+review=$(date -d '+30 days' +%F)
+{ echo advisory,host,reason,compensating_control,owner,review_by
+  echo "ADVISORY,srv2,no tested update on the site mirror yet,srv2 takes no connections from outside the server LAN; its sudo and SSH logins are watched daily until it is patched,build team lead,$review"
+} > /srv/scans/exceptions.csv
+cat /srv/scans/exceptions.csv
+```
+
+`date -d '+30 days' +%F` prints the date 30 days from today as `YYYY-MM-DD`. Keep commas out of the fields: the file is comma-separated.
+
+### What happened
+
+The exception file is the honest half of the report: the rescan proves what was fixed, the exceptions say what wasn't, why, and until when. Together they answer the owner's question with files anyone can check.
+
+```quiz
+question: "An exception's compensating control reads 'firewall'. What is wrong with it?"
+choices:
+  - text: "It doesn't say what the firewall does about this finding, so nobody can check it still holds"
+    correct: true
+    why: "A control must be specific enough to verify: which traffic is blocked, which logs are watched."
+  - text: "Nothing: a firewall always compensates for a missing update"
+    why: "A flaw reachable through an allowed service, or used by a local user, isn't stopped by a firewall."
+  - text: "Compensating controls aren't needed if the review date is set"
+    why: "The date limits how long the risk is accepted; the control is what lowers it in the meantime."
+```
+
+## Verify
+
+```console
+labctl check soc-vuln-rescan
+```
+
+The checks rescan each server themselves and compare with your files, and they confirm that the two KEV-listed advisories, ALSA-2025:11537 and ALSA-2025:11533, were true before and are false now.
+
+## Security lens
+
+- A rescan with old data can pass while the server is missing newer fixes. Record the data's date (`cat /opt/pyite/vulndata/SNAPSHOT`) with every report, and rescan with fresh data on a schedule.
+- An attacker who can edit `exceptions.csv` can make a finding look accepted. Keep the register where changes are reviewed, such as version control, not in a scanner's working folder.
+- Notice it: an exception past its `review_by` date is a finding with no owner. A daily check of the file's dates against today catches it.
+- Stop the gap: the open findings go back into the ranking next week, with fresh data. That is the loop: scan, rank, patch, scan again.
+
+## Further consideration
+
+1. The rescan used the same data on purpose. What would you report if a rescan with fresh data the next morning found a new KEV-listed advisory on `srv1`?
+2. Who in a small shop should own an exception, the person who can patch or the person who carries the business risk, and what goes wrong with each?
+
+## Reference
+
+- [OpenSCAP User Manual](https://static.open-scap.org/openscap-1.3/oscap_user_manual.html): `oscap oval eval` and `oscap-ssh` (Part 1).
+- [GNU coreutils, comm](https://www.gnu.org/software/coreutils/manual/html_node/comm-invocation.html): the three columns and `-1`, `-2`, `-3` (Part 1).
+- [GNU coreutils, date](https://www.gnu.org/software/coreutils/manual/html_node/date-invocation.html): `-d` and `+%F` (Part 2).
+- [NIST SP 800-40 Rev. 4](https://csrc.nist.gov/pubs/sp/800/40/r4/final): §2.1 risk responses (accept, mitigate, transfer, avoid), §2.3.3 verifying that a patch is installed and has taken effect, and tracking exceptions to maintenance plans (Parts 1 and 2).
+- [CISA BOD 26-04](https://www.cisa.gov/news-events/directives/bod-26-04-prioritizing-security-updates-based-risk): remediation timelines that an exception's review date sits inside (Part 2).
+- `/usr/local/bin/oval-findings` on `scan1`: the script that lists each scan's true advisories (Part 1).

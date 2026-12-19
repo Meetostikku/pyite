@@ -10,7 +10,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 note=${1:?say which test run these images passed, e.g. "the 0.3.0 full test run (Jan 20, 2027)"}; shift
 tag=${PYITE_LOCK_TAG:-latest}
-[ $# -gt 0 ] || set -- frr host docker kube voip linux auto linux-el
+[ $# -gt 0 ] || set -- frr host docker kube voip linux auto webapp linux-el netbox netbox-db
 for i in "$@"; do
   list=$(docker run --rm --entrypoint sh -v "$PWD/images/pins/pyite-lockcheck:/tmp/pyite-lockcheck:ro" \
     "pyite/$i:$tag" /tmp/pyite-lockcheck --print)

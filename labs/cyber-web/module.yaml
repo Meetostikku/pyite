@@ -1,0 +1,12 @@
+title: "Web applications and the WAF"
+uid: 01MA4JP2BDER84HGS0FEX785G5
+track: websec
+# the home page's Cybersecurity group (labs/areas.yaml): how a request carries an attack and the OWASP Top 10, ModSecurity with the OWASP Core Rule Set in front of a stand-in shop, and TLS at the reverse proxy in front of OWASP Juice Shop (docs/CURRICULUM.md, cybersecurity)
+after: security
+lab_sequence: no   # each lab lists its prerequisites: any order inside the module (plan Q3, user 2026-12-18)
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-waf
+  - waf
+  - tls
+  - troubleshooting

@@ -1,0 +1,393 @@
+# A password in the history: find it, rotate it, rewrite it out, keep it out
+
+## Before you start
+
+- `gitops-repo-hooks`: pre-commit installed in your clone, two hooks on `main`.
+- `gitops-primer`: why a secret that was ever committed counts as published.
+
+## Scenario
+
+Reading old commits, you notice the r1–r2 Border Gateway Protocol (BGP) password in clear in one of alex's commits from November. The next commit moved it to the routers, but Git keeps every version: anyone who ever cloned the repository has the password. The repository is private, so nobody outside the team has seen it, but the rule is the same: a secret that was committed is a secret to replace. You find the commit, give the routers a new password, rewrite the history so the old value is gone from Gitea, and add a hook so it doesn't happen again.
+
+| Node | Role | Address |
+|---|---|---|
+| `ctl` | your workstation: `/root/routers` | `eth1` `192.168.0.10/24` |
+| `git` | Gitea on `http://git:3000/` | `eth1` `192.168.0.20/24` |
+| `r1` | FRRouting (FRR) 10.4, autonomous system (AS) 65001; its secrets in `/etc/gitops/secrets` | `eth1` `192.168.0.1/24`, `eth2` `10.0.1.0/31` |
+| `r2` | FRR 10.4, AS65002; the same file | `eth1` `192.168.0.2/24`, `eth2` `10.0.1.1/31` |
+
+The BGP session between r1 and r2 is protected by a Transmission Control Protocol (TCP) MD5 password (Message Digest 5).
+
+## Concepts for this lab
+
+### A TCP MD5 password
+
+`neighbor 10.0.1.1 password …` makes FRR "set a MD5 password to be used with the tcp socket" to that peer (FRR docs, BGP). Every TCP segment of the session then carries a digest of the segment and the shared password (Request for Comments (RFC) 2385). A segment with a wrong or missing digest is dropped, so nobody without the password can reset or inject into the session. Both ends must hold the same value; change one end and the session stops until the other matches. RFC 5925 (TCP Authentication Option, TCP-AO) is the newer replacement; the idea of a shared key on both ends is the same.
+
+### Rotate first, then clean
+
+Once a value was pushed, you can't know who has it: every clone and every backup of the repository holds it. So the order is:
+
+1. **Rotate**: give the secret a new value where it's used. The old value is now worthless. GitHub's guidance on removing sensitive data says the same: "first revoke or rotate the secret," and once it can no longer be used, rewriting history is often unnecessary (GitHub docs).
+2. **Clean**: rewrite the history so the old value stops being handed out with new clones, and so nobody mistakes it for a current one.
+3. **Prevent**: a check that refuses the next secret before it's committed.
+
+Rewriting alone protects nothing: the clones made before it keep the value, and so do references the rewrite doesn't touch, such as Gitea's `refs/pull/<n>/head` for each pull request.
+
+### Rewriting history with git filter-repo
+
+A commit's hash covers its content and its parent's hash, so changing one old commit means writing new versions of it and of every commit after it. **git filter-repo** does that for a whole repository in one pass. `--replace-text <file>` takes a file of expressions, one per line, and replaces each one wherever it occurs in any file of any commit; `value==>replacement` chooses the replacement, otherwise it's `***REMOVED***` (git-filter-repo(1)).
+
+Its manual describes what it does around the rewrite. It refuses to run in a repository that isn't a **fresh clone**, so a wrong command can't destroy work that exists nowhere else. It turns the clone's `origin/*` branches into local branches, then **removes the `origin` remote**, so you can't push the new history by accident, or mix it with the old one. When it has finished it expires the reflogs and runs `git gc --prune=now`, so the old commits are gone from the clone. Its section on sensitive data removal says the same as GitHub's docs: revoke or rotate the credential first, then clean the server and every other clone (git-filter-repo(1)).
+
+Git itself ships an older tool, `git filter-branch`. Its own manual warns against it and recommends git filter-repo (git-filter-branch(1)).
+
+After the rewrite `main` on ctl and `main` on Gitea have no common recent history. Pushing it is a **force push**, which `main`'s rule forbids for everyone. Gitea's rule can allow pushes and force pushes for named users only (`enable_push_whitelist`, `enable_force_push_allowlist`; Gitea docs, Protected branches). You open the rule for yourself, push, and close it again at once.
+
+## Part 1 — Find the commit
+
+### The idea
+
+`git log -S <string>` lists the commits that change how many times a string occurs: the commit that added it and the one that removed it ("pickaxe", git-log(1)). `--all` searches every reference, not only the current branch.
+
+```show
+title: "Where the value is, commit by commit"
+text: Step through main's history with git log -S.
+simplifies: "Only the four commits from before the push are shown; the later ones don't touch the password."
+tables:
+  "git log --all -S Rk7-bgp-2025":
+    columns: [commit, author, the password in hosts/ and frr.conf]
+    rows:
+      - [12e41ea, alex, "not there"]
+simulate:
+  - caption: "12e41ea: r1 and r2 as data. No password yet."
+  - caption: "eaead08: alex adds the TCP MD5 password, in clear, to both host files and both rendered files. git log -S lists it: the count went from 0 to 4."
+    tables: {"git log --all -S Rk7-bgp-2025": {set: [[eaead08, alex, "in clear, 4 times"]]}}
+  - caption: "9f2df30: the value moves to the routers; the files say ${BGP_R1_R2}. git log -S lists it too: the count went back to 0."
+    tables: {"git log --all -S Rk7-bgp-2025": {set: [[9f2df30, alex, "removed: ${BGP_R1_R2}"]]}}
+  - caption: "Every commit after 9f2df30 is clean, but each has eaead08 among its ancestors. Cloning any branch brings eaead08 along."
+```
+
+**Predict.** `git grep Rk7-bgp-2025` searches the working tree. Will it find anything?
+
+**Task 1.** Find the commits that touch the value, and write the full hash of the first one to `/root/leak.txt`:
+
+```bash on:ctl
+cd /root/routers
+git switch main && git pull --ff-only
+git grep -n Rk7-bgp-2025 || echo "not in the current files"
+git log --all --oneline -S Rk7-bgp-2025
+git show --stat eaead08
+git log --all -S Rk7-bgp-2025 --format=%H --reverse | head -n 1 > /root/leak.txt
+cat /root/leak.txt
+```
+
+| Part | What it does |
+|---|---|
+| `git grep -n` | search the tracked files as they are now, with line numbers |
+| `-S Rk7-bgp-2025` | only commits that add or remove an occurrence of the string |
+| `--format=%H --reverse \| head -n 1` | full hashes, oldest first, keep the first |
+
+### What happened
+
+```text
+not in the current files
+9f2df30 Keep the BGP password on the routers, not in Git
+eaead08 r1-r2: protect the BGP session with a TCP MD5 password
+```
+
+The Predict: nothing in the current files, which is exactly why such a leak goes unnoticed. The value lives in history only. `git show eaead08` shows it four times: two host files, two rendered files.
+
+```quiz
+question: "The repository is private and the password was removed a day later. Why still rotate it?"
+choices:
+  - text: "Every clone and backup made since November holds the value, and you can't list them all or know they stay private"
+    correct: true
+    why: "Rotation is the one step that makes every copy harmless at once, wherever it is."
+  - text: "Because Gitea publishes private repositories after a month"
+    why: "It doesn't; private stays private. The copies outside Gitea are the problem."
+  - text: "Only to make the history rewrite possible"
+    why: "The rewrite works without rotation; rotation is what actually protects the routers."
+```
+
+## Part 2 — Rotate the password on both routers
+
+### The idea
+
+The new value goes where the agents read secrets, `/etc/gitops/secrets` on each router, and never into Git. Each agent fills in `${BGP_R1_R2}` again on its next poll; the result differs from what it applied, so it runs `frr-reload.py`. Change one end and the session drops until the other matches, so you change both, one right after the other.
+
+```show
+title: "Live: the BGP session while the password changes"
+text: "Start this card, then run Task 2 on both routers. Watch BGP between r1 and r2: segments stop while only one side has the new password, then a new session opens with OPEN messages."
+live:
+  link: r1:eth2
+  filter: tcp port 179
+```
+
+**Predict.** For a few seconds r1 has the new password and r2 the old. What happens to r1's TCP segments to r2 in that time?
+
+**Task 2.** Put a new value in place on r1, then at once on r2, and watch the session come back:
+
+```bash on:r1
+sed -i 's|^BGP_R1_R2=.*|BGP_R1_R2=Vq4-bgp-2026|' /etc/gitops/secrets
+```
+
+```bash on:r2
+sed -i 's|^BGP_R1_R2=.*|BGP_R1_R2=Vq4-bgp-2026|' /etc/gitops/secrets
+```
+
+Then on either router, after about 20 seconds:
+
+```bash on:r1
+tail -2 /var/log/gitops-agent.log
+vtysh -c "show bgp summary"
+```
+
+`Vq4-bgp-2026` is a test value for this lab; in a real network you'd generate one (`openssl rand -base64 24`) and keep it in a secrets store.
+
+### What happened
+
+```text
+2026-12-19 02:29:39 applied r1/frr.conf from main@86b5d43be9
+Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd   PfxSnt Desc
+10.0.1.1        4      65002        35        36       12    0    0 00:00:14            2        4 r2
+```
+
+The agent's line names the same commit as before: `main` didn't change, the secret did. `Up/Down` is a few seconds: the session restarted with the new password. The Predict: r2 dropped them, since their digests didn't match its password (RFC 2385). In the live card that's a short silence before the new session.
+
+```quiz
+question: "Why does Git never see Vq4-bgp-2026?"
+choices:
+  - text: "The repository holds ${BGP_R1_R2}; each router's agent fills in the value from its own /etc/gitops/secrets"
+    correct: true
+    why: "That split is what made rotation one command per router, with no commit, no review and nothing to clean later."
+  - text: "Gitea encrypts passwords in commits"
+    why: "Git stores file content as it is; nothing in Gitea encrypts it."
+  - text: "The pre-commit hook removed it"
+    why: "No commit was made in this Part; the hook comes in Part 4."
+```
+
+## Part 3 — Rewrite it out of the history
+
+### The idea
+
+Clone the repository fresh, rewrite the clone so the old value reads `REMOVED`, check that it's gone, and force-push every branch over Gitea's. Then the clean clone replaces ctl's old one. Every commit hash from `eaead08` on changes.
+
+```show
+title: "Rewrite, then force-push with the rule opened for one person"
+text: Step through Task 3.
+simplifies: "Each HTTP exchange is one dot."
+tables:
+  "main's rule":
+    columns: [setting, value]
+    rows:
+      - [push, nobody]
+      - [force push, nobody]
+simulate:
+  - caption: "On ctl, a fresh clone of netops/routers. git filter-repo rewrites it: eaead08 and every commit after it get new hashes, the old ones are pruned, and the origin remote is removed."
+    send: [{path: [git, sw1, ctl], label: "git clone", color: "#1c7ed6"}]
+  - caption: "sam opens the rule for himself only: push and force push allowed, for the user sam."
+    send: [{path: [ctl, sw1, git], label: "PATCH rule", color: "#1c7ed6"}]
+    tables: {"main's rule": {set: [[push, "sam only"], [force push, "sam only"]]}}
+  - caption: "git push --force --branches: Gitea's main and every other branch now hold the new history."
+    send: [{path: [ctl, sw1, git], label: "push --force", color: "#e8590c"}]
+  - caption: "The rule is closed again at once. Anyone else's clone now has a history that no longer matches; they must clone again."
+    send: [{path: [ctl, sw1, git], label: "PATCH rule", color: "#1c7ed6"}]
+    tables: {"main's rule": {set: [[push, nobody], [force push, nobody]]}}
+```
+
+**Predict.** The rewritten files are the same as before except from the commit `eaead08` to the one after it. Will the routers' agents apply anything after the force push?
+
+**Task 3.** Rewrite a fresh clone and check it:
+
+```bash on:ctl
+cd /root
+git clone http://git:3000/netops/routers.git routers-clean
+cd routers-clean
+printf 'Rk7-bgp-2025==>REMOVED\n' > /root/replace.txt
+git filter-repo --replace-text /root/replace.txt
+git log --all -S Rk7-bgp-2025 --oneline
+git remote -v
+```
+
+| Part | What it does |
+|---|---|
+| `git clone … routers-clean` | the fresh clone filter-repo insists on, next to your old one |
+| `Rk7-bgp-2025==>REMOVED` | one expression: this literal text, replaced by `REMOVED` |
+| `git log --all -S …` | should print nothing: no commit adds or removes the value any more |
+| `git remote -v` | prints nothing: filter-repo removed `origin` |
+
+Now put `origin` back on purpose, and replace every branch on Gitea, with the rule opened for you and closed after:
+
+```bash on:ctl
+git remote add origin http://git:3000/netops/routers.git
+T=$(cat ~/.config/gitea/token); P=http://git:3000/api/v1/repos/netops/routers/branch_protections/main
+curl -sS -H "Authorization: token $T" -H "Content-Type: application/json" -X PATCH "$P" \
+  -d '{"enable_push": true, "enable_push_whitelist": true, "push_whitelist_usernames": ["sam"],
+       "enable_force_push": true, "enable_force_push_allowlist": true, "force_push_allowlist_usernames": ["sam"]}' | jq -c '{enable_push, enable_force_push}'
+git push --force --branches origin
+curl -sS -H "Authorization: token $T" -H "Content-Type: application/json" -X PATCH "$P" \
+  -d '{"enable_push": false, "enable_push_whitelist": false, "push_whitelist_usernames": [],
+       "enable_force_push": false, "enable_force_push_allowlist": false, "force_push_allowlist_usernames": []}' | jq -c '{enable_push, enable_force_push}'
+git fetch origin && git branch -u origin/main main
+```
+
+Last, the old clone still holds the old value. Replace it with the clean one, and install the hooks again, since hooks are not cloned:
+
+```bash on:ctl
+cd /root && rm -rf routers && mv routers-clean routers
+cd /root/routers && pre-commit install
+```
+
+### What happened
+
+```text
+NOTICE: Removing 'origin' remote; see 'Why is my origin removed?'
+        in the manual if you want to push back there.
+        (was http://git:3000/netops/routers.git)
+Parsed 8 commits
+HEAD is now at 1f0c9a7 pre-commit: yamllint and a render check (#3)
+
+New history written in 0.03 seconds; now repacking/cleaning...
+Repacking your repo and cleaning out old unneeded objects
+Completely finished after 0.06 seconds.
+```
+
+Your hashes differ. `git log --all -S Rk7-bgp-2025` printed nothing and `git remote -v` nothing either, as the manual says. `git log --all -S REMOVED --oneline` lists the rewritten commit with alex's message. Run filter-repo again in the old `/root/routers` and it refuses: "this does not look like a fresh clone". Run *main's history on Gitea* from **Tests**: same messages, new hashes.
+
+The Predict: yes, once, though nothing changed in effect. Gitea's `last_commit_sha` for each router's file is now a new hash, so each agent logs a new `applied … from main@…` line; `frr-reload.py` finds no difference and the session stays up.
+
+What the rewrite did *not* reach: each pull request's `refs/pull/<n>/head` on Gitea, which still points at the old commits, and every clone made before today. Gitea doesn't accept pushes to `refs/pull/`; the old references go only when the pull requests themselves are deleted. That's why Part 2 came first.
+
+```quiz
+question: "A teammate pulls in their old clone after your force push. What should they do?"
+choices:
+  - text: "Clone again, or reset their main to origin/main after saving any work of their own, and remove the old commits"
+    correct: true
+    why: "Their clone still holds the old history with the old value; a plain pull would try to merge the two histories and bring it back."
+  - text: "Nothing: git pull handles rewritten history"
+    why: "git pull would merge the old and new histories, and pushing that would put eaead08 back on Gitea (if the rule allowed it)."
+  - text: "Run git filter-repo themselves with the same expressions"
+    why: "Their clone isn't fresh, so filter-repo refuses; and the clean copy is already on Gitea, so take it from there."
+```
+
+## Part 4 — Keep it out
+
+### The idea
+
+The repository's rule is now: a password line names a secret, `${NAME}`, and the value lives on the router. A small script in the repository refuses any password line that isn't of that form, and pre-commit runs it on the host files and rendered files.
+
+```show
+title: "The no-secrets hook on two commits"
+text: Step through one good and one bad commit.
+simplifies: "Only the no-secrets hook's line is shown."
+tables:
+  "pre-commit":
+    columns: [staged change, no passwords in clear]
+    rows: []
+simulate:
+  - caption: "A change that keeps password: \"${BGP_R1_R2}\": the script finds only lines of the allowed form and exits 0."
+    tables: {"pre-commit": {set: [["password: \"${BGP_R1_R2}\"", Passed]]}}
+  - caption: "A change that writes a value in clear: the script prints the file and line and exits 1. Git makes no commit."
+    tables: {"pre-commit": {set: [["password: Check-in-clear-1", Failed]]}}
+```
+
+**Predict.** The hook greps for `password`. What would it do with a rendered file where someone wrote `neighbor 10.0.1.1 password ${BGP_R1_R2}`?
+
+**Task 4.** On a branch `no-secrets`, add the script and the hook, and commit:
+
+```bash on:ctl
+git switch -c no-secrets main
+cat > tools/no-secrets <<'SH'
+#!/bin/sh
+# no-secrets: refuse a commit that writes a password in clear. A password line must name a secret the routers
+# keep themselves: password: "${NAME}" in hosts/, password ${NAME} in a rendered frr.conf.
+[ $# -eq 0 ] && exit 0
+bad=$(grep -nHE 'password:?[[:space:]]' "$@" | grep -vE 'password:?[[:space:]]+"?\$\{[A-Z0-9_]+\}"?[[:space:]]*$')
+[ -z "$bad" ] && exit 0
+echo 'A password in clear. Write ${NAME} and keep the value in /etc/gitops/secrets on the routers:'
+echo "$bad"
+exit 1
+SH
+chmod 755 tools/no-secrets
+cat >> .pre-commit-config.yaml <<'YAML'
+      - id: no-secrets
+        name: no passwords in clear
+        entry: tools/no-secrets
+        language: unsupported_script
+        files: ^(hosts/|r[0-9]+/)
+YAML
+git add tools/no-secrets .pre-commit-config.yaml
+git commit -m "pre-commit: refuse passwords in clear"
+```
+
+| Part | What it does |
+|---|---|
+| `grep -nHE 'password:?[[:space:]]' "$@"` | every password line in the staged files pre-commit passes, with file name and line number |
+| `grep -vE '…\$\{[A-Z0-9_]+\}…'` | keeps only the lines that are *not* a `${NAME}` placeholder |
+| `language: unsupported_script` | run a script stored in the repository |
+
+Try it: `sed -i 's|password: "${BGP_R1_R2}"|password: Check-in-clear-1|' hosts/r1.yaml && python3 tools/render.py && git commit -am "test"`, then `git checkout hosts r1`.
+
+### What happened
+
+```text
+no passwords in clear....................................................Failed
+- hook id: no-secrets
+- exit code: 1
+
+A password in clear. Write ${NAME} and keep the value in /etc/gitops/secrets on the routers:
+hosts/r1.yaml:13:    password: Check-in-clear-1
+r1/frr.conf:20: neighbor 10.0.1.1 password Check-in-clear-1
+```
+
+The Predict: it passes, since `${BGP_R1_R2}` matches the allowed form whether it's in a host file or a rendered one. A pattern this simple has gaps: a password under another key name, or a key in a file outside `hosts/` and `r1/`, passes. Dedicated scanners such as gitleaks know hundreds of secret formats; the idea is the same.
+
+```quiz
+question: "Which step of this lab would have stopped alex's commit eaead08 in November?"
+choices:
+  - text: "Part 4's hook, if alex had installed pre-commit in his clone"
+    correct: true
+    why: "The hook refuses the commit before it exists, so nothing reaches Gitea; it relies on each clone running pre-commit install."
+  - text: "Branch protection"
+    why: "Protection would have demanded a review of eaead08; a reviewer might have caught it, but nothing automatic would."
+  - text: "Part 3's rewrite"
+    why: "The rewrite cleans after the fact; it can't stop the next leak."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check gitops-repo-secrets
+```
+
+## Security lens
+
+- Rotation is the fix; the rewrite is clean-up. Treat any value that was ever pushed as known.
+- The rewrite reached branches and tags on Gitea and on ctl. It didn't reach other clones, backups of Gitea, or `refs/pull/<n>/head`. List what still reaches a value with `git rev-list --all | xargs -n1 git grep -l Rk7-bgp-2025` in a mirror clone (`git clone --mirror` fetches `refs/pull/*` too).
+- Opening a branch rule for one person is a deliberate, visible exception. Close it in the same minute, and say in the team channel why `main` changed hashes.
+- TCP MD5 protects the session from someone who doesn't know the password; it doesn't hide the BGP updates themselves. RFC 5925's TCP-AO uses stronger algorithms and lets keys change without restarting the session.
+
+## Further consideration
+
+1. Part 2 restarted the BGP session. How does RFC 5925's key rollover change that, and what must both routers support for it?
+2. The secrets file on each router is now the only copy of the password. Where should the canonical copy live, and how would the agents get it without the value ever entering Git?
+
+## Reference
+
+- [FRR docs, BGP](https://docs.frrouting.org/en/latest/bgp.html): `neighbor PEER password`, `show bgp summary` (Concepts, Part 2)
+- [RFC 2385](https://www.rfc-editor.org/rfc/rfc2385): Protection of BGP Sessions via the TCP MD5 Signature Option (Concepts, Part 2)
+- [RFC 5925](https://www.rfc-editor.org/rfc/rfc5925): The TCP Authentication Option, key changes without restarting (Concepts, Security lens, Further consideration)
+- [GitHub docs, Removing sensitive data from a repository](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository): rotate first, what a rewrite doesn't reach, git filter-repo (Concepts, Part 3)
+- [git-log(1)](https://git-scm.com/docs/git-log): `-S`, `--all` (Part 1)
+- [git-grep(1)](https://git-scm.com/docs/git-grep) (Part 1)
+- [git-filter-repo(1)](https://github.com/newren/git-filter-repo/blob/main/Documentation/git-filter-repo.txt): `--replace-text`, the fresh clone check, why `origin` is removed, reflog expiry and gc, sensitive data removals (Concepts, Part 3)
+- [git-filter-branch(1)](https://git-scm.com/docs/git-filter-branch): its warning and recommendation of git filter-repo (Concepts)
+- [git-push(1)](https://git-scm.com/docs/git-push): `--force`, `--branches` (Part 3)
+- [Gitea docs, Protected branches](https://docs.gitea.com/usage/access-control/protected-branches/): push and force-push allowlists (Concepts, Part 3)
+- [Gitea API, Edit a branch protection](https://docs.gitea.com/api/operations/repo-edit-branch-protection/): `enable_push_whitelist`, `push_whitelist_usernames`, `enable_force_push_allowlist`, `force_push_allowlist_usernames` (Part 3)
+- [pre-commit documentation](https://pre-commit.com/): `language: unsupported_script`, `files` (Part 4)
+- [gitleaks](https://github.com/gitleaks/gitleaks): a dedicated secret scanner (Part 4)
+- [OpenSSL, openssl-rand(1)](https://docs.openssl.org/master/man1/openssl-rand/): `-base64` (Part 2)

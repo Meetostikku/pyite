@@ -1,0 +1,238 @@
+# Blocking, and the first false positive
+
+## Before you start
+
+- `websec-waf-detect`: nginx and ModSecurity with the Core Rule Set on `waf` in detection only, and the
+  audit log in JavaScript Object Notation (JSON). This lab starts where it ended.
+- `websec-reading-waf`: anomaly scoring and false positives, in depth.
+
+## Scenario
+
+The web application firewall (WAF) on `waf` has watched the shop's traffic in detection only: eight of
+the nine replayed attacks were scored, and nothing was blocked. Today it starts blocking. The attacks
+should stop at `waf` with `403 Forbidden`, customers should notice nothing, and the first real customer
+who does notice is your first false positive.
+
+| Node | Address | Here |
+|---|---|---|
+| `attacker` | `203.0.113.66` | `web-attacks` |
+| `client` | `198.51.100.10` | `shop-browse`, and one customer's order with a delivery note (in **Tests**) |
+| `waf` | `192.168.20.10` | nginx, ModSecurity 3.0.18, the OWASP Core Rule Set (CRS) 4.25.2 at paranoia level 1 |
+| `shop` | `192.168.30.10` | the stand-in backend: it says what reached it |
+| `log1` | `192.168.40.10` | ModSecurity's messages from `waf`, in `/var/log/remote/waf.log` |
+
+## Concepts for this lab
+
+### What changes when the engine is On
+
+With `SecRuleEngine On`, ModSecurity carries out the disruptive actions its rules ask for (ModSecurity v3
+reference manual). In CRS, almost every rule only adds points; the one that acts is `949110`, the
+inbound blocking evaluation at the end of phase 2. When the request's anomaly score is at or above the
+threshold (5 by default), it denies the request with status 403 (CRS documentation, "Anomaly scoring").
+
+```mermaid
+sequenceDiagram
+  participant A as attacker
+  participant W as waf (nginx + ModSecurity)
+  participant S as shop
+  A->>W: POST /login user=' OR 1=1--
+  Note over W: phase 2: 942100 matches, +5<br/>949110: score 5 >= 5, deny
+  W-->>A: 403 Forbidden
+  Note over S: never sees the request
+```
+
+The request never leaves `waf`: nginx answers the client itself, with its own error page. In the logs a
+blocked transaction looks different in three places:
+
+| Where | Detection only | Blocking |
+|---|---|---|
+| the client | the shop's answer, `200` | nginx's page, `403 Forbidden` |
+| the audit log | `"secrules_engine":"DetectionOnly"`, `"http_code":200` | `"secrules_engine":"Enabled"`, `"http_code":403` |
+| the error log (and `log1`) | `[info] ... ModSecurity: Warning.` | `[error] ... ModSecurity: Access denied with code 403 (phase 2).` |
+
+### False positives
+
+A false positive is a normal request that the rules score as an attack. CRS's rules are written for
+every application at once, so they recognise shapes, not intentions: a semicolon followed by a Structured Query Language (SQL) verb
+looks like a second statement being smuggled into a query, whether it was typed by an attacker or by a
+customer writing delivery instructions. The audit log is how you tell which: each message names the
+rule (`ruleId`), the part of the request it matched (`ARGS:note` is the form field `note`), and the
+matched text (`data`). That is everything a fix needs: one rule, one argument, one path.
+
+## Part 1 — Blocking on
+
+**Predict.** In `websec-waf-detect` eight attacks had audit log entries ending with `949110`, and
+`cmd-semicolon` had none. With the engine On, which attacks get `403`, and which one still reaches the
+shop?
+
+```show
+title: Blocked requests never reach shop
+text: Run the attack replay from Tests after Task 1. The requests reach waf, but only one crosses into shop.
+live:
+  link: shop:eth1
+  filter: HTTP
+  match: "GET|POST"
+```
+
+**Task 1.** Turn the rule engine on, and reload nginx.
+
+```bash on:waf
+sed -i 's/^SecRuleEngine .*/SecRuleEngine On/' /etc/nginx/modsecurity.conf
+nginx -t && systemctl reload nginx.service
+```
+
+Replay the attacks (**Replay the security review's attacks (through waf)** in **Tests**):
+
+```bash on:attacker
+web-attacks
+```
+
+```text
+403 sqli-login     POST /login
+403 sqli-union     GET /search?q=%27+UNION+SELECT+username%2Cpassword+FROM+users--
+403 xss-search     GET /search?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E
+403 xss-review     POST /review
+403 traversal      GET /download?f=..%2F..%2Fetc%2Fpasswd
+403 cmd-pipe       GET /ping?host=warehouse+%7C+whoami
+200 cmd-semicolon  GET /ping?host=warehouse%3B+id
+403 ssrf-metadata  POST /stock
+403 crs-test       GET /?foo=/etc/passwd&bar=/bin/sh
+```
+
+Then a customer's whole visit, 30 requests (**A customer's visit** in **Tests**):
+
+```bash on:client
+shop-browse
+```
+
+```text
+30 requests: 30 passed, 0 blocked (403), 0 failed
+```
+
+**What happened.** Every request the audit log had flagged now ends at `waf` with `403`; on the capture
+only `cmd-semicolon` crosses into `shop`, as the prediction said: a rule set can only block what it scores.
+The customer's visit, with its searches, login, review and checkout, scored below 5 on every request and
+passed untouched. On `log1` the same verdicts now read `Access denied with code 403 (phase 2)`:
+
+```bash on:log1
+grep -c 'Access denied' /var/log/remote/waf.log
+```
+
+```quiz
+question: "With the engine On, `cmd-semicolon` still returns 200. What would make it 403 without touching the shop's code?"
+choices:
+  - text: "Lowering the inbound anomaly threshold to 1"
+    why: "The request matched no rule, so its score is 0; no threshold above 0 can block it, and a threshold that low blocks far more normal traffic."
+  - text: "A rule written for that page and argument (a virtual patch)"
+    correct: true
+    why: "No generic rule scores it, so a specific rule must: on /ping, a semicolon in host is never normal. websec-waf-tuning writes it."
+  - text: "Nothing: a WAF can't stop command injection"
+    why: "CRS stopped `| whoami` with four rules. This one form just has no generic rule that wouldn't also hit normal text."
+```
+
+## Part 2 — The first false positive
+
+A customer, Mary, orders from the shop with a delivery note: "Fish & chips shop next door; drop off at
+the back door". Nothing about it is an attack.
+
+```show
+title: Mary's order meets rule 942350
+text: Run A customer's order with a delivery note from Tests and watch where it stops.
+live:
+  link: waf:eth1
+  filter: HTTP
+  match: "POST|403"
+```
+
+**Predict.** Mary's order has three free-text fields: a name with an apostrophe, an address with a
+semicolon, and the note. Which one, if any, will a paranoia level 1 rule score?
+
+**Task 2.** Send Mary's order (**A customer's order with a delivery note** in **Tests**), find its entry in
+the audit log, and write in `/root/waf/false-positive.txt` the rule that scored it and the argument it
+matched.
+
+```bash on:client
+curl -s -o /dev/null -w 'HTTP %{http_code}\n' http://waf/checkout --data-urlencode "name=Mary O'Neil" \
+  --data-urlencode "address=12 O'Connell St; Flat 3" \
+  --data-urlencode 'note=Fish & chips shop next door; drop off at the back door'
+```
+
+```text
+HTTP 403
+```
+
+```bash on:waf
+jq -c 'select(.transaction.request.uri == "/checkout" and .transaction.response.http_code == 403) | .transaction.messages[] | {ruleId: .details.ruleId, msg: .message, data: .details.data}' /var/log/nginx/modsec_audit.log | tail -2
+```
+
+```text
+{"ruleId":"942350","msg":"Detects MySQL UDF injection and other data/structure manipulation attempts","data":"Matched Data: ; drop off found within ARGS:note: Fish & chips shop next door; drop off at the back door"}
+{"ruleId":"949110","msg":"Inbound Anomaly Score Exceeded (Total Score: 5)","data":""}
+```
+
+Write down what you found:
+
+```bash on:waf
+cat > /root/waf/false-positive.txt <<'TXT'
+request:  POST /checkout from 198.51.100.10 (client), a customer's delivery note
+rules:    942350 (then 949110, the blocking evaluation, score 5)
+argument: ARGS:note
+why:      "; drop off" looks like an SQL statement after a semicolon
+TXT
+```
+
+**What happened.** One CRITICAL rule, `942350`, matched `; drop off` in the field `note`: 5 points, exactly
+the threshold, so `949110` blocked the whole order. Its pattern (in
+`REQUEST-942-APPLICATION-ATTACK-SQLI.conf`) looks for a semicolon, optional spaces, an SQL verb such as
+`drop`, `select` or `update`, and then a word: that is how `; DROP TABLE orders` is smuggled after a
+query, and it is also how people write English. Look at the rest of the order: `O'Neil` and
+`O'Connell St; Flat 3` passed, because a quote alone or a semicolon before `Flat` match nothing at
+paranoia level 1. Mary sees an error page; the shop loses an order. `websec-waf-tuning` writes the
+narrow exclusion: rule `942350`, argument `note`, path `/checkout`, and nothing more.
+
+```quiz
+question: "Mary's order was blocked by 942350 on ARGS:note. Which change fixes her order and keeps the most protection?"
+choices:
+  - text: "Turn the engine back to DetectionOnly until the rules are tuned"
+    why: "That unblocks Mary and every attacker with her: every attack in Part 1 would reach the shop again."
+  - text: "Remove rule 942350 for the whole site"
+    why: "Then a `; drop table` in the login or search field is no longer scored by it either."
+  - text: "Stop 942350 testing ARGS:note on /checkout only"
+    correct: true
+    why: "One rule, one argument, one path: every other field and page is still tested by 942350, and every other rule still tests note."
+```
+
+## Security lens
+
+- Blocking makes the WAF part of the shop's availability: a bad rule update or a false positive now loses
+  orders. Change rules the way you change code, with a test run of normal traffic first
+  (`websec-waf-tuning`).
+- `cmd-semicolon` still reaches the shop with blocking on. Watch for it in the shop's own log
+  (`grep 'ping?host=.*%3B' /var/log/shop/access.log` on `shop`) until the code is fixed.
+- A 403 from the WAF tells an attacker which inputs it scores. Attackers probe for what passes; the error
+  page should say nothing about the rule, as nginx's default page doesn't.
+- `Access denied` lines on `log1` are an early warning: many from one address in a short time is someone
+  probing. `grep -c 'client 203.0.113.66' /var/log/remote/waf.log` counts them.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check websec-waf-block
+```
+
+## Further consideration
+
+1. Mary's order failed with a bare `403` page. What should the customer see instead, and what should the
+   shop's staff be told, without giving an attacker a map of the rules?
+2. A false positive and an attack can match the same rule. What would you compare, in the audit log and
+   outside it, before deciding that a blocked request was a customer's?
+
+## Reference
+
+- [ModSecurity v3 reference manual](https://github.com/owasp-modsecurity/ModSecurity/wiki/Reference-Manual-(v3.x)): `SecRuleEngine On`, disruptive actions, the audit log fields (Part 1, Part 2)
+- [CRS documentation: Anomaly scoring](https://coreruleset.org/docs/2-how-crs-works/2-1-anomaly_scoring/): rule 949110 blocks at the inbound threshold (Concepts)
+- [CRS documentation: False positives and tuning](https://coreruleset.org/docs/2-how-crs-works/2-3-false-positives-and-tuning/): what a false positive is and how to find it in the logs (Part 2)
+- [CRS 4.25.2 REQUEST-942](https://raw.githubusercontent.com/coreruleset/coreruleset/v4.25.2/rules/REQUEST-942-APPLICATION-ATTACK-SQLI.conf): rule 942350's pattern and paranoia level (Part 2)
+- [nginx: error_log](https://nginx.org/en/docs/ngx_core_module.html#error_log): the levels `info` and `error` in the log lines (Concepts)

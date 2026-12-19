@@ -1,0 +1,92 @@
+title: "STARTTLS stripped, and DANE for SMTP"
+uid: 01MA4K1874YBR4ZBAT2DFKK8WQ
+duration: 40
+summary: See that mail between servers is encrypted only if both sides agree to it, watch the attacker on the path delete STARTTLS from mx2's answer so mta1 sends in clear, then publish a DNSSEC-signed TLSA record for mx2 and make mta1 require DANE, so the stripped delivery waits in the queue instead of going out readable.
+objectives:
+  - Explain opportunistic STARTTLS and why an attacker on the path can turn it off unnoticed
+  - Tell an encrypted delivery from a clear one in Received headers and the sender's log
+  - Publish a TLSA record (usage, selector, matching type) and check that the resolver validates it
+  - Make Postfix require DANE, and explain why DANE needs DNSSEC and what MTA-STS does instead
+
+checks:
+  - name: "Baseline: without the attacker, mail from mta1 reaches carol encrypted (ESMTPS)"
+    baseline: true
+    node: clients
+    via: sh
+    cmd: |
+      t=chk$(date +%s%N)
+      printf 'From: Alice <alice@pyite.lab>\r\nTo: carol@partner.lab\r\nSubject: check %s\r\n\r\nHello from alice.\r\n' "$t" |
+        curl -s -m 10 smtp://mta1.pyite.lab --mail-from alice@pyite.lab --mail-rcpt carol@partner.lab -T - >/dev/null
+      for i in $(seq 1 15); do
+        r=$(curl -s -m 3 "http://mx2.partner.lab:8080/carol?find=$t&header=Received")
+        case "$r" in ""|"no message"*) sleep 1 ;; *) break ;; esac
+      done
+      echo "${r:-no message reached carol}"
+    contains: "with ESMTPS"
+    hint: Read the Received line mx2 added to carol's latest message.
+  - name: "Task 1: the TLSA record for mx2's SMTP port is published and validated (ad)"
+    node: clients
+    via: sh
+    cmd: dig +dnssec TLSA _25._tcp.mx2.partner.lab
+    regex: "(?s)flags:[^;]* ad[ ;].*_25\\._tcp\\.mx2\\.partner\\.lab\\.\\s+\\d+\\s+IN\\s+TLSA\\s+3 1 1 "
+    hint: Ask the resolver for TLSA _25._tcp.mx2.partner.lab with +dnssec. Is there an answer, and is the ad flag set?
+  - name: "Task 2: mta1 is set to require DANE"
+    node: mta1
+    via: sh
+    cmd: postconf -h smtp_tls_security_level smtp_dns_support_level | tr '\n' ' '
+    contains: "dane dnssec"
+    hint: postconf smtp_tls_security_level smtp_dns_support_level on mta1.
+  - name: "Task 2: with STARTTLS stripped, mta1 defers the mail instead of sending it in clear"
+    node: mta1
+    via: sh
+    attack: "Strip STARTTLS on the path (one connection)"
+    pause: 1
+    cmd: |
+      t=chk$(date +%s%N)
+      printf 'From: Alice <alice@pyite.lab>\nTo: carol@partner.lab\nMessage-ID: <%s@pyite.lab>\nSubject: check %s\n\nHello.\n' "$t" "$t" |
+        sendmail -i -f alice@pyite.lab carol@partner.lab
+      for i in $(seq 1 15); do
+        q=$(grep -F "message-id=<$t@pyite.lab>" /var/log/postfix.log | tail -1 | sed 's/.*: \([0-9A-F]*\): message-id.*/\1/')
+        s=$([ -n "$q" ] && grep "$q: to=" /var/log/postfix.log | tail -1)
+        [ -n "$s" ] && break; sleep 1
+      done
+      echo "${s#*: to=}"
+    contains: "TLS is required, but was not offered"
+    hint: Strip STARTTLS, send, then read mta1's log line for that message. status=sent means it went out in clear.
+
+tests:
+  - name: "Strip STARTTLS on the path (one connection)"
+    node: attacker
+    attack: true
+    cmd: /root/attacks/strip-on 20 --once
+    description: The attacker redirects the next SMTP connection to mx2 into its own proxy, which deletes STARTTLS from mx2's EHLO answer, then puts everything back.
+  - name: "Strip STARTTLS on the path for 60 s"
+    node: attacker
+    attack: true
+    cmd: /root/attacks/strip-on 60
+    description: The same, for every connection in the next 60 seconds.
+  - name: "mta1 sends carol a message"
+    node: mta1
+    cmd: |
+      t=chk$(date +%s%N)
+      printf 'From: Alice <alice@pyite.lab>\nTo: carol@partner.lab\nMessage-ID: <%s@pyite.lab>\nSubject: check %s\n\nHello.\n' "$t" "$t" |
+        sendmail -i -f alice@pyite.lab carol@partner.lab
+      for i in $(seq 1 15); do
+        q=$(grep -F "message-id=<$t@pyite.lab>" /var/log/postfix.log | tail -1 | sed 's/.*: \([0-9A-F]*\): message-id.*/\1/')
+        s=$([ -n "$q" ] && grep "$q: to=" /var/log/postfix.log | tail -1)
+        [ -n "$s" ] && break; sleep 1
+      done
+      echo "${s#*: to=}"
+    description: alice's mail handed to Postfix on mta1 itself; the line shown is how mta1 delivered it (relay, status, and why).
+  - name: "mta1: the queue"
+    node: mta1
+    cmd: postqueue -p
+    description: Mail mta1 is still holding, with the reason of the last failed attempt.
+  - name: "mta1: TLS of the last deliveries"
+    node: mta1
+    cmd: grep -E 'TLS connection established|status=' /var/log/postfix.log | tail -6
+    description: Whether mta1's last deliveries were encrypted, and how mx2's key was checked (Untrusted, Verified).
+  - name: "attacker: what the proxy did"
+    node: attacker
+    cmd: tail -n 6 /root/attacks/strip.log
+    description: The connections the stripping proxy took over, and the lines it deleted.

@@ -1,0 +1,78 @@
+title: "A pipeline from pull request to production"
+uid: 01MA67PZ0G9899ARQN7G16W3VF
+level: intermediate
+tags: [automation, cicd, pipeline, gitea, gitea-actions, runner, continuous-integration, continuous-delivery, staging, approval, rollback, git-revert, frr, bgp]
+summary: Register a Gitea runner in host mode and give the router repository a pipeline of plain run steps that lints every pull request, add a validate stage where FRR itself dry-runs each candidate and the diff is kept as an artifact, deploy to a staging copy of the network with post-checks and to prod only after an approval, then undo a change that passed every check but broke traffic by reverting it and letting the pipeline apply the revert.
+# Memory, measured in the PYITE VM with docker stats (Dec 18 2026): git (Gitea 28.5) about 100-130 MiB, runner about
+# 10 MiB idle, ctl and the four FRR routers well under 0.1 GiB each.
+
+web:
+  - {node: git, port: 3000, label: Gitea}
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: management LAN through sw1 (ctl, git, runner and every router's eth1, where its deploy API listens); not routed
+    hosts:
+      - {ip: 192.168.0.10, node: ctl, iface: eth1}
+      - {ip: 192.168.0.20, node: git, iface: eth1}
+      - {ip: 192.168.0.30, node: runner, iface: eth1}
+      - {ip: 192.168.0.11, node: s1, iface: eth1, name: true}
+      - {ip: 192.168.0.12, node: s2, iface: eth1, name: true}
+      - {ip: 192.168.0.1, node: p1, iface: eth1, name: true}
+      - {ip: 192.168.0.2, node: p2, iface: eth1, name: true}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: staging s1–s2 link, eBGP AS65001–AS65002
+    hosts:
+      - {ip: 10.0.1.0, node: s1, iface: eth2}
+      - {ip: 10.0.1.1, node: s2, iface: eth2}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: prod p1–p2 link, eBGP AS65001–AS65002
+    hosts:
+      - {ip: 10.0.2.0, node: p1, iface: eth2}
+      - {ip: 10.0.2.1, node: p2, iface: eth2}
+  - prefix: 10.255.1.0/24
+    use: loopback
+    description: staging loopbacks and BGP router IDs (s1 .1, s2 .2), advertised in BGP
+    hosts:
+      - {ip: 10.255.1.1, node: s1, iface: lo}
+      - {ip: 10.255.1.2, node: s2, iface: lo}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: prod loopbacks and BGP router IDs (p1 .1, p2 .2), advertised in BGP
+    hosts:
+      - {ip: 10.255.0.1, node: p1, iface: lo}
+      - {ip: 10.255.0.2, node: p2, iface: lo}
+
+tests:
+  - name: "Pipeline runs"
+    node: ctl
+    cmd: pr runs 4
+    description: The last four pipeline runs on netops/routers, each with its jobs and their state.
+  - name: "The runner's service"
+    node: runner
+    cmd: 'systemctl --no-pager status gitea-runner 2>&1 | head -n 12'
+    description: Whether the Gitea runner is registered and running, and its last log lines.
+  - name: "What staging applied"
+    node: s1
+    cmd: 'tail -n 6 /var/log/netapply.log; echo "applied: $(cat /run/netapply/applied 2>/dev/null || echo nothing yet)"'
+    description: The last requests s1's deploy API answered, and the commit it applied last.
+  - name: "What prod applied"
+    node: p1
+    cmd: 'tail -n 6 /var/log/netapply.log; echo "applied: $(cat /run/netapply/applied 2>/dev/null || echo nothing yet)"'
+    description: The last requests p1's deploy API answered, and the commit it applied last.
+  - name: "BGP routes on p2"
+    node: p2
+    cmd: vtysh -c "show bgp ipv4 unicast"
+    description: Every prefix p2 has in BGP, its own and what p1 announces.
+  - name: "Ping p1's loopback from p2's"
+    node: p2
+    cmd: ping -c 3 -W 1 -I 10.255.0.2 10.255.0.1
+    description: Traffic between the prod loopbacks, the path the monitoring system uses to reach p1.
+steps:
+  - runner
+  - validate
+  - deploy
+  - rollback

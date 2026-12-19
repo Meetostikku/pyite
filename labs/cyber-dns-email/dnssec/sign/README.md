@@ -1,0 +1,374 @@
+# Sign a zone
+
+## Before you start
+
+- `dnsmail-reading-dnssec`: the Resource Record Signature (RRSIG), DNS Public Key (DNSKEY), Delegation
+  Signer (DS), Next Secure (NSEC) and Next Secure version 3 (NSEC3) records, and what each field means.
+- `dnsmail-primer`: what DNS Security Extensions (DNSSEC) prove, and what they don't.
+- `basics-reading-dhcp-dns`: zones, delegation and how a resolver walks from the root down.
+
+## Scenario
+
+`pyite.lab` belongs to a small company. Its name server `ns1` answers for it, and nothing in its
+answers can be checked: anyone who can answer in its place (the series' third lab shows how) is
+believed. In this series you build the whole chain that fixes that, from the company's own zone up to
+a root. This first lab signs `pyite.lab` on `ns1` with BIND's `dnssec-policy` and reads what signing
+added. The zone's parent doesn't vouch for it yet, so nothing validates; that comes in
+`dnsmail-dnssec-chain`.
+
+| Node | Role | Address |
+|---|---|---|
+| `client` | the company's laptop; its resolver is `resolver` | `192.168.1.10/24` |
+| `resolver` | the company's resolver (Unbound) and gateway | `192.168.1.53`, uplink `10.0.1.53/24` |
+| `attacker` | the provider's router, on the resolver's only path out | `10.0.1.1`, `10.0.0.1/24` |
+| `sw1` | the switch that joins the servers | (none) |
+| `root` | the lab's root name server (NSD), signed offline with ldns | `10.0.0.2` |
+| `tld` | name server for `lab.` (BIND) | `10.0.0.3` |
+| `ns1` | name server for `pyite.lab` (BIND) | `10.0.0.4` |
+| `web` | `www.pyite.lab`, a web server | `10.0.0.80` |
+
+The root, `lab.` and `pyite.lab` exist only inside the lab. Every timer is shrunk so that changes show
+in seconds and minutes (Concepts says by how much).
+
+## Concepts for this lab
+
+### What a signer does
+
+To sign a zone, a signer does four things:
+
+- It makes a key pair.
+- It publishes the public key as a DNSKEY record.
+- It computes an RRSIG record for every set of records (RRset) in the zone.
+- It adds the NSEC3 chain that proves which names don't exist.
+
+Signatures expire, so it must also sign again before they do, and add new signatures whenever a record
+changes. Doing that by hand, with `dnssec-keygen` and `dnssec-signzone`, is how DNSSEC started. In
+current BIND a **`dnssec-policy`** describes what you want: which keys, how long signatures last, NSEC or
+NSEC3. BIND's key manager makes the keys, signs, re-signs and rolls the keys by itself.
+
+BIND keeps your zone file as you wrote it. With `inline-signing yes` it writes the signed copy to
+`pyite.lab.zone.signed`, plus a journal of changes (`.jnl`), and answers from that copy. So you keep
+editing an ordinary zone file. In this lab BIND 9.18 refuses a policy on the zone without inline
+signing.
+
+### The policy this lab uses
+
+A policy is a named block in `named.conf`. Every line below is a choice you will meet again:
+
+```text
+dnssec-policy "lab" {
+  keys { csk lifetime unlimited algorithm ecdsap256sha256; };
+  nsec3param iterations 0 optout no salt-length 0;
+  dnskey-ttl 60;  max-zone-ttl 60;
+  zone-propagation-delay 5;  publish-safety 10;  retire-safety 10;
+  parent-ds-ttl 60;  parent-propagation-delay 10;
+  signatures-validity 10m;  signatures-validity-dnskey 10m;
+  signatures-refresh 8m;  signatures-jitter 1m;
+};
+```
+
+- **`keys`**: one **combined signing key** (CSK) that signs everything. `lifetime unlimited` means
+  it is never rolled automatically. Algorithm 13, Elliptic Curve Digital Signature Algorithm (ECDSA)
+  on curve P-256 with SHA-256, is one of the algorithms Request for Comments (RFC) 9904 recommends for signing. Its
+  signatures are 64 bytes.
+- **`nsec3param`**: NSEC3 with 0 extra iterations, no opt-out and no salt, exactly what RFC 9276 asks
+  for. Leave the line out and BIND uses NSEC.
+- **TTLs**: `dnskey-ttl` is the time to live (TTL) for the DNSKEY records, and `max-zone-ttl` is the
+  highest TTL in the zone. BIND needs both to work out how long old data can stay in caches.
+- **The delays and safeties**: margins, in seconds, that BIND adds to each wait during a key roll.
+  They come back in `dnsmail-dnssec-rollover`.
+- **The signature timers**: each signature is valid for 10 minutes (`signatures-validity`). BIND signs
+  again when 8 minutes are left (`signatures-refresh`), spreading the work over 1 minute
+  (`signatures-jitter`). BIND refuses a refresh time of 90% of the validity or more.
+
+The lab's values are tiny on purpose. BIND's defaults are a DNSKEY TTL of 1 hour, signatures valid for
+two weeks and refreshed 5 days before they expire. National Institute of Standards and Technology (NIST) Special Publication (SP) 800-81 Rev. 3 §3.7.1
+suggests TTLs between
+1800 and 86400 seconds and calls TTLs of 30 seconds or less problematic. Don't copy these numbers into
+a real zone.
+
+## Part 1 — Turn signing on
+
+In this Part you give `ns1` the policy and point `pyite.lab` at it. This card listens on the
+resolver's uplink, where `client`'s questions to `ns1` cross on their way out: run the `dig`
+commands below while it plays.
+
+```show
+title: A question to ns1 before and after signing
+text: Live on resolver's uplink. Ask ns1 for www with dig +dnssec on client; after Task 1 the answer carries an RRSIG.
+live: {link: "resolver:eth2", filter: DNS, label: "DNS", color: "#1c7ed6"}
+simulate:
+  - caption: Before Task 1, client asks ns1 directly with the DO (DNSSEC OK) bit set. ns1 has nothing to add, so the answer is just the address.
+    send:
+      - {path: [client, resolver, attacker, sw1, ns1], label: "A? www +do", color: "#1c7ed6"}
+      - {path: [ns1, sw1, attacker, resolver, client], label: "www A 10.0.0.80", color: "#e8590c", at: 2.2, pdu: {proto: DNS answer, Flags: "qr aa", Answer: "www A 10.0.0.80", Size: 86 bytes}}
+  - caption: After Task 1 the same question gets the address and its signature by key 5692 of pyite.lab. The answer grows from 86 to 191 bytes.
+    send:
+      - {path: [client, resolver, attacker, sw1, ns1], label: "A? www +do", color: "#1c7ed6"}
+      - {path: [ns1, sw1, attacker, resolver, client], label: "www A + RRSIG", color: "#2b8a3e", at: 2.2, pdu: {proto: DNS answer, Flags: "qr aa", Answer: "www A 10.0.0.80", RRSIG: "A 13 3 60, key 5692", Size: 191 bytes}}
+  - caption: Through resolver, client still gets no ad flag. The resolver can't prove the key yet, because lab. has no DS for pyite.lab.
+    send:
+      - {path: [client, resolver], label: "A? www", color: "#1c7ed6"}
+      - {path: [resolver, client], label: "www A (no ad)", color: "#868e96", at: 0.8}
+```
+
+**Predict.** Once ns1 signs, will `client`'s normal lookups through `resolver` show the `ad` flag?
+What would `resolver` need before it could set it?
+
+**Task 1.** On `ns1`, write the policy into `/etc/bind/policy.conf` and give the zone in
+`/etc/bind/zones.conf` the policy, inline signing and a key directory. Then tell `named` to read its
+configuration again:
+
+```bash on:ns1
+cat > /etc/bind/policy.conf <<'CONF'
+dnssec-policy "lab" {
+  keys { csk lifetime unlimited algorithm ecdsap256sha256; };
+  nsec3param iterations 0 optout no salt-length 0;
+  dnskey-ttl 60; max-zone-ttl 60;
+  zone-propagation-delay 5; publish-safety 10; retire-safety 10;
+  parent-ds-ttl 60; parent-propagation-delay 10;
+  signatures-validity 10m; signatures-validity-dnskey 10m;
+  signatures-refresh 8m; signatures-jitter 1m;
+};
+CONF
+cat > /etc/bind/zones.conf <<'CONF'
+zone "pyite.lab" {
+  type primary;
+  file "/var/bind/pyite.lab.zone";
+  dnssec-policy "lab";
+  inline-signing yes;
+  key-directory "/var/bind/keys";
+  parental-agents { 10.0.0.3; };
+};
+CONF
+rndc reconfig
+rndc dnssec -status pyite.lab
+```
+
+`rndc reconfig` makes `named` reread `named.conf` and the files it includes, and start signing a zone
+that has just gained a policy. `parental-agents` names the server BIND asks to see whether the parent
+has published the DS yet; it matters in `dnsmail-dnssec-rollover`.
+
+`rndc dnssec -status` prints the key manager's view of each key:
+
+```text
+dnssec-policy: lab
+current time:  Fri Dec 18 13:39:24 2026
+
+key: 5692 (ECDSAP256SHA256), CSK
+  published:      yes - since Fri Dec 18 13:39:14 2026
+  key signing:    yes - since Fri Dec 18 13:39:14 2026
+  zone signing:   yes - since Fri Dec 18 13:39:14 2026
+
+  No rollover scheduled
+  - goal:           omnipresent
+  - dnskey:         rumoured
+  - ds:             hidden
+  - zone rrsig:     rumoured
+  - key rrsig:      rumoured
+```
+
+Read it line by line:
+
+- `key: 5692` is the key tag (yours will differ).
+- `published`, `key signing` and `zone signing` say since when the key has had each job.
+- The state lines are where each of the key's records stands in the world's caches. `hidden` means not
+  published. `rumoured` means published, but some caches may not have it yet. `omnipresent` means every
+  cache that matters has it. `unretentive` means it's being removed.
+- After `max-zone-ttl` plus the delays, the DNSKEY and the signatures move to omnipresent.
+- `ds: hidden` stays until the parent publishes a DS: BIND can't make that happen itself.
+
+Now look at what BIND made, and ask for a signed answer from `client`:
+
+```bash on:ns1
+ls /var/bind /var/bind/keys
+```
+
+```bash on:client
+dig +dnssec www.pyite.lab @10.0.0.4
+dig +multiline pyite.lab DNSKEY @10.0.0.4
+dig +short pyite.lab NSEC3PARAM @10.0.0.4
+```
+
+```text
+/var/bind/keys:
+Kpyite.lab.+013+05692.key  Kpyite.lab.+013+05692.private  Kpyite.lab.+013+05692.state
+
+;; flags: qr aa rd; QUERY: 1, ANSWER: 2, AUTHORITY: 0, ADDITIONAL: 1
+; EDNS: version: 0, flags: do; udp: 1232
+www.pyite.lab.   60  IN  A      10.0.0.80
+www.pyite.lab.   60  IN  RRSIG  A 13 3 60 20261218134913 20261218123914 5692 pyite.lab. DypSdwtdm1Nj...
+
+pyite.lab.       60 IN DNSKEY 257 3 13 (
+                        kSwc7eTeJ5XnlyVdH6RrSrKfJuPEfLtwLU6jma2EJ418
+                        i33Gp9aoc2Eti7zjHyRV82ge3JLQZu7HUbniHojVlg==
+                        ) ; KSK; alg = ECDSAP256SHA256 ; key id = 5692
+1 0 0 -
+```
+
+### What happened
+
+The key's three files are named after the zone, the algorithm (`013`) and the tag:
+
+- `.key` holds the public key as a DNSKEY record.
+- `.private` holds the private key, readable only by `named`. It is the file to protect.
+- `.state` is the key manager's notes: when the key was made, published and activated, the state
+  of each of its records, and `PublishCDS`, the time BIND will start asking the parent for a DS.
+
+The signed copy and its journal are `pyite.lab.zone.signed` and `.signed.jnl`.
+
+The RRSIG reads as in the reading: it covers `A`, uses algorithm 13, has 3 labels and original TTL 60,
+and was made by key 5692 of `pyite.lab.`. The window runs from 12:39:14 to 13:49:13. BIND starts it an
+hour before the signing time, so a slow clock still accepts it. The window is 10 minutes after signing
+plus that hour. The DNSKEY has flags 257, with the Secure Entry Point (SEP) bit, because a CSK is also the key-signing key.
+`1 0 0 -` is NSEC3 with SHA-1, no flags, no extra iterations and no salt.
+
+And the Predict: no `ad` through `resolver`. A validator needs a chain from a trust anchor, and the
+resolver has neither an anchor nor a DS for `pyite.lab` in `lab.`.
+
+```quiz
+question: "Which file on ns1 would let someone sign forged records for pyite.lab?"
+choices:
+  - text: "Kpyite.lab.+013+05692.key"
+    why: "That is the public key; everyone can fetch the same data as the DNSKEY record."
+  - text: "Kpyite.lab.+013+05692.private"
+    correct: true
+    why: "The private key makes signatures. Whoever holds it can sign anything for the zone, which is why NIST SP 800-81 Rev. 3 asks for strong protection of it."
+  - text: "pyite.lab.zone.signed"
+    why: "The signed zone holds signatures already made; they can't be reused for different data."
+```
+
+## Part 2 — Change the zone and check the result
+
+In this Part you add a mail server to the zone, the way an administrator would on any day, and check
+that the whole zone is still signed.
+
+```show
+title: A changed record gets a new signature
+text: Simulated. The administrator edits the unsigned zone file; BIND signs the change itself.
+simulate:
+  - caption: The zone file gains mail.pyite.lab and an MX record, with a higher serial. rndc reload tells named about it.
+    ports: {ns1:eth1: {text: "serial 2", tone: info}}
+  - caption: named reads the change, signs the new RRsets with key 5692 and rebuilds the NSEC3 chain to include the new name. The signed serial is BIND's own.
+  - caption: The new name now comes with its own RRSIG.
+    send:
+      - {path: [client, resolver, attacker, sw1, ns1], label: "A? mail +do", color: "#1c7ed6"}
+      - {path: [ns1, sw1, attacker, resolver, client], label: "mail A + RRSIG", color: "#2b8a3e", at: 2.2, pdu: {proto: DNS answer, Answer: "mail A 10.0.0.25", RRSIG: "A 13 3 60, key 5692"}}
+```
+
+**Predict.** You edit the unsigned file, not the signed one. Does anything have to be signed by hand?
+
+**Task 2.** Add `mail.pyite.lab` at `10.0.0.25` as the zone's mail server, with a Mail Exchanger (MX) record.
+The serial is the third field of the Start of Authority (SOA) record. Raise the serial so
+`named` sees the change, then reload the zone:
+
+```bash on:ns1
+cat > /var/bind/pyite.lab.zone <<'ZONE'
+$TTL 60
+@     SOA ns1 admin 2 3600 600 86400 60
+@     NS  ns1
+@     MX  10 mail
+ns1   A   10.0.0.4
+www   A   10.0.0.80
+mail  A   10.0.0.25
+ZONE
+rndc reload pyite.lab
+```
+
+Then copy the whole signed zone from `ns1` with a zone transfer (`axfr`), and check it with
+`dnssec-verify`:
+
+```bash on:ns1
+dig +onesoa axfr pyite.lab @127.0.0.1 > /tmp/pyite.lab.axfr
+dnssec-verify -o pyite.lab /tmp/pyite.lab.axfr
+dnssec-verify -z -o pyite.lab /tmp/pyite.lab.axfr
+```
+
+- `-o pyite.lab` names the zone's origin.
+- `-z` tells `dnssec-verify` to accept a key-signing key that also signs the zone, as a CSK does.
+  Without it, it expects a separate zone-signing key and fails.
+
+```text
+The zone is not fully signed for the following algorithms:
+ ECDSAP256SHA256
+DNSSEC completeness test failed.
+
+Verifying the zone using the following algorithms:
+- ECDSAP256SHA256
+Zone fully signed:
+Algorithm: ECDSAP256SHA256: KSKs: 1 active, 0 stand-by, 0 revoked
+                            ZSKs: 0 active, 0 stand-by, 0 revoked
+```
+
+### What happened
+
+The transfer holds 26 records of these types:
+
+| Count | Type | Why |
+|---|---|---|
+| 3 | A | ns1, www, mail |
+| 1 | DNSKEY | the CSK |
+| 1 | MX | the new mail server |
+| 1 | NS, 1 SOA | as before |
+| 4 | NSEC3 | one per name that exists (the apex, ns1, www, mail) |
+| 1 | NSEC3PARAM | the NSEC3 settings at the apex |
+| 13 | RRSIG | one per RRset, NSEC3 records included |
+| 1 | TYPE65534 | BIND's own record of signing progress |
+
+TYPE65534 is the private record type BIND uses to note how far signing has got (`sig-signing-type` in
+BIND's reference manual, 65534 by default). Validators ignore it.
+
+`dnssec-verify` checks every signature and that every name is covered by the NSEC3 chain. The first run
+fails only because it expected a ZSK; `-z` accepts the CSK, and the zone is fully signed. The answer to
+the Predict: nothing was signed by hand.
+
+```quiz
+question: "Why does the zone have 4 NSEC3 records when it has 4 names (the apex, ns1, www, mail)?"
+choices:
+  - text: "One per name: each NSEC3 links the hash of one name to the next hash, closing a loop"
+    correct: true
+    why: "The chain has one link per name that exists. A question for a missing name falls between two hashes, and the record covering that gap proves it doesn't exist."
+  - text: "One per record type in the zone"
+    why: "The types at a name are listed inside its NSEC3 record, not given their own."
+  - text: "Because the policy asked for 4 iterations"
+    why: "The policy asked for 0 extra iterations; `1 0 0 -` shows it."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check dnsmail-dnssec-sign
+```
+
+## Security lens
+
+- Signing protects the data, not the server. Anyone who can change `pyite.lab.zone` on `ns1`, or
+  read `Kpyite.lab.+013+05692.private`, can publish signed lies. Guard the signer like a certificate
+  authority.
+- A signed zone with no DS at its parent is no safer than an unsigned one: validators have no way to
+  know it should be signed, so they accept forged answers as insecure. The next lab closes that gap.
+- Signatures expire. Automatic signing removes the most common outage (a zone nobody re-signed), but
+  only while `named` runs and its clock is right (NIST SP 800-81 Rev. 3 §3.8.7).
+
+## Further consideration
+
+1. The company's zone has 200 names, among them `vpn-staff` and `payroll-test`. Would you sign it
+   with NSEC or NSEC3, and what would each let an outsider learn?
+2. Why does BIND insist that `signatures-refresh` is well under `signatures-validity`? What happens
+   to a resolver that cached a signature just before it expired?
+
+## Reference
+
+- [BIND 9.18 ARM: dnssec-policy](https://bind9.readthedocs.io/en/v9.18.41/reference.html#dnssec-policy-grammar): `keys`, `nsec3param`, the TTLs, delays and signature timers, and their defaults (Concepts, Part 1)
+- [BIND 9.18 ARM: inline-signing](https://bind9.readthedocs.io/en/v9.18.41/reference.html#namedconf-statement-inline-signing): the signed copy beside the original (Concepts)
+- [BIND 9.18: DNSSEC guide](https://bind9.readthedocs.io/en/v9.18.41/dnssec-guide.html): key states, `rndc dnssec -status`, the key files (Part 1)
+- [BIND 9.18 ARM: sig-signing-type](https://bind9.readthedocs.io/en/v9.18.41/reference.html#namedconf-statement-sig-signing-type): the private record of signing state (Part 2)
+- [dnssec-verify(1)](https://bind9.readthedocs.io/en/v9.18.41/manpages.html#dnssec-verify-dnssec-zone-verification-tool): `-o`, `-z` (Part 2)
+- [RFC 4034](https://www.rfc-editor.org/rfc/rfc4034): §2 DNSKEY, §3 RRSIG (Part 1)
+- [RFC 4035 §5.3.1](https://www.rfc-editor.org/rfc/rfc4035#section-5.3.1): the signature's validity window (Part 1)
+- [RFC 5155](https://www.rfc-editor.org/rfc/rfc5155): NSEC3 and NSEC3PARAM (Parts 1 and 2)
+- [RFC 9276 §3.1](https://www.rfc-editor.org/rfc/rfc9276#section-3.1): iterations 0, no salt (Concepts)
+- [RFC 9904](https://www.rfc-editor.org/rfc/rfc9904): algorithm 13 recommended for signing (Concepts)
+- [NIST SP 800-81 Rev. 3](https://csrc.nist.gov/pubs/sp/800/81/r3/final): §3.7.1 TTLs, §3.8.7 time (Concepts, Security lens)

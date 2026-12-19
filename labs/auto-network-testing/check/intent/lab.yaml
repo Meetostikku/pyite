@@ -1,0 +1,38 @@
+title: "Intent tests generated from the source of truth"
+uid: 01MA681FHWRPFBF4YK3TX19GAS
+duration: 40
+summary: Generate the network's intents from NetBox, every cabled link up, every OSPF neighbor Full, every iBGP session Established and every loopback reachable, turn each into its own pytest test, and watch the suite name exactly the intents a bad change breaks.
+objectives:
+  - Tell intent (what the network must do) from configuration (how it is told to)
+  - Generate intents from NetBox's cables, addresses and config context with pynetbox, so the tests follow the design
+  - Turn a list of intents into one named pytest test each with parametrize, sharing one read of the network through a fixture
+  - Read a failing run's report and say which intents broke and what they have in common
+checks:
+  - name: "Task 1: tests/intents.yaml holds 3 links, 6 OSPF neighbors, 6 BGP sessions and 6 loopback pairs, from NetBox"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ntest && /opt/pyite/venv/bin/python3 -c "import yaml; d = yaml.safe_load(open(\"tests/intents.yaml\")); print(\" \".join(f\"{len(v)} {k}\" for k, v in d.items()), sorted(f\"{l[\"a\"]}:{l[\"a_if\"]}-{l[\"b\"]}:{l[\"b_if\"]}\" for l in d[\"links\"]))" 2>&1'
+    contains: "3 links 6 ospf 6 bgp 6 loopbacks ['r1:eth2-r2:eth2', 'r1:eth3-r3:eth2', 'r2:eth3-r3:eth3']"
+    hint: "Run python3 gen_intents.py in /root/ntest and read its last line; a pynetbox error names the object it couldn't read."
+  - name: "Task 2: test_intent.py runs 21 tests on production, and all pass"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ntest && export PATH=/opt/pyite/venv/bin:$PATH && timeout 90 pytest -q --tb=line -p no:warnings tests/test_intent.py 2>&1 | tail -3'
+    contains: "21 passed"
+    timeout: 120
+    hint: "Run pytest -v tests/test_intent.py: each line names one intent. A collection error means intents.yaml or the test file didn't load."
+  - name: "Task 3: CHG-0472's report names the r2–r3 link and both its OSPF neighbors, and r2 eth3 is back on"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ntest && f=$(/opt/pyite/venv/bin/python3 -c "import xml.etree.ElementTree as E; print(\" \".join(sorted(c.get(\"name\") for c in E.parse(\"reports/CHG-0472.xml\").iter(\"testcase\") if c.find(\"failure\") is not None)))" 2>&1); e=$(. ./netbox.env; curl -s -m 10 -H "Authorization: Bearer $NETBOX_TOKEN" "$NETBOX_URL/api/dcim/interfaces/?device=r2&name=eth3" | jq -r ".results[0].enabled"); s=$(ssh 192.168.0.2 "vtysh -c \"show interface eth3 json\"" | jq -r ".eth3.operationalStatus // \"down\""); echo "failed: $f"; echo "NetBox r2 eth3 enabled $e, r2 eth3 $s"'
+    contains: "failed: test_link_up[r2:eth3-r3:eth3] test_ospf_neighbor[r2:eth3-r3] test_ospf_neighbor[r3:eth3-r2]\nNetBox r2 eth3 enabled true, r2 eth3 up"
+    hint: "Open reports/CHG-0472.xml (or run ntest-report on it): which tests failed? Then check that python3 change.py CHG-0472 --revert ran and the routers settled."
+tests:
+  - name: "Run the intent suite on production"
+    node: ctl
+    cmd: cd /root/ntest && . ./netbox.env && pytest -v --tb=line tests/test_intent.py
+    description: One line per intent, PASSED or FAILED, then one line per failure.
+  - name: "The last two production reports"
+    node: ctl
+    cmd: ntest-report /root/ntest/reports/CHG-0472.xml /root/ntest/reports/prod.xml
+    description: Each intent's result in the CHG-0472 run and in the last green run, side by side.

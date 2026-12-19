@@ -1,0 +1,131 @@
+title: "Zones and policies on one firewall"
+uid: 01MA3TV9AYVQVFTTRSPA59Z6KK
+level: intermediate
+steps:   # course order (ADR-0017)
+  - zones
+  - objects
+  - order
+  - review
+  - ipv6
+tags: [security, firewall, nftables, zones, zone-pairs, policy, objects, sets, rule-order, rule-review, ipv6, icmpv6, default-deny, frr]
+summary: Turn a flow inventory into a five-zone policy on one Linux firewall, then keep it right as it grows - objects instead of literals, rule order and logged denies, a review of an inherited rule base, and the same policy for IPv6.
+ipam:
+  - prefix: 203.0.113.0/24
+    use: p2p
+    description: outside, fw1's internet link (documentation range, RFC 5737)
+    hosts:
+      - {ip: 203.0.113.1, node: inet, iface: eth1}
+      - {ip: 203.0.113.2, node: fw1, iface: eth1}
+  - prefix: 2001:db8:1::/64
+    use: p2p
+    description: outside, fw1's internet link, IPv6 (documentation range, RFC 3849)
+    hosts:
+      - {ip: '2001:db8:1::1', node: inet, iface: eth1}
+      - {ip: '2001:db8:1::2', node: fw1, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: the rest of the internet behind inet, on a link with a 1280-byte MTU (RFC 5737)
+    hosts:
+      - {ip: 198.51.100.1, node: inet, iface: eth2}
+      - {ip: 198.51.100.10, node: inet-host, iface: eth1}
+  - prefix: 2001:db8:100::/64
+    use: lan
+    description: the rest of the internet behind inet, IPv6
+    hosts:
+      - {ip: '2001:db8:100::1', node: inet, iface: eth2}
+      - {ip: '2001:db8:100::10', node: inet-host, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: DMZ zone, fw1 eth2
+    hosts:
+      - {ip: 192.168.2.1, node: fw1, iface: eth2}
+      - {ip: 192.168.2.10, node: web, iface: eth1}
+  - prefix: 2001:db8:2::/64
+    use: lan
+    description: DMZ zone, IPv6
+    hosts:
+      - {ip: '2001:db8:2::1', node: fw1, iface: eth2}
+      - {ip: '2001:db8:2::10', node: web, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: staff zone, fw1 eth3
+    hosts:
+      - {ip: 192.168.3.1, node: fw1, iface: eth3}
+      - {ip: 192.168.3.10, node: staff1, iface: eth1}
+  - prefix: 2001:db8:3::/64
+    use: lan
+    description: staff zone, IPv6
+    hosts:
+      - {ip: '2001:db8:3::1', node: fw1, iface: eth3}
+      - {ip: '2001:db8:3::10', node: staff1, iface: eth1}
+  - prefix: 192.168.4.0/24
+    use: lan
+    description: guest zone, fw1 eth4
+    hosts:
+      - {ip: 192.168.4.1, node: fw1, iface: eth4}
+      - {ip: 192.168.4.10, node: guest1, iface: eth1}
+  - prefix: 2001:db8:4::/64
+    use: lan
+    description: guest zone, IPv6
+    hosts:
+      - {ip: '2001:db8:4::1', node: fw1, iface: eth4}
+      - {ip: '2001:db8:4::10', node: guest1, iface: eth1}
+  - prefix: 192.168.5.0/24
+    use: lan
+    description: servers zone, fw1 eth5
+    hosts:
+      - {ip: 192.168.5.1, node: fw1, iface: eth5}
+      - {ip: 192.168.5.10, node: app1, iface: eth1}
+  - prefix: 2001:db8:5::/64
+    use: lan
+    description: servers zone, IPv6
+    hosts:
+      - {ip: '2001:db8:5::1', node: fw1, iface: eth5}
+      - {ip: '2001:db8:5::10', node: app1, iface: eth1}
+  - prefix: 192.168.6.0/24
+    use: lan
+    description: mgmt (management) zone, fw1 eth6
+    hosts:
+      - {ip: 192.168.6.1, node: fw1, iface: eth6}
+      - {ip: 192.168.6.10, node: log1, iface: eth1}
+  - prefix: 2001:db8:6::/64
+    use: lan
+    description: mgmt (management) zone, IPv6
+    hosts:
+      - {ip: '2001:db8:6::1', node: fw1, iface: eth6}
+      - {ip: '2001:db8:6::10', node: log1, iface: eth1}
+
+tests:
+  - name: "Flow grid from inet-host (outside)"
+    node: inet-host
+    attack: true
+    cmd: flowgrid
+    description: Tries every flow in the inventory that starts outside, three allowed and three forbidden, and prints what got through. Run from the attacker's node because half of it is what an attacker would try.
+  - name: "Flow grid from staff1"
+    node: staff1
+    cmd: flowgrid
+    description: Every flow in the inventory that starts in the staff zone, and whether it matches the policy.
+  - name: "Flow grid from guest1"
+    node: guest1
+    cmd: flowgrid
+    description: Every flow that starts in the guest zone.
+  - name: "Flow grid from web (DMZ)"
+    node: web
+    cmd: flowgrid
+    description: Every flow that starts in the DMZ.
+  - name: "Flow grid from app1 (servers)"
+    node: app1
+    cmd: flowgrid
+    description: Every flow that starts in the server zone.
+  - name: "Flow grid from log1 (mgmt)"
+    node: log1
+    cmd: flowgrid
+    description: Every flow that starts in the management zone.
+  - name: "fw1: ruleset with counters and handles"
+    node: fw1
+    cmd: nft -a list ruleset
+    description: Every nftables table, chain and rule on fw1, with each rule's counter and handle.
+  - name: "fw1: zone of each port"
+    node: fw1
+    cmd: ip -br -d link show | awk '$1 ~ /^eth[1-6]/' ; ip -d link show | grep -o 'eth[1-6]@[^:]*\|group [a-z0-9]*' | paste - -
+    description: Which interface group (zone) each of fw1's ports is in.

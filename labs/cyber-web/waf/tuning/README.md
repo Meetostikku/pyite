@@ -1,0 +1,371 @@
+# Paranoia level 2, tuned against a day of normal traffic
+
+## Before you start
+
+- `websec-waf-block`: blocking on at paranoia level 1, and the first false positive, Mary's delivery note
+  (rule `942350` on the argument `note`). This lab starts where it ended.
+- `websec-reading-waf`: paranoia levels and exclusions, in depth.
+
+## Scenario
+
+The web application firewall (WAF) on `waf` blocks at paranoia level 1, and Mary's order still fails.
+The shop's owners want more protection than level 1 gives, and no more failed orders. On `client` is a
+recorded day of normal traffic, `/root/corpus/normal-day.txt`: 500 requests from customers, no attacks.
+You raise the level, measure what it costs on that day, tune it away one exclusion at a time, and patch
+the one attack no generic rule caught.
+
+| Node | Address | Here |
+|---|---|---|
+| `client` | `198.51.100.10` | `shop-replay` replays the day through `waf`; `--blocked` lists what was blocked |
+| `attacker` | `203.0.113.66` | `web-attacks` |
+| `waf` | `192.168.20.10` | nginx, ModSecurity 3.0.18 and the OWASP Core Rule Set (CRS) 4.25.2, blocking at level 1 |
+| `shop` | `192.168.30.10` | the stand-in backend |
+
+## Concepts for this lab
+
+### The cost of a paranoia level
+
+Each CRS rule belongs to one Paranoia Level (PL), and level 2 runs every level 1 rule plus more
+suspicious ones: for Structured Query Language (SQL) comment sequences such as `--` (`942440`), for `OR`
+between values (`942390`), for HyperText Markup Language (HTML) tags (`941320`). Real text contains all of those. The level is set by one variable,
+`tx.blocking_paranoia_level`, in rule `900000` of `crs-setup.conf` (CRS documentation, "Paranoia
+levels"); the example is shipped commented out, with the value 1.
+
+The only honest way to choose a level is to measure it on your own traffic. A recorded day is a fixed
+yardstick: replay it before and after every change, and the number of blocked requests is the number
+of customers you would have failed.
+
+### Counting false positives with jq
+
+Each audit log entry holds the path (`request.uri`) and, for each matched rule, its id and the matched
+variable inside `details.data` ("found within `ARGS:note`"). Grouping by path, rule and argument gives
+one line per false positive *kind*, which is exactly the shape an exclusion has:
+
+```text
+     10 /checkout 942440 ARGS:note
+```
+
+reads: ten requests to `/checkout` were scored by rule `942440` on the form field `note`.
+
+### Runtime exclusions
+
+A runtime exclusion is a rule of your own that runs before CRS's rules and changes them for one
+transaction with the `ctl` action (CRS documentation, "False positives and tuning"; ModSecurity v3
+reference manual, `ctl`):
+
+```text
+SecRule REQUEST_FILENAME "@streq /checkout" \
+    "id:1001,phase:1,pass,nolog,\
+    ctl:ruleRemoveTargetById=942350;ARGS:note"
+```
+
+| Part | Means |
+|---|---|
+| `REQUEST_FILENAME "@streq /checkout"` | only when the path, without the query string, is exactly `/checkout` |
+| `id:1001` | an id of your own; CRS keeps 900,000 and up, ids below 100,000 are for local rules |
+| `phase:1` | before the phase 2 rules it changes |
+| `pass,nolog` | it blocks nothing and writes nothing |
+| `ctl:ruleRemoveTargetById=942350;ARGS:note` | for this transaction, rule 942350 doesn't look at the argument `note` |
+
+One rule may carry several `ctl` actions, one per rule and argument. The other tools in the manual are
+wider: `ctl:ruleRemoveById` removes a whole rule from the transaction, `SecRuleRemoveById` removes it for
+every transaction. Neither is used here.
+
+### A virtual patch
+
+A virtual patch is a rule for one known flaw. ModSecurity's `chain` action joins rules: the request
+matches only if every rule in the chain matches, and the first rule carries the action:
+
+```text
+SecRule REQUEST_FILENAME "@streq /ping" \
+    "id:1101,phase:2,deny,status:403,log,msg:'virtual patch: shell characters in host on /ping',chain"
+    SecRule ARGS:host "@rx [;&|`$]" "t:none"
+```
+
+`deny,status:403` blocks at once, without waiting for an anomaly score. `@rx [;&|`$]` is a regular
+expression matching any one of the five characters a shell treats as the start of another command.
+
+## Part 1 — Level 2, measured
+
+```show
+title: The day of normal traffic at level 2
+text: Run A day of normal traffic from Tests after raising the level. Every 403 is a customer you would have failed.
+live:
+  link: waf:eth1
+  filter: HTTP
+  match: "403"
+```
+
+**Predict.** At level 1 the day had 7 blocked requests, all of them Mary's note (run it first to see).
+How many of the 500 do you expect at level 2?
+
+**Task 1.** Set the blocking paranoia level to 2, keep the audit log so far, replay the day, and write the
+number of blocked requests in `/root/waf/pl2-blocked.txt`.
+
+```bash on:waf
+cat >> /etc/nginx/crs-setup.conf <<'CONF'
+
+# The shop: blocking paranoia level 2 (websec-waf-tuning)
+SecAction "id:900000,phase:1,pass,t:none,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.25.2',setvar:tx.blocking_paranoia_level=2"
+CONF
+nginx -t && systemctl reload nginx.service
+cp /var/log/nginx/modsec_audit.log /root/waf/audit-pl1.log && : > /var/log/nginx/modsec_audit.log
+```
+
+```bash on:client
+shop-replay | tail -1
+```
+
+```text
+500 requests: 413 passed, 87 blocked (403), 0 failed
+```
+
+```bash on:waf
+echo 87 > /root/waf/pl2-blocked.txt
+```
+
+Now count them, per path, rule and argument:
+
+```bash on:waf
+jq -r 'select(.transaction.client_ip == "198.51.100.10") | .transaction as $t
+  | $t.messages[] | select(.details.ruleId != "949110")
+  | "\($t.request.uri | split("?")[0]) \(.details.ruleId) \(.details.data | capture("within (MATCHED_VARS:)?(?<v>[A-Z_]+:[A-Za-z_]+)").v)"' \
+  /var/log/nginx/modsec_audit.log | sort | uniq -c | sort -rn
+```
+
+```text
+     19 /stock 931130 ARGS:url
+     16 /review 942440 ARGS:text
+     12 /review 942390 ARGS:text
+     11 /checkout 942200 ARGS:address
+     10 /checkout 942440 ARGS:note
+     10 /checkout 942200 ARGS:note
+      8 /review 942200 ARGS:text
+      7 /checkout 942480 ARGS:note
+      7 /checkout 942350 ARGS:note
+      7 /checkout 942210 ARGS:note
+      7 /checkout 932236 ARGS:note
+      6 /search 942440 ARGS:q
+      6 /checkout 942440 ARGS:address
+      4 /search 942390 ARGS:q
+      1 /review 942131 ARGS:text
+      1 /review 941320 ARGS:text
+      1 /review 932240 ARGS:text
+```
+
+| Rule | CRS's message | What it saw in the corpus |
+|---|---|---|
+| 931130 | Possible Remote File Inclusion (RFI) Attack: Off-Domain Reference/Link | the stock page's `url`, `http://wh1:8080/stock/7`, a full address by design |
+| 942440 | SQL Comment Sequence Detected | `--` in "lamp -- spare parts", "-- 5 stars" |
+| 942390 | SQL Injection Attack | "1 OR 2 servings", "2 or 3 people's desks" |
+| 942200 | Detects MySQL comment-/space-obfuscated injections and backtick termination | apostrophes and punctuation in names, addresses and notes |
+| 942350, 942480, 942210, 932236 | data manipulation, SQL injection, chained SQL injection, Unix command | Mary's "; drop off at the back door" |
+| 942131, 941320, 932240 | Boolean SQL, HTML tag handler, command evasion | one review each: `<b>`, "O'Brien's" |
+
+**What happened.** Level 2 failed 87 of the day's 500 requests, against 7 at level 1: the price of the
+extra rules, measured. Every line is a normal customer, and every line is narrow: one path, one rule, one
+form field. None of them involves the login, so the login form keeps every rule at full strength. Mary's
+note alone trips five rules at level 2, which is why tuning per argument beats arguing about a level.
+
+```quiz
+question: "The count shows `10 /checkout 942440 ARGS:note`. What does that tell you to exclude?"
+choices:
+  - text: "Rule 942440, everywhere"
+    why: "That would also stop 942440 looking at the login and search fields, where `--` is a real attack sign."
+  - text: "Rule 942440 on the argument note, on /checkout only"
+    correct: true
+    why: "The line names exactly one rule, one argument and one path. An exclusion of that shape removes the false positive and nothing else."
+  - text: "Paranoia level 2 on /checkout"
+    why: "That drops every level 2 rule on every field of the page, including address and name, for the sake of one rule on one field."
+```
+
+## Part 2 — One exclusion per finding
+
+```show
+title: An exclusion on /checkout, and the same text on /login
+text: Simulated. Mary's note passes on /checkout once its rules skip ARGS:note there; the same text in a login field is still scored.
+simulate:
+  - caption: "Mary's order reaches waf. Exclusion 1001 matches the path /checkout in phase 1 and removes ARGS:note from rules 942350, 942480, 942210, 932236, 942200 and 942440, for this request only."
+    send:
+      - {path: [client, r1, fw1, waf], label: "POST /checkout", color: "#e8590c", pdu: {proto: HTTP POST, Path: /checkout, Arg note: "…; drop off at the back door"}}
+  - caption: "In phase 2 no rule scores the note, every other field is still tested, and the order goes on to shop."
+    send:
+      - {path: [waf, fw1, shop], label: "POST /checkout", color: "#e8590c"}
+  - caption: "The attacker sends the same words in the login form's user field. No exclusion matches /login, so 942350 tests ARGS:user and the request is refused."
+    send:
+      - {path: [attacker, r1, fw1, waf], label: "POST /login", color: "#c92a2a", drop: "403, rule 942350"}
+```
+
+**Predict.** The login injection, `' OR 1=1--`, contains `--`, and you are about to stop rule `942440`
+looking at `--` in three fields. Will the login attack still be blocked?
+
+**Task 2.** Write the exclusions in `/etc/nginx/shop-exclusions.conf`, one `SecRule` per path with one
+`ctl:ruleRemoveTargetById` per rule and argument from the count, include the file after `crs-setup.conf`
+and before the rules, and replay the day until nothing is blocked.
+
+```bash on:waf
+cat > /etc/nginx/shop-exclusions.conf <<'CONF'
+# The shop's CRS rule exclusions: each removes ONE argument from ONE rule on ONE path.
+SecRule REQUEST_FILENAME "@streq /checkout" \
+    "id:1001,phase:1,pass,nolog,\
+    ctl:ruleRemoveTargetById=942350;ARGS:note,\
+    ctl:ruleRemoveTargetById=942480;ARGS:note,\
+    ctl:ruleRemoveTargetById=942210;ARGS:note,\
+    ctl:ruleRemoveTargetById=932236;ARGS:note,\
+    ctl:ruleRemoveTargetById=942200;ARGS:note,\
+    ctl:ruleRemoveTargetById=942440;ARGS:note,\
+    ctl:ruleRemoveTargetById=942200;ARGS:address,\
+    ctl:ruleRemoveTargetById=942440;ARGS:address"
+SecRule REQUEST_FILENAME "@streq /review" \
+    "id:1002,phase:1,pass,nolog,\
+    ctl:ruleRemoveTargetById=942440;ARGS:text,\
+    ctl:ruleRemoveTargetById=942390;ARGS:text,\
+    ctl:ruleRemoveTargetById=942200;ARGS:text,\
+    ctl:ruleRemoveTargetById=942131;ARGS:text,\
+    ctl:ruleRemoveTargetById=941320;ARGS:text,\
+    ctl:ruleRemoveTargetById=932240;ARGS:text"
+SecRule REQUEST_FILENAME "@streq /search" \
+    "id:1003,phase:1,pass,nolog,\
+    ctl:ruleRemoveTargetById=942440;ARGS:q,\
+    ctl:ruleRemoveTargetById=942390;ARGS:q"
+SecRule REQUEST_FILENAME "@streq /stock" \
+    "id:1004,phase:1,pass,nolog,\
+    ctl:ruleRemoveTargetById=931130;ARGS:url"
+CONF
+sed -i 's|^include crs-setup.conf$|include crs-setup.conf\ninclude /etc/nginx/shop-exclusions.conf|' /etc/nginx/modsecurity_includes.conf
+nginx -t && systemctl reload nginx.service
+```
+
+`nginx -t` now counts 853 rules: CRS's 849 and your four. Replay the day, and the attacks:
+
+```bash on:client
+shop-replay | tail -1
+```
+
+```text
+500 requests: 500 passed, 0 blocked (403), 0 failed
+```
+
+```bash on:attacker
+web-attacks
+```
+
+**What happened.** Zero false positives, and the eight scored attacks still get `403`: the login injection
+is in the `user` field, the union in `q` is caught by rules you didn't exclude there (`942100` and
+others), the cross-site scripting (XSS) review payload by `941100` and its family, which still test
+`text`. Each exclusion gave up exactly what the count showed and nothing else. The check for this task
+also reads the file: any `SecRuleRemoveById` or `ctl:ruleRemoveById`, or an exclusion not tied to a
+path, fails it.
+
+```quiz
+question: "Why are the exclusions in phase 1 and in a file included before CRS's rules?"
+choices:
+  - text: "Because ModSecurity reads files in alphabetical order"
+    why: "It reads them in the order of the include lines; the position in modsecurity_includes.conf is what matters."
+  - text: "So they change the rules for this transaction before those rules run in phase 2"
+    correct: true
+    why: "A runtime exclusion acts on the rules that run after it. CRS's documentation places runtime exclusions before the CRS include for that reason."
+  - text: "Because phase 1 is the only phase where ctl works"
+    why: "ctl works in any phase, but it only affects rules that haven't run yet."
+```
+
+## Part 3 — A virtual patch for the ping page
+
+`cmd-semicolon`, `host=warehouse; id`, has never been scored, at level 1 or level 2: no generic rule can
+flag every short word after a semicolon. The shop's ping page passes `host` to a shell, and the fix in the
+code is days away.
+
+```show
+title: The patch stops the one attack nothing scored
+text: Run the attack replay after Task 3, and watch the link into shop - nothing crosses it.
+live:
+  link: shop:eth1
+  filter: HTTP
+  match: "GET|POST"
+```
+
+**Predict.** The patch blocks `;`, `&`, `|`, `` ` `` and `$` in `host` on `/ping`. Will the normal
+status check, `host=warehouse.pyite.lab`, still pass?
+
+**Task 3.** Write the virtual patch in `/etc/nginx/shop-patches.conf` and include it after the
+exclusions.
+
+```bash on:waf
+cat > /etc/nginx/shop-patches.conf <<'CONF'
+# The shop's virtual patches: one known flaw each, removed when the code is fixed.
+SecRule REQUEST_FILENAME "@streq /ping" \
+    "id:1101,phase:2,deny,status:403,log,msg:'virtual patch: shell characters in host on /ping',chain"
+    SecRule ARGS:host "@rx [;&|`$]" "t:none"
+CONF
+sed -i 's|^include /etc/nginx/shop-exclusions.conf$|include /etc/nginx/shop-exclusions.conf\ninclude /etc/nginx/shop-patches.conf|' \
+    /etc/nginx/modsecurity_includes.conf
+nginx -t && systemctl reload nginx.service
+```
+
+```bash on:attacker
+web-attacks cmd-semicolon
+```
+
+```text
+403 cmd-semicolon  GET /ping?host=warehouse%3B+id
+```
+
+```bash on:waf
+grep -m1 'id "1101"' /var/log/nginx/shop-error.log | cut -c1-240
+```
+
+**What happened.** Rule `1101` matched both halves, the path `/ping` and a `;` in `host`, and denied the
+request on its own, with no score. Normal checks, `host=warehouse.pyite.lab`, still pass: the patch knows
+what this one field may hold, a positive rule inside a negative rule set. It also has an end date: the
+day the code runs `ping` with an argument list instead of a shell, rule `1101` should go, or it becomes
+one more rule nobody remembers.
+
+```quiz
+question: "Why does rule 1101 use deny instead of adding to the anomaly score like CRS's rules?"
+choices:
+  - text: "Because a custom rule can't add to CRS's score"
+    why: "A local rule can add to `tx.inbound_anomaly_score_pl1` like CRS does; that is a choice, not a limit."
+  - text: "Because the flaw is known and certain: on this field, the character is never legitimate"
+    correct: true
+    why: "Scoring is for doubtful signs that need company. A virtual patch encodes a fact about one field, so it can decide alone."
+  - text: "Because deny is faster than the anomaly score"
+    why: "Both are evaluated in phase 2; the difference is whether one match decides, not speed."
+```
+
+## Security lens
+
+- Every exclusion is a hole of known size. Keep the file under review: who added each line, which
+  finding it answers, and whether the field still exists. `grep -c ruleRemoveTargetById
+  /etc/nginx/shop-exclusions.conf` on `waf` is the size of the debt.
+- An attacker who knows `/review`'s `text` skips seven rules will put the payload there. Output encoding
+  in the shop's code is still the defence against cross-site scripting in reviews.
+- The corpus is only as good as the day it records. Re-run it after every CRS update and every new page;
+  a new field gets no exclusion until the count shows it needs one.
+- The virtual patch names one field on one path. The same flaw on a second page is unpatched: fix the
+  code, then remove rule `1101`.
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check websec-waf-tuning
+```
+
+## Further consideration
+
+1. The review field now skips seven rules at level 2. At what number of exclusions on one field would you
+   rather keep that page at level 1, and how would you run two levels on one site?
+2. The recorded day was 500 requests, generated to look like customers. What would you need to record a
+   real day safely, given what an audit log holds?
+
+## Reference
+
+- [CRS documentation: Paranoia levels](https://coreruleset.org/docs/2-how-crs-works/2-2-paranoia_levels/): levels as supersets, `tx.blocking_paranoia_level` (Concepts, Part 1)
+- [CRS 4.25.2 `crs-setup.conf.example`](https://raw.githubusercontent.com/coreruleset/coreruleset/v4.25.2/crs-setup.conf.example): rule 900000 (Part 1)
+- [CRS documentation: False positives and tuning](https://coreruleset.org/docs/2-how-crs-works/2-3-false-positives-and-tuning/): runtime exclusions before the CRS include, `ctl:ruleRemoveTargetById` (Part 2)
+- [CRS documentation: Rule ids](https://coreruleset.org/docs/3-about-rules/ruleid/): ids for local rules and for CRS (Concepts)
+- [CRS rules folder](https://github.com/coreruleset/coreruleset/tree/main/rules): the messages and levels of rules 931130, 932236, 932240, 941320, 942131, 942200, 942210, 942350, 942390, 942440, 942480 (Part 1)
+- [ModSecurity v3 reference manual](https://github.com/owasp-modsecurity/ModSecurity/wiki/Reference-Manual-(v3.x)): `ctl`, `chain`, `deny`, `REQUEST_FILENAME`, `@streq`, `@rx` (Concepts, Part 3)
+- [CRS blog: CRS and Log4Shell](https://coreruleset.org/20211213/crs-and-log4j-log4shell-cve-2021-44228/): a virtual patch in practice (Part 3)
+- [jq manual](https://jqlang.org/manual/): `select`, `as`, string interpolation, `capture` (Part 1)

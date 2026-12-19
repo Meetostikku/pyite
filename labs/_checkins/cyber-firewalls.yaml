@@ -1,0 +1,117 @@
+# Check-in for cyber-firewalls, Firewalls in depth (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: cyber-firewalls
+ask: 8
+pass: 6
+questions:
+  - q: A site has a router with access lists, a stateful firewall at its edge and security groups in its cloud. What do all three decide?
+    options:
+      - Whether a packet may pass, from its addresses, ports and, for the stateful ones, the connection it belongs to
+      - Which application or user a packet belongs to
+      - Which path a packet takes to its destination
+    lab: firewall-primer
+    why: Every kind of firewall decides pass or drop; they differ in what they look at and where they sit, not in that job.
+  - q: A new zone-pair matrix is being drawn from the flow inventory. What goes in a cell no flow asks for?
+    options:
+      - Deny, so anything nobody asked for is refused by default
+      - Allow, until someone complains that it is too open
+      - Nothing, because the firewall's default decides it later
+    lab: firewall-reading-policy-design
+    why: Deny by default, allow by exception (SC-7(5)) means every cell is deny unless a flow with an owner puts a rule there.
+  - q: fw1's flow grid shows guest1 reaching app1, which the matrix forbids. What should you do before reading a single rule?
+    options:
+      - Check which zone pair the packets enter and which chain the verdict map sends them to
+      - Reload the whole rule set from the file
+      - Add a drop rule for guest1 at the top of forward
+    lab: firewall-policy-zones
+    why: With one chain per zone pair, a wrong answer is first a question of which chain decided it, and only then of which rule in it.
+  - q: A quick fix was inserted at the top of the forward chain, and now app1 is reachable from everywhere. Why did one rule do that?
+    options:
+      - The first rule that matches decides, so a broad accept at the top wins before every narrower rule below it
+      - nftables evaluates the most specific rule first, and the new rule was more specific
+      - The new rule disabled the chain's default policy
+    lab: firewall-policy-order
+    why: Rules are evaluated in order and the first verdict ends the evaluation, so a broad rule's place matters as much as its content.
+  - q: A rule in the review has had a hit count of zero for a month. What does that prove?
+    options:
+      - Only that no packet reached that rule in that month; an earlier rule may shadow it, or the flow may be rare
+      - That the rule is unused and can be deleted today
+      - That the rule is broken
+    lab: firewall-policy-review
+    why: A zero count is a reason to ask the owner and check for shadowing, not evidence on its own that a rule can go.
+  - q: A firewall's rules are all in a table of the ip family. A scan of the servers over IPv6 finds them wide open. Why?
+    options:
+      - An ip table sees only IPv4, so IPv6 packets never meet those rules
+      - IPv6 doesn't support stateful filtering
+      - The scan used link-local addresses, which firewalls never filter
+    lab: firewall-policy-ipv6
+    why: Each nftables table has a family; only inet tables (or ip6 ones) see IPv6, so a policy must exist for both versions.
+  - q: Passive FTP fails through a firewall that allows only tcp/21. Why does a helper fix it, where a fixed rule can't without opening a range?
+    options:
+      - The data port is chosen inside the control connection, so only something reading that connection knows which connection to expect
+      - The helper turns the data connection into part of the control connection
+      - FTP data always uses port 20, which the helper opens
+    lab: firewall-reading-inspection
+    why: The helper reads the server's reply, creates an expectation for that one port, and the data connection then arrives as related.
+  - q: Connections through fw1 complete their handshake on the server but hang on the client, and fw1's invalid counter rises. What do you check first?
+    options:
+      - Whether the replies come back through fw1 at all, with captures on both return paths
+      - Whether fw1's rules allow the server's port
+      - Whether the server's web service is running
+    lab: firewall-inspection-asymmetry
+    why: A stateful firewall that sees only one direction of a session can't track it, so the fix is usually in the routing, not in the rules.
+  - q: During a flood of spoofed SYNs, why does a SYN proxy on the firewall protect both the server and the firewall's own table?
+    options:
+      - The firewall answers each SYN itself with a cookie and creates state only for handshakes that finish
+      - It drops every SYN from the Internet
+      - It forwards the SYNs more slowly
+    lab: firewall-inspection-synproxy
+    why: Spoofed sources never answer the SYN-ACK, so with a SYN proxy they never become entries on the firewall or half-open connections on the server.
+  - q: The plan says the payment zone's IPS must fail closed. What does that mean for its queue rule?
+    options:
+      - No bypass, so while the IPS is down that zone's traffic stops instead of passing uninspected
+      - Bypass, so traffic keeps flowing while the IPS restarts
+      - The IPS must alert instead of drop
+    lab: firewall-inspection-ips
+    why: The fail mode is a decision per zone; without bypass the kernel drops queued packets when no IPS reads the queue.
+  - q: A firewall must block one TLS site behind a shared address without decrypting traffic. What can it match?
+    options:
+      - The server name the client sends in the ClientHello
+      - The URL path of each request
+      - The page content
+    lab: firewall-reading-next-generation
+    why: The SNI is sent in clear in the ClientHello (unless Encrypted Client Hello is used); paths and content are encrypted.
+  - q: A packet from the Internet arrives at the edge with a source address from the site's own inside range. What should the edge do with it?
+    options:
+      - Drop it on the outside interface before anything else, because such a packet can only be spoofed
+      - Accept it if a rule allows that inside host
+      - Translate its source address and forward it
+    lab: firewall-site-edge
+    why: Ingress filtering on the external interface (V-206703, RFC 2827) drops sources that can't legitimately come from outside.
+  - q: A session survives a failover of the pair only if what is true when the backup takes over?
+    options:
+      - The backup's kernel already holds the session's state, copied by the sync and committed at the change of role
+      - Both firewalls have the same rules
+      - The backup has the gateway address before the primary fails
+    lab: firewall-site-pair
+    why: With mid-stream pickup off, a firewall drops packets of a session it has no state for, so the state must be synced and committed, not just the rules copied.
+  - q: Why does the plan send the firewalls' log lines to the log server over TCP rather than UDP?
+    options:
+      - TCP delivery is acknowledged, so the sender can queue and resend lines while the server can't be reached instead of losing them unnoticed
+      - UDP can't carry the source and destination addresses
+      - The log server can only listen on TCP
+    lab: firewall-site-evidence
+    why: Syslog over UDP loses lines silently when the server or the path is down; the Firewall SRG (V-206685) asks for TCP.
+  - q: A contractor's checklist says every requirement is met. How does an assessor confirm one?
+    options:
+      - Test it from a vantage point the requirement is about, and keep the result as evidence
+      - Read the firewall's configuration files and trust the comments
+      - Ask the contractor to sign the checklist again
+    lab: firewall-site-assess
+    why: Examine, interview and test (SP 800-53A) all count, but a test from outside, with saved evidence, is what shows a control works.
+  - q: A flow through two firewalls fails, and neither firewall's invalid or policy counter moves. Where is the problem likely to be?
+    options:
+      - Before that firewall: the packets never arrive, so check the routing and the hop before it
+      - In a rule near the top of the forward chain
+      - In connection tracking's window checks
+    lab: firewall-troubleshooting
+    why: A packet that never arrives moves no counter, so a capture on the incoming interface tells you to look one hop back.

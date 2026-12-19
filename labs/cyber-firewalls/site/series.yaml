@@ -1,0 +1,371 @@
+title: A segmented site, built to its plan
+uid: 01MA3TYAGEF7M0HV3SWZ8FVAF2
+level: advanced
+tags:
+- security
+- firewall
+- nftables
+- segmentation
+- dmz
+- dnat
+- egress-filtering
+- anti-spoofing
+- vrrp
+- keepalived
+- conntrackd
+- high-availability
+- logging
+- syslog
+- ips
+- suricata
+- stig
+- nist-800-53
+- ipv6
+summary: 'Build a site''s firewalls from its written security plan: the Internet edge with published servers, egress
+  and spoofing filters, an edge pair that keeps sessions across a failover, internal zones with management only
+  from the jump host, and logs, an inline IPS and a filled checklist as evidence, each tested from the assessor''s
+  nodes.'
+ipam:
+- prefix: 203.0.113.0/24
+  use: lan
+  description: 'outside segment (sw-out): the provider inet and the edge pair; .1 is the site gateway address (VRRP
+    from firewall-site-pair)'
+  hosts:
+  - ip: 203.0.113.254
+    node: inet
+    iface: eth1
+  - ip: 203.0.113.2
+    node: fw-a
+    iface: eth1
+  - ip: 203.0.113.3
+    node: fw-b
+    iface: eth1
+- prefix: 2001:db8:ff::/64
+  use: lan
+  description: outside segment, IPv6; ::1 is the site gateway address
+  hosts:
+  - ip: 2001:db8:ff::fe
+    node: inet
+    iface: eth1
+  - ip: 2001:db8:ff::2
+    node: fw-a
+    iface: eth1
+  - ip: 2001:db8:ff::3
+    node: fw-b
+    iface: eth1
+- prefix: 192.0.2.0/24
+  use: lan
+  description: 'the site public block, routed by inet to 203.0.113.1: .80 publishes web1, .53 dns1, .1 is the DMZ
+    source NAT address'
+- prefix: 198.51.100.0/25
+  use: lan
+  description: 'the Internet: ext-assessor, the outside assessor'
+  hosts:
+  - ip: 198.51.100.1
+    node: inet
+    iface: eth2
+  - ip: 198.51.100.10
+    node: ext-assessor
+    iface: eth1
+- prefix: 2001:db8:e1::/64
+  use: lan
+  description: 'the Internet, IPv6: ext-assessor'
+  hosts:
+  - ip: 2001:db8:e1::1
+    node: inet
+    iface: eth2
+  - ip: 2001:db8:e1::10
+    node: ext-assessor
+    iface: eth1
+- prefix: 198.51.100.128/25
+  use: lan
+  description: 'the Internet: inet-scan, the attacker'
+  hosts:
+  - ip: 198.51.100.129
+    node: inet
+    iface: eth3
+  - ip: 198.51.100.138
+    node: inet-scan
+    iface: eth1
+- prefix: 2001:db8:e2::/64
+  use: lan
+  description: 'the Internet, IPv6: inet-scan'
+  hosts:
+  - ip: 2001:db8:e2::1
+    node: inet
+    iface: eth3
+  - ip: 2001:db8:e2::10
+    node: inet-scan
+    iface: eth1
+- prefix: 172.16.20.0/24
+  use: lan
+  description: 'DMZ (sw-dmz): web1, dns1, proxy1; .1 is the gateway address'
+  hosts:
+  - ip: 172.16.20.2
+    node: fw-a
+    iface: eth2
+  - ip: 172.16.20.3
+    node: fw-b
+    iface: eth2
+  - ip: 172.16.20.10
+    node: web1
+    iface: eth1
+  - ip: 172.16.20.11
+    node: dns1
+    iface: eth1
+  - ip: 172.16.20.12
+    node: proxy1
+    iface: eth1
+- prefix: 2001:db8:1:20::/64
+  use: lan
+  description: DMZ, IPv6; ::1 is the gateway address
+  hosts:
+  - ip: 2001:db8:1:20::2
+    node: fw-a
+    iface: eth2
+  - ip: 2001:db8:1:20::3
+    node: fw-b
+    iface: eth2
+  - ip: 2001:db8:1:20::10
+    node: web1
+    iface: eth1
+  - ip: 2001:db8:1:20::11
+    node: dns1
+    iface: eth1
+  - ip: 2001:db8:1:20::12
+    node: proxy1
+    iface: eth1
+- prefix: 10.0.0.0/24
+  use: lan
+  description: 'transit (sw-tr): the edge pair and fw-core; .1 is the gateway address fw-core routes to'
+  hosts:
+  - ip: 10.0.0.2
+    node: fw-a
+    iface: eth3
+  - ip: 10.0.0.3
+    node: fw-b
+    iface: eth3
+  - ip: 10.0.0.4
+    node: fw-core
+    iface: eth1
+- prefix: 2001:db8:1::/64
+  use: lan
+  description: transit, IPv6; ::1 is the gateway address
+  hosts:
+  - ip: 2001:db8:1::2
+    node: fw-a
+    iface: eth3
+  - ip: 2001:db8:1::3
+    node: fw-b
+    iface: eth3
+  - ip: 2001:db8:1::4
+    node: fw-core
+    iface: eth1
+- prefix: 10.0.9.0/30
+  use: p2p
+  description: 'fw-a–fw-b: the pair link (state sync from firewall-site-pair)'
+  hosts:
+  - ip: 10.0.9.1
+    node: fw-a
+    iface: eth9
+  - ip: 10.0.9.2
+    node: fw-b
+    iface: eth9
+- prefix: 10.1.10.0/24
+  use: lan
+  description: staff zone
+  hosts:
+  - ip: 10.1.10.1
+    node: fw-core
+    iface: eth2
+  - ip: 10.1.10.10
+    node: staff1
+    iface: eth1
+- prefix: 2001:db8:1:110::/64
+  use: lan
+  description: staff zone, IPv6
+  hosts:
+  - ip: 2001:db8:1:110::1
+    node: fw-core
+    iface: eth2
+  - ip: 2001:db8:1:110::10
+    node: staff1
+    iface: eth1
+- prefix: 10.1.20.0/24
+  use: lan
+  description: guest zone (visitors)
+  hosts:
+  - ip: 10.1.20.1
+    node: fw-core
+    iface: eth3
+  - ip: 10.1.20.10
+    node: guest1
+    iface: eth1
+- prefix: 2001:db8:1:120::/64
+  use: lan
+  description: guest zone (visitors), IPv6
+  hosts:
+  - ip: 2001:db8:1:120::1
+    node: fw-core
+    iface: eth3
+  - ip: 2001:db8:1:120::10
+    node: guest1
+    iface: eth1
+- prefix: 10.2.10.0/24
+  use: lan
+  description: 'app zone: the application server'
+  hosts:
+  - ip: 10.2.10.1
+    node: fw-core
+    iface: eth4
+  - ip: 10.2.10.10
+    node: app1
+    iface: eth1
+- prefix: 2001:db8:1:210::/64
+  use: lan
+  description: 'app zone: the application server, IPv6'
+  hosts:
+  - ip: 2001:db8:1:210::1
+    node: fw-core
+    iface: eth4
+  - ip: 2001:db8:1:210::10
+    node: app1
+    iface: eth1
+- prefix: 10.2.20.0/24
+  use: lan
+  description: 'db zone: the database'
+  hosts:
+  - ip: 10.2.20.1
+    node: fw-core
+    iface: eth5
+  - ip: 10.2.20.10
+    node: db1
+    iface: eth1
+- prefix: 2001:db8:1:220::/64
+  use: lan
+  description: 'db zone: the database, IPv6'
+  hosts:
+  - ip: 2001:db8:1:220::1
+    node: fw-core
+    iface: eth5
+  - ip: 2001:db8:1:220::10
+    node: db1
+    iface: eth1
+- prefix: 10.9.10.0/24
+  use: lan
+  description: 'mgmt zone: the administrators’ jump host'
+  hosts:
+  - ip: 10.9.10.1
+    node: fw-core
+    iface: eth6
+  - ip: 10.9.10.10
+    node: admin1
+    iface: eth1
+- prefix: 2001:db8:1:910::/64
+  use: lan
+  description: 'mgmt zone: the administrators’ jump host, IPv6'
+  hosts:
+  - ip: 2001:db8:1:910::1
+    node: fw-core
+    iface: eth6
+  - ip: 2001:db8:1:910::10
+    node: admin1
+    iface: eth1
+- prefix: 10.9.20.0/24
+  use: lan
+  description: 'mgmt zone: the central log server'
+  hosts:
+  - ip: 10.9.20.1
+    node: fw-core
+    iface: eth7
+  - ip: 10.9.20.10
+    node: log1
+    iface: eth1
+- prefix: 2001:db8:1:920::/64
+  use: lan
+  description: 'mgmt zone: the central log server, IPv6'
+  hosts:
+  - ip: 2001:db8:1:920::1
+    node: fw-core
+    iface: eth7
+  - ip: 2001:db8:1:920::10
+    node: log1
+    iface: eth1
+- prefix: 10.9.30.0/24
+  use: lan
+  description: 'mgmt zone: the inside assessor'
+  hosts:
+  - ip: 10.9.30.1
+    node: fw-core
+    iface: eth8
+  - ip: 10.9.30.10
+    node: int-assessor
+    iface: eth1
+- prefix: 2001:db8:1:930::/64
+  use: lan
+  description: 'mgmt zone: the inside assessor, IPv6'
+  hosts:
+  - ip: 2001:db8:1:930::1
+    node: fw-core
+    iface: eth8
+  - ip: 2001:db8:1:930::10
+    node: int-assessor
+    iface: eth1
+tests:
+  - name: "Grid from ext-assessor (the Internet)"
+    node: ext-assessor
+    cmd: assess grid
+    description: Every planned and unplanned flow from the Internet to the site, IPv4 and IPv6, against the plan.
+  - name: "Grid from staff1"
+    node: staff1
+    cmd: assess grid
+    description: Every flow from the staff zone, against the plan.
+  - name: "Grid from guest1"
+    node: guest1
+    cmd: assess grid
+    description: Every flow from the guest zone, against the plan.
+  - name: "Grid from web1 (the DMZ)"
+    node: web1
+    cmd: assess grid
+    description: Every flow from the DMZ, against the plan.
+  - name: "Grid from app1"
+    node: app1
+    cmd: assess grid
+    description: Every flow from the application server, against the plan.
+  - name: "Grid from admin1 (the jump host)"
+    node: admin1
+    cmd: assess grid
+    description: Every flow from the administrators' jump host, against the plan.
+  - name: "Grid from int-assessor"
+    node: int-assessor
+    cmd: assess grid
+    description: Every flow from the inside assessor's laptop in the mgmt zone, against the plan.
+  - name: "Log check on log1"
+    node: log1
+    cmd: assess logcheck
+    description: Forbidden flows from log1; each needs a line on log1, over TCP, within 5 s.
+  - name: "The site's plan"
+    node: admin1
+    cmd: cat /root/plan/README.txt /root/plan/flows.txt
+    description: The written plan the firewalls must follow, and its list of allowed flows.
+  - name: "The checklist"
+    node: admin1
+    cmd: assess checklist
+    description: Every requirement in the site's checklist and its status.
+  - name: "fw-a: rule set"
+    node: fw-a
+    cmd: nft list table inet site
+    description: fw-a's site rule set with its counters.
+  - name: "fw-b: rule set"
+    node: fw-b
+    cmd: nft list ruleset
+    description: fw-b's rule sets.
+  - name: "fw-core: rule set"
+    node: fw-core
+    cmd: nft list ruleset
+    description: fw-core's rule sets.
+steps:   # course order (ADR-0017)
+- edge
+- pair
+- internal
+- evidence

@@ -138,6 +138,8 @@ column is where it lives in the .clab.yml.
 | `role`    | `labels: {nf-role: attacker}` and a bind of `security/attacks` | `attacker` on a `host` node: red in the topology, attack scripts at `/opt/attacks` (WORKBOOK_ICD §8.10) |
 | `mgmt_default` | group `host-mgmt` (`labels: {pyite-mgmt: default}`) | the node keeps its management default route (Kubernetes nodes pulling images) |
 | `daemons` | `labels: {pyite-daemons: ...}` | FRR nodes only: daemons to run besides the ones labctl finds (a list, such as `[bfdd]`), or `all` (see below) |
+| `radios`  | `labels: {pyite-radios: wlan0 mon0}` | host nodes only: the node's simulated Wi-Fi radios, one interface name each (see Radios below) |
+| `radio_init` | bind `configs/<f>:/pyite-radios.sh:ro` | host nodes with radios: a script in `configs/` labctl runs once the node's radios are in (see Radios below) |
 | `image`, `env`, `exec`, `sysctls`, `memory`, `cpu`, `startup-delay` | the same containerlab fields | passed straight to containerlab |
 
 Interface names: SR Linux uses `e1-1`, `e1-2`, ...; FRR and hosts use `eth1`, `eth2`, ... (`eth0` is management).
@@ -200,6 +202,47 @@ A lab that teaches name resolution (its own DNS server, or `/etc/hosts`, `resolv
 ```yaml
 names: off          # lab.yaml, or series.yaml for a series (its labs share one topology)
 ```
+
+### Radios (`radios:`, simulated Wi-Fi)
+
+Wireless labs get simulated 802.11 radios from the kernel's `mac80211_hwsim` (ADR-0018): real frames from the
+real Linux wireless stack (hostapd, wpa_supplicant, monitor mode, injection), but no RF: every radio of the lab
+hears every other on its channel at the same signal (about −30 dBm), with no distance. They are not containerlab
+links: a host node lists its radios in its `pyite-radios` label, one interface name each.
+
+```yaml
+    ap1:
+      group: host
+      labels: {graph-level: 1, pyite-radios: wlan0}
+      binds: [configs/ap1-radios.sh:/pyite-radios.sh:ro]   # radio_init: ap1-radios.sh
+    sensor:
+      group: host
+      labels: {graph-level: 1, pyite-radios: mon0}
+```
+
+- **Names.** `wlanN` is a station interface, created down; hostapd turns it into an access point
+  (`interface=wlan0`, `driver=nl80211`), wpa_supplicant uses it as a client. `monN` is a monitor interface
+  (other-BSS and control frames), up, on channel 6 (2437 MHz): `tcpdump -i mon0` sees the lab's air at once. At
+  most 8 radios on a node. In a lab.yaml-shaped topology the field is `radios: [wlan0, mon0]` (or a count).
+- **When.** After the deploy, labctl makes all of the lab's radios together, so they hear each other and no other
+  lab's, even on the same channel and SSID, then moves each into its node. The node's own start script
+  (`/pyite-init.sh`) runs during the deploy, before the radios exist, so whatever needs a radio (hostapd -B,
+  wpa_supplicant -B) goes in `radio_init:`, a script in `configs/` that labctl runs in the node once its radios are
+  in (60 s at most, output in `/var/log/pyite-radios.log`). Start daemons in the background there.
+- **Addresses.** `02:<3 bytes from the lab's containerlab name>:<node number>:<radio number>`: the same at each
+  start of this lab, different for another copy (another prefix). Checks read a BSSID
+  (`cat /sys/class/net/wlan0/address`), they never hard-code it.
+- **Capture.** `labctl capture <lab> sensor:mon0` (radiotap + 802.11 headers); the web UI lists a node's radios in
+  its right-click capture menu; a live show card may watch one: `live: {link: sensor:mon0, filter: ...}` (packets
+  in the card, no moving dot: the air is not a drawn link). Capture the air from a monitor radio in its own node,
+  not from the access point's own interface.
+- **Stop.** The radios go with their nodes; labctl's stop says so if one is left. A node restarted on its own
+  loses its radios: restart the lab.
+- **Kernel.** labctl loads `mac80211_hwsim` with `radios=0` when a lab with radios starts (the module is in
+  Ubuntu's `linux-modules-extra`, like MPLS and VRF). `scripts/install.sh` installs `/etc/modprobe.d/pyite.conf`
+  so that no load ever creates radios in the VM's own namespace.
+- **Time limits.** Put `timeout N` on every `wpa_cli`, `iw ... scan`, tcpdump and aircrack-ng in checks and
+  scripts; nothing may wait for input.
 
 ### Web pages (`web:`)
 
@@ -445,6 +488,10 @@ Things that surprised lab authors; check here before you blame your config.
 - Container ACLs do filter, but their per-entry counters stay at 0, so don't build a check on them.
 - An input ACL also filters traffic to the router itself. Allow the link addresses, or BGP drops.
 - No uRPF and no FlowSpec address family in its models.
+- CPM filters (`acl acl-filter cpm`, the control-plane filter) match, drop and count (their
+  `statistics` do move), but a `system-cpu-policer` isn't enforced: at `peak-rate-pps 20` every echo
+  request of a 200/s burst is still answered. Police on an FRR node (`labs/ip-services/router-protection`).
+- In-band `system ssh-server` entries run `sshd -f /etc/ssh/sshd_config_<name>` with `MaxStartups 20`.
 - No VRRP in its models.
 - PBR: `policy-forwarding policy X` defaults to `vrf-selection-policy`; `action next-hop` needs
   `type pbr-policy`. Even then the container datapath drops every matched packet (even pings to

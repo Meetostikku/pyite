@@ -52,6 +52,55 @@ RUN dnf -y --setopt=tsflags= install createrepo_c dnf-plugins-core rpm-build rpm
     mkdir -p /opt/pyite/pkg/el && dnf download --destdir /opt/pyite/pkg/el jq-1.7.1-13.el10_3 oniguruma-6.9.9-7.el10 tree-2.1.0-8.el10 nmap-ncat-7.92-5.el10 && \
     dnf clean all
 
+# 37-cyber-detect-respond: the vulnerability-management labs scan, rank, patch and rescan offline, so everything
+# they read is baked in here (images/linux-el/vulndata/README.md):
+#   - jq, and the cvss library (LGPL-3.0-or-later, Red Hat Product Security) that scores CVSS vectors; pip installs
+#     the one pinned wheel and is removed again
+#   - /opt/pyite/vulndata: CISA's Known Exploited Vulnerabilities list at one cisagov/kev-data commit (CC0, checked
+#     by its sha256), and AlmaLinux's public OVAL file for AlmaLinux 10, fetched as it is on the day the image is
+#     built, as the packages are fetched (PYITE keeps no copy). AlmaLinux publishes only the current file, so it
+#     can't be pinned: SNAPSHOT records its sha256, its own generation time and when it was fetched, and the labs
+#     compute what they expect from the file in the image. pyite-lockcheck checks packages only, so a newer
+#     OVAL file never fails the build
+#   - /opt/pyite/pkg/37/old: sudo and git-core from AlmaLinux 10.0's vault, the versions before two advisories whose
+#     CVEs are on the KEV list (a lab installs them on its servers); /opt/pyite/pkg/37/fixed: the versions this image
+#     has, as a repository a lab node serves. Every package is signed by AlmaLinux (rpm -K is checked)
+ARG KEV_COMMIT=abd6ec49e5b0d3685a0a54ecca02c8dc8731c9d2
+ARG KEV_SHA256=22aede28b1f50d9777764f26cae388f66c6c788e043e532932716de414e3e46c
+ARG CVSS_WHEEL=https://files.pythonhosted.org/packages/63/6d/fe2c65b94a28ae0481dc254e8cd664b82390069003bea945076d8a445f2b/cvss-3.6-py2.py3-none-any.whl
+ARG CVSS_SHA256=e342c6ad9c7eb69d2aebbbc2768a03cabd57eb947c806e145de5b936219833ea
+RUN set -e; dnf -y --setopt=tsflags= install jq python3-pip && \
+    curl -sSfL -o /tmp/cvss-3.6-py2.py3-none-any.whl "$CVSS_WHEEL" && \
+    echo "$CVSS_SHA256  /tmp/cvss-3.6-py2.py3-none-any.whl" | sha256sum -c - && \
+    echo "/tmp/cvss-3.6-py2.py3-none-any.whl --hash=sha256:$CVSS_SHA256" > /tmp/cvss-req.txt && \
+    python3 -m pip install -q --no-index --no-deps --require-hashes --root-user-action=ignore -r /tmp/cvss-req.txt && \
+    dnf -y -q remove python3-pip && rm /tmp/cvss-* && python3 -c 'import cvss' && \
+    mkdir -p /opt/pyite/vulndata && cd /opt/pyite/vulndata && \
+    curl -sSfL -o known_exploited_vulnerabilities.json \
+      "https://raw.githubusercontent.com/cisagov/kev-data/$KEV_COMMIT/known_exploited_vulnerabilities.json" && \
+    echo "$KEV_SHA256  known_exploited_vulnerabilities.json" | sha256sum -c - && \
+    oval=org.almalinux.alsa-10.xml.bz2 && curl -sSfL -o "$oval" "https://repo.almalinux.org/security/oval/$oval" && \
+    oval_sha=$(sha256sum "$oval" | cut -d" " -f1) && \
+    python3 -c 'import bz2,shutil; shutil.copyfileobj(bz2.open("org.almalinux.alsa-10.xml.bz2"), open("org.almalinux.alsa-10.xml","wb"))' && \
+    rm "$oval" && \
+    { echo "oval: https://repo.almalinux.org/security/oval/$oval"; \
+      echo "oval_sha256: $oval_sha"; \
+      echo "oval_fetched: $(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
+      echo "oval_generated: $(sed -n 's|.*<oval:timestamp>\(.*\)</oval:timestamp>.*|\1|p' org.almalinux.alsa-10.xml | head -1)"; \
+      echo "kev: https://github.com/cisagov/kev-data/blob/$KEV_COMMIT/known_exploited_vulnerabilities.json"; \
+      echo "kev_catalog: $(jq -r .catalogVersion known_exploited_vulnerabilities.json)"; } > SNAPSHOT && \
+    a=$(uname -m) && case "$a" in \
+      aarch64) sudo_sha=9ef7567f276e9a1f1a91b4876071fe7c91e50ea911e6ba7f72e0153ef6dca309 git_sha=30618ff5bfce31883b524bba3dbdb2426e55ee6352b927d5a543f5d09b84e025 ;; \
+      x86_64) sudo_sha=0cf0de052807625ed81b23d7b600dfff81aa1a57bdc0163cf86e56765c3e235e git_sha=fb3675adb6df77604938673b121779bb40b5119892d984fc5579e75424b47220 ;; \
+      *) echo "no pinned old packages for $a" >&2; exit 1 ;; esac && \
+    mkdir -p /opt/pyite/pkg/37/old /opt/pyite/pkg/37/fixed && cd /opt/pyite/pkg/37/old && \
+    curl -sSfLO "https://vault.almalinux.org/10.0/BaseOS/$a/os/Packages/sudo-1.9.15-8.p5.el10.$a.rpm" && \
+    curl -sSfLO "https://vault.almalinux.org/10.0/AppStream/$a/os/Packages/git-core-2.47.1-2.el10_0.$a.rpm" && \
+    printf '%s  %s\n' "$sudo_sha" "sudo-1.9.15-8.p5.el10.$a.rpm" "$git_sha" "git-core-2.47.1-2.el10_0.$a.rpm" | sha256sum -c - && \
+    cd /opt/pyite/pkg/37/fixed && dnf -q download sudo-$(rpm -q --qf '%{VERSION}-%{RELEASE}' sudo) git-core-$(rpm -q --qf '%{VERSION}-%{RELEASE}' git-core) && \
+    rpm -K /opt/pyite/pkg/37/old/*.rpm /opt/pyite/pkg/37/fixed/*.rpm && createrepo_c -q /opt/pyite/pkg/37/fixed && \
+    dnf clean all
+
 # A lab container has no consoles and loads no kernel modules (the VM's kernel is shared): mask the units that
 # would fail on that, so `systemctl is-system-running` says "running" and `systemctl --failed` is empty.
 # systemd-sysctl.service is masked too: a lab node shares the VM's kernel, and AlmaLinux's /usr/lib/sysctl.d sets

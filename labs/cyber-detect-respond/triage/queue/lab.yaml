@@ -1,0 +1,61 @@
+title: "Working the alert queue"
+uid: 01MA3PW2YG5XSMQPT0XXGBMMAV
+duration: 45
+summary: "Work a morning's queue of four alerts to a verdict each: the real attack, a duplicate of it, the monitoring server's broken check and an internet research scanner; close the harmless ones with narrow, explained silences, and escalate the real one to incident response."
+objectives:
+  - Give each alert a disposition (true positive, false positive, benign, duplicate) from evidence, and say what each means for the next step
+  - Find the evidence for a verdict in the logs and in the alert's own labels
+  - Write an Alertmanager silence with narrow matchers and a comment, and say why a broad silence is dangerous
+  - Escalate a true positive with a case record another team can act on
+
+checks:
+  - name: "Task 1: the case record gives each of the four alerts its verdict"
+    node: siem
+    via: sh
+    cmd: |
+      python3 - <<'PY'
+      import re
+      try:
+          s = open("/root/cases/SOC-1.md").read()
+      except OSError:
+          print("no /root/cases/SOC-1.md"); raise SystemExit
+      q = re.search(r"^## Queue\n(.*?)(?=^## |\Z)", s, re.S | re.M)
+      v = dict(((a, ip), d.lower()) for a, ip, d in re.findall(r"^- (\w+) ([0-9.]+):\s*([\w-]+)\s*$", q.group(1) if q else "", re.M))
+      mallory = {v.get(("SSHBruteForce", "203.0.113.66")), v.get(("IDSAlertAndSSHFailures", "203.0.113.66"))}
+      ok = (mallory == {"true-positive", "duplicate"} and v.get(("SSHBruteForce", "192.168.40.30")) == "false-positive"
+            and v.get(("FirewallPortScan", "203.0.113.50")) == "benign")
+      print("correct" if ok else f"not yet: {len(v)} alert lines in ## Queue")
+      PY
+    contains: correct
+    hint: "A section ## Queue with one line per alert: - <alertname> <src_ip>: <verdict>. For each, what does the evidence in the logs say about the address?"
+  - name: "Task 2: mon1's and scan1's alerts are silenced, each with a comment and exact matchers; mallory's SSHBruteForce is not"
+    node: siem
+    attack: "Attack from mallory"
+    pause: 10
+    wait: 90
+    via: sh
+    cmd: |
+      echo "$(wget -qO- http://127.0.0.1:9093/api/v2/alerts) $(wget -qO- http://127.0.0.1:9093/api/v2/silences)" | jq -s '
+        (.[0]) as $a | ([.[1][] | select(.status.state == "active")]) as $s
+        | def silenced($n; $ip): any($a[]; .labels.alertname == $n and .labels.src_ip == $ip and (.status.silencedBy | length > 0));
+          def firing($n; $ip): any($a[]; .labels.alertname == $n and .labels.src_ip == $ip and (.status.silencedBy | length == 0) and .status.state == "active");
+        silenced("SSHBruteForce"; "192.168.40.30") and silenced("FirewallPortScan"; "203.0.113.50")
+        and firing("SSHBruteForce"; "203.0.113.66")
+        and all($s[]; (.comment | length > 0) and all(.matchers[]; .isEqual and (.isRegex | not)) and any(.matchers[]; .name == "src_ip"))'
+    regex: '^true$'
+    hint: "amtool --alertmanager.url=http://127.0.0.1:9093 silence query shows every silence; amtool alert query --silenced shows what each one covers. Is a silence matching more than it should?"
+  - name: "Task 3: the case record says SOC-1 is escalated, to whom, and why"
+    node: siem
+    via: sh
+    cmd: |
+      python3 - <<'PY'
+      import re
+      try:
+          s = open("/root/cases/SOC-1.md").read()
+      except OSError:
+          print("no /root/cases/SOC-1.md"); raise SystemExit
+      f = {k: v.strip() for k, v in re.findall(r"^(status|escalated_to|reason):(.*)$", s, re.M)}
+      print("correct" if f.get("status") == "escalated" and f.get("escalated_to") and len(f.get("reason", "")) >= 20 else "not yet")
+      PY
+    contains: correct
+    hint: "A section ## Disposition with the lines status:, escalated_to: and reason: (one sentence of evidence)."

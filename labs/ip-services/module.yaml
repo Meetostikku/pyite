@@ -10,6 +10,7 @@ labs:   # course order (ADR-0017)
   - reading-network-time
   - device-management
   - logging-snmp
+  - router-protection
   - ptp
   - troubleshooting
 aliases: [04-ip-services]   # the module's key before ADR-0017 (check-ins, links, test-labs)

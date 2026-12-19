@@ -1,0 +1,12 @@
+type: reading
+title: "Finding and ranking vulnerabilities"
+uid: 01MA3Q1J4DWNYA5GN7TBBTWPC4
+level: intermediate
+duration: 40
+tags: [security, soc, vulnerability-management, cve, cvss, kev, epss, ssvc, oval, backport, advisory, almalinux]
+summary: How a flaw becomes a CVE record, a vendor advisory and an OVAL test; why a version number lies on a distribution that backports fixes; how to read a CVSS vector and its score; and why known exploitation and exposure, not the score alone, decide what you patch first.
+objectives:
+  - Read a CVE record and a distribution advisory, and say why one advisory fixes many CVEs
+  - Explain a backport, and why a scanner must use the distribution's own data instead of version numbers
+  - Read a CVSS v3.1 vector field by field, compute its base score, and map it to a rating
+  - Say what the KEV list, EPSS and SSVC each add to a score, and rank findings with exposure

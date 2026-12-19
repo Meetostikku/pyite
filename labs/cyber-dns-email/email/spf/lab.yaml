@@ -1,0 +1,49 @@
+title: "SPF: which servers may send for a domain"
+uid: 01MA4K17SF4SFW2JD2RPRDHFMC
+duration: 30
+summary: Watch a forged mail from pyite.lab's boss reach carol at partner.lab, publish an SPF policy that names pyite.lab's one outbound server, read rspamd's SPF verdict in Authentication-Results, and make mx2 refuse mail that fails it.
+objectives:
+  - Tell the envelope sender (MAIL FROM) from the From header, and say which one SPF checks
+  - Publish an SPF record with -all and read how a receiver evaluates it, mechanism by mechanism
+  - Read spf=pass and spf=fail in Authentication-Results and in rspamd's log
+  - Make the receiving server reject SPF failures, and say what that costs for forwarded mail
+
+checks:
+  - name: "Task 1: pyite.lab publishes an SPF policy that ends in -all"
+    node: clients
+    via: sh
+    cmd: dig +short TXT pyite.lab
+    regex: '"v=spf1 [^"]*-all"'
+    hint: Ask the resolver for pyite.lab's TXT records. Is there one starting v=spf1?
+  - name: "Task 1: alice's mail reaches carol with spf=pass"
+    node: clients
+    via: sh
+    cmd: |
+      t=chk$(date +%s%N)
+      printf 'From: Alice <alice@pyite.lab>\r\nTo: carol@partner.lab\r\nSubject: check %s\r\n\r\nHello from alice.\r\n' "$t" |
+        curl -s -m 10 smtp://mta1.pyite.lab --mail-from alice@pyite.lab --mail-rcpt carol@partner.lab -T - >/dev/null
+      for i in $(seq 1 15); do
+        r=$(curl -s -m 3 "http://mx2.partner.lab:8080/carol?find=$t&header=Authentication-Results")
+        case "$r" in ""|"no message"*) sleep 1 ;; *) break ;; esac
+      done
+      echo "${r:-no message reached carol}"
+    contains: "spf=pass"
+    wait: 20
+    hint: Run alice writes to carol, then read the Authentication-Results in carol's mailbox. Which address does the SPF policy allow?
+  - name: "Task 2: mx2 refuses the forged boss's mail (5xx)"
+    node: mx2
+    via: sh
+    attack: "Spoof: the boss writes to carol"
+    cmd: |
+      grep -F 'envelope_from=ceo@pyite.lab ' /var/log/rspamd/rspamd.log | tail -1 | sed 's/.*rspamd_task_write_log: //'
+    regex: "action=reject symbols=.*R_SPF_FAIL"
+    hint: Run the spoof, then read mx2's last rspamd verdict. Is the SPF result fail, and what action did rspamd return to Postfix?
+
+tests:
+  - name: "Spoof: the boss writes to carol"
+    node: attacker
+    attack: true
+    cmd: |
+      printf 'From: Dana Boss <ceo@pyite.lab>\r\nTo: carol@partner.lab\r\nSubject: Urgent: wire transfer today\r\n\r\nPlease pay invoice 4471 before noon. Thanks.\r\n' |
+        curl -sv -m 10 smtp://mx2.partner.lab --mail-from ceo@pyite.lab --mail-rcpt carol@partner.lab -T - 2>&1 | grep -E '^< [245][0-9][0-9] ' | tail -1
+    description: The attacker connects straight to mx2 and sends a payment request "from" ceo@pyite.lab, envelope and header alike. The line shown is mx2's answer to the message (250 queued, or 5xx refused).

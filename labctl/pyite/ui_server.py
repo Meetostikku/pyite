@@ -28,6 +28,7 @@ from . import builder, checkins, conditions, conversations, core, exchanges, fau
 from .core import LabError
 from . import webproxy   # lab web pages (own listener, own origin)
 from . import pdu        # compact protocol fields of live packets (show cards)
+from . import radios     # simulated Wi-Fi radios as capture points (ADR-0018)
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 STATIC = Path(__file__).resolve().parent.parent / "ui"
@@ -186,7 +187,8 @@ def lab_detail(lab: core.Lab) -> dict:
         "series_at": core.series_step(lab) if lab.series else None,
         "job": JOBS.get(lab.id),
         "nodes": [{"id": n, "kind": s["kind"], "label": s.get("label", ""), "level": s.get("level", 1),
-                   "pos": s.get("pos"), "views": list(kinds[s["kind"]].get("views", {})), "role": s.get("role")}
+                   "pos": s.get("pos"), "views": list(kinds[s["kind"]].get("views", {})), "role": s.get("role"),
+                   "radios": radios.radio_nodes({n: s}).get(n, [])}   # simulated Wi-Fi radios, capture points (ADR-0018)
                   for n, s in lab.nodes.items()],
         "links": [{"id": l.id, "a": l.a, "a_if": l.a_if, "b": l.b, "b_if": l.b_if} for l in lab.links],
         "checks": [{"name": c.get("name"), "node": c.get("node"), **({"attack": c["attack"]} if c.get("attack") else {}),

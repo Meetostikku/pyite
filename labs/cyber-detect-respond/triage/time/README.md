@@ -1,0 +1,287 @@
+# Event time, not arrival time
+
+## Before you start
+
+- `soc-triage-collect` is solved: the firewall's drops, the intrusion detection system's (IDS's) alerts and `srv1`'s logins reach Loki on `siem`, each line labelled `job` and `host`. This lab starts there.
+- `soc-reading-correlation`, the part on time: the three ways this network writes time.
+
+## Scenario
+
+The security operations center (SOC) has one rule for evidence: every line keeps the time it was written. Right now Loki stores each line at the moment Promtail read it from the file, not the moment the device wrote it. As long as Promtail keeps up, the two are a second apart. After any backlog, a restart, a network break or a full queue, they are not, and a timeline built from the stored times would put events in the wrong order.
+
+There is a second gap. You want to ask "everything from 203.0.113.66" across all three sources, but in Loki the address is only text inside each line, written three different ways.
+
+The network is the one from `soc-triage-collect`:
+
+| Node | Role | Address | Clock |
+|---|---|---|---|
+| mallory | attacker on the internet | 203.0.113.66 | Coordinated Universal Time (UTC) |
+| scan1 | research scanner | 203.0.113.50 | UTC |
+| fw1 | firewall, writes ulogd JavaScript Object Notation (JSON) | 203.0.113.1, 192.168.20.1, 192.168.40.1 | America/Chicago |
+| srv1 | web server, writes syslog | 192.168.20.10 | America/Chicago |
+| ids | Suricata, writes `eve.json` | 192.168.40.20 | UTC |
+| mon1 | monitoring server | 192.168.40.30 | UTC |
+| siem | collector, Promtail, Loki, Grafana | 192.168.40.10 | UTC |
+
+## Concepts for this lab
+
+**Event time and ingest time.** Every line in a log store has two times. The **event time** is when the thing happened, as the device wrote it in the line. The **ingest time** is when the store received the line. Promtail, with no instructions, gives Loki the ingest time: the moment it read the line. Loki then sorts and searches by that one stored time. So if the stored time is the ingest time, every question you ask about "when" is really about "when did Promtail read it".
+
+**Promtail's pipeline.** Each Promtail job can have `pipeline_stages`: steps applied to every line, in order, before it is sent. Stages that matter here:
+
+| Stage | What it does |
+|---|---|
+| `json` | parses the line as JSON and copies the fields you name into **extracted values**, a scratch map for later stages |
+| `regex` | matches a regular expression against the line; each named group `(?P<name>...)` becomes an extracted value |
+| `timestamp` | sets the line's stored time from an extracted value, parsed with a `format` |
+| `labels` | turns extracted values into labels on the line's stream |
+
+Extracted values are not stored. They live only while the line passes through the pipeline, unless a `labels` stage (or another output stage) keeps them.
+
+**Go's reference time.** Promtail is written in Go, and its `timestamp` stage uses Go's way of describing a time format: you write one fixed date, `Mon Jan 2 15:04:05 MST 2006`, in the layout your logs use. Each part of that date stands for its field: `2006` is the year, `01` the month, `02` the day, `15` the hour, `04` the minute, `05` the second, `-0700` the offset. `.999999` is up to six digits of fractions, and `_2` is a day padded with a space.
+
+**When parsing fails.** If the time can't be parsed, the `timestamp` stage's `action_on_failure` decides: the default, `fudge`, keeps the time of the previous line from the same file plus a nanosecond; `skip` keeps the ingest time. Neither is an error you'll see unless you look. And a format with no year makes Promtail use the current year.
+
+## Part 1 — The time written in each line
+
+First, see the gap. Stop Promtail on `siem` for a minute, run **Attack from mallory** from **Tests**, then start Promtail again:
+
+```bash on:siem
+pkill -x promtail
+```
+
+When the attack has finished, start it again:
+
+```bash on:siem
+nohup promtail -config.file=/etc/promtail/promtail.yaml >/var/log/promtail.log 2>&1 &
+```
+
+Then ask Loki for the newest failed logins in the `auth` job, with their stored times:
+
+```bash on:siem
+logcli --addr=http://127.0.0.1:3100 --quiet query --since=10m --limit=3 --output=jsonl '{job="auth"} |= "Failed password"'
+```
+
+| Argument | Meaning |
+|---|---|
+| `--quiet` | don't print the query details first |
+| `--output=jsonl` | one JSON object per line: `labels` (those that differ between the lines in the answer, here none), `line` and `timestamp` (the stored time) |
+| `--limit=3` | only the three newest lines |
+| `\|= "Failed password"` | only lines with this text (a line filter, more in `soc-triage-timeline`) |
+
+One line of a measured answer, with Promtail stopped for 45 seconds:
+
+```text
+{"labels":{},"line":"Dec 17 23:27:46 srv1 sshd-session[720]: Failed password for monitor from 192.168.40.30 port 39064 ssh2","timestamp":"2026-12-18T05:28:24.362644277Z"}
+```
+
+The line says `23:27:46` on `srv1`'s Chicago clock, which is `05:27:46` UTC the next day. Loki stored it at `05:28:24`, when Promtail started again and read the backlog. The other lines written while Promtail was stopped, 40 seconds of them, were all stored within the same millisecond: in Loki, they happened at once.
+
+```show
+title: Three ways to write the same instant
+text: "Step through how each source writes time, and what Promtail must know to turn it into UTC."
+simplifies: "One line per source, at one instant, 03:40:12 UTC on 18 December 2026; the real lines are seconds apart."
+stage:
+  nodes:
+    fw1: {at: [40, 40], kind: router, label: "ulogd, Chicago"}
+    ids: {at: [40, 150], kind: server, label: "Suricata, UTC"}
+    srv1: {at: [40, 260], kind: server, label: "syslog, Chicago"}
+    promtail: {at: [330, 150], kind: server, label: "Promtail on siem"}
+    loki: {at: [560, 150], kind: server, label: "Loki, stores UTC"}
+  links:
+    - fw1-promtail
+    - ids-promtail
+    - srv1-promtail
+    - promtail-loki
+tables:
+  "the same instant":
+    columns: [source, written, what Promtail needs]
+    rows: []
+simulate:
+  - caption: "fw1's ulogd writes local time with its offset. -0600 means six hours behind UTC, so 21:40:12 here is 03:40:12 UTC. The line carries all it needs."
+    send: [{from: fw1, to: promtail, label: "...21:40:12.53-0600"}]
+    tables: {"the same instant": {set: [[fw1, "2026-12-17T21:40:12.53-0600", "the format only"]]}}
+  - caption: "Suricata writes UTC with offset +0000. Same layout as ulogd, so the same format string parses both."
+    send: [{from: ids, to: promtail, label: "...03:40:12.53+0000"}]
+    tables: {"the same instant": {set: [[ids, "2026-12-18T03:40:12.53+0000", "the format only"]]}}
+  - caption: "srv1's syslog stamp has no year and no zone. Promtail must be told the zone (location: America/Chicago) and will assume the current year."
+    send: [{from: srv1, to: promtail, label: "Dec 17 21:40:12"}]
+    tables: {"the same instant": {set: [[srv1, "Dec 17 21:40:12", "format, zone, and a guess at the year"]]}}
+  - caption: "With a timestamp stage per job, all three reach Loki stored at 03:40:12 UTC, whenever Promtail happened to read them."
+    send: [{from: promtail, to: loki, label: "3 lines, 03:40:12Z"}]
+```
+
+**Task 1.** On `siem`, give each job a pipeline that reads the time written in the line and stores the line at that time. For `fw1` and `ids`, parse the JSON field `timestamp`; for `srv1`, take the syslog stamp at the start of the line, and set the zone to America/Chicago. While you're there, also extract the source address into a value called `src_ip` in each job: from the JSON field `src_ip`, and from the word after ` from ` in the syslog line.
+
+```bash on:siem
+cat > /etc/promtail/promtail.yaml <<'YML'
+server:
+  disable: true
+positions:
+  filename: /var/lib/promtail/positions.yaml
+clients:
+  - url: http://127.0.0.1:3100/loki/api/v1/push
+scrape_configs:
+  - job_name: firewall
+    static_configs:
+      - targets: [localhost]
+        labels: {job: firewall, host: fw1, __path__: /var/log/remote/fw1/firewall.json}
+    pipeline_stages:
+      - json:
+          expressions: {time: timestamp, src_ip: src_ip}
+      - timestamp:
+          source: time
+          format: "2006-01-02T15:04:05.999999-0700"
+  - job_name: suricata
+    static_configs:
+      - targets: [localhost]
+        labels: {job: suricata, host: ids, __path__: /var/log/remote/ids/suricata.json}
+    pipeline_stages:
+      - json:
+          expressions: {time: timestamp, src_ip: src_ip}
+      - timestamp:
+          source: time
+          format: "2006-01-02T15:04:05.999999-0700"
+  - job_name: auth
+    static_configs:
+      - targets: [localhost]
+        labels: {job: auth, host: srv1, __path__: /var/log/remote/srv1/auth.log}
+    pipeline_stages:
+      - regex:
+          expression: '^(?P<time>[A-Z][a-z]{2} [ 0-9][0-9] [0-9]{2}:[0-9]{2}:[0-9]{2}) '
+      - regex:
+          expression: ' from (?P<src_ip>[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+) port '
+      - timestamp:
+          source: time
+          format: "Jan _2 15:04:05"
+          location: America/Chicago
+YML
+pkill -x promtail; sleep 1
+nohup promtail -config.file=/etc/promtail/promtail.yaml >/var/log/promtail.log 2>&1 &
+```
+
+What each new part means:
+
+- `json: expressions: {time: timestamp, src_ip: src_ip}`: copy the JSON field `timestamp` into the extracted value `time`, and `src_ip` into `src_ip`.
+- `timestamp: source: time`: set the stored time from the extracted value `time`. `format: "2006-01-02T15:04:05.999999-0700"` is the layout of both JSON sources: date, `T`, time with fractions, and the offset.
+- The first `regex` takes the 15 characters at the start of the syslog line: month name, a space-padded day, time. The second takes the address after ` from `; a line with no such address (a session closing, say) just doesn't get one.
+- `format: "Jan _2 15:04:05"` is syslog's layout, and `location: America/Chicago` is the zone `srv1`'s clock keeps. Without `location`, Promtail would read the stamp as UTC, six hours early.
+
+Run **Attack from mallory** again, then the same `logcli` query. The stored `timestamp` of the new lines now matches the time in the line, converted to UTC: for example `Dec 17 23:26:33` in the line, `2026-12-18T05:26:33Z` stored.
+
+**What happened.** For each new line, Promtail ran the job's stages in order. The `json` or `regex` stage pulled out the time as text; the `timestamp` stage parsed it with the layout, applied the offset in the line (JSON sources) or the zone you gave (syslog), and replaced the read time with the result. Loki stores and sorts by that time, so lines from three devices with two clock settings now interleave in the true order. Lines read before this change keep their old stored times: Loki doesn't rewrite what it has.
+
+```quiz
+question: "srv1's clock is set to UTC by mistake, but the timestamp stage still says location: America/Chicago. What happens to srv1's lines in Loki?"
+choices:
+  - text: "They're stored six hours late, because Promtail adds Chicago's offset to stamps that were already UTC"
+    correct: true
+    why: "A syslog stamp says nothing about its zone, so Promtail trusts the location you set. The setting must match the clock of the device that writes the line."
+  - text: "Promtail notices the mismatch and uses UTC"
+    why: "It can't notice: the stamp carries no zone, so there's nothing to compare against."
+  - text: "Nothing changes: Loki converts all times to UTC anyway"
+    why: "Loki stores what Promtail gives it. The conversion is only as right as the zone Promtail was told."
+```
+
+## Part 2 — One name for the source address
+
+Every job now extracts the source address into `src_ip`, but it is thrown away at the end of the pipeline. To search by it, it must become a **label**.
+
+**What a label costs.** Loki keeps one **stream** per distinct set of labels, and indexes only the labels. Adding `src_ip` splits each job's stream into one stream per address. On this lab's network that's a handful. On a busy internet-facing site, it could be millions, each a stream of its own, which Loki's label guidance warns against: labels should have few, bounded values. The alternative is to keep the address in the line and parse it at query time (`| json` or `| regexp` in LogQL). This lab uses the label so the queries stay short; the next labs depend on it.
+
+```show
+title: One stream per label set
+text: "Step through what the labels stage does to the auth job's lines."
+simplifies: "Three addresses; mallory, mon1, and a line with no address (a session closing)."
+stage:
+  nodes:
+    srv1: {at: [40, 150], kind: server, label: "auth.log"}
+    promtail: {at: [280, 150], kind: server, label: "labels stage"}
+    loki: {at: [540, 150], kind: server, label: "Loki streams"}
+  links:
+    - srv1-promtail
+    - promtail-loki
+tables:
+  "streams in Loki":
+    columns: [labels, lines]
+    rows: [["{job=auth, host=srv1}", "all"]]
+simulate:
+  - caption: "Before the labels stage, every line of the job lands in one stream: {job=auth, host=srv1}. To find mallory's lines, Loki reads them all."
+    send: [{from: srv1, to: promtail, label: "Failed ... from 203.0.113.66"}]
+  - caption: "With labels: src_ip, a line from 203.0.113.66 goes to a new stream that carries the address as a label."
+    send: [{from: promtail, to: loki, label: "src_ip=203.0.113.66"}]
+    tables: {"streams in Loki": {set: [["{job=auth, host=srv1, src_ip=203.0.113.66}", "mallory's"]]}}
+  - caption: "mon1's failed checks get a stream of their own."
+    send: [{from: promtail, to: loki, label: "src_ip=192.168.40.30"}]
+    tables: {"streams in Loki": {set: [["{job=auth, host=srv1, src_ip=192.168.40.30}", "mon1's"]]}}
+  - caption: "A line with no address keeps the old label set. Every new address is a new stream: cheap here, costly with millions of addresses."
+    send: [{from: promtail, to: loki, label: "no src_ip"}]
+    tables: {"streams in Loki": {set: [["{job=auth, host=srv1}", "lines with no address"]]}}
+```
+
+**Task 2.** In each of the three jobs, add a `labels` stage after the `timestamp` stage that makes `src_ip` a label:
+
+```yaml
+      - labels:
+          src_ip:
+```
+
+`labels:` takes a map of label names to extracted values; an empty value means "the extracted value with the same name". Restart Promtail as in Task 1. Then ask Loki which values the label has:
+
+```bash on:siem
+logcli --addr=http://127.0.0.1:3100 --quiet labels --since=10m src_ip
+```
+
+After an attack, the answer lists `192.168.40.30` (`mon1`), `203.0.113.50` (`scan1`) and `203.0.113.66` (`mallory`), and an address starting `fe80::`: an IPv6 link-local address, from packets on the internet side that the firewall dropped. Now one selector works across sources:
+
+```bash on:siem
+logcli --addr=http://127.0.0.1:3100 --quiet query --since=10m --limit=5 '{src_ip="203.0.113.66"}'
+```
+
+**In the browser.** In [Grafana](web:siem:3000) **Explore**, the label browser now offers `src_ip` beside `job` and `host`.
+
+**What happened.** The `labels` stage copied each line's extracted `src_ip` onto the line's labels before it was pushed. Loki filed it in the stream for that label set, created on first use. Because the firewall's, the IDS's and the server's lines all use the same label name with the same form of value, the selector `{src_ip="203.0.113.66"}` picks them from every job at once. This is normalisation, done at the one point where every line passes.
+
+```quiz
+question: "A colleague suggests also making the client port (src_port) a label, to search by it. Why is that a bad idea here and everywhere?"
+choices:
+  - text: "Every connection uses a new port, so almost every line would start a new stream"
+    correct: true
+    why: "Client ports change with each connection, so the label has tens of thousands of values: the unbounded label Loki's guidance warns against. Parse it at query time with | json or | regexp instead."
+  - text: "Loki labels can't hold numbers"
+    why: "Label values are strings; a number is fine. The problem is how many different values there are."
+  - text: "Promtail can only make one label per job"
+    why: "A labels stage can set many labels at once; the cost is in the streams they create."
+```
+
+## Verify
+
+```console
+labctl check soc-triage-time
+```
+
+Each check runs **Attack from mallory** first.
+
+## Security lens
+
+- **What an attacker could do:** an attacker who controls a device's clock, or its zone setting, controls where its lines land on your timeline. Move a clock back an hour and the break-in seems to come before the scan that found the way in.
+- **How you'd notice:** compare the written time with the ingest time. A gap that is steady across sources is a delay; a gap on one device only is its clock. Keep every device on the Network Time Protocol (NTP) and alert on offsets.
+- **Labels and denial of service:** if a label's values come from attacker-controlled data (an address, a user name, a web address), the attacker can make you create a stream per request. Loki's limits (`max_streams_per_user`, per-stream rate limits) stop the store falling over, but then real lines are refused.
+- **How you'd prevent it:** prefer stamps with an offset (syslog in the newer Request for Comments (RFC) 5424 format, `-0600`) at the source, label only bounded values on a busy site, and keep the raw files on the collector as evidence of what was really written.
+
+## Further consideration
+
+1. RFC 3164 stamps have no year. What happens to `srv1`'s lines written on 31 December and read by Promtail after midnight on 1 January?
+2. `fudge` hides a parse failure by giving the line the previous line's time. When would you rather have `skip`, and how would you find lines that failed?
+
+## Reference
+
+- [Grafana Loki 2.9, Promtail stages: timestamp](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/stages/timestamp/): `source`, `format` in Go's reference layout, `location`, `action_on_failure` with `fudge` as the default, the current year for formats without one, and the read time when there is no stage (Concepts, Part 1).
+- [Grafana Loki 2.9, Promtail stages: json](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/stages/json/), [regex](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/stages/regex/) and [labels](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/stages/labels/): extracted values and turning them into labels (Concepts, Parts 1 and 2).
+- [Go, package time: constants](https://pkg.go.dev/time#pkg-constants): the reference time `Mon Jan 2 15:04:05 MST 2006`, `_2` for a space-padded day, fractional seconds (Concepts).
+- [Grafana Loki 2.9, Label best practices](https://grafana.com/docs/loki/v2.9.x/get-started/labels/bp-labels/): bounded label values, too many streams, filtering at query time instead (Part 2, Security lens).
+- [Grafana Loki 2.9, LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `query`, `labels`, `--output=jsonl` (Parts 1 and 2).
+- [RFC 3164 §4.1.2](https://www.rfc-editor.org/rfc/rfc3164#section-4.1.2): the `Mmm dd hh:mm:ss` local-time stamp with no year or zone (Part 1).
+- [RFC 3339 §5.6](https://www.rfc-editor.org/rfc/rfc3339#section-5.6): date and time with an offset from UTC (Part 1).
+- [Suricata 7.0.7, EVE JSON output](https://docs.suricata.io/en/suricata-7.0.7/output/eve/eve-json-output.html): the `timestamp` and `src_ip` fields of an alert (Part 1).
+- [Grafana Loki 2.9, Configuration: limits_config](https://grafana.com/docs/loki/v2.9.x/configure/#limits_config): per-tenant stream limits (Security lens).

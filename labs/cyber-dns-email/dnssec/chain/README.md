@@ -1,0 +1,396 @@
+# Link the chain to the root
+
+## Before you start
+
+- `dnsmail-dnssec-sign`: `pyite.lab` is signed on `ns1` with a combined signing key (CSK).
+- `dnsmail-reading-dnssec`: the Delegation Signer (DS) record, key-signing and zone-signing keys, and
+  how a validator walks up the chain.
+
+## Scenario
+
+`pyite.lab` is signed, but nobody can tell. A validator that meets its DNS Public Key (DNSKEY) has
+no reason to believe it: the key vouches only for itself. In this lab you build the chain above it.
+`tld` signs `lab.` and publishes a DS for `pyite.lab`. The lab's `root` publishes a DS for `lab.` and
+is signed again, offline, with ldns. Then `resolver` and `client` get the root's key as their trust
+anchor, and `client` sees the `ad` flag for the first time.
+
+| Node | Role | Address |
+|---|---|---|
+| `client` | the laptop; its resolver is `resolver` | `192.168.1.10/24` |
+| `resolver` | Unbound, validating, still in permissive mode | `192.168.1.53`, uplink `10.0.1.53/24` |
+| `attacker` | the provider's router (quiet in this lab) | `10.0.1.1`, `10.0.0.1/24` |
+| `root` | the lab root (NSD), signed with ldns-signzone, keys of algorithm 8 | `10.0.0.2` |
+| `tld` | `lab.` on BIND | `10.0.0.3` |
+| `ns1` | `pyite.lab` on BIND, signed | `10.0.0.4` |
+| `web` | `www.pyite.lab` | `10.0.0.80` |
+
+Key tags below are from one run; yours will differ.
+
+## Concepts for this lab
+
+### Three zones, three ways to sign
+
+The chain has three links, and each is signed differently on purpose:
+
+| Zone | Signed by | Keys | Why this way |
+|---|---|---|---|
+| `pyite.lab.` | BIND on `ns1`, automatically | one CSK, algorithm 13 | the modern default: one key, small Elliptic Curve Digital Signature Algorithm (ECDSA) signatures |
+| `lab.` | BIND on `tld`, automatically | a key-signing key (KSK) and a zone-signing key (ZSK), algorithm 13 | the classic split: the ZSK can change without the parent |
+| `.` | `ldns-signzone` on `root`, by hand | a KSK and a ZSK, algorithm 8 (Rivest-Shamir-Adleman (RSA) with SHA-256, 2048 bits) | like the real root: an offline signer and RSA keys |
+
+The National Institute of Standards and Technology (NIST) Special Publication (SP) 800-81 Rev. 3
+§3.8.1 lists algorithm 8 with keys of at least 2048 bits beside 13, 14, 15 and 16. Request for
+Comments (RFC) 9904 recommends 8, 13 and 15 for signing.
+
+### Making a DS
+
+A DS is a digest of the child's key-signing key. Anyone can compute it from the published DNSKEY with
+`dnssec-dsfromkey`:
+
+```text
+dig +noall +answer pyite.lab DNSKEY @10.0.0.4 | dnssec-dsfromkey -2 -f - pyite.lab
+pyite.lab. IN DS 5692 13 2 26F78426CC935C58AA430084F66E3F4F667D501B1AAECC79461508352E27E20A
+```
+
+- `-2` asks for digest type 2, SHA-256. RFC 9904 §4 says SHA-1 (type 1) must not be used for a
+  delegation.
+- `-f -` reads the keys from standard input instead of a key file.
+- The last argument is the zone name.
+
+The output is ready to paste into the parent zone. In real life the child sends it to its registrar,
+or publishes it as a Child DS (CDS) record for the parent to pick up (`dnsmail-dnssec-rollover`).
+Here the parent's administrator is you.
+
+### NSD and ldns: signing offline
+
+NSD only serves zones; it never signs (its documentation says to sign with an external tool). The
+`root` node has `/usr/local/bin/root-sign`, a short script around `ldns-signzone`:
+
+```text
+ldns-signzone -o . -i <now - 1 h> -e <now + 30 days> -f root.zone.signed root.zone <KSK> <ZSK>
+nsd-control -c /etc/nsd/nsd.conf reload .
+```
+
+- `-o .` is the zone's origin.
+- `-i` and `-e` give the inception and expiration of every signature.
+- `-f` names the output file. The last arguments are the two key files, made with `ldns-keygen`.
+- With no `-n`, `ldns-signzone` uses Next Secure (NSEC) records, as the real root does.
+- `nsd-control reload .` makes NSD load the new signed file.
+
+The signatures last 30 days, and nothing signs them again unless someone runs `root-sign`. That is
+the price of an offline signer; `dnsmail-dnssec-rollover` makes you pay it.
+
+## Part 1 — Sign lab. and publish the DS for pyite.lab
+
+In this Part `tld` signs its zone with two keys and vouches for `ns1`'s key. Everything happens on the
+servers' side of the network, so this card is simulated.
+
+```show
+title: tld vouches for ns1's key
+text: Simulated. The DS for pyite.lab is made from ns1's DNSKEY and published, signed, in lab.
+simulate:
+  - caption: tld fetches pyite.lab's DNSKEY from ns1 and computes the SHA-256 digest of key 5692.
+    send:
+      - {path: [tld, sw1, ns1], label: "DNSKEY? pyite.lab", color: "#1c7ed6"}
+      - {path: [ns1, sw1, tld], label: "DNSKEY 257 (5692)", color: "#2b8a3e", at: 1.4}
+  - caption: The DS goes into lab.'s zone file beside the delegation. BIND signs lab. with KSK 38406 (DNSKEY RRset) and ZSK 54840 (everything else, the DS included).
+    ports: {tld:eth1: {text: "lab. signed", tone: ok}}
+  - caption: A question for pyite.lab's DS now gets the digest and the parent's signature over it.
+    send:
+      - {path: [client, resolver, attacker, sw1, tld], label: "DS? pyite.lab +do", color: "#1c7ed6"}
+      - {path: [tld, sw1, attacker, resolver, client], label: "DS 5692 13 2 + RRSIG (54840)", color: "#2b8a3e", at: 2.2, pdu: {proto: DNS answer, Answer: "pyite.lab DS 5692 13 2 26F7…", RRSIG: "DS 13 2 60, key 54840"}}
+```
+
+**Predict.** The DS for `pyite.lab` lives in `lab.`. Which of `tld`'s two keys signs it?
+
+**Task 1.** On `tld`, give `lab.` a policy with a KSK and a ZSK, add the DS for `pyite.lab` to the
+zone, raise the serial and load it:
+
+```bash on:tld
+cat > /etc/bind/policy.conf <<'CONF'
+dnssec-policy "tld" {
+  keys {
+    ksk lifetime unlimited algorithm ecdsap256sha256;
+    zsk lifetime unlimited algorithm ecdsap256sha256;
+  };
+  nsec3param iterations 0 optout no salt-length 0;
+  dnskey-ttl 60; max-zone-ttl 60;
+  zone-propagation-delay 5; publish-safety 10; retire-safety 10;
+  parent-ds-ttl 60; parent-propagation-delay 10;
+  signatures-validity 10m; signatures-validity-dnskey 10m;
+  signatures-refresh 8m; signatures-jitter 1m;
+};
+CONF
+cat > /etc/bind/zones.conf <<'CONF'
+zone "lab" {
+  type primary;
+  file "/var/bind/lab.zone";
+  dnssec-policy "tld";
+  inline-signing yes;
+  key-directory "/var/bind/keys";
+};
+CONF
+dig +noall +answer pyite.lab DNSKEY @10.0.0.4 | dnssec-dsfromkey -2 -f - pyite.lab >> /var/bind/lab.zone
+sed -i 's/admin.tld.lab. 1 /admin.tld.lab. 2 /' /var/bind/lab.zone
+rndc reconfig
+rndc reload lab
+```
+
+The `sed` line raises the serial, the first number after the administrator's address in the Start of
+Authority (SOA) record, from 1 to 2. Then look at what a resolver would get:
+
+```bash on:client
+dig +multiline lab DNSKEY @10.0.0.3
+dig +dnssec pyite.lab DS @10.0.0.3
+```
+
+```text
+lab.   60 IN DNSKEY 257 3 13 ( ... ) ; KSK; alg = ECDSAP256SHA256 ; key id = 38406
+lab.   60 IN DNSKEY 256 3 13 ( ... ) ; ZSK; alg = ECDSAP256SHA256 ; key id = 54840
+
+pyite.lab.  60 IN DS     5692 13 2 26F78426CC935C58AA430084F66E3F4F667D501B1AAECC7946150835 2E27E20A
+pyite.lab.  60 IN RRSIG  DS 13 2 60 20261218134939 20261218123940 54840 lab. PN7kXp7untSMrWDp...
+```
+
+### What happened
+
+`lab.` now has two keys. Flags 257 mark the KSK and 256 the ZSK. The Resource Record Signature (RRSIG)
+over the DS was made by key 54840, the ZSK: a DS is an ordinary record of the parent zone. The KSK signs
+only `lab.`'s own DNSKEY RRset. That is the answer to the Predict.
+
+The DS digest matches what `dnssec-dsfromkey` printed, split into two groups by `dig` for display.
+`rndc dnssec -status lab` on `tld` shows `ds: hidden` for the new KSK: the root doesn't vouch for it
+yet.
+
+```quiz
+question: "ns1 changes its CSK and nobody updates lab.'s zone file. What breaks?"
+choices:
+  - text: "Nothing, because tld's ZSK still signs the old DS"
+    why: "The signature is valid, but the DS now points at a key ns1 no longer uses."
+  - text: "Validation of pyite.lab: the DS in lab. points at a key that is gone, so its answers become bogus"
+    correct: true
+    why: "A validator must find a DNSKEY matching the DS. When none matches, the chain is broken and pyite.lab's answers fail."
+  - text: "Validation of lab., because its ZSK signed a DS that no longer matches"
+    why: "lab.'s own data is still correctly signed; only the link down to pyite.lab breaks."
+```
+
+## Part 2 — Sign the root
+
+In this Part the root publishes a DS for `lab.` and is signed again, by hand.
+
+```show
+title: The root vouches for lab.
+text: Simulated. root adds the DS for tld's KSK and runs ldns-signzone again.
+simulate:
+  - caption: root fetches lab.'s DNSKEY RRset from tld and computes the DS of the KSK 38406.
+    send:
+      - {path: [root, sw1, tld], label: "DNSKEY? lab", color: "#1c7ed6"}
+      - {path: [tld, sw1, root], label: "DNSKEY 257 (38406) 256 (54840)", color: "#2b8a3e", at: 1.4}
+  - caption: The DS goes into root.zone, and root-sign signs the whole zone with the RSA keys 7342 (KSK) and 2253 (ZSK), then reloads NSD.
+    ports: {root:eth1: {text: "re-signed", tone: ok}}
+  - caption: A question for lab.'s DS at the root gets the digest, signed by the root's ZSK.
+    send:
+      - {path: [client, resolver, attacker, sw1, root], label: "DS? lab +do", color: "#1c7ed6"}
+      - {path: [root, sw1, attacker, resolver, client], label: "DS 38406 13 2 + RRSIG (2253)", color: "#2b8a3e", at: 2.2, pdu: {proto: DNS answer, Answer: "lab DS 38406 13 2 31C9…", RRSIG: "DS 8 1 3600, key 2253"}}
+```
+
+**Predict.** The root's signature over the DS is much longer than `tld`'s. Why?
+
+**Task 2.** On `root`, append the DS for `tld`'s key-signing key to `/etc/nsd/root.zone`, then sign
+the zone again:
+
+```bash on:root
+dig +noall +answer lab DNSKEY @10.0.0.3 | dnssec-dsfromkey -2 -f - lab >> /etc/nsd/root.zone
+root-sign
+dig +dnssec lab DS @10.0.0.2
+dig +dnssec nope. @10.0.0.2
+```
+
+`dnssec-dsfromkey` prints a DS only for keys with the Secure Entry Point (SEP) flag, so the ZSK is left
+out.
+
+```text
+root zone signed: 6 signatures, valid until 2027-01-17 13:39:48 UTC
+lab.   3600 IN DS     38406 13 2 31C9829010C6009E9A4BC0C89264BCE77138439042E7884C605ADBFE 8784408A
+lab.   3600 IN RRSIG  DS 8 1 3600 20270117133948 20261218123948 2253 . XWc6KWgjd8mfB6ARK7CQZDu385...
+;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN
+.       300 IN NSEC   lab. NS SOA RRSIG NSEC DNSKEY
+lab.    300 IN NSEC   . NS DS RRSIG NSEC
+```
+
+### What happened
+
+The root's RRSIG has algorithm 8, and its signature is 256 bytes: an RSA signature is as long as its
+2048-bit key. The ECDSA signatures of `lab.` and `pyite.lab` are 64 bytes. That is the answer to the
+Predict, and one reason RFC 9904 and NIST prefer the elliptic-curve algorithms for new zones.
+
+The question for `nope.` shows the root's NSEC chain. The record at `.` says the next name is `lab.`,
+and the one at `lab.` wraps around to `.`. Together they prove nothing else exists, and they list the
+whole zone. For a root that publishes its delegations anyway, that's fine.
+
+`root-sign` reported 6 signatures, one per signed RRset: the root's SOA, its name server (NS) and
+DNSKEY RRsets, the DS for `lab.` and the two NSEC records. The NS record for `lab.` and the address of
+`a.root.lab` belong to the delegation, and the root doesn't sign them. Nothing will sign the root again
+for 30 days.
+
+## Part 3 — Give the validators a trust anchor
+
+In this Part `resolver` and `client` learn the root's key, and the whole chain can be checked. After
+Task 3 this card is live on the resolver's uplink: run `dig` on `client` and watch the resolver ask
+for keys and DS records.
+
+```show
+title: resolver validates www.pyite.lab from the root down
+text: Live on resolver's uplink after Task 3. Run dig www.pyite.lab on client; the resolver's cache lasts 10 s, so wait between tries.
+live: {link: "resolver:eth2", filter: DNS, label: "DNS", color: "#1c7ed6"}
+simulate:
+  - caption: client asks resolver. Its cache is empty, so the resolver walks down from the root, asking for each zone's DNSKEY and DS on the way.
+    send:
+      - {path: [client, resolver], label: "A? www.pyite.lab", color: "#1c7ed6"}
+      - {path: [resolver, attacker, sw1, root], label: "DNSKEY? . / DS? lab", color: "#1c7ed6", at: 0.8}
+      - {path: [resolver, attacker, sw1, tld], label: "DNSKEY? lab / DS? pyite.lab", color: "#1c7ed6", at: 1.6}
+      - {path: [resolver, attacker, sw1, ns1], label: "DNSKEY? pyite.lab / A? www", color: "#1c7ed6", at: 2.4}
+  - caption: Each answer comes back with its RRSIG. The root's key 7342 matches the trust anchor, and every step down checks out.
+    send:
+      - {path: [ns1, sw1, attacker, resolver], label: "www A + RRSIG", color: "#2b8a3e"}
+  - caption: In the end the resolver answers client with the ad flag. delv on client checks the same chain itself.
+    send:
+      - {path: [resolver, client], label: "www A 10.0.0.80 (ad)", color: "#2b8a3e", pdu: {proto: DNS answer, Flags: "qr rd ra ad", Answer: "www A 10.0.0.80"}}
+```
+
+**Predict.** Unbound and `delv` both need the root's key. Why not just fetch it from the root when
+they start?
+
+**Task 3.** On `resolver`, make a DS of the root's key-signing key and compare it with the one the
+root operator publishes on its web page. Then give it to Unbound as its trust anchor:
+
+```bash on:resolver
+dig +noall +answer . DNSKEY @10.0.0.2 > /etc/unbound/root.dnskey
+dnssec-dsfromkey -2 -f /etc/unbound/root.dnskey . > /etc/unbound/root.key
+cat /etc/unbound/root.key
+wget -qO- http://10.0.0.2/root-anchors.txt
+cat > /etc/unbound/local.d/anchor.conf <<'CONF'
+  trust-anchor-file: /etc/unbound/root.key
+CONF
+unbound-control -c /etc/unbound/unbound.conf reload
+```
+
+```text
+. IN DS 7342 8 2 FCADC9282E051BEB4CD00CAF75F94C1780202D17448A74C4A79548CEB8A1EA1D
+.	3600	IN	DS	7342 8 2 fcadc9282e051beb4cd00caf75f94c1780202d17448a74c4a79548ceb8a1ea1d
+```
+
+- `trust-anchor-file` takes DS or DNSKEY records in zone-file format.
+- The file goes in `/etc/unbound/local.d/`, which the main `unbound.conf` includes.
+- `unbound-control reload` rereads the configuration and empties the cache.
+
+Then give `client` its own anchor for `delv`, the validating lookup tool that comes with BIND, in the
+`trust-anchors` format BIND uses:
+
+```bash on:client
+mkdir -p /etc/delv
+cat > /etc/delv/root.anchor <<'ANCHOR'
+trust-anchors {
+  . static-ds 7342 8 2 "FCADC9282E051BEB4CD00CAF75F94C1780202D17448A74C4A79548CEB8A1EA1D";
+};
+ANCHOR
+dig www.pyite.lab
+delv @192.168.1.53 -a /etc/delv/root.anchor www.pyite.lab A
+delv @192.168.1.53 -a /etc/delv/root.anchor +vtrace www.pyite.lab A
+```
+
+Put your own root key tag and digest in it, from `/etc/unbound/root.key` on `resolver`.
+
+- `static-ds` is a fixed DS-style anchor: key tag, algorithm, digest type, then the digest in quotes.
+- `-a` points `delv` at the file instead of BIND's built-in root key.
+- `@192.168.1.53` makes `delv` fetch through the resolver, but check every signature itself.
+- `+vtrace` prints each validation step.
+
+```text
+;; flags: qr rd ra ad; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1
+www.pyite.lab.   10 IN A 10.0.0.80
+
+; fully validated
+www.pyite.lab.   10 IN A      10.0.0.80
+www.pyite.lab.   10 IN RRSIG  A 13 3 60 20261218134913 20261218123914 5692 pyite.lab. DypSdwtdm1Nj...
+
+;; validating ./DNSKEY: verify rdataset (keyid=7342): success
+;; validating ./DNSKEY: marking as secure (DS)
+;; validating lab/DS: verify rdataset (keyid=2253): success
+;; validating lab/DNSKEY: verify rdataset (keyid=38406): success
+;; validating pyite.lab/DS: verify rdataset (keyid=54840): success
+;; validating pyite.lab/DNSKEY: verify rdataset (keyid=5692): success
+;; validating www.pyite.lab/A: verify rdataset (keyid=5692): success
+```
+
+### What happened
+
+`ad` appears on `client`'s answer: the resolver checked the chain. The `+vtrace` lines (shortened above
+to the checks) show the order:
+
+- `delv` first fetches every record it needs, walking up from `www` to the root's DNSKEY.
+- It then verifies downwards. The root's DNSKEY RRset is signed by 7342, and 7342 matches the anchor.
+- The root's ZSK 2253 signed `lab.`'s DS, which matches `lab.`'s KSK 38406.
+- `lab.`'s ZSK 54840 signed `pyite.lab`'s DS, which matches CSK 5692.
+- 5692 signed the address.
+
+The time to live (TTL) shows 10 because the lab's Unbound caps every cached record at 10 seconds (`cache-max-ttl`).
+
+The Predict: a key fetched from the root proves nothing, because whoever answers the question picks
+the key. The anchor has to come from somewhere else and be checked. In the lab that "somewhere else"
+is the root's web page, which crosses the same path, so it is only a stand-in. For the real root,
+IANA publishes the anchors over HTTP Secure (HTTPS), and RFC 5011 lets a validator follow later changes by itself
+(NIST SP 800-81 Rev. 3 §4.2.5, §4.2.6).
+
+```quiz
+question: "Unbound here still runs with val-permissive-mode: yes. What does that change now that the chain validates?"
+choices:
+  - text: "Nothing visible: secure answers get ad either way; only answers that fail validation would still be handed out"
+    correct: true
+    why: "Permissive mode marks bogus data indeterminate instead of failing it (Unbound's documentation). Good answers are unaffected, which is why it's easy to forget it is on."
+  - text: "Unbound doesn't set ad in permissive mode"
+    why: "client just saw ad with permissive mode on."
+  - text: "Unbound doesn't validate at all in permissive mode"
+    why: "It validates and logs; it only declines to refuse what fails. The next lab shows the difference."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check dnsmail-dnssec-chain
+```
+
+## Security lens
+
+- The trust anchor is the one thing a validator believes without proof. Whoever can change
+  `/etc/unbound/root.key` can make the resolver accept a forged root; protect it like a password file.
+- Every parent in the chain can sign lies for every name below it. A DS is a statement of trust in the
+  child; the root and the top-level domain operators hold that power for everyone.
+- An offline signer, like `root` here, keeps the private keys away from the network but must be run
+  before the signatures expire. Put its expiry date in your monitoring (`dnsmail-dnssec-rollover`).
+
+## Further consideration
+
+1. The company also owns `pyite.example` at a registrar that accepts DS records only through a web
+   form. What has to happen, and in what order, when `ns1` gets a new key?
+2. `delv` checked every signature on `client` itself. When is that better than trusting the `ad` flag
+   from `resolver`, and what would it cost to do it for every lookup?
+
+## Reference
+
+- [dnssec-dsfromkey(1)](https://bind9.readthedocs.io/en/v9.18.41/manpages.html#dnssec-dsfromkey-dnssec-ds-rr-generation-tool): `-2`, `-f` (Concepts, Parts 1–3)
+- [delv(1)](https://bind9.readthedocs.io/en/v9.18.41/manpages.html#delv-dns-lookup-and-validation-utility): `-a`, `+vtrace`, `trust-anchors` with `static-ds` (Part 3)
+- [BIND 9.18 ARM: trust-anchors](https://bind9.readthedocs.io/en/v9.18.41/reference.html#trust-anchors-block-grammar): the `static-ds` form (Part 3)
+- [ldns-signzone(1)](https://manpages.debian.org/bookworm/ldnsutils/ldns-signzone.1.en.html): `-o`, `-i`, `-e`, `-f`, `-n` (Concepts, Part 2)
+- [NSD documentation](https://nsd.docs.nlnetlabs.nl/en/latest/): NSD serves zones signed elsewhere (Concepts)
+- [nsd-control(8)](https://nsd.docs.nlnetlabs.nl/en/latest/manpages/nsd-control.html): `reload` (Concepts)
+- [unbound.conf(5)](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html): `trust-anchor-file`, `val-permissive-mode`, `cache-max-ttl`, `include` (Part 3)
+- [unbound-control(8)](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound-control.html): `reload` (Part 3)
+- [RFC 4034 §5](https://www.rfc-editor.org/rfc/rfc4034#section-5): DS (Concepts)
+- [RFC 4035 §5](https://www.rfc-editor.org/rfc/rfc4035#section-5): authenticating from a trust anchor down (Part 3)
+- [RFC 9904](https://www.rfc-editor.org/rfc/rfc9904): §3 signing algorithms, §4 DS digest types (Concepts)
+- [RFC 5011](https://www.rfc-editor.org/rfc/rfc5011): automated trust anchor updates (Part 3)
+- [IANA: DNSSEC trust anchors](https://www.iana.org/dnssec/files): the real root's anchors (Part 3)
+- [NIST SP 800-81 Rev. 3](https://csrc.nist.gov/pubs/sp/800/81/r3/final): §3.8.1 algorithms and keys, §4.2.5–§4.2.6 trust anchors (Concepts, Part 3)

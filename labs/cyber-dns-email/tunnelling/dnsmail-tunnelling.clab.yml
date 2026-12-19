@@ -1,0 +1,133 @@
+# DNS tunnelling: when DNS is the only way out: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: dnsmail-tunnelling
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.50.10 ws1 ws1-eth1
+        192.168.50.2 resolver resolver-eth1
+        192.168.50.1 fw1 fw1-br-lan
+        10.10.0.1 fw1-eth2
+        10.10.0.2 r1 r1-eth1
+        203.0.113.1 r1-eth2
+        198.51.100.1 r1-eth3
+        203.0.113.10 attacker attacker-eth1
+        203.0.113.11 attacker-eth1
+        198.51.100.10 web web-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    ws1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: ws1 · compromised laptop
+        nf-role: attacker
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/ws1.sh:/pyite-init.sh:ro
+      - ../../../security/attacks:/opt/attacks:ro
+      exec:
+      - bash /pyite-init.sh
+    resolver:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: resolver · office (Unbound)
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/resolver.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    fw1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: fw1 · edge (nftables, Suricata)
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/fw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    r1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r1 · the internet
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/r1.conf:/etc/pyite/start.conf:ro
+    attacker:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: attacker · NSD + iodined
+        nf-role: attacker
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/attacker.sh:/pyite-init.sh:ro
+      - ../../../security/attacks:/opt/attacks:ro
+      exec:
+      - bash /pyite-init.sh
+    web:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: web · a real site (pyite.lab)
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/web.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - fw1:eth1
+    - ws1:eth1
+  - endpoints:
+    - fw1:eth3
+    - resolver:eth1
+  - endpoints:
+    - fw1:eth2
+    - r1:eth1
+  - endpoints:
+    - r1:eth2
+    - attacker:eth1
+  - endpoints:
+    - r1:eth3
+    - web:eth1

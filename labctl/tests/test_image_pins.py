@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parents[2]
-IMAGES = ["frr", "host", "docker", "kube", "voip", "linux", "auto", "linux-el"]
+IMAGES = ["frr", "host", "docker", "kube", "voip", "linux", "auto", "webapp", "linux-el", "netbox", "netbox-db"]
 LOCAL = re.compile(r"^pyite/[a-z-]+:latest$")
 
 
@@ -66,7 +66,7 @@ def lockcheck(tmp_path, lock, installed, arch="aarch64"):
     bin_.mkdir(exist_ok=True)
     (bin_ / "rpm").write_text("#!/bin/sh\nprintf '%s\\n' " + " ".join(installed) + "\n")
     (bin_ / "uname").write_text(f"#!/bin/sh\necho {arch}\n")
-    for tool in ("awk", "sed", "sort", "grep", "mktemp", "rm", "cat", "sh"):
+    for tool in ("awk", "sed", "sort", "grep", "mktemp", "rm", "cat", "sh", "sha256sum", "cut"):
         path = subprocess.run(["sh", "-c", f"command -v {tool}"], capture_output=True, text=True).stdout.strip()
         if not (bin_ / tool).exists():
             (bin_ / tool).symlink_to(path)
@@ -114,7 +114,8 @@ def test_lockcheck_extra_package_fails_on_the_lock_arch_and_warns_on_another(tmp
     assert r.returncode == 0 and "WARNING" in r.stderr
 
 
-# The lock's own sections (# pip, # galaxy, # tofu): each test has its own stand-in pip, ansible-galaxy and mirror.
+# The lock's own sections (# pip, # galaxy, # tofu, # bin): each test has its own stand-in pip, ansible-galaxy, mirror
+# and binaries.
 OS = "# arch: aarch64\nbash=5.2.37-2\n"
 
 
@@ -267,8 +268,105 @@ def test_lockcheck_sections_all_together(tmp_path):
     v = venv(tmp_path, ["pip==25.1.1"])
     m = mirror(tmp_path)
     galaxy = "#!/bin/sh\ncat <<'X'\n" + GALAXY_LIST + "X\n"
+    lst = binaries(tmp_path)
     lock = (OS + f"# pip: {v}\npip==25.1.1\n# galaxy\nansible.netcommon 8.1.0\nansible.utils 6.0.0\n"
-            f"# tofu: {m}\n" + TOFU_LINES)
+            f"# tofu: {m}\n" + TOFU_LINES + f"# bin: {lst}\n" + bin_lines(tmp_path))
     r = dpkg_lockcheck(tmp_path, lock, [("ansible-galaxy", galaxy)])
     assert r.returncode == 0, r.stderr
-    assert "(packages, pip, galaxy, tofu)" in r.stdout
+    assert "(packages, pip, galaxy, tofu, bin)" in r.stdout
+
+
+def binaries(tmp_path, tamper=None):
+    """Two stand-in release binaries and the "path version sha256" list the image build writes for them."""
+    import hashlib
+    d = tmp_path / "usr-local-bin"
+    d.mkdir(exist_ok=True)
+    lines = []
+    for name, ver in (("tofu", "1.13.12"), ("gitea", "28.5.0")):
+        f = d / name
+        f.write_bytes(f"{name} {ver}\n".encode())
+        lines.append(f"{f} {ver} {hashlib.sha256(f.read_bytes()).hexdigest()}")
+    if tamper:
+        (d / tamper).write_bytes(b"something else\n")
+    lst = tmp_path / "binaries.txt"
+    lst.write_text("\n".join(lines) + "\n")
+    return lst
+
+
+def bin_lines(tmp_path):
+    d = tmp_path / "usr-local-bin"
+    return f"{d}/gitea 28.5.0\n{d}/tofu 1.13.12\n"
+
+
+def test_lockcheck_bin_section_matches(tmp_path):
+    lst = binaries(tmp_path)
+    r = dpkg_lockcheck(tmp_path, OS + f"# bin: {lst}\n" + bin_lines(tmp_path))
+    assert r.returncode == 0, r.stderr
+    assert "(packages, bin)" in r.stdout
+
+
+def test_lockcheck_bin_section_new_version(tmp_path):
+    lst = binaries(tmp_path)
+    r = dpkg_lockcheck(tmp_path, OS + f"# bin: {lst}\n" + bin_lines(tmp_path).replace("28.5.0", "28.4.0"))
+    assert r.returncode == 1
+    assert f"bin drift {tmp_path}/usr-local-bin/gitea: lock 28.4.0, built 28.5.0" in r.stderr
+
+
+def test_lockcheck_bin_section_changed_file(tmp_path):
+    lst = binaries(tmp_path, tamper="tofu")
+    r = dpkg_lockcheck(tmp_path, OS + f"# bin: {lst}\n" + bin_lines(tmp_path))
+    assert r.returncode == 1
+    assert f"bin drift {tmp_path}/usr-local-bin/tofu: lock 1.13.12, built changed" in r.stderr
+
+
+def test_lockcheck_bin_section_without_the_list_fails(tmp_path):
+    r = dpkg_lockcheck(tmp_path, OS + f"# bin: {tmp_path}/none.txt\n" + bin_lines(tmp_path))
+    assert r.returncode == 1 and "bin missing" in r.stderr
+
+
+def test_lockcheck_print_has_the_bin_section(tmp_path):
+    """--print reads /opt/pyite/binaries.txt only; here the stand-in list is absent, so no bin header is printed."""
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "dpkg-query").write_text("#!/bin/sh\necho bash=5.2.37-2\n")
+    (bin_ / "dpkg-query").chmod(0o755)
+    lockcheck(tmp_path, OS, [])  # links the tools into bin_
+    r = subprocess.run(["/bin/sh", str(REPO / "images/pins/pyite-lockcheck"), "--print"],
+                       capture_output=True, text=True, env={"PATH": str(bin_)})
+    assert r.returncode == 0, r.stderr
+    assert "bash=5.2.37-2" in r.stdout
+    if not Path("/opt/pyite/binaries.txt").exists():
+        assert "# bin" not in r.stdout
+
+
+def test_auto_image_pins_its_release_binaries_per_arch():
+    """pyite/auto's OpenTofu, Gitea and runner downloads: a sha256 for amd64 and arm64 each, checked in the RUN."""
+    text = dockerfile("auto")
+    run = next(r for r in re.findall(r"^RUN .*?(?<!\\)\n", text, re.M | re.S) if "opentofu/releases" in r)
+    for arch in ("amd64", "arm64"):
+        block = re.search(rf"{arch}\) a={arch};(.*?);;", run, re.S).group(1)
+        assert len(re.findall(r"=[0-9a-f]{64}", block)) == 3, arch
+    assert "sha256sum -c" in run and "/opt/pyite/binaries.txt" in run
+
+
+def test_auto_collections_list_hashes_every_tarball():
+    lines = [ln.split() for ln in (REPO / "images/auto/collections.txt").read_text().splitlines()
+             if ln and not ln.startswith("#")]
+    assert lines and all(len(x) == 2 and x[0].endswith(".tar.gz") and re.fullmatch(r"[0-9a-f]{64}", x[1])
+                         for x in lines)
+    names = {re.sub(r"-[0-9][^-]*\.tar\.gz$", "", f).replace("-", ".", 1) for f, _ in lines}
+    lock = (REPO / "images/auto/lock.txt").read_text()
+    if "# galaxy" in lock:
+        galaxy = lock.split("# galaxy", 1)[1].split("\n# ", 1)[0]
+        locked = {ln.split()[0] for ln in galaxy.splitlines()[1:] if ln.strip()}
+        assert names <= locked, names - locked
+
+
+def test_auto_tofu_lock_covers_both_architectures():
+    lock = (REPO / "images/auto/tofu-check/.terraform.lock.hcl").read_text()
+    tf = (REPO / "images/auto/tofu-check/versions.tf").read_text()
+    for src, ver in re.findall(r'source\s*=\s*"([^"]+)"\s*\n\s*version\s*=\s*"([^"]+)"', tf):
+        block = re.search(rf'provider "registry.opentofu.org/{re.escape(src)}" {{(.*?)\n}}', lock, re.S)
+        assert block, src
+        assert f'version     = "{ver}"' in block.group(1)
+        assert len(re.findall(r'"zh:[0-9a-f]{64}"', block.group(1))) >= 2

@@ -1,0 +1,14 @@
+type: reading
+title: "What a WAF can and can't do"
+uid: 01MA4K8QNNCDSG198D3TWPWW26
+level: intermediate
+duration: 35
+tags: [waf, modsecurity, crs, owasp, anomaly-scoring, paranoia-level, false-positives, rule-exclusions, virtual-patching, coraza, nginx, reverse-proxy]
+summary: What a web application firewall (WAF) is and where it sits, how ModSecurity v3 runs rules in five phases, how the OWASP Core Rule Set adds up an anomaly score against a threshold at a chosen paranoia level, why false positives come and how to exclude them narrowly, virtual patching, and the attacks a WAF can't see.
+objectives:
+  - Say where a WAF can sit (a module in the proxy, a separate proxy, a cloud service) and compare a negative and a positive security model
+  - Read a ModSecurity rule (variables, operator, actions) and say in which phase of a transaction it runs
+  - Explain anomaly scoring and paranoia levels, and predict whether a request is blocked from the rules it matched
+  - Explain why false positives happen and write an exclusion that removes one parameter from one rule on one path
+  - Name the attacks a WAF can't see (access control, business logic, traffic that goes around it) and why they need the code fixed
+  - Compare a WAF with a network intrusion detection system

@@ -1,0 +1,16 @@
+# pyite/auto: the Ansible collections, installed by images/auto/Dockerfile with `ansible-galaxy collection install
+# --offline` from these tarballs, each fetched from Galaxy and checked by its sha256 first. One line per tarball:
+#   FILE SHA256
+# Every dependency a collection declares is listed too (community.general needs community.library_inventory_filtering_v1;
+# ansible.netcommon needs ansible.utils; frr.frr and nokia.srlinux need ansible.netcommon), so no step reaches Galaxy.
+# Versions: the latest release on Galaxy on Dec 18, 2026 whose requires_ansible admits Debian 13's ansible-core 2.19.
+# Hashes: Galaxy's artifact sha256 (https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/
+# index/NAMESPACE/NAME/versions/VERSION/), checked against the downloaded files.
+ansible-utils-6.1.1.tar.gz 961b587874b54a0e30e2614ec5c6f673d036cc37b823ed8b164092405f8ada6b
+ansible-netcommon-8.8.1.tar.gz 7cd7a6f046ac59b7f23d557ba26414ff53525dc64b1de7d4fb5db637c68c8b5d
+ansible-posix-2.2.2.tar.gz 00a58c5d804c9adc99c3c3dc1b9f2246f4bb5f7337941440e0956f0e31c3b82b
+community-general-14.1.0.tar.gz 66ff821506a82ba6eb658245fa66be3fa38f38b033980df9d545e435344a6f75
+community-library_inventory_filtering_v1-1.1.5.tar.gz cbb9e86c5b1720df21e940cedcd2f3e1226c38262623e090a883712610733851
+netbox-netbox-3.24.0.tar.gz 470aae4ba42a81ea6b0574967f6bbcfbe54557a7061ccf0006b0bbab5069cc6e
+frr-frr-2.0.2.tar.gz a1232963ab5f7db3f08708aa25a7a63a418ef0a2149575cc121f22dc4943bff3
+nokia-srlinux-1.1.1.tar.gz b02730fa2f5c0f11080af1d4e755c212976a6abc3233b6b271f5d2759f3d10f0

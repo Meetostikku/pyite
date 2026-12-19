@@ -1,0 +1,37 @@
+title: "WPA2-Enterprise with PEAP"
+uid: 01MA4K1JVS10HW31JJK9GC4VPV
+duration: 25
+summary: Make the Wi-Fi ask who you are. Set up a FreeRADIUS server with PEAP, turn ap1 into an 802.1X authenticator that asks it, log in as alice and watch EAPOL, RADIUS and the TLS tunnel, then let RADIUS put each user in their own VLAN.
+objectives:
+  - Name the three 802.1X roles (supplicant, authenticator, authentication server) and the protocol between each pair
+  - Explain how PEAP protects a weak password method (MSCHAPv2) inside a TLS tunnel the server opens
+  - Configure FreeRADIUS for PEAP and read an Access-Accept with its reply attributes
+  - Put each user in a VLAN chosen by RADIUS, and say why that is better than one key for everyone
+
+checks:
+  - name: "Task 1: the RADIUS server accepts alice over PEAP"
+    node: radius
+    cmd: "pgrep -x radiusd >/dev/null && grep -q 'default_eap_type = peap' /etc/raddb/mods-enabled/eap && radtest alice alice-lab-pass 127.0.0.1 0 lab-radius-secret 2>&1"
+    contains: "Access-Accept"
+    hint: Is radiusd running (pgrep radiusd), is PEAP the default EAP type, and does the users file hold alice?
+  - name: "Task 2: alice is authenticated with PEAP (EAP method 25)"
+    node: laptop1
+    cmd: "wpa_cli -i wlan0 status 2>&1"
+    regex: "EAP state=SUCCESS[\\s\\S]*selectedMethod=25"
+    hint: Run the alice supplicant status test, and tail the radius log on radius. Is ap1's hostapd running?
+  - name: "Task 3: RADIUS places alice in VLAN 10 and bob in VLAN 20"
+    node: ap1
+    cmd: "hostapd_cli -i wlan0 all_sta 2>&1"
+    regex: "vlan_id=10[\\s\\S]*vlan_id=20|vlan_id=20[\\s\\S]*vlan_id=10"
+    hint: Both stations must be associated. Check all_sta on ap1 and the Tunnel-Private-Group-Id in the users file.
+  - name: "Task 3: alice (VLAN 10) reaches the server"
+    node: laptop1
+    cmd: "ping -c 3 -W 1 192.168.30.20"
+    contains: " 0% packet loss"
+    hint: alice needs an address in 192.168.10.0/24 and her VLAN must be bridged out to r1.
+
+tests:
+  - name: "Capture RADIUS on the ap1–sw1 link"
+    node: ap1
+    cmd: "timeout 6 tcpdump -c 6 -nei eth1 udp port 1812 2>&1 & sleep 1; wpa_cli -i wlan0 reassociate >/dev/null 2>&1 || true; wait"
+    description: The Access-Request and Access-Accept between ap1 and the server, while a station re-authenticates.

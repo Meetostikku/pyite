@@ -1,0 +1,31 @@
+title: "Scope: from one alert to the whole incident"
+uid: 01MA3PWXVFSJNPP17C17W79NGW
+duration: 35
+summary: Start from the escalated brute-force alert, find the account the attacker used, when it first got in, what it ran and which hosts it touched, set the severity from the playbook and open the incident record.
+objectives:
+  - Tell an event, an alert and an incident apart, and say when an alert becomes an incident
+  - Read srv1's journal for the first successful login, the source address and the commands run with sudo
+  - Search every log source in Loki for the attacker's addresses to find which hosts are involved
+  - Set the severity from the playbook's table and open an incident record with the facts and their times
+
+checks:
+  - name: "Task 1: /root/cases/IR-1.md names the account, the source and the first login, within 2 seconds of srv1's journal"
+    node: siem
+    via: sh
+    cmd: >-
+      f=/root/cases/IR-1.md;
+      j=$(ssh -n srv1 'sudo journalctl -u ssh -o short-unix -g "Accepted password for deploy" | head -1' 2>/dev/null | cut -d. -f1);
+      r=$(grep -i '^- First login:' $f 2>/dev/null | grep -o '[0-9-]*T[0-9:]*Z' | head -1);
+      e=$(date -u -D %Y-%m-%dT%H:%M:%SZ -d "$r" +%s 2>/dev/null);
+      grep -Eiq '^- Account: *deploy *$' $f 2>/dev/null && grep -Eiq '^- Source: *203\.0\.113\.66 *$' $f && [ -n "$j" ] && [ -n "$e" ]
+      && [ $((e - j)) -le 2 ] && [ $((j - e)) -le 2 ] && echo correct || echo "not yet: record [$r] journal [$j]"
+    contains: correct
+    hint: "On srv1, journalctl -u ssh -g 'Accepted password' -o short-iso shows the first success. Write the time in UTC as 2026-12-18T03:36:47Z."
+  - name: "Task 2: the record lists srv1 as the only host and the playbook's severity, 2 (High)"
+    node: siem
+    via: sh
+    cmd: >-
+      f=/root/cases/IR-1.md;
+      grep -Eiq '^- Hosts: *srv1 *$' $f 2>/dev/null && grep -Eiq '^- Severity: *2\b' $f && echo correct || echo "not yet"
+    contains: correct
+    hint: "Search Loki for both attacker addresses in every job; then read the first row of /root/playbooks/incident.md that is true."

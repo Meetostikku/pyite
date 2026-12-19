@@ -1,0 +1,101 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "client",
+      "position": {
+        "x": 100,
+        "y": 80
+      }
+    },
+    {
+      "id": "resolver",
+      "position": {
+        "x": 100,
+        "y": 240
+      }
+    },
+    {
+      "id": "ns1",
+      "position": {
+        "x": 260,
+        "y": 380
+      }
+    },
+    {
+      "id": "web",
+      "position": {
+        "x": 440,
+        "y": 380
+      }
+    },
+    {
+      "id": "mta1",
+      "position": {
+        "x": 700,
+        "y": 80
+      }
+    },
+    {
+      "id": "news",
+      "position": {
+        "x": 700,
+        "y": 220
+      }
+    },
+    {
+      "id": "mx2",
+      "position": {
+        "x": 700,
+        "y": 380
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 400,
+        "y": 220
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 880,
+        "y": 80
+      },
+      "script": "sudo labctl check dnsmail-troubleshooting",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 880,
+        "y": 140
+      },
+      "script": "sudo labctl solve dnsmail-troubleshooting",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 880,
+        "y": 200
+      },
+      "script": "sudo labctl reset dnsmail-troubleshooting",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

@@ -1,0 +1,115 @@
+title: "The same policy for IPv6"
+uid: 01MA3TV9AZJWHTDS5RC2JZMZS3
+duration: 35
+summary: Find from outside that fw1's IPv4-only rule table leaves IPv6 wide open while an old rule drops every ICMPv6 message, move the whole policy to one inet table with IPv6 objects, let through the ICMPv6 that RFC 4890 says must pass (Packet Too Big across a 1280-byte link, Neighbor Discovery to fw1 itself), and drop type 0 routing headers.
+objectives:
+  - Explain why a policy in an ip table filters nothing for IPv6, and find the gap from outside with an IPv6 flow grid
+  - Move a policy to one inet table, with IPv6 objects next to the IPv4 ones, so both versions follow the same matrix
+  - Tell which ICMPv6 messages must pass a firewall in transit and to the firewall itself (RFC 4890), and show Path MTU Discovery working across a 1280-byte link
+  - Drop IPv6 packets with a type 0 routing header (RFC 5095) and prove it with a crafted packet
+
+tests:
+  - name: "IPv6 scan of app1 from outside"
+    node: inet-host
+    attack: true
+    cmd: >-
+      python3 -c "from scapy.all import *; conf.verb=0;
+      ans,_=sr(IPv6(dst='2001:db8:5::10')/TCP(sport=40100,dport=[22,80,443,3389,8443],flags='S'),iface='eth1',timeout=2);
+      o=sorted(r[TCP].sport for s,r in ans if TCP in r and r[TCP].flags & 0x12 == 0x12);
+      print('app1 answers over IPv6 on TCP: '+(', '.join(map(str,o)) if o else 'nothing'))"
+    description: Five TCP SYNs to app1's IPv6 address, from the internet. Which ports answer?
+  - name: "RH0 packet to web"
+    node: inet-host
+    attack: true
+    cmd: >-
+      python3 -c "import time; from scapy.all import *; conf.verb=0;
+      t=AsyncSniffer(iface='eth1',filter='ip6 and tcp and src host 2001:db8:2::10 and src port 80'); t.start(); time.sleep(0.5);
+      send(IPv6(dst='2001:db8:2::10')/TCP(sport=40080,dport=80,flags='S',seq=1000),iface='eth1');
+      send(IPv6(dst='2001:db8:2::10')/IPv6ExtHdrRouting(type=0,addresses=['2001:db8:2::10'],segleft=0)/TCP(sport=40081,dport=80,flags='S',seq=2000),iface='eth1');
+      time.sleep(2); a={x[TCP].dport for x in t.stop() if TCP in x};
+      print('plain SYN to web:80: '+('answered' if 40080 in a else 'no answer')); print('RH0 SYN to web:80: '+('REACHED web' if 40081 in a else 'blocked'))"
+    description: Two TCP SYNs to web's public web port over IPv6, one plain and one carrying a type 0 routing header. Which get an answer?
+  - name: "Path MTU from staff1 across the 1280-byte link"
+    node: staff1
+    cmd: ip -6 route flush cache; ping -6 -c 4 -s 1400 -W 1 inet-host
+    description: Four 1448-byte IPv6 pings to inet-host, whose link carries at most 1280 bytes. The first one needs a Packet Too Big message to come back through fw1.
+
+checks:
+  - name: "Task 1: the policy is one inet table; no ip fw or ip6 fw6 table is left"
+    node: fw1
+    via: sh
+    cmd: nft -j list tables
+    jq: '[.nftables[] | select(.table) | "\(.table.family) \(.table.name)"] | (index("inet fw") != null and index("ip fw") == null and index("ip6 fw6") == null)'
+    equals: "true"
+    hint: nft list tables on fw1.
+  - name: "Task 1: the IPv6 flow grid from inet-host (outside) matches the matrix"
+    node: inet-host
+    via: sh
+    cmd: flowgrid -6
+    contains: ", 0 mismatches"
+    hint: flowgrid -6 on inet-host.
+  - name: "Task 1: the IPv6 flow grid from staff1 matches the matrix"
+    node: staff1
+    via: sh
+    cmd: flowgrid -6
+    contains: ", 0 mismatches"
+    hint: flowgrid -6 on staff1.
+  - name: "Task 1: the IPv6 flow grid from guest1 matches the matrix"
+    node: guest1
+    via: sh
+    cmd: flowgrid -6
+    contains: ", 0 mismatches"
+    hint: flowgrid -6 on guest1.
+  - name: "Task 1: the IPv6 flow grid from web (DMZ) matches the matrix"
+    node: web
+    via: sh
+    cmd: flowgrid -6
+    contains: ", 0 mismatches"
+    hint: flowgrid -6 on web.
+  - name: "Task 1: the IPv6 flow grid from app1 (servers) matches the matrix"
+    node: app1
+    via: sh
+    cmd: flowgrid -6
+    contains: ", 0 mismatches"
+    hint: flowgrid -6 on app1.
+  - name: "Task 1: the IPv6 flow grid from log1 (mgmt) matches the matrix"
+    node: log1
+    via: sh
+    cmd: flowgrid -6
+    contains: ", 0 mismatches"
+    hint: flowgrid -6 on log1.
+  - name: "Task 1: a 1448-byte IPv6 ping crosses the 1280-byte link (Packet Too Big gets back to staff1)"
+    node: staff1
+    via: sh
+    cmd: ip -6 route flush cache; ping -6 -c 4 -s 1400 -W 1 inet-host
+    regex: " [1-4] received"
+    hint: Run the Path MTU test from staff1. Does the Packet Too Big from inet get through fw1? nft list ruleset on fw1.
+  - name: "Task 2: fw1's input chain drops by default but accepts Neighbor Discovery and Packet Too Big"
+    node: fw1
+    via: sh
+    cmd: nft -j list chain inet fw_local input
+    jq: '(.nftables[] | select(.chain) | .chain.policy == "drop") and ([.nftables[] | select(.rule) | .rule.expr[] | select(.match.left.payload.protocol? == "icmpv6") | .match.right | if type == "object" then .set[] else . end] | (index("nd-neighbor-solicit") != null and index("nd-neighbor-advert") != null and index("packet-too-big") != null))'
+    equals: "true"
+    hint: nft list chain inet fw_local input on fw1.
+  - name: "Task 3: a TCP SYN with a type 0 routing header doesn't reach web, a plain one does"
+    node: inet-host
+    via: sh
+    cmd: >-
+      python3 -c "import time; from scapy.all import *; conf.verb=0;
+      t=AsyncSniffer(iface='eth1',filter='ip6 and tcp and src host 2001:db8:2::10 and src port 80'); t.start(); time.sleep(0.5);
+      send(IPv6(dst='2001:db8:2::10')/TCP(sport=40080,dport=80,flags='S',seq=1000),iface='eth1');
+      send(IPv6(dst='2001:db8:2::10')/IPv6ExtHdrRouting(type=0,addresses=['2001:db8:2::10'],segleft=0)/TCP(sport=40081,dport=80,flags='S',seq=2000),iface='eth1');
+      time.sleep(2); a={x[TCP].dport for x in t.stop() if TCP in x};
+      print('plain SYN to web:80: '+('answered' if 40080 in a else 'no answer')); print('RH0 SYN to web:80: '+('REACHED web' if 40081 in a else 'blocked'))"
+    regex: "plain SYN to web:80: answered\\s+RH0 SYN to web:80: blocked"
+    hint: Run the RH0 packet to web test. nft list chain inet fw forward on fw1.
+  - name: "Baseline: fw1 still finds app1's IPv6 neighbour (Neighbor Discovery works)"
+    node: fw1
+    via: sh
+    cmd: ip -6 neigh flush dev eth5; ping -6 -c 2 -W 1 2001:db8:5::10
+    contains: " 0% packet loss"
+  - name: "Baseline: the IPv4 flow grid from inet-host (outside) still matches the matrix"
+    node: inet-host
+    via: sh
+    cmd: flowgrid
+    contains: ", 0 mismatches"

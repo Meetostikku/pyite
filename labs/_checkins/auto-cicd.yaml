@@ -1,0 +1,104 @@
+# Check-in for auto-cicd, Pipelines for network changes (docs/CHECKIN_DESIGN.md). The first option is the
+# right one; the UI shuffles. Every question was checked against the lab it names (Dec 18).
+module: auto-cicd
+ask: 8
+pass: 6
+questions:
+  - q: 'The team already has a pre-commit yamllint hook. What does the same check add as a pipeline job that main''s protection requires?'
+    options:
+      - 'It runs on the server''s side for every push, so a clone without hooks or a --no-verify commit still can''t merge broken YAML'
+      - 'Nothing: the two are the same check'
+      - 'It replaces the hook, which can then be removed'
+    lab: cicd-primer
+    why: 'A hook runs only where it is installed and can be skipped; the status check is computed by the server and the protected branch requires it.'
+  - q: 'lint and validate have no needs: between them; deploy needs both. lint fails. What happens?'
+    options:
+      - 'validate still runs; deploy is skipped'
+      - 'validate and deploy are both skipped'
+      - 'deploy runs once validate passes'
+    lab: cicd-primer
+    why: 'Jobs run in parallel unless needs: links them, and a job is skipped when any job it needs fails or is skipped.'
+  - q: 'A deploy job has shown "Waiting to run" for ten minutes and its log is empty. What do you check first?'
+    options:
+      - 'Whether an online runner has every label in the job''s runs-on'
+      - 'The deploy script, which must be stuck'
+      - 'The routers'' passwords'
+    lab: cicd-primer
+    why: 'A job is offered only to a runner with all its labels; without one it waits, and nothing has run that could write a log.'
+  - q: 'Why do the labs keep their host-mode runner in a lab container of its own?'
+    options:
+      - 'Host jobs run as the runner''s user with no isolation, so the container is what limits what a job can reach'
+      - 'Because host mode needs Docker inside the container'
+      - 'Because each job then gets a fresh container'
+    lab: cicd-primer
+    why: 'Gitea''s documentation says host jobs run without isolation and should be used only for trusted repositories; the boundary has to be around the runner.'
+  - q: 'A step prints the deploy token, and the job log shows ***. What does that masking protect?'
+    options:
+      - 'Only the log: the job still has the real value and could write it elsewhere'
+      - 'Everything: the job never sees the real value'
+      - 'Nothing: masking only works for container jobs'
+    lab: cicd-primer
+    why: 'The runner masks secrets in job logs; the job itself needs and has the value, so who may change the workflow matters.'
+  - q: 'A workflow copied from GitHub puts environment: prod on its deploy job to wait for an approval. On Gitea, what happens?'
+    options:
+      - 'The job runs at once, because Gitea Actions ignores environment'
+      - 'The job waits for an approval on the Actions page'
+      - 'Gitea refuses to run the workflow'
+    lab: cicd-primer
+    why: 'Gitea''s comparison with GitHub Actions lists jobs.<job_id>.environment as ignored, so the approval has to come from a protected branch.'
+  - q: 'A bad change reached prod, and an engineer fixed it by typing on the router. Why isn''t that finished?'
+    options:
+      - 'main still holds the change, so the next pipeline run puts it back; the fix must be a revert through the pipeline'
+      - 'Typed commands are slower than the pipeline'
+      - 'It is finished: the pipeline only runs for new pull requests'
+    lab: cicd-primer
+    why: 'The pipeline applies main; a fix that isn''t in main is drift and is undone at the next deploy.'
+  - q: 'A workflow has on: push: branches: [main] and nothing else. When does it first run for a new pull request into main?'
+    options:
+      - 'Only after the merge, so its checks never show on the pull request'
+      - 'When the pull request is opened'
+      - 'On every push to the pull request''s branch'
+    lab: cicd-reading-workflows
+    why: 'Without pull_request in on:, nothing starts for the pull request; the merge''s push to main is the first matching event.'
+  - q: 'One step runs cd repo, and the next step runs yamllint hosts/, which fails. Why?'
+    options:
+      - 'Each run: step is a new shell started in the job''s folder, so the cd ended with the first step'
+      - 'The clone was deleted between the steps'
+      - 'yamllint can''t read files made by another step'
+    lab: cicd-reading-workflows
+    why: 'Files stay in the job''s folder between steps, but every run: is its own process and shell.'
+  - q: 'The prod job has if: gitea.ref == ''refs/heads/prod'' but no needs:. A broken change is pushed to prod. What happens?'
+    options:
+      - 'The prod job starts at once, in parallel with the checks, and deploys it'
+      - 'It waits for validate, which is above it in the file'
+      - 'It is skipped, because validate failed'
+    lab: cicd-reading-workflows
+    why: 'Only needs: makes a job wait; if: checks the branch, not whether the checks passed.'
+  - q: 'main requires pipeline / lint (pull_request). The workflow''s name: is changed to checks. What happens to the next pull request?'
+    options:
+      - 'It reports checks / lint (pull_request), which doesn''t match, so the merge stays blocked'
+      - 'Nothing changes: Gitea matches checks by job name only'
+      - 'The rule is dropped, and the pull request merges without a check'
+    lab: cicd-reading-workflows
+    why: 'A status check is named workflow / job (event), and the protected branch waits for a success matching each pattern.'
+  - q: 'Why do the labs'' workflows check out the repository with a git clone in a run: step instead of uses: actions/checkout?'
+    options:
+      - 'An action has to be fetched, from github.com by default, and the labs have no internet'
+      - 'uses: is not allowed in Gitea workflows'
+      - 'actions/checkout can''t check out a private repository'
+    lab: cicd-reading-workflows
+    why: 'Gitea fetches actions without a host from github.com unless set otherwise; offline the job fails before its first step.'
+  - q: 'Production deploys on a push to the protected prod branch. What is the approval that lets a change reach the prod routers?'
+    options:
+      - 'A reviewer''s approval of the pull request from main into prod, with pipeline / staging (push) green'
+      - 'Any push to prod by a team member'
+      - 'The green check on the pull request into main'
+    lab: cicd-pipe-deploy
+    why: 'prod takes no direct pushes; merging into it needs the approval and the required checks, and that pull request records who said go.'
+  - q: 'A rendered configuration has a line FRR doesn''t know. Which stage should stop it, before any router is touched?'
+    options:
+      - 'Validate: FRR''s own parser checks the candidate file with vtysh --dryrun (-C)'
+      - 'Lint: yamllint reads the rendered configuration'
+      - 'Post-checks on staging, after the deploy'
+    lab: cicd-pipe-validate
+    why: 'yamllint knows YAML, not FRR; the router''s own parser is the check, and it runs before deploy so the deploy jobs are skipped.'

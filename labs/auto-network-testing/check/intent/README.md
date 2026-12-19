@@ -1,0 +1,357 @@
+# Intent tests generated from the source of truth
+
+## Before you start
+
+- `ntest-check-prepost`: `state.py`, the snapshot it reads from each router, and pytest fixtures and parametrize.
+- `sot-nb-load`: NetBox's devices, interfaces, cables and Internet Protocol (IP) addresses, and pynetbox.
+
+## Scenario
+
+The pre/post suite answers "what did this change do?". It can't answer "is the network what it should be?": a snapshot taken on a broken network makes a fine "before". Kestrel Water's design is in NetBox, so the team wants tests written from the design itself: one per cable, neighbor, session and loopback, regenerated whenever NetBox changes. CHG-0470 is in production; CHG-0472, a security tidy-up on r2, is waiting.
+
+The routers run Open Shortest Path First (OSPF) on every link, all in area 0.
+
+| Node | Role | Loopback | Links |
+|---|---|---|---|
+| `r1` | FRRouting (FRR) 10.4, North Works, core | `10.255.0.1/32` | `eth2` to r2, `eth3` to r3 |
+| `r2` | FRR 10.4, North Works, core | `10.255.0.2/32` | `eth2` to r1, `eth3` to r3; `eth4` spare |
+| `r3` | FRR 10.4, South Reservoir, edge | `10.255.0.3/32` | `eth2` to r1, `eth3` to r2 |
+| `ctl` | the controller, `/root/ntest` | | `eth1` `192.168.0.10/24` on the management local area network (LAN); NetBox at `http://netbox` |
+
+## Concepts for this lab
+
+### Intent, not configuration
+
+An **intent** is what the network must do, said without saying how: "r1 and r2 are OSPF neighbors over their cable", "every router reaches every loopback". A configuration is one way to make that true. Testing the configuration ("does r1's file say `ip ospf area 0.0.0.0` on eth2?") checks that the instruction was given; testing the intent checks that it worked. A neighbor can be configured on both ends and still not come up.
+
+### Generated, not written
+
+Writing those tests by hand means writing the design twice: once in NetBox, once in the tests, and keeping them in step forever. Instead, `gen_intents.py` reads NetBox and writes the intents to `tests/intents.yaml`; the tests read that file. Add a cable in NetBox, run the generator, and the suite grows by one link test and two neighbor tests.
+
+| NetBox holds | Intents generated |
+|---|---|
+| a **cable** between two routers' interfaces, status connected | the link is up on both ends; each end has the other as an OSPF neighbor, Full, on that interface |
+| each router's **IP address on `lo`**, a /32 | its router ID, so the neighbor tests know whom to expect |
+| the **config context** `kestrel-routing`: `bgp: {asn: 65000}` for both router roles | every router has an Established internal Border Gateway Protocol (iBGP) session to every other router's loopback |
+| the routers themselves | every router can ping every other router's loopback, from its own |
+
+A **config context** is JavaScript Object Notation (JSON) data NetBox attaches to devices by role, site or other criteria; the device's own **local context data** is merged on top and wins (NetBox docs, "Configuration Context Data"). The deploy tool reads OSPF costs and authentication from it too.
+
+The generator takes routers with a router role and the status **active**. A device NetBox marks as offline, planned or being decommissioned isn't expected to answer, so it gets no intents.
+
+### One test per intent
+
+`@pytest.mark.parametrize` turns the list of intents into tests, and its `ids=` function names each one: `test_link_up[r1:eth2-r2:eth2]`, `test_bgp_session[r3-r1]`. A failure then reads as the broken intent. All the tests share one read of the network: a **session-scoped** fixture runs `state.py`'s `collect()` once per run and every test looks things up in its result (pytest docs, "Fixture scopes").
+
+## Part 1 — The intents, from NetBox
+
+### The idea
+
+```show
+title: From NetBox's design to intents.yaml
+text: Step through what gen_intents.py reads and what it writes.
+simplifies: "The generator's API calls are drawn as one request per kind of object."
+tables:
+  "intents.yaml":
+    columns: [kind, count]
+    rows: []
+simulate:
+  - caption: "It asks NetBox for the active routers and their loopbacks: r1, r2, r3 with 10.255.0.1 to .3."
+    send: [{path: [ctl, sw1, netbox], label: "devices, IPs on lo", color: "#1c7ed6"}]
+  - caption: "It reads the cables between them: three. Each is one link intent and two OSPF intents, one per end."
+    send: [{path: [ctl, sw1, netbox], label: "cables", color: "#1c7ed6"}]
+    tables: {"intents.yaml": {set: [[links, "3"], [ospf, "6"]]}}
+  - caption: "Every router has bgp in its config context, so every ordered pair is a session to test, and a ping."
+    tables: {"intents.yaml": {set: [[bgp, "6"], [loopbacks, "6"]]}}
+```
+
+**Predict.** r2 has a fourth interface in NetBox, `eth4`, with no cable. How many intents does it produce?
+
+**Task 1.** Write `/root/ntest/gen_intents.py` and run it:
+
+```bash on:ctl
+cd /root/ntest
+cat > gen_intents.py <<'EOF'
+"""gen_intents.py: turn NetBox's design into the intents the network must meet, written to tests/intents.yaml.
+
+Each intent is one sentence the network must make true, with the data to check it:
+  links       every cable between two routers: both interfaces up
+  ospf        on each end of every cable: the router on the other end is an OSPF neighbor, Full
+  bgp         every router: an Established iBGP session to every other router's loopback
+  loopbacks   every router: every other router's loopback answers a ping
+"""
+import os
+from itertools import permutations
+from pathlib import Path
+
+import pynetbox
+import yaml
+
+nb = pynetbox.api(os.environ["NETBOX_URL"], token=os.environ["NETBOX_TOKEN"])
+routers = {d.name: d for d in nb.dcim.devices.filter(role=["core-router", "edge-router"], status="active")}
+loopback = {ip.assigned_object.device.name: ip.address.split("/")[0]
+            for ip in nb.ipam.ip_addresses.filter(device=list(routers), interface="lo")
+            if ip.address.endswith("/32")}
+
+links = []
+for cable in nb.dcim.cables.filter(device=list(routers), status="connected"):
+    a, b = cable.a_terminations[0], cable.b_terminations[0]
+    if a.device.name in routers and b.device.name in routers:
+        links.append({"a": a.device.name, "a_if": a.name, "b": b.device.name, "b_if": b.name})
+links.sort(key=lambda l: (l["a"], l["a_if"]))
+
+ospf = []
+for l in links:
+    ospf.append({"router": l["a"], "interface": l["a_if"], "neighbor": l["b"], "neighbor_id": loopback[l["b"]]})
+    ospf.append({"router": l["b"], "interface": l["b_if"], "neighbor": l["a"], "neighbor_id": loopback[l["a"]]})
+
+pairs = list(permutations(sorted(loopback), 2))          # every (router, other router), both ways round
+bgp = [{"router": r, "peer": p, "address": loopback[p]}
+       for r, p in pairs if "bgp" in routers[r].config_context and "bgp" in routers[p].config_context]
+loopbacks = [{"router": r, "target": t, "address": loopback[t], "source": loopback[r]} for r, t in pairs]
+
+intents = {"links": links, "ospf": ospf, "bgp": bgp, "loopbacks": loopbacks}
+out = Path("/root/ntest/tests/intents.yaml")
+out.write_text("# written by gen_intents.py from NetBox: run it again, don't edit this\n" +
+               yaml.safe_dump(intents, sort_keys=False))
+print(f"{out}: " + ", ".join(f"{len(v)} {k}" for k, v in intents.items()))
+EOF
+python3 gen_intents.py
+head -20 tests/intents.yaml
+```
+
+| Line | What it does |
+|---|---|
+| `filter(role=[…], status="active")` | NetBox's own filter: only active routers come back |
+| `interface="lo"` | IP addresses NetBox assigns to an interface named `lo` on those devices |
+| `cable.a_terminations[0]` | the interface at one end of the cable; a NetBox cable can join several terminations per end (NetBox 4) |
+| `permutations(…, 2)` | every ordered pair: (r1, r2) and (r2, r1) are both tested, since a session or a ping can work one way and not the other |
+
+### What happened
+
+```text
+/root/ntest/tests/intents.yaml: 3 links, 6 ospf, 6 bgp, 6 loopbacks
+```
+
+Twenty-one intents from three devices, three cables and one config context. r2's `eth4` produced none, which answers the Predict: an interface with no cable has nothing to be up for. The file starts with a warning not to edit it, because the next run overwrites it: the design lives in NetBox.
+
+```quiz
+question: "Someone adds a fourth router to NetBox, cables it to r3, and gives it a loopback. Without touching any test code, how many more intents does the generator write?"
+choices:
+  - text: "1 link, 2 OSPF, 6 BGP and 6 loopback intents: 15"
+    correct: true
+    why: "One cable gives one link and two neighbor intents; four routers make 12 ordered pairs instead of 6, so 6 more sessions and 6 more pings."
+  - text: "None until someone writes tests for the new router"
+    why: "That is the point of generating them: the tests follow the design."
+  - text: "Just 3, for the new cable"
+    why: "The full iBGP mesh and the pings grow with every router added, not only with its cable."
+```
+
+## Part 2 — A test per intent
+
+### The idea
+
+Each kind of intent gets one test function, parametrized by its list. The `state` fixture reads every router once; the `pings` fixture runs all the pings, each router pinging from its own loopback (`ping -I`), so the reply has to come back over the routed network and not over the management LAN. The `--target` option, declared in `conftest.py`, says which network: production now, the twin in the next lab.
+
+```show
+title: The suite's run on production
+text: "Run the suite while this card is live: one SSH login per router for the state, then one for the pings."
+live:
+  link: ctl:eth1
+  filter: SSH
+```
+
+**Predict.** The suite has 21 tests. How many times does it log in to r1?
+
+**Task 2.** Write `tests/test_intent.py` and run it on production with a report:
+
+```bash on:ctl
+cd /root/ntest
+cat > tests/test_intent.py <<'EOF'
+"""test_intent.py: one test per intent in intents.yaml. A test's name says which intent it checks.
+
+  pytest tests/test_intent.py                  production
+  pytest tests/test_intent.py --target twin    the twin
+"""
+from pathlib import Path
+
+import pytest
+import yaml
+from nornir import InitNornir
+from nornir_netmiko.tasks import netmiko_send_command
+
+from state import collect
+
+INTENTS = yaml.safe_load((Path(__file__).parent / "intents.yaml").read_text())
+
+
+@pytest.fixture(scope="session")
+def target(request):
+    return request.config.getoption("--target")
+
+
+@pytest.fixture(scope="session")
+def state(target):
+    """Every router's state, read once for the whole run."""
+    return collect(target)
+
+
+@pytest.fixture(scope="session")
+def pings(target):
+    """Ping every loopback intent from its router, all routers at once: {(router, address): answered}."""
+    def ping_all(task):
+        mine = [i for i in INTENTS["loopbacks"] if i["router"] == task.host["device"]]
+        out = {}
+        for i in mine:
+            reply = task.run(task=netmiko_send_command,
+                             command_string=f"ping -c 2 -W 1 -I {i['source']} {i['address']}")
+            out[(i["router"], i["address"])] = " 0% packet loss" in reply.result
+        return out
+    nr = InitNornir(config_file="/root/ntest/nornir/config.yaml")
+    results = nr.filter(filter_func=lambda h: h.has_parent_group(target)).run(task=ping_all)
+    answered = {}
+    for multi in results.values():
+        answered.update(multi.result or {})
+    return answered
+
+
+@pytest.mark.parametrize("link", INTENTS["links"], ids=lambda l: f"{l['a']}:{l['a_if']}-{l['b']}:{l['b_if']}")
+def test_link_up(state, link):
+    for router, iface in ((link["a"], link["a_if"]), (link["b"], link["b_if"])):
+        assert state[router]["interfaces"].get(iface) == "up", f"{router} {iface} is not up"
+
+
+@pytest.mark.parametrize("n", INTENTS["ospf"], ids=lambda n: f"{n['router']}:{n['interface']}-{n['neighbor']}")
+def test_ospf_neighbor(state, n):
+    seen = state[n["router"]]["ospf"].get(n["neighbor_id"], "none")
+    assert seen == f"Full {n['interface']}", f"{n['router']} sees {n['neighbor']} ({n['neighbor_id']}) as: {seen}"
+
+
+@pytest.mark.parametrize("s", INTENTS["bgp"], ids=lambda s: f"{s['router']}-{s['peer']}")
+def test_bgp_session(state, s):
+    seen = state[s["router"]]["bgp"].get(s["address"], "no session")
+    assert seen == "Established", f"{s['router']} to {s['peer']} ({s['address']}): {seen}"
+
+
+@pytest.mark.parametrize("lb", INTENTS["loopbacks"], ids=lambda lb: f"{lb['router']}->{lb['target']}")
+def test_loopback_reachable(pings, lb):
+    assert pings.get((lb["router"], lb["address"])), f"{lb['router']} gets no answer from {lb['target']} ({lb['address']})"
+EOF
+pytest -v tests/test_intent.py --junitxml=reports/prod.xml
+```
+
+Each assertion's message says what was seen, not only that it was wrong: `r3 sees r2 (10.255.0.2) as: none` tells the reader more than `assert False`.
+
+### What happened
+
+```text
+tests/test_intent.py::test_link_up[r1:eth2-r2:eth2] PASSED
+tests/test_intent.py::test_link_up[r1:eth3-r3:eth2] PASSED
+...
+tests/test_intent.py::test_loopback_reachable[r3->r2] PASSED
+21 passed in 3.6s
+```
+
+Twenty-one named tests, all green. The suite logged in to r1 twice, once for `state` and once for `pings`, which answers the Predict: a session fixture runs once however many tests use it, so the run's cost grows with the routers, not with the intents. The JUnit Extensible Markup Language (XML) report in `reports/prod.xml` holds the same results for a pipeline to read; `ntest-report reports/prod.xml` prints it as a table.
+
+```quiz
+question: "Why does each router ping from its own loopback (-I) instead of from ctl?"
+choices:
+  - text: "So the reply must travel over the routed links; from ctl it would cross the management LAN, which isn't the network under test"
+    correct: true
+    why: "The intent is that the routers reach each other's loopbacks. Pinging from the loopback makes both the request and the reply use routes OSPF built."
+  - text: "Because ctl has no ping command"
+    why: "ctl has ping; it just isn't on the routed network."
+  - text: "To make the pings faster"
+    why: "Speed has nothing to do with it; the path does."
+```
+
+## Part 3 — A bad change, named
+
+### The idea
+
+CHG-0472 is a security tidy-up: turn off r2's unused port `eth4`. Unused ports that are left on are a way in. The record's NetBox edit, though, names a different interface. Run the suite on the network the change leaves behind and let the test names say what broke.
+
+**Predict.** Once CHG-0472 is live, which of the 21 tests fail, and do r2 and r3 still reach each other's loopbacks?
+
+**Task 3.** Carry out CHG-0472, run the intent suite with a report, then revert it and run the suite green again:
+
+```bash on:ctl
+cd /root/ntest
+cat changes/CHG-0472.yaml
+python3 change.py CHG-0472
+ntest-settle prod
+pytest -q --tb=line tests/test_intent.py --junitxml=reports/CHG-0472.xml
+python3 change.py CHG-0472 --revert
+ntest-settle prod --up
+pytest -q tests/test_intent.py --junitxml=reports/prod.xml
+ntest-report reports/CHG-0472.xml reports/prod.xml
+```
+
+```show
+title: "CHG-0472: the wrong port"
+text: Step through what turning off r2 eth3 does.
+simplifies: "OSPF drops the neighbor as soon as the interface goes down; the dead interval only matters when hellos stop on a link that stays up."
+simulate:
+  - caption: "The record's edit disables r2 eth3 in NetBox. The deploy renders shutdown on it; r3 eth3 loses carrier with it."
+    links: {"r2:eth3": down}
+    ports: {"r2:eth3": {text: admin down, tone: bad}, "r3:eth3": {text: down, tone: bad}}
+  - caption: "r2 and r3 drop each other as OSPF neighbors on eth3. The iBGP session between their loopbacks stays up: OSPF finds the path through r1."
+    send: [{path: [r2, r1, r3], label: "iBGP keepalive", color: "#1c7ed6"}]
+  - caption: "The suite fails three tests, the link and its two neighbors, and passes eighteen: sessions and pings still work."
+```
+
+### What happened
+
+```text
+FAILED tests/test_intent.py::test_link_up[r2:eth3-r3:eth3] - AssertionError: r2 eth3 is not up
+FAILED tests/test_intent.py::test_ospf_neighbor[r2:eth3-r3] - AssertionError: r2 sees r3 (10.255.0.3) as: none
+FAILED tests/test_intent.py::test_ospf_neighbor[r3:eth3-r2] - AssertionError: r3 sees r2 (10.255.0.2) as: none
+3 failed, 18 passed
+```
+
+Three failures, all about the r2–r3 cable, and they name it: nobody has to read a routing table to know where to look. Every session and every ping passed, which answers the Predict: the triangle routed around the dead link. That is why the link and neighbor intents exist next to the reachability ones. A redundant network hides a lost link from anyone who only tests reachability, until the second link fails too.
+
+The CHG-0472 record's `expect: []` promised no change at all, so the pre/post suite from `ntest-check-prepost` would have failed it too. The two kinds of test agree here; they won't always.
+
+```quiz
+question: "After CHG-0472, all six loopback pings pass. Why is that not good news?"
+choices:
+  - text: "The network has lost its redundancy: one more failure on r1's links and sites are cut off, and only the link and neighbor tests show it"
+    correct: true
+    why: "Reachability over a redundant design survives the first failure, so it can't tell a healthy network from one running on its last path."
+  - text: "The pings are wrong; they should fail"
+    why: "They're right: the loopbacks really are reachable, through r1."
+  - text: "It is good news; the suite should pass"
+    why: "The design says the r2–r3 cable is connected; the network no longer uses it."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check ntest-check-intent
+```
+
+## Security lens
+
+- NetBox now decides what the tests expect. Whoever can edit NetBox can make a broken network pass, for example by marking a cable planned: protect NetBox's write tokens like router passwords, and keep its change log.
+- A suite that stays green is also a defence: turning off a port or a neighbor without a NetBox change shows up as a failed intent at the next run. Run it on a schedule, not only around changes.
+- Unused ports off (what CHG-0472 meant to do) is good hardening; the suite is what makes a slip in it visible within minutes.
+
+## Further consideration
+
+1. The generator trusts NetBox completely. What happens to the suite if NetBox itself is wrong, a cable recorded that was never installed? Which test would tell you NetBox, not the network, is the problem?
+2. With 200 routers, the full iBGP mesh means 39,800 session tests and as many pings. Which intents would you keep, sample or change (route reflectors, pings from a few vantage points)?
+
+## Reference
+
+- [NetBox, Configuration Context Data](https://netboxlabs.com/docs/netbox/features/context-data/): contexts assigned by role, deep merge, local context data takes precedence (Concepts)
+- [NetBox, Interfaces: Enabled](https://netboxlabs.com/docs/netbox/models/dcim/interface/#enabled): a disabled interface is treated as inoperative (Part 3)
+- [pytest, How to parametrize](https://docs.pytest.org/en/stable/how-to/parametrize.html): one test per value (Concepts, Part 2)
+- [pytest, Fixtures: scopes](https://docs.pytest.org/en/stable/how-to/fixtures.html): a session fixture runs once per run (Concepts, Part 2)
+- [pytest, Managing pytest's output](https://docs.pytest.org/en/stable/how-to/output.html): verbose output, `--tb=line` and the JUnit XML report (Parts 2–3)
+- [RFC 2328 §10.3](https://www.rfc-editor.org/rfc/rfc2328#section-10.3): the neighbor state machine; a neighbor reverts to Down (Part 3)
+- [FRR OSPF](https://docs.frrouting.org/en/latest/ospfd.html): interface-level `ip ospf area` and `ip ospf passive`, as the template renders them (Concepts)
+- [Nornir, Filtering deep dive](https://nornir.readthedocs.io/en/latest/howto/filtering_deep_dive.html): `has_parent_group`, the `--target` filter (Part 2)

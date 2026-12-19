@@ -1,9 +1,11 @@
-# pyite/auto: the packages in the image that passed the auto-python full test run on image 266c912e (Dec 17, 2026).
+# pyite/auto: the packages in the image that passed the auto-python, ans-play and ans-troubleshooting strict test runs on image b891f932e583 (Dec 18, 2026).
 # Checked at the end of every build by images/pins/pyite-lockcheck. Regenerate: scripts/dev/image-locks.sh
 # arch: aarch64
 aardvark-dns=1.14.0-3
 acl=2.3.2-2+b1
 adduser=3.152
+ansible-core=2.19.11-0+deb13u1
+ansible-lint=25.6.1+really25.2.1-1
 apparmor-utils=4.1.0-1
 apparmor=4.1.0-1
 apt-utils=3.0.4
@@ -20,6 +22,7 @@ bind9-libs=1:9.20.30-1~deb13u1
 binutils-aarch64-linux-gnu=2.44-3
 binutils-common=2.44-3
 binutils=2.44-3
+black=25.1.0-3+deb13u1
 bsdextrautils=2.41.5-0+deb13u1
 bsdutils=1:2.41.5-0+deb13u1
 bzip2=1.0.8-6
@@ -61,6 +64,7 @@ fuse-overlayfs=1.14-1+b1
 fuse3=3.17.2-3
 gcc-14-base=14.2.0-19
 gdisk=1.0.10-2+b1
+git-filter-repo=2.47.0-2
 git-man=1:2.47.3-0+deb13u1
 git=1:2.47.3-0+deb13u1
 gnupg-l10n=2.4.7-21+deb13u1
@@ -75,6 +79,7 @@ grep=3.11-4+b1
 groff-base=1.23.0-9
 gzip=1.13-1+deb13u1
 hostname=3.25
+ieee-data=20240722
 info=7.1.1-1+b1
 init-system-helpers=1.69~deb13u1
 install-info=7.1.1-1+b1
@@ -297,27 +302,42 @@ plocate=1.1.23-1
 podman=5.4.2+ds1-2+b2
 procps=2:4.0.4-9
 psmisc=23.7-2
+python3-ansible-compat=25.1.5-1
 python3-apparmor=4.1.0-1
 python3-asttokens=3.0.0-1
+python3-attr=25.3.0-1
 python3-autocommand=2.2.2-3
 python3-bcrypt=4.2.0-2.1+b1
+python3-bracex=2.4-1
 python3-certifi=2025.1.31+ds-1
 python3-cffi-backend=1.17.1-3
+python3-cfgv=3.4.0-5
 python3-chardet=5.2.0+dfsg-2
 python3-charset-normalizer=3.4.2-1
+python3-click=8.2.0+0.really.8.1.8-1
 python3-colorama=0.4.6-4
 python3-cryptography=43.0.0-3+deb13u1
 python3-dbus=1.4.0-1
 python3-decorator=5.2.1-2
+python3-distlib=0.3.9-1
+python3-dnspython=2.7.0-1+deb13u1
 python3-executing=2.2.0-0.1
+python3-filelock=3.18.0-1+deb13u1
+python3-httplib2=0.22.0-1+deb13u1
+python3-identify=2.6.10-2
 python3-idna=3.10-1+deb13u1
 python3-inflect=7.3.1-2
+python3-iniconfig=1.1.1-2
 python3-ipython=8.35.0-1
 python3-jaraco.context=6.0.1-1+deb13u1
 python3-jaraco.functools=4.1.0-1
 python3-jaraco.text=4.0.0-1
 python3-jedi=0.19.1+ds1-1
 python3-jinja2=3.1.6-1
+python3-jmespath=1.0.1-1
+python3-jsonschema-specifications=2023.12.1-2
+python3-jsonschema=4.19.2-6
+python3-legacycrypt=0.3-2
 python3-libapparmor=4.1.0-1
 python3-linkify-it=2.0.3-1
 python3-lxml=5.4.0-1
@@ -327,22 +347,35 @@ python3-matplotlib-inline=0.1.7-1
 python3-mdurl=0.1.2-1
 python3-minimal=3.13.5-1
 python3-more-itertools=10.7.0-1
+python3-mypy-extensions=1.0.0-1
 python3-nacl=1.5.0-7
 python3-ncclient=0.6.17-1
+python3-netaddr=1.3.0-1
 python3-netmiko=4.5.0-1
 python3-netplan=1.1.2-7
 python3-ntc-templates=3.5.0-2
+python3-packaging=25.0-1
 python3-paramiko=3.5.1-3
 python3-parso=0.8.4-1
+python3-passlib=1.7.4-6
+python3-pathspec=0.12.1-1
 python3-pexpect=4.9-3
 python3-pip-whl=25.1.1+dfsg-1
 python3-pkg-resources=78.1.1-0.1
+python3-platformdirs=4.3.7-1
+python3-pluggy=1.5.0-1
 python3-prompt-toolkit=3.0.51-2
 python3-ptyprocess=0.7.0-6
 python3-pure-eval=0.2.3-1
 python3-pygments=2.18.0+dfsg-2+deb13u1
+python3-pyparsing=3.1.2-1
+python3-pytest=8.3.5-2
+python3-pytz=2025.2-3
+python3-referencing=0.36.2-1
 python3-requests=2.32.3+dfsg-5+deb13u1
+python3-resolvelib=1.1.0-1
 python3-rich=13.9.4-1
+python3-rpds-py=0.21.0-2+b1
 python3-ruamel.yaml.clib=0.2.12+ds-1+b1
 python3-ruamel.yaml=0.18.10+ds-1
 python3-scp=0.15.0-1
@@ -350,6 +383,7 @@ python3-serial=3.5-2
 python3-setuptools-whl=78.1.1-0.1
 python3-setuptools=78.1.1-0.1
 python3-stack-data=0.6.3-1
+python3-subprocess-tee=0.4.2-1
 python3-textfsm=2.1.0-1
 python3-traitlets=5.14.3+really5.14.3-1
 python3-typeguard=4.4.2-1
@@ -358,7 +392,10 @@ python3-typing-extensions=4.13.2-1
 python3-uc-micro=1.0.3-1
 python3-urllib3=2.3.0-3+deb13u2
 python3-venv=3.13.5-1
+python3-virtualenv=20.31.2+ds-1+deb13u1
+python3-wcmatch=10.0-1
 python3-wcwidth=0.2.13+dfsg1-1
+python3-xmltodict=0.13.0-1.1~deb13u1
 python3-yaml=6.0.2-1+b2
 python3-zipp=3.21.0-1
 python3.13-minimal=3.13.5-2+deb13u5
@@ -375,6 +412,7 @@ sensible-utils=0.0.25
 shellcheck=0.10.0-1
 socat=1.8.0.3-1+deb13u1
 sqv=1.3.0-3+b2
+sshpass=1.10-0.1+b1
 sudo=1.9.16p2-3+deb13u5
 sysstat=12.7.5-2+b2
 systemd-resolved=257.13-1~deb13u1
@@ -383,6 +421,7 @@ systemd=257.13-1~deb13u1
 sysvinit-utils=3.14-4
 tar=1.35+dfsg-3.1
 tcpdump=4.99.5-2
+testssl.sh=3.2.1+dfsg-1
 thin-provisioning-tools=1.1.0-4+b1
 traceroute=1:2.1.6-1
 tree=2.2.1-1
@@ -396,10 +435,33 @@ vim-runtime=2:9.1.1230-2+deb13u2
 vim=2:9.1.1230-2+deb13u2
 xfsprogs=6.13.0-2+deb13u1
 xz-utils=5.8.1-1+deb13u2
+yamllint=1.37.1-1
 zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1
 zstd=1.5.7+dfsg-1+deb13u1
 # pip: /opt/pyite/venv
+ansible-pylibssh==1.4.0
+nodeenv==1.12.0
 nornir-netmiko==1.0.1
 nornir-utils==0.3.0
 nornir==3.6.1
 pip==25.1.1
+pre_commit==4.7.0
+pynetbox==7.9.0
+# galaxy
+ansible._protomatter 2.19.11
+ansible.netcommon 8.8.1
+ansible.posix 2.2.2
+ansible.utils 6.1.1
+community.general 14.1.0
+community.library_inventory_filtering_v1 1.1.5
+frr.frr 2.0.2
+netbox.netbox 3.24.0
+nokia.srlinux 1.1.1
+# tofu: /opt/pyite/tofu-mirror
+registry.opentofu.org/e-breuninger/netbox 6.0.1 h1:VI+Cqx5CM6R1GHHgnUmDfL3A7Aew5xf8n+Wg3tZaMd4= h1:ZxoTmuNpn0i0/L5YDYZN+7DOnHOpblWLEIBKpyyKww8= h1:ed5qAq5O9JkzQWqGKUPQ2cFkl+kUW8GpRxf6v/8QVoc= h1:gdPBMpVGp4mQ3wYkKfVBx+G0ZJltnbJ9pwa0otZMoEo= h1:ndfMSoxEyBpzGZvAFgYY9jxoZt+XHfCxFT4B2y4jMmg= h1:oV5+AJoHWbr+heAwyeAscMsrvxhX90jcWDw44et1WP4= h1:ozbSA+reOOOgjj4sIdAHpPgIoBE9GDfYslKOAOsnXzU= h1:zKZDqJaHl4TqEEumEbe4I551A7DO4o3Guz3n+AVhj2s= zh:6161a9a73c29be31d632d35a0f0560bdde6bb7a04086d3e882a1c661b6f69a83 zh:73d4034acc0337ef4ab2bc54eb0ce0f8aaf3f759a6819bbc54f0d65d2d343ca3 zh:8e731084c9fc4e763325b403ec6d8aa26026b6048c841f6530edab37a083938b zh:93d64c561c698613d144955c52244be30d12fc61d3a0e46d9e0ff0b27d919939 zh:9b6b855680682842196cd482cdf137fd29755e67659cf15e8086694d7b78f197 zh:a1e09e50a4e9495dc9db0bf30dd14c526e86ec235a66d4e7707bfda99838c167 zh:a6f5ddec8e2d63ba804222eb952a6eef86bfac2ac105c57326406bf728578bdb zh:f809ab383cca0a5f83072981c64208cbd7fa67e986a86ee02dd2c82333221e32 zh:faa983cd87822db38e7961fc2828453a7e6284669796e8851988010a8aed7796
+registry.opentofu.org/hashicorp/dns 3.6.2 h1:/UVo6E51Kr//2E6tIZXqnj+FiKENJko6ULU1OWjyugE= h1:21JbqWz3vJ7NKPlO/W8vXu0TyTCNqaaMl6QuqaArpTE= h1:I1neZbQtKHp0UYiJjGTjYrpOwoMlSgE550KU0UnQQJA= h1:U2MntaU3CXXrtpet4/Dfo7+1x6FCHh6RqG2d8vipgQY= h1:aWi0jEEQf8lriH4TjkPjuJuxWengU4O6gmYzAH/6X5M= h1:bvKYjQbPVWKeP0cYDMgO0DQKUp0QGZWKudh4elz3SLE= h1:g1VN6HWy1vSkSl2j5Zk50P/ZkALs6bLTHlV+9utna7g= h1:jNkUWvulklUGj3mnvrSbD1AnMBromBJHd3/zdAB3Igc= h1:jt9bwIMSLDD4UH0hetMAmOFh7G5iWfxMIXb0VFgZvUc= h1:oTNxW7y40/izCMP9K/fNAns0XJ2nglfI1Luyyj6UfrE= h1:pNbdlD2IsmyvEwJUKkhrkzfsJCKBLjy98XFBXayjOBE= h1:pXSojRj74P8q9RWLk+kXDHgXTTsaD0iUL5ZoIpzagSI= h1:up9twA+cJyvjC4iBIns/IIGdMtaaUAmwWmUZceBvhto= h1:v6+t7b7PVHq5vASCE8lfnBKQGMwf8w2z4KSLbTg9nJ0= h1:x3LvzWS8aD7YEI1P+ug06Ge4tQXV/FSrmfblv3aMhG0= zh:1047a7f61a1b686435cf30d435d7bb285569736592c772290a0b0bd4dcaa2824 zh:3d0c93f85ea68688dec930fa4e8abc27d10ac733ab64ef5d2ef937a5ccfe740e zh:5b905bdc11d9588c6b74fa73d15fe64bf110d0602388bef9b1d5f9b21c32286b zh:71871f0228182d527533374327aa774a85fd64c177017c55e533f6cd5fdaba8f zh:889c2abd9734dc8745a98083126d377902284428098689e025ae821fec68d955 zh:8a6327a075e69c5a4b9daa4523a36ee6da6c34e462114633134b125b730ff0d6 zh:91ce6a9938bda201b757ccdaddb3a31b4f47e7b606e5eb785260573cacabf2b3 zh:95b74a95feef27ba5e229f89124eb9a5e511a309e0b3e4b15a7abe74aa93efd4 zh:ba7ef4b1e0f63800be46b55f9bc2ce7fc65ce684a848d358b452bbe1c57ad877 zh:c4894c5ea12f3c4e1fbbbc971c7f548b5d2fd3cdc795ddb4a4b7adfe542ac191 zh:cc23ffd9a558e1c74f7f8cfcf25fefa31a67d6ac07d26fb379c5298d42c36438 zh:d17198120e0718180e9088eae1c5a5fe192135f45789ad7dfd79f617c7d69728 zh:d8a7b581cf8297d181bb0357b33aa174e555d429c14876d7d64e099c3ca60f9c zh:f4112695a59693c9be7388293b82cd5ba939e6fa23f04d128359750a0887fb7f zh:f76f692eabc32863a88abd88c98465826ea18f3788d58343647d03558d567eba
+registry.opentofu.org/hashicorp/local 2.9.1 h1:0h5XUt+skYQCSCf+BHzPWHwaqVqo0I+6fasc7/9fP2Y= h1:5Y/Fp+WG8q5OO7fbf832bKjGJtKwrUmo0dK3e87ByVM= h1:9Ad43Ad5VA6HBc0qZVBQcCYZwuIvOAjhGOS+vUUUsKM= h1:MQmy73iXTph9jzxSMXNCeOxKdhNHCnjlQvj19kcJ9UI= h1:O+1x+SbVBhCnXLpYyyDlz1GYO5s22Qk+MZ37h9ofgqA= h1:RJbX/jJDJSp8JnNFIHn2Icx6uE2lbxY77/gaVfLQWOU= h1:XB4LDdYNfOISBFWdsj72LP1Edx6llgVNEArynhnP7Hs= h1:Z2cj+Oz9b51lTth1MRf4p4b4XW9zzfHCrpMqmzfs9yA= h1:aXGJwmTwNAsrEMyNe1DUY5my44zhFH3AQ9uYfx4T61c= h1:ag5Jd1Iw2FlIy7/cvsKp4nZMNZdJc/yhRjfBwAwuOd8= h1:cIB4bW/Jovmy+eslv7jJYXNkMur6NV4grhRCchN0czo= h1:lr9uB3e97aIPJZssfrdPIZnoMw18zCNCBtQhrZuGQu4= h1:thbp4t7UvMKA0AqyHPjTOaa9GmsfN8STUEAT/oxr+Tk= h1:uaEPDxsry2ig8RfUIQY/nSxME8/2WN8LTucLSjSwwX0= h1:zlsFtUpBP+sA7+uRyo5ZB/STOcU2/wwbIQ4ozgoctII= zh:1127941790dbded1031144cd3617ecb44cdac28dbb4fd32b231f9b9f5f3c957c zh:1418b8844bbf5ac941afa1ff2ec3e1c61f923a2777d8aa7ec4a6e6b8e66df57c zh:20b7a42f13342dc542667b71b3fa5314e62eaf5f6a7f0a2750671fae28ad3614 zh:5f25e3e5e58d516e3c81ef1ba712bdab3a40e45028bbb62c7ec98659a6dab65f zh:664e4988e9af6a1067081667ea0b8253bf73501fa4dc673be174a11ce30524e5 zh:6b1d932d6885898253ff7a9d359830203bb5050fc38347ad80f18ca4eef72b54 zh:73e545dec5d7360ae56a16296e7958fd38f41548393ed225c40800859a448f9c zh:7edbfebc8787d096d5f16c478bf1b5648226b09935689547d57a361929522105 zh:81b99c2fa5264971769bf8ec45c7e40d64278279c6bac8dd985cd47e5696e77e zh:89f4619b7159cff3b0791630bf71425781cce2eb5729b9bff60627448c66aa7a zh:8f0a539b6887429a259949fc800bf4e9cbb97a2087847fcf551e5ce26095dd06 zh:a6b5f492526e3f55a3e2630fc53869617c32ff70cb77e4e41ec1f79bbfd910f4 zh:c36e59fd7814d3fcf33bb673149b14f4491bed4d441bd74bb419c82ae429cc6e zh:dba1e69536bf91578b7b7b47cad79ac2cf8f24bf6b3cbff35d72378312eb3f2c zh:e46d5aa5a69ca8a30e1d640f3999444b8ff896d9ab8c1e5ff88f9a430918886f
+# bin: /opt/pyite/binaries.txt
+/usr/local/bin/gitea 28.5.0
+/usr/local/bin/gitea-runner 6.2.1
+/usr/local/bin/tofu 1.13.12

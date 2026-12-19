@@ -1,0 +1,82 @@
+title: "NetBox as the source of truth"
+uid: 01MA61SK5KQ69S38A8S81A1CS5
+level: intermediate
+tags: [automation, netbox, source-of-truth, ipam, dcim, rest-api, pynetbox, ansible, netbox-netbox, dynamic-inventory, jinja2, drift, ospf, frr]
+summary: Record a small network in NetBox by hand and through its API, load the whole design from YAML with Ansible's netbox.netbox collection, use NetBox as Ansible's inventory to configure three FRR routers, give a new link its addresses from NetBox's IP plan, and compare NetBox with the live network to fix drift on the right side.
+daemons: [ospfd]
+# Memory, measured in the PYITE VM with docker stats (Dec 18 2026, NetBox 4.7.7, two web workers, no background
+# worker): netbox about 570 MiB when it starts and about 900 MiB after all five labs, pg 60-110 MiB, valkey 5-20 MiB,
+# ctl, sw1 and the three FRR routers about 0.1 GiB together while idle. The series uses about 1.1 GiB; budget 1.5 GiB.
+
+web:
+  - {node: netbox, port: 80, label: NetBox}
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: lab LAN through sw1 (ctl, the NetBox nodes and every router's eth1, its management port); not routed
+    hosts:
+      - {ip: 192.168.0.10, node: ctl, iface: eth1}
+      - {ip: 192.168.0.20, node: netbox, iface: eth1}
+      - {ip: 192.168.0.21, node: pg, iface: eth1}
+      - {ip: 192.168.0.22, node: valkey, iface: eth1}
+      - {ip: 192.168.0.1, node: r1, iface: eth1}
+      - {ip: 192.168.0.2, node: r2, iface: eth1}
+      - {ip: 192.168.0.3, node: r3, iface: eth1}
+  - prefix: 10.0.0.0/31
+    use: p2p
+    description: r1–r2 link, OSPF area 0 (addresses from NetBox, configured from sot-nb-inventory)
+    hosts:
+      - {ip: 10.0.0.0, node: r1, iface: eth2}
+      - {ip: 10.0.0.1, node: r2, iface: eth2}
+  - prefix: 10.0.0.2/31
+    use: p2p
+    description: r1–r3 link, OSPF area 0 (addresses from NetBox, configured from sot-nb-inventory)
+    hosts:
+      - {ip: 10.0.0.2, node: r1, iface: eth3}
+      - {ip: 10.0.0.3, node: r3, iface: eth2}
+  - prefix: 10.0.0.4/31
+    use: p2p
+    description: r2–r3 link, cabled but unaddressed until sot-nb-ipam takes the next free /31 from NetBox
+    hosts:
+      - {ip: 10.0.0.4, node: r2, iface: eth3}
+      - {ip: 10.0.0.5, node: r3, iface: eth3}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback and OSPF router ID
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback and OSPF router ID
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback and OSPF router ID
+    hosts:
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+
+tests:
+  - name: "NetBox object counts"
+    node: ctl
+    cmd: sot-counts
+    description: How many sites, devices, interfaces, cables, prefixes and IP addresses NetBox holds, one API call each.
+  - name: "NetBox next to the routers"
+    node: ctl
+    cmd: sot-compare
+    description: For r1, r2 and r3, the IPv4 addresses NetBox records and the ones each router really has (read over SSH), side by side.
+  - name: "OSPF on r1"
+    node: r1
+    cmd: vtysh -c "show ip ospf neighbor"; vtysh -c "show ip route ospf"
+    description: r1's OSPF neighbors and the routes it learned through them.
+  - name: "What the routers run"
+    node: ctl
+    cmd: for n in 1 2 3; do echo "--- r$n"; ssh 192.168.0.$n "vtysh -c 'show running-config'" | sed -n '/^hostname/,$p'; done
+    description: The running FRR configuration of r1, r2 and r3, read over SSH.
+steps:   # course order (ADR-0017)
+  - model
+  - load
+  - inventory
+  - ipam
+  - reconcile

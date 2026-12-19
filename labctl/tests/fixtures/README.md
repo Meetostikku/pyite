@@ -33,3 +33,4 @@ Real router output, recorded from a running lab so unit tests can replay it with
 Record a new one with `limactl shell pyite -- sudo -n docker exec nf-<series>-<node> <command> > <file>`
 and add a row here. Never edit a recorded file by hand; record it again.
 | `pdu-tshark-ek.jsonl` | mpls-isis-rlfa r1 eth1 (IS-IS, LDP, LLDP, ARP); ospf-adjacencies-hellos r2 eth1 while `labctl solve` fixed the timers (OSPF Hello → Full); bgp-ebgp-fundamentals-fsm-session-frr r1 eth1 while the session came up, r2 advertised then withdrew 203.0.113.0/24 and r1 cleared it (TCP, BGP, ICMP, ARP) | `tshark -T ek` with `-e` for every field in `pdu.FIELDS` (`pdu.argv`); the `layers` object of one packet per line, one of each kind |
+| `radios-lab/` | **hand-written** fixture lab for `labctl/tests/vm_radios_check.py` (simulated Wi-Fi radios, ADR-0018); not recorded output | run in the VM: `sudo python3 labctl/tests/vm_radios_check.py` |

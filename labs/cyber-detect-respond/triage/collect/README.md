@@ -1,0 +1,354 @@
+# Collect three log sources in one place
+
+## Before you start
+
+- `soc-reading-correlation`: what a firewall, an intrusion detection system and a server's log each see, and why they must be brought together.
+- `security-detection-central-logging` (security): rsyslog as a collector, `imfile` and `omfwd`. This lab uses both again.
+
+## Scenario
+
+You've joined the small security operations center (SOC) of a company with one web server, `srv1`, in a demilitarized zone (DMZ), a network between the internet and the inside, behind the firewall `fw1`. An intrusion detection system (IDS), `ids`, listens to a copy of the DMZ link. The security information and event management (SIEM) server, `siem`, is installed: rsyslog listens as a collector, Loki (the log store) and Grafana are running. But nothing feeds it yet. The firewall logs nothing, and the IDS and the web server keep their logs to themselves.
+
+On the internet, `mallory` will attack `srv1`, and `scan1`, a research scanner, knocks on its ports every two minutes. On the SOC's local area network (LAN), `mon1` checks `srv1` every 15 seconds. Every device's clock follows Coordinated Universal Time (UTC) except `fw1` and `srv1`, which are set to Chicago time, as an office's servers often are. Your job in this lab: get three sources, the firewall's drops, the IDS's alerts and the server's logins, into Loki, each line labelled with where it came from.
+
+| Node | Role | Interfaces | Clock |
+|---|---|---|---|
+| mallory | attacker on the internet | eth1 203.0.113.66/24 → fw1 | UTC |
+| scan1 | research scanner on the internet | eth1 203.0.113.50/24 → fw1 | UTC |
+| fw1 | firewall, nftables | br-out 203.0.113.1/24 (eth1, eth5), eth2 192.168.20.1/24 (DMZ), eth3 sensor copy → ids, br-soc 192.168.40.1/24 (eth4, eth6, eth7) | America/Chicago |
+| srv1 | web server: nginx, sshd, rsyslog | eth1 192.168.20.10/24 | America/Chicago |
+| ids | Suricata | eth1 sensor (no address), eth2 192.168.40.20/24 | UTC |
+| mon1 | monitoring server | eth1 192.168.40.30/24 | UTC |
+| siem | rsyslog collector, Promtail, Loki, Alertmanager, Grafana | eth1 192.168.40.10/24 | UTC |
+
+The addresses on the internet side, 203.0.113.0/24, are a block reserved for documentation by Request for Comments (RFC) 5737, so nothing here can reach a real network.
+
+## Concepts for this lab
+
+**A log pipeline.** Every source in this lab follows the same path, in four hops:
+
+```mermaid
+flowchart LR
+  A["a program writes a line: ulogd, Suricata, sshd"] --> B["rsyslog on the device reads it"]
+  B -->|"syslog over TCP 514"| C["rsyslog on siem files it per host"]
+  C --> D["Promtail reads the file"]
+  D -->|"HTTP push"| E["Loki stores it with labels"]
+```
+
+Each hop does one job. The program on the device writes what it knows. The device's rsyslog takes each new line and sends it over the network. The collector on `siem` writes it to a file per host, so nothing is lost if Loki is down. **Promtail**, Loki's shipping agent, reads those files and pushes each line into Loki. You could skip hops (Promtail can run on each device), but keeping syslog as the transport is what most sites already have, and the files on `siem` stay readable with plain tools.
+
+**Syslog over the Transmission Control Protocol (TCP).** Syslog started over the User Datagram Protocol (UDP), port 514: each message one datagram, sent and forgotten. Over TCP, the messages travel one after another on one connection, and a lost packet is resent. RFC 6587 describes how; it notes that TCP has no standard port for syslog and that 514, the port most seen, is officially assigned to another protocol. This lab uses TCP 514 as `security-detection-central-logging` did. TCP alone doesn't keep messages while the collector is down. rsyslog's **action queue** does: `queue.type="LinkedList"` holds up to `queue.size` messages in memory, and `action.resumeRetryCount="-1"` retries forever.
+
+**What `siem`'s collector does with each message.** Its configuration, `/etc/rsyslog.d/collector.conf`, is already in place. It looks at each message's program name and syslog facility:
+
+| Message | Where it lands on siem | Written as |
+|---|---|---|
+| program `firewall` | `/var/log/remote/fw1/firewall.json` | the message only: one JavaScript Object Notation (JSON) object a line |
+| program `suricata` | `/var/log/remote/ids/suricata.json` | the message only |
+| facility `auth` or `authpriv` | `/var/log/remote/srv1/auth.log` | the traditional syslog format |
+| anything else | `/var/log/remote/<host>/messages.log` | the traditional syslog format |
+
+So the device side has two things to get right: tag the firewall's and the IDS's lines with the right program name, and send `srv1`'s logins with the auth facility.
+
+**Loki's labels.** Loki stores each line in a **stream**: all the lines that share one set of labels, in time order. Labels are short `name="value"` pairs, and they are the only thing Loki indexes; the line itself is searched when you ask. So labels answer "which pile", not "what's in it". This lab gives every line two: `job` (which source: `firewall`, `suricata`, `auth`) and `host` (which device sent it).
+
+## Part 1 — The firewall's view
+
+`fw1`'s rules let only Secure Shell (SSH) and the website through from the internet to `srv1`, and drop everything else. Run **Attack from mallory** from **Tests** now and look at `fw1`: nothing in any log says what it dropped. A firewall that drops silently protects you, but it also hides the knock on the door. The firewall is often the first device to see an attacker, during the scan, before any login.
+
+**How a Linux firewall logs.** An nftables rule can carry a `log` statement as well as its verdict. With `log group 1`, the kernel doesn't write the packet anywhere itself: it hands a copy to **NFLOG** (netfilter log) group 1, a numbered channel that a program in user space reads. That program here is **ulogd**, netfilter's logging daemon. ulogd works as a **stack** of plugins, each passing fields to the next:
+
+| Plugin | What it does |
+|---|---|
+| `NFLOG` | reads packets from NFLOG group 1, with the rule's prefix and the interfaces |
+| `BASE` | decodes the Internet Protocol (IP) and TCP headers into fields (`ip.ttl`, `dest_port`, `tcp.syn` ...) |
+| `IFINDEX` | turns interface numbers into names (`oob.in: "br-out"`) |
+| `IP2STR` | writes addresses as text (`src_ip: "203.0.113.66"`) |
+| `JSON` | writes all the fields of one packet as one JSON line |
+
+```show
+title: A dropped probe and an allowed SSH connection, as they cross fw1
+text: "Run Attack from mallory: dropped probes to closed ports, then SYNs to port 22 that fw1 lets through."
+live:
+  link: fw1:eth1
+  filter: tcp and host 203.0.113.66
+  match: SYN
+  label: SYN
+  color: "#e8590c"
+```
+
+**Task 1.** On `fw1`, log what the firewall drops from the internet with the prefix `DROP-IN `, and new SSH connections it lets in with `SSH-NEW `, both to NFLOG group 1. Start ulogd with a JSON stack, and send its file to `siem` with rsyslog under the program name `firewall`:
+
+```bash on:fw1
+nft -f - <<'NFT'
+flush ruleset
+table inet filter {
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+    ct state established,related accept
+    iifname "br-out" oifname "eth2" ip daddr 192.168.20.10 tcp dport 22 ct state new log group 1 prefix "SSH-NEW " accept
+    iifname "br-out" oifname "eth2" ip daddr 192.168.20.10 tcp dport 80 accept
+    iifname "br-soc" oifname "eth2" accept
+    iifname "eth2" oifname "br-soc" ip daddr 192.168.40.10 tcp dport 514 accept
+    iifname "br-out" log group 1 prefix "DROP-IN " drop
+  }
+}
+NFT
+cat > /etc/ulogd.conf <<'CONF'
+[global]
+logfile="/var/log/ulogd/ulogd.log"
+loglevel=3
+plugin="/usr/lib/ulogd/ulogd_inppkt_NFLOG.so"
+plugin="/usr/lib/ulogd/ulogd_raw2packet_BASE.so"
+plugin="/usr/lib/ulogd/ulogd_filter_IFINDEX.so"
+plugin="/usr/lib/ulogd/ulogd_filter_IP2STR.so"
+plugin="/usr/lib/ulogd/ulogd_output_JSON.so"
+stack=log1:NFLOG,base1:BASE,ifi1:IFINDEX,ip2str1:IP2STR,json1:JSON
+[log1]
+group=1
+[json1]
+file="/var/log/ulogd/firewall.json"
+sync=1
+CONF
+pkill -x ulogd; sleep 1; ulogd -d
+cat > /etc/rsyslog.d/forward.conf <<'CONF'
+module(load="imfile" statefile.directory="/var/spool/rsyslog")
+input(type="imfile" File="/var/log/ulogd/firewall.json" Tag="firewall" Facility="local6" Severity="info"
+      ruleset="to-siem")
+ruleset(name="to-siem") {
+  action(type="omfwd" target="192.168.40.10" port="514" protocol="tcp"
+         queue.type="LinkedList" queue.size="10000" action.resumeRetryCount="-1")
+}
+CONF
+pkill -x rsyslogd; sleep 1; rm -f /var/run/rsyslogd.pid; rsyslogd
+```
+
+What changed in the rules, and what each new part means:
+
+- `ct state new log group 1 prefix "SSH-NEW " accept`: on the first packet of a new SSH connection only (`ct state new`, connection tracking), hand a copy to group 1 with the prefix, then accept. Later packets of the connection match `established` above and aren't logged.
+- `iifname "br-out" log group 1 prefix "DROP-IN " drop`: everything from the internet that no rule above allowed is logged, then dropped. The prefix is how you tell the two kinds apart later.
+- In `ulogd.conf`, `stack=` lists the plugins in order, each with an instance name (`log1`, `json1`) whose settings follow in its own `[section]`. `sync=1` writes each line at once instead of buffering.
+- `ulogd -d` starts it in the background.
+- In `forward.conf`, `imfile` reads new lines from a file and remembers how far it got in `statefile.directory`. `Tag="firewall"` sets the program name the collector routes on. `omfwd` forwards over TCP with the queue described above.
+
+Run **Attack from mallory** again, then look at the newest drop on `fw1` (`grep DROP-IN /var/log/ulogd/firewall.json | tail -n 1`). A dropped probe from the scan looks like this (shortened: `...` stands for fields left out):
+
+```text
+{"timestamp": "2026-12-17T23:23:38.673427-0600", "dvc": "Netfilter", "raw.pktlen": 60, ..., "oob.prefix": "DROP-IN ",
+ ..., "ip.protocol": 6, ..., "ip.ttl": 63, ..., "src_port": 47010, "dest_port": 3389, ..., "tcp.ack": 0, ...,
+ "tcp.syn": 1, ..., "oob.in": "br-out", "oob.out": "eth2", "src_ip": "203.0.113.66", "dest_ip": "192.168.20.10"}
+```
+
+Read it field by field: `timestamp` is `fw1`'s local time with its offset from UTC (`-0600`, Chicago in December); `oob.prefix` is the rule's prefix; `oob.in` and `oob.out` are the interfaces it came in on and would have left by; `src_ip`, `dest_ip`, `src_port` and `dest_port` are the addresses and ports; `tcp.syn: 1` with `tcp.ack: 0` is the first packet of a connection attempt. On `siem`, the same line is now in `/var/log/remote/fw1/firewall.json`.
+
+**What happened.** The kernel matched the packet against the forward chain, found no accept for port 23, and reached the last rule. Its `log` statement copied the packet's headers to group 1; then `drop` threw it away. ulogd decoded the copy into fields and wrote one line; rsyslog saw the new line within moments and sent it to `siem`, where the collector filed it by host and program. The attacker saw nothing at all: a dropped packet gets no answer, which is why `nc` waited its full second on each closed port. Notice what the firewall did not record: anything inside the allowed SSH connections. To it, the right password and a wrong one look the same.
+
+```quiz
+question: "mallory makes 10 SSH connections to srv1. How many SSH-NEW lines does fw1 write, and why not more?"
+choices:
+  - text: "10: one for the first packet of each new connection"
+    correct: true
+    why: "ct state new matches only a connection's first packet. Everything after it matches ct state established and is accepted by the rule above, without logging."
+  - text: "One per packet of every connection, hundreds"
+    why: "That's what a log statement without ct state new on an accept rule would do; this rule logs only new connections."
+  - text: "None: accepted packets are never logged"
+    why: "Any rule can carry a log statement, whatever its verdict. Here the accept rule for SSH has one."
+```
+
+## Part 2 — The IDS and the server
+
+The firewall saw who knocked and which doors were open. Two other witnesses know more: the IDS, which sees the traffic that got through, and `srv1`, which knows whether a login worked.
+
+**The IDS's alerts.** Suricata on `ids` already runs with the site's rule `sid:1000101`, five new SSH connections from one address within 60 seconds, and writes each alert as one JSON line in `/var/log/suricata/eve.json` (the format is from `security-detection-mirroring`). It has no address on its sensor port, so its alerts leave through `eth2`, its address on the SOC LAN.
+
+**The server's logins.** On `srv1`, sshd hands every login attempt to the system log with the **facility** `auth` or `authpriv` (syslog's word for "which part of the system"), and rsyslog writes them to `/var/log/auth.log`. An rsyslog rule that starts with a **selector**, `auth,authpriv.*`, picks those facilities at every severity. The forward uses `template="RSYSLOG_TraditionalForwardFormat"`, the classic syslog layout, which you'll read closely in the next lab.
+
+```show
+title: mallory's SSH connections, on the copy the IDS hears
+text: "Run Attack from mallory. Each guess is a new SSH connection; the IDS sees every one on its sensor port."
+live:
+  link: ids:eth1
+  filter: SSH
+  match: SYN
+  label: new SSH
+  color: "#e8590c"
+```
+
+**Task 2.** Send the IDS's `eve.json` to `siem` under the program name `suricata`, and `srv1`'s auth and authpriv messages to `siem` in the traditional format:
+
+```bash on:ids
+cat > /etc/rsyslog.d/forward.conf <<'CONF'
+module(load="imfile" statefile.directory="/var/spool/rsyslog")
+input(type="imfile" File="/var/log/suricata/eve.json" Tag="suricata" Facility="local5" Severity="warning"
+      ruleset="to-siem")
+ruleset(name="to-siem") {
+  action(type="omfwd" target="192.168.40.10" port="514" protocol="tcp"
+         queue.type="LinkedList" queue.size="10000" action.resumeRetryCount="-1")
+}
+CONF
+pkill -x rsyslogd; sleep 1; rm -f /var/run/rsyslogd.pid; rsyslogd
+```
+
+```bash on:srv1
+cat > /etc/rsyslog.d/60-siem.conf <<'CONF'
+auth,authpriv.*  action(type="omfwd" target="192.168.40.10" port="514" protocol="tcp"
+                        template="RSYSLOG_TraditionalForwardFormat"
+                        queue.type="LinkedList" queue.size="10000" action.resumeRetryCount="-1")
+CONF
+systemctl restart rsyslog
+```
+
+`srv1` runs Debian with systemd, so rsyslog is a service you restart; `ids` runs Alpine without it, so rsyslogd is started by hand.
+
+Run **Attack from mallory**, then **siem: newest lines per source**. On `siem`, the end of `/var/log/remote/srv1/auth.log` reads:
+
+```text
+Dec 17 23:24:15 srv1 sshd-session[592]: Failed password for deploy from 203.0.113.66 port 48186 ssh2
+Dec 17 23:24:17 srv1 sshd-session[595]: Accepted password for deploy from 203.0.113.66 port 48188 ssh2
+```
+
+Read a line from the left: the time on `srv1`'s clock, the host name, the program and its process number in brackets, then sshd's own message: what happened, the account, the address and port it came from, and the protocol (`ssh2`).
+
+**What happened.** On `ids`, rsyslog's `imfile` noticed each new line Suricata wrote and sent it on, tagged `suricata`. On `srv1`, sshd's messages went to the local rsyslog, the selector matched their facility, and the forward sent a copy to `siem` while the local file kept its own. You now hold what no single device knew. The firewall saw ten SSH connections; the IDS saw a burst and alerted; only `srv1` knew that nine guesses failed and the tenth worked. You'll also see `mon1`'s failed logins as account `monitor`, about every 18 seconds: remember them for `soc-triage-queue`.
+
+A note on `srv1`'s SSH settings. OpenSSH 10 has **PerSourcePenalties**: after failed logins it refuses the address for a while (by default 5 seconds of penalty per failure, enforced once 15 seconds have built up). This site set `PerSourcePenalties authfail:1` in `/etc/ssh/sshd_config.d/20-site.conf`, so `mallory`'s one guess every four seconds or so never builds up a refusal. Real attackers pace themselves the same way to stay under such limits, which is why a SOC watches the log and doesn't rely on the penalty alone.
+
+```quiz
+question: "The IDS alerts on mallory's SSH burst. Why can't it tell you whether mallory got in?"
+choices:
+  - text: "The SSH session is encrypted, and only srv1 knows the result of a login"
+    correct: true
+    why: "Suricata sees the connection and its handshake, but the password and the server's answer are inside the encryption. sshd's Accepted password line is the evidence."
+  - text: "The IDS only sees traffic the firewall dropped"
+    why: "It's the other way round: the IDS hears a copy of the DMZ link, so it sees only what the firewall let through."
+  - text: "Suricata can't decode SSH at all"
+    why: "Suricata recognises SSH and its handshake; it just can't read inside the encrypted part."
+```
+
+## Part 3 — Into Loki
+
+Three sources now land as three files on `siem`. You could search them with `grep`, but you'd need to know each file's name and format, and you couldn't ask "everything about this address, in time order" across them. That is what Loki is for.
+
+**Promtail's configuration**, in four parts:
+
+- `positions`: a file where Promtail notes how far it has read each log, so a restart doesn't send lines twice.
+- `clients`: where to push, Loki's push address on `siem` itself.
+- `scrape_configs`: one job per source. `static_configs` give each job its labels; the special label `__path__` is the file to read, and isn't stored.
+- `server: disable: true`: Promtail has no web page of its own here.
+
+```show
+title: Syslog arriving at the collector
+text: "Lines from fw1, ids and srv1 travel to siem over TCP 514. Run Attack from mallory to see a burst."
+live:
+  link: siem:eth1
+  filter: Syslog TCP
+  label: syslog
+  color: "#1c7ed6"
+```
+
+**Task 3.** On `siem`, have Promtail ship the three files to Loki, with `job` and `host` labels:
+
+```bash on:siem
+cat > /etc/promtail/promtail.yaml <<'YML'
+server:
+  disable: true
+positions:
+  filename: /var/lib/promtail/positions.yaml
+clients:
+  - url: http://127.0.0.1:3100/loki/api/v1/push
+scrape_configs:
+  - job_name: firewall
+    static_configs:
+      - targets: [localhost]
+        labels: {job: firewall, host: fw1, __path__: /var/log/remote/fw1/firewall.json}
+  - job_name: suricata
+    static_configs:
+      - targets: [localhost]
+        labels: {job: suricata, host: ids, __path__: /var/log/remote/ids/suricata.json}
+  - job_name: auth
+    static_configs:
+      - targets: [localhost]
+        labels: {job: auth, host: srv1, __path__: /var/log/remote/srv1/auth.log}
+YML
+pkill -x promtail; sleep 1
+nohup promtail -config.file=/etc/promtail/promtail.yaml >/var/log/promtail.log 2>&1 &
+```
+
+Ask Loki for the newest two lines from the `auth` job with `logcli`, Loki's command line client:
+
+```bash on:siem
+logcli --addr=http://127.0.0.1:3100 query --since=10m --limit=2 '{job="auth"}'
+```
+
+| Argument | Meaning |
+|---|---|
+| `--addr=http://127.0.0.1:3100` | the Loki to ask (on `siem` itself) |
+| `query` | a log query: return lines, newest first |
+| `--since=10m` | look back 10 minutes |
+| `--limit=2` | at most two lines |
+| `'{job="auth"}'` | the stream selector: lines whose `job` label is `auth` |
+
+The answer starts with two lines about the query: the address `logcli` asked, and the **common labels**, the ones every line in the answer shares. Then one line per log line: the time Loki stored, the labels that differ between the lines (none here, `{}`), and the line:
+
+```text
+2026/12/18 05:24:30 http://127.0.0.1:3100/loki/api/v1/query_range?direction=BACKWARD&end=...&limit=2&query=...
+2026/12/18 05:24:30 Common labels: {filename="/var/log/remote/srv1/auth.log", host="srv1", job="auth"}
+2026-12-18T05:24:17Z {} Dec 17 23:24:17 srv1 sshd-session[631]: Received disconnect from 203.0.113.66 port 48188:11: disconnected by user
+2026-12-18T05:24:17Z {} Dec 17 23:24:17 srv1 sshd-session[631]: Disconnected from user deploy 203.0.113.66 port 48188
+```
+
+`filename` is a label Promtail adds by itself: the file the line came from.
+
+**In the browser.** [Open Grafana](web:siem:3000) (user `admin`, password `pyite-lab`, a lab-only test credential), choose **Explore**, pick the **Loki** data source and type `{host="fw1"}`. The **siem: what Loki holds, per job** test counts the lines in each job.
+
+**What happened.** Promtail found the three files, read them from the start, and pushed every line to Loki with the labels from its job. Loki made one stream per label set: three here. Look at the first column of the answer above: it says `05:24:17Z`, the moment Promtail read the line, while the line itself says `23:24:17` on `srv1`'s Chicago clock. Here they agree because the line was read at once. A line read late, after a backlog, would be stored at the wrong time. That is the next lab.
+
+```quiz
+question: "Promtail is stopped for an hour, then started. What does Loki get, and what is wrong with it?"
+choices:
+  - text: "Every line from that hour, all stored at about the moment Promtail started"
+    correct: true
+    why: "The positions file lets Promtail catch up without losing lines, but with no timestamp stage each line is stored at the time it was read, so an hour of events lands as one burst."
+  - text: "Nothing from that hour: Promtail only reads lines written while it runs"
+    why: "Promtail reads on from the offset in its positions file, so the lines aren't lost."
+  - text: "The lines, each at its correct time, because rsyslog kept them"
+    why: "rsyslog kept the lines, but the time Loki stores comes from Promtail, which uses the read time unless told to read the line's own."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check soc-triage-collect
+```
+
+Each check runs **Attack from mallory** first, so it takes about a minute.
+
+## Security lens
+
+- **What an attacker could do:** the log path is a target. An attacker on `srv1` with root can stop rsyslog, or fill the disk, and the SIEM goes quiet exactly when it matters. Silence from a source is itself a signal.
+- **How you'd notice:** count lines per source and alert when one stops: `logcli --addr=http://127.0.0.1:3100 instant-query 'sum by (job) (count_over_time({job=~".+"}[10m]))'` shows each job's last 10 minutes.
+- **Spoofed lines:** syslog over plain TCP has no sender authentication; anything on the SOC LAN can connect to port 514 and send lines that claim to come from `srv1`. fw1 lets only `srv1` reach port 514 from the DMZ, which helps; Transport Layer Security (TLS) with client certificates (RFC 5425) closes it.
+- **How you'd stop it:** keep logs off the device as soon as they're written (done here), protect the collector's network and disk, and treat a quiet source as an incident until it is explained.
+
+## Further consideration
+
+1. You mirror the DMZ link to the IDS. Where else could the sensor sit, and what would it see or miss there: on the outside of `fw1`, or on the SOC LAN?
+2. The collector writes files and Promtail reads them. What do you gain and lose compared with Promtail on each device pushing straight to Loki?
+
+## Reference
+
+- [nftables wiki, Logging traffic](https://wiki.nftables.org/wiki-nftables/index.php/Logging_traffic): the `log` statement, `prefix` and `group` for NFLOG (Part 1).
+- [netfilter, ulogd](https://www.netfilter.org/projects/ulogd/): the userspace logging daemon and its plugin stacks (Part 1).
+- [rsyslog, imfile](https://www.rsyslog.com/doc/configuration/modules/imfile.html): reading a text file, `Tag`, `Facility`, the state file (Parts 1 and 2).
+- [rsyslog, omfwd](https://www.rsyslog.com/doc/configuration/modules/omfwd.html): forwarding over TCP, templates, and action queues (Parts 1 and 2).
+- [RFC 6587 §3.3](https://www.rfc-editor.org/rfc/rfc6587#section-3.3): syslog over TCP, no standard port, TCP 514 assigned to the shell protocol (Concepts).
+- [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737): 203.0.113.0/24 reserved for documentation (Scenario).
+- [Suricata 7.0.7, EVE JSON output](https://docs.suricata.io/en/suricata-7.0.7/output/eve/eve-json-output.html) and [thresholding](https://docs.suricata.io/en/suricata-7.0.7/rules/thresholding.html): the alert record, and `threshold: type both, track by_src` (Part 2).
+- [sshd_config(5), PerSourcePenalties](https://manpages.debian.org/trixie/openssh-server/sshd_config.5.en.html): the per-address penalty, `authfail` 5 s and `min` 15 s by default (Part 2).
+- [Grafana Loki 2.9, Promtail configuration](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/configuration/): `positions`, `clients`, `scrape_configs`, `static_configs` and `__path__` (Part 3).
+- [Grafana Loki 2.9, Labels](https://grafana.com/docs/loki/v2.9.x/get-started/labels/): labels, streams and the index (Concepts).
+- [Grafana Loki 2.9, LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `logcli query` and its options (Part 3).
+- [Grafana 11.0, Explore](https://grafana.com/docs/grafana/v11.0/explore/): querying a data source in the browser (Part 3).
+- [RFC 5425](https://www.rfc-editor.org/rfc/rfc5425): syslog over TLS (Security lens).

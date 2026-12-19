@@ -1,0 +1,140 @@
+title: "Network testing troubleshooting: the change that passed"
+uid: 01MA69RGNGN1PNYYMWDM698922
+level: expert
+duration: 50
+tags: [automation, testing, troubleshooting, pytest, nornir, intent, source-of-truth, netbox, bgp, ospf, frr]
+summary: Work two tickets from a week in which every change passed its tests and something broke anyway. For each, find the gap in the suite, write the test that would have caught it and watch it fail, then find the fault, fix it in NetBox, and watch the new test pass.
+objectives:
+  - Turn a ticket into an intent the network must meet, and check whether any test covers it
+  - Add a kind of intent to the generator and a test for it, so the gap stays closed for every router
+  - Show a new test failing on the broken network before fixing anything, and keep that report
+  - Follow a failing intent back through the deploy tool to the NetBox record that caused it, and fix it there
+daemons: [ospfd, bgpd]
+web:
+  - {node: netbox, port: 80, label: NetBox}
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: lab LAN through sw1 (ctl, the NetBox nodes and eth1 of every router, r1-r3); management, not routed
+    hosts:
+      - {ip: 192.168.0.10, node: ctl, iface: eth1}
+      - {ip: 192.168.0.20, node: netbox, iface: eth1}
+      - {ip: 192.168.0.21, node: pg, iface: eth1}
+      - {ip: 192.168.0.22, node: valkey, iface: eth1}
+      - {ip: 192.168.0.1, node: r1, iface: eth1}
+      - {ip: 192.168.0.2, node: r2, iface: eth1}
+      - {ip: 192.168.0.3, node: r3, iface: eth1}
+  - prefix: 10.0.0.0/31
+    use: p2p
+    description: r1–r2 link, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.0, node: r1, iface: eth2}
+      - {ip: 10.0.0.1, node: r2, iface: eth2}
+  - prefix: 10.0.0.2/31
+    use: p2p
+    description: r1–r3 link, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.2, node: r1, iface: eth3}
+      - {ip: 10.0.0.3, node: r3, iface: eth2}
+  - prefix: 10.0.0.4/31
+    use: p2p
+    description: r2–r3 link, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.4, node: r2, iface: eth3}
+      - {ip: 10.0.0.5, node: r3, iface: eth3}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback, OSPF and BGP router ID
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback, OSPF and BGP router ID
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback, OSPF and BGP router ID
+    hosts:
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+  - prefix: 172.16.1.0/24
+    use: lan
+    description: North Works plant LAN behind r1 (lan0, a dummy interface), announced in iBGP
+    hosts:
+      - {ip: 172.16.1.1, node: r1, iface: lan0}
+  - prefix: 172.16.2.0/24
+    use: lan
+    description: North Works SCADA LAN behind r2, routed from ntest-check-prepost (CHG-0470)
+    hosts:
+      - {ip: 172.16.2.1, node: r2, iface: lan0}
+  - prefix: 172.16.3.0/24
+    use: lan
+    description: South Reservoir telemetry LAN behind r3, announced in iBGP
+    hosts:
+      - {ip: 172.16.3.1, node: r3, iface: lan0}
+
+
+checks:
+  - name: "Task 1: the new LAN test failed on the broken network (reports/ticket1-before.xml) and passes now"
+    node: ctl
+    via: sh
+    cmd: |
+      cd /root/ntest && /opt/pyite/venv/bin/python3 - 2>&1 <<'EOF' | tail -2
+      import xml.etree.ElementTree as E
+      def run(f):
+          c = list(E.parse(f).iter("testcase"))
+          return [x.get("name") for x in c if x.find("failure") is not None or x.find("error") is not None], [x.get("name") for x in c]
+      bad, _ = run("reports/ticket1-before.xml")
+      after_bad, after = run("reports/ticket1-after.xml")
+      print("before:", "fails on 172.16.3.0/24" if any("172.16.3.0/24" in n for n in bad) else bad)
+      print("after:", "all pass" if after and not after_bad and any("172.16.3.0/24" in n for n in after) else (after_bad or "no tests"))
+      EOF
+    contains: "before: fails on 172.16.3.0/24\nafter: all pass"
+    hint: "Name each new test after the router and the network it checks (r2->172.16.3.0/24), save the first run with --junitxml=reports/ticket1-before.xml before you change anything, and the run after the fix as reports/ticket1-after.xml."
+  - name: "Task 1: North Works reaches the telemetry LAN through BGP, and r3 still filters what it announces"
+    node: ctl
+    via: sh
+    cmd: 'for n in 1 2; do ssh 192.168.0.$n "vtysh -c \"show ip route 172.16.3.0/24 json\"" | jq -r --arg n r$n "\"\(\$n) \(.[\"172.16.3.0/24\"][0].protocol // \"no route\")\""; done; ssh 192.168.0.3 "vtysh -c \"show running-config\"" | grep -c "prefix-list EXPORT out" | sed "s/^/r3 filtered sessions: /"'
+    contains: "r1 bgp\nr2 bgp\nr3 filtered sessions: 2"
+    hint: "Follow 172.16.3.0/24 from r3 outward: does r3 have it, and does it send it to its peers (show bgp ipv4 unicast neighbors 10.255.0.2 advertised-routes)? What decides what r3 sends, and where does the deploy tool get that from?"
+  - name: "Task 2: the new coverage test failed on r1 (reports/ticket2-before.xml), and the whole suite passes on r1–r3 now"
+    node: ctl
+    via: sh
+    cmd: |
+      cd /root/ntest && /opt/pyite/venv/bin/python3 - 2>&1 <<'EOF' | tail -2
+      import xml.etree.ElementTree as E
+      def run(f):
+          c = list(E.parse(f).iter("testcase"))
+          return [x.get("name") for x in c if x.find("failure") is not None or x.find("error") is not None], [x.get("name") for x in c]
+      bad, _ = run("reports/ticket2-before.xml")
+      after_bad, after = run("reports/ticket2-after.xml")
+      print("before:", "fails on r1" if any("r1" in n for n in bad) else bad)
+      print("after:", f"all pass, {len(after)} tests" if not after_bad and len(after) >= 30 else (after_bad or len(after)))
+      EOF
+    contains: "before: fails on r1\nafter: all pass"
+    hint: "Save the coverage test's first run as reports/ticket2-before.xml; after the fix, run it with test_intent.py and test_lans.py into reports/ticket2-after.xml. Fewer than 30 tests means the intents still leave something out: run gen_intents.py again."
+  - name: "Task 2: NetBox lists r1 as an active router, and the intents cover all three routers"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ntest && /opt/pyite/venv/bin/python3 -c "import yaml; d = yaml.safe_load(open(\"tests/intents.yaml\")); print(\" \".join(f\"{len(v)} {k}\" for k, v in d.items() if k != \"lans\"))"; . ./netbox.env; curl -s -m 10 -H "Authorization: Bearer $NETBOX_TOKEN" "$NETBOX_URL/api/dcim/devices/?name=r1" | jq -r "\"r1 \(.results[0].status.value)\""'
+    contains: "3 links 6 ospf 6 bgp 6 loopbacks\nr1 active"
+    hint: "Compare the reports in reports/ with ntest-report: which routers does the newest one test? What decides which routers gen_intents.py reads from NetBox?"
+
+tests:
+  - name: "Run the intent suite"
+    node: ctl
+    cmd: cd /root/ntest && . ./netbox.env && pytest -v --tb=line tests/test_intent.py
+    description: The team's intent suite on production, one line per intent.
+  - name: "The last two reports"
+    node: ctl
+    cmd: ntest-report /root/ntest/reports/CHG-0476.xml /root/ntest/reports/CHG-0480.xml
+    description: The intent suite's results after CHG-0476 and after CHG-0480, side by side.
+  - name: "BGP on r2"
+    node: r2
+    cmd: vtysh -c "show bgp ipv4 unicast summary"; vtysh -c "show bgp ipv4 unicast"
+    description: r2's iBGP sessions and every BGP route it knows.
+  - name: "Change log"
+    node: ctl
+    cmd: cat /root/ntest/changes/LOG.txt
+    description: The network team's change records, newest first.

@@ -1,0 +1,59 @@
+title: A forged answer meets a validator
+uid: 01MA4MQ5CR8WJFW0YW70CC7BQ3
+duration: 25
+summary: Let the provider's router answer the resolver's questions for pyite.lab from its own forged zone, watch a resolver in permissive mode hand the lie to client, then make it refuse bogus answers and log why, and read the forged data that checking disabled still shows.
+objectives:
+  - Explain how an on-path router can answer DNS questions meant for another server
+  - Tell secure, insecure and bogus answers apart, and say what a validating resolver returns for each
+  - Explain what permissive mode is for and why it protects nobody
+  - Read Unbound's validation failure log line and find the reason and the server in it
+  - Explain what the CD bit does and who should be allowed to use it
+
+checks:
+  - name: "Baseline: with checking disabled (+cd), the forged address is what arrives during the attack"
+    baseline: true
+    attack: "Hijack ns1's answers (30 s)"
+    pause: 12
+    node: client
+    via: sh
+    cmd: dig +cd +short www.pyite.lab @192.168.1.53
+    contains: 10.0.1.1
+    hint: Run the attack from Tests first. Is the redirect rule on attacker counting packets (nft list table ip hijack)?
+  - name: "Task 1: during the attack, client gets SERVFAIL and never reaches the attacker's page"
+    attack: "Hijack ns1's answers (30 s)"
+    pause: 12
+    node: client
+    via: sh
+    cmd: "dig www.pyite.lab @192.168.1.53 | grep -o 'status: [A-Z]*'; curl -s -m 5 http://www.pyite.lab/ || echo 'curl: no page'"
+    regex: 'status: SERVFAIL'
+    not_contains: hello from attacker
+    hint: Which setting in /etc/unbound/local.d/validation.conf on resolver lets a bogus answer through?
+  - name: "Task 2: Unbound logs the validation failure for www.pyite.lab, with its reason"
+    attack: "Hijack ns1's answers (30 s)"
+    pause: 12
+    node: resolver
+    via: sh
+    cmd: "dig www.pyite.lab @127.0.0.1 >/dev/null; grep 'validation failure <www.pyite.lab. A IN>' /var/log/unbound.log | tail -1"
+    contains: "validation failure <www.pyite.lab. A IN>"
+    hint: What is val-log-level now (unbound-control -c /etc/unbound/unbound.conf get_option val-log-level)?
+  - name: "Task 2: val-log-level is 1 or 2"
+    node: resolver
+    via: sh
+    cmd: unbound-control -c /etc/unbound/unbound.conf get_option val-log-level
+    regex: '^[12]\s*$'
+    hint: Put val-log-level in its own file under /etc/unbound/local.d/ and reload Unbound.
+
+tests:
+  - name: "Hijack ns1's answers (30 s)"
+    node: attacker
+    attack: true
+    cmd: dns-hijack 30
+    description: For 30 seconds, attacker redirects every DNS question resolver sends to ns1 (10.0.0.4) to its own name server, which has a forged pyite.lab where www is 10.0.1.1.
+  - name: "attacker: the redirect rule and its counters"
+    node: attacker
+    cmd: nft list table ip hijack 2>&1 || echo "no hijack running"
+    description: The two rules and how many packets each has redirected.
+  - name: "client: www.pyite.lab with and without checking"
+    node: client
+    cmd: "dig www.pyite.lab @192.168.1.53 | grep -E 'status|flags|^www'; dig +cd www.pyite.lab @192.168.1.53 | grep -E 'status|flags|^www'"
+    description: The normal answer, then the one with the CD (checking disabled) bit set.

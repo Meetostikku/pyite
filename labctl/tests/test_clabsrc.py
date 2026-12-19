@@ -213,6 +213,7 @@ def test_systemd_images_start_their_script_through_pyite_init():
     assert clabsrc.init_exec("pyite/linux:latest") == "pyite-init"
     assert clabsrc.init_exec("pyite/linux-el:latest") == "pyite-init"
     assert clabsrc.init_exec("pyite/auto:latest") == "pyite-init"   # #1006: built FROM pyite/linux
+    assert clabsrc.init_exec("pyite/webapp:latest") == "pyite-init"   # #1029: built FROM pyite/linux too
     assert clabsrc.init_exec("pyite/host:latest") == "bash /pyite-init.sh"
     assert clabsrc.init_exec(None) == "bash /pyite-init.sh"
 

@@ -1,0 +1,122 @@
+# Personal: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: wifi-personal
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.10.50 laptop1 laptop1-wlan0
+        192.168.20.50 phone phone-wlan0
+        192.168.20.51 tablet tablet-wlan0
+        192.168.10.1 gw gw-eth1
+        192.168.20.1 gw-eth3
+        192.168.30.1 gw-eth2
+        192.168.30.10 srv1 srv1-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    ap1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-radios: wlan0
+      binds:
+      - configs/ap1.sh:/pyite-init.sh:ro
+      - configs/ap1-radios.sh:/pyite-radios.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    ap2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-radios: wlan0
+      binds:
+      - configs/ap2.sh:/pyite-init.sh:ro
+      - configs/ap2-radios.sh:/pyite-radios.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    laptop1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-radios: wlan0
+      binds:
+      - configs/laptop1-radios.sh:/pyite-radios.sh:ro
+    laptop2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-radios: wlan0
+      binds:
+      - configs/laptop2-radios.sh:/pyite-radios.sh:ro
+    phone:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-radios: wlan0
+      binds:
+      - configs/phone-radios.sh:/pyite-radios.sh:ro
+    tablet:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-radios: wlan0
+      binds:
+      - configs/tablet-radios.sh:/pyite-radios.sh:ro
+    sensor:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-radios: mon0
+    attacker:
+      group: host
+      labels:
+        graph-level: 1
+        nf-role: attacker
+        pyite-radios: mon0
+      binds:
+      - configs/attacker.sh:/pyite-init.sh:ro
+      - ../../../security/attacks:/opt/attacks:ro
+      exec:
+      - bash /pyite-init.sh
+    gw:
+      group: host
+      labels:
+        graph-level: 1
+      binds:
+      - configs/gw.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    srv1:
+      group: host
+      labels:
+        graph-level: 1
+      env:
+        NF_LISTEN: tcp:80
+      binds:
+      - configs/srv1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - ap1:eth1
+    - gw:eth1
+  - endpoints:
+    - ap2:eth1
+    - gw:eth3
+  - endpoints:
+    - gw:eth2
+    - srv1:eth1

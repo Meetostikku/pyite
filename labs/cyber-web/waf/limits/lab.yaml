@@ -1,0 +1,45 @@
+title: "What passes the WAF"
+uid: 01MA4M15462G2Y6018DY2X6QMH
+duration: 25
+summary: Send requests the WAF can't tell from normal ones - a customer reading someone else's order, a coupon used five times - and attacks that go around it straight to the shop, decide for each finding whether the fix belongs in the code, the WAF or the firewall, and make fw1 send web traffic to the shop only through the WAF.
+objectives:
+  - Show that requests that are valid in form (broken access control, a business logic flaw) score nothing and pass the WAF
+  - Decide for each finding whether the fix belongs in the code, in the WAF or in the firewall
+  - Find and close the path around the WAF in the firewall policy, and prove it from outside
+
+tests:
+  - name: "alice asks for order 2 (bob's)"
+    node: client
+    cmd: "curl -s -m3 -b 'session=alice' http://waf/orders/2"
+    description: A valid request with alice's cookie for an order that isn't hers. The WAF sees a normal GET.
+  - name: "The same coupon, five times"
+    node: client
+    cmd: "for i in 1 2 3 4 5; do curl -s -m3 -b 'session=alice' http://waf/cart/coupon --data-urlencode code=SPRING10; done"
+    description: Five valid requests, each applying the same one-off coupon to the same cart.
+
+checks:
+  - name: "Task 1: /root/waf/decisions.md on waf says where each finding's fix belongs"
+    node: waf
+    via: sh
+    cmd: "awk -F'|' 'NR > 2 {gsub(/ /, \"\", $2); gsub(/^ +| +$/, \"\", $4); print $2 \"=\" $4}' /root/waf/decisions.md 2>/dev/null | tr '\n' ' '"
+    regex: 'sqli-login=code cmd-semicolon=code idor=code coupon=code direct=firewall'
+    hint: "Fill in the ? in /root/waf/decisions.md on waf: code, waf or firewall for each finding."
+  - name: "Task 2: the attacks sent straight at shop get no answer"
+    node: attacker
+    via: sh
+    cmd: web-attacks --target http://shop | grep -c '^000 '
+    regex: '^9$'
+    hint: "nft -a list chain inet fw forward on fw1: which rule lets the internet reach 192.168.30.10?"
+  - name: "Task 2: client can't open the shop's own address on port 80"
+    node: client
+    via: sh
+    cmd: "curl -s -m3 -o /dev/null -w 'HTTP %{http_code}\n' http://shop/"
+    contains: "HTTP 000"
+    hint: Run the attacks straight at shop from Tests, then read fw1's forward chain.
+  - name: "Baseline: a customer's visit (30 requests) still passes through waf"
+    baseline: true
+    node: client
+    via: sh
+    cmd: shop-browse
+    contains: "30 requests: 30 passed, 0 blocked"
+    hint: "fw1 must still let the internet reach waf on TCP 80, and waf reach shop."

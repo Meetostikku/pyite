@@ -92,6 +92,7 @@ iptables-libs-1.8.11-16.el10_2
 iptables-nft-1.8.11-16.el10_2
 iputils-20240905-5.el10
 jansson-2.14-3.el10
+jq-1.7.1-13.el10_3
 json-c-0.18-3.el10
 kbd-2.6.4-8.el10_2
 kbd-legacy-2.6.4-8.el10_2
@@ -193,6 +194,7 @@ nss-softokn-freebl-3.124.0-7.el10_2
 nss-sysinit-3.124.0-7.el10_2
 nss-util-3.124.0-7.el10_2
 ocaml-srpm-macros-10-4.el10
+oniguruma-6.9.9-7.el10
 openblas-srpm-macros-2-19.el10
 openldap-2.6.13-1.el10
 openscap-1.4.6-1.el10_3.alma.1

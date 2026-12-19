@@ -1,0 +1,38 @@
+title: "A runner in host mode, and a pipeline that lints every pull request"
+uid: 01MA67PZ0G777BASTTJC6VMC43
+duration: 50
+summary: Register a Gitea runner with the netops organization and run it as a service in host mode, add a workflow of plain run steps that checks out the commit with the job's own token, lints the YAML and renders every router, and make main refuse a pull request whose pipeline is red.
+objectives:
+  - Explain what a runner is, how it registers with Gitea and what its labels mean, and why host mode needs its own machine and an unprivileged account
+  - Write a Gitea Actions workflow with run steps only, triggered by pull requests and pushes to main, that checks out the commit under test with the job token
+  - Read a run's jobs, their states and their logs through Gitea's API, and find why a job failed
+  - Make a green check a condition of merging into main with a branch protection status check
+
+checks:
+  - name: "Task 1: a runner named runner is registered with netops, online, with the label pyite"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/routers; curl -sS -H "$A" http://127.0.0.1:3000/api/v1/orgs/netops/actions/runners | jq -e ''[.runners[] | select(.name == "runner" and .status != "offline" and ([.labels[].name] | index("pyite")))] | length == 1'' >/dev/null 2>&1 && echo correct || echo "not yet"'
+    contains: correct
+    wait: 30
+    hint: "curl the netops organization's runners (GET /orgs/netops/actions/runners) with your token: is the runner there, and is it online?"
+  - name: "Task 1: the runner's service is enabled, running, and runs as the account ci"
+    node: runner
+    via: sh
+    cmd: 'systemctl is-enabled -q gitea-runner 2>/dev/null && systemctl is-active -q gitea-runner && [ "$(ps -o user= -C gitea-runner | head -n1)" = ci ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl status gitea-runner on runner: is it enabled and active? Its log says why it stops."
+  - name: "Task 2: main has .gitea/workflows/pipeline.yaml with a lint job and run steps only, and its last push run on main is green"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/routers; f=$(curl -sS -H "$A" "$U/contents/.gitea/workflows/pipeline.yaml?ref=main" | jq -r ".content // empty" | base64 -d 2>/dev/null); echo "$f" | grep -q "^  lint:" && ! echo "$f" | grep -q "uses:" && [ "$(curl -sS -H "$A" "$U/actions/runs?branch=main&event=push&limit=1" | jq -r ".workflow_runs[0].conclusion")" = success ] && echo correct || echo "not yet"'
+    contains: correct
+    wait: 60
+    hint: "pr runs on ctl: did a run start for the push to main, and what did its lint job end with? pr log <job> shows each step."
+  - name: "Task 3: main needs the check pipeline / lint (pull_request), and your pull request from r2-tidy is red on it"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/routers; curl -sS -H "$A" $U/branch_protections/main | jq -e ''.enable_status_check and (.status_check_contexts | index("pipeline / lint (pull_request)"))'' >/dev/null 2>&1 && s=$(curl -sS -H "$A" "$U/pulls?state=open&limit=50" | jq -r ''[.[] | select(.head.label == "r2-tidy")][0].head.sha // empty'') && [ -n "$s" ] && curl -sS -H "$A" "$U/commits/$s/statuses?limit=50" | jq -e ''[.[] | select(.context == "pipeline / lint (pull_request)")] | sort_by(-.id) | .[0].status == "failure"'' >/dev/null 2>&1 && echo correct || echo "not yet"'
+    contains: correct
+    wait: 60
+    hint: "On ctl: curl the branch protection of main and read enable_status_check and status_check_contexts; pr checks <number> shows the checks on the pull request."

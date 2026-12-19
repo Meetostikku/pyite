@@ -1,0 +1,29 @@
+title: "Next free prefix, next free address: NetBox as the IP plan"
+uid: 01MA61SK5KE2307RWRD09SJA8C
+duration: 30
+summary: Let NetBox choose the addresses for the new r2–r3 link, the next free /31 in the links container and an address from it for each end, through the API with an idempotent pynetbox script; push them with the same playbook as before, and reserve the next /31 for a planned uplink with OpenTofu's netbox provider.
+objectives:
+  - Read a container's free space through the available-prefixes and available-ips endpoints
+  - Allocate a prefix and addresses from NetBox in a script that can run twice
+  - Push an address change to the routers with no change to the templates or playbook
+  - Reserve the next free prefix declaratively with OpenTofu's netbox_available_prefix
+checks:
+  - name: "Task 1: NetBox has the r2–r3 link, 10.0.0.4/31, with 10.0.0.4 on r2 eth3 and 10.0.0.5 on r3 eth3"
+    node: ctl
+    via: sh
+    cmd: '. /root/sot/netbox.env; H="Authorization: Bearer $NETBOX_TOKEN"; p=$(curl -s -m 10 -H "$H" "$NETBOX_URL/api/ipam/prefixes/?description=r2-r3%20link" | jq -r "[.results[].prefix] | join(\",\")"); a=$(curl -s -m 10 -H "$H" "$NETBOX_URL/api/ipam/ip-addresses/?parent=10.0.0.4/31&limit=0" | jq -r "[.results[] | \"\(.assigned_object.device.name) \(.assigned_object.name) \(.address)\"] | sort | join(\", \")"); echo "$p: $a"'
+    contains: "10.0.0.4/31: r2 eth3 10.0.0.4/31, r3 eth3 10.0.0.5/31"
+    hint: "Run python3 new_link.py in /root/sot/ipam twice and compare what it prints; in NetBox, open 10.0.0.0/24 and its Child Prefixes tab."
+  - name: "Task 2: r2 and r3 are OSPF neighbors over eth3"
+    node: r2
+    via: sh
+    cmd: 'vtysh -c "show ip ospf neighbor json" | jq -r "[.neighbors[][] | select(.ifaceName | startswith(\"eth3\")) | .nbrState] | join(\" \")"'
+    contains: Full
+    hint: "Run ansible-playbook -i netbox.yml site.yml in /root/sot/ansible: do r2 and r3 report changed? Then show running-config interface eth3 on r2."
+  - name: "Task 3: OpenTofu reserved 10.0.0.6/31 for r3's second uplink, and its plan shows no changes"
+    node: ctl
+    via: sh
+    cmd: '. /root/sot/netbox.env; curl -s -m 10 -H "Authorization: Bearer $NETBOX_TOKEN" "$NETBOX_URL/api/ipam/prefixes/?description=reserved%3A%20r3%20second%20uplink" | jq -r "[.results[] | \"\(.prefix) \(.status.value)\"] | join(\",\")"; cd /root/sot/ipam/tofu 2>/dev/null && timeout 120 tofu plan -input=false -no-color -detailed-exitcode >/dev/null 2>&1; echo "plan exit $?"'
+    contains: "10.0.0.6/31 reserved\nplan exit 0"
+    timeout: 150
+    hint: "In /root/sot/ipam/tofu: did tofu init find the provider, and what does tofu plan say it would do?"

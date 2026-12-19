@@ -1,0 +1,233 @@
+title: "Detect and respond troubleshooting: the alerts, the block and the scan"
+uid: 01MA3VGNSEY3P1ZATV4NJP3BEB
+level: intermediate
+duration: 75
+tags: [security, soc, troubleshooting, siem, loki, promtail, logcli, suricata, alertmanager, nftables, c2, openscap, oval, ssh, almalinux]
+summary: "Work three tickets in a small security operations centre, IDS alerts that stopped reaching the SIEM, a C2 block that doesn't stop the beacon, and a patched server the scan still calls vulnerable, each by following the evidence from the source to what the tool shows, without weakening a control."
+objectives:
+  - Follow one event from its source through the shipper, the collector, the log store and the alert queue, and say at which step it stopped
+  - Tell an event that didn't happen from one that wasn't collected and one that was collected but not matched
+  - Follow a connection through the firewall's hooks in both directions, and prove with counters which rule its packets meet
+  - Compare what a scanner read with what a server has installed, and find why the two differ
+  - Close each ticket with the control it is about still working
+
+web:
+  - {node: siem, port: 3000, label: Grafana}
+  - {node: siem, port: 9093, label: Alertmanager}
+  - {node: scan1, port: 8000, label: Scan reports}
+
+ipam:
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: the internet side (a documentation prefix, RFC 5737), bridged on fw1 (br-out)
+    hosts:
+      - {ip: 203.0.113.1, node: fw1, iface: br-out}
+      - {ip: 203.0.113.66, node: mallory, iface: eth1}
+      - {ip: 203.0.113.99, node: c2, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: the DMZ, mirrored to ids
+    hosts:
+      - {ip: 192.168.20.1, node: fw1, iface: eth2}
+      - {ip: 192.168.20.10, node: srv1, iface: eth1}
+  - prefix: 192.168.40.0/24
+    use: lan
+    description: the security team's LAN, bridged on fw1 (br-soc); ids eth1 is the sensor port and has no address
+    hosts:
+      - {ip: 192.168.40.1, node: fw1, iface: br-soc}
+      - {ip: 192.168.40.10, node: siem, iface: eth1}
+      - {ip: 192.168.40.20, node: ids, iface: eth2}
+      - {ip: 192.168.40.40, node: scan1, iface: eth1}
+  - prefix: 192.168.30.0/24
+    use: lan
+    description: the server LAN, bridged on fw1 (br-srv)
+    hosts:
+      - {ip: 192.168.30.1, node: fw1, iface: br-srv}
+      - {ip: 192.168.30.11, node: app1, iface: eth1}
+      - {ip: 192.168.30.12, node: app2, iface: eth1}
+
+checks:
+  - name: "Task 1: Loki holds the IDS's newest alert from mallory, stored at the time written in it"
+    node: siem
+    attack: "Attack from mallory"
+    pause: 5
+    wait: 60
+    via: sh
+    cmd: |
+      python3 - <<'PY'
+      import json, subprocess
+      from datetime import datetime
+      r = subprocess.run(["logcli", "--addr=http://127.0.0.1:3100", "--quiet", "query", "--since=5m", "--limit=1",
+                          "--output=jsonl", '{job="suricata", src_ip="203.0.113.66"}'], capture_output=True, text=True).stdout.split("\n")
+      r = [x for x in r if x.strip()]
+      if not r:
+          print("suricata=no lines from 203.0.113.66 in the last 5 minutes")
+      else:
+          e = json.loads(r[0])
+          stored = datetime.fromisoformat(e["timestamp"].replace("Z", "+00:00"))
+          written = datetime.strptime(json.loads(e["line"])["timestamp"], "%Y-%m-%dT%H:%M:%S.%f%z")
+          d = abs((stored - written).total_seconds())
+          print("suricata=" + ("same" if d < 0.001 else "off by %.3f s" % d))
+      PY
+    contains: suricata=same
+    hint: "Follow one alert step by step: eve.json on ids, /var/log/remote/ids/ on siem, then Loki (logcli query --output=jsonl prints the time Loki stored a line at). Where does it stop being where you expect?"
+  - name: "Task 1: the correlation alert for mallory is in the queue, critical, with the receiver soc-oncall"
+    node: siem
+    attack: "Attack from mallory"
+    pause: 10
+    wait: 90
+    via: sh
+    cmd: wget -qO- http://127.0.0.1:9093/api/v2/alerts
+    jq: 'any(.[]; .labels.alertname == "IDSAlertAndSSHFailures" and .labels.src_ip == "203.0.113.66" and .labels.severity == "critical" and any(.receivers[]; .name == "soc-oncall"))'
+    hint: "Try each half of the rule's expression on its own with logcli instant-query. Which half finds nothing?"
+  - name: "Baseline: the IDS still raises its alert for an SSH burst from mallory"
+    baseline: true
+    node: ids
+    attack: "Attack from mallory"
+    pause: 3
+    wait: 30
+    via: sh
+    cmd: |
+      python3 - <<'PY'
+      import json
+      from datetime import datetime, timezone
+      t = None
+      for l in open("/var/log/suricata/eve.json"):
+          try:
+              e = json.loads(l)
+          except ValueError:
+              continue
+          if e.get("alert", {}).get("signature_id") == 1000101 and e.get("src_ip") == "203.0.113.66":
+              t = datetime.strptime(e["timestamp"], "%Y-%m-%dT%H:%M:%S.%f%z")
+      age = (datetime.now(timezone.utc) - t).total_seconds() if t else None
+      print("alerted" if age is not None and age < 120 else "no alert from 203.0.113.66 in the last 2 minutes")
+      PY
+    contains: alerted
+    hint: "The IDS's rule and Suricata must stay as they were: tail /var/log/suricata/eve.json on ids, and pgrep -a Suricata."
+  - name: "Task 2: c2 hears nothing from srv1 for 25 seconds"
+    node: c2
+    attack: "c2: wait for the next beacon"
+    pause: 0
+    cmd: cat /tmp/beacon-test
+    contains: no beacon in 25 s
+    hint: "Follow one poll from srv1 to c2 through fw1: which chains does it cross, and does the block's counter move?"
+  - name: "Task 2: fw1's block counts the implant's tries as it drops them"
+    node: fw1
+    wait: 30
+    via: sh
+    cmd: |
+      python3 - <<'PY'
+      import json, subprocess
+      rs = json.loads(subprocess.run(["nft", "-j", "list", "ruleset"], capture_output=True, text=True).stdout)["nftables"]
+      sets = {(s["set"]["table"], s["set"]["name"]) for s in rs if "set" in s and "203.0.113.99" in json.dumps(s["set"].get("elem", []))}
+      n = 0
+      for r in (x["rule"] for x in rs if "rule" in x):
+          ex = json.dumps(r["expr"])
+          hit = "203.0.113.99" in ex or any('"@%s"' % name in ex for t, name in sets if t == r["table"])
+          if hit and '"drop"' in ex:
+              n += sum(e["counter"]["packets"] for e in r["expr"] if "counter" in e)
+      print(f"correct ({n} packets dropped)" if n > 0 else "not yet: no rule that drops 203.0.113.99 has counted a packet")
+      PY
+    contains: correct
+    hint: "nft list ruleset shows each rule with its counter. Watch the counter while c2 waits for a beacon."
+  - name: "Baseline: fw1's forward chain still drops what its rules don't allow"
+    baseline: true
+    node: fw1
+    via: sh
+    cmd: nft -j list chains
+    jq: '[.nftables[] | .chain? // empty | select(.hook == "forward")] | length > 0 and all(.policy == "drop")'
+    hint: "Leave the forward chain's policy drop as it is: the block is one rule more, not a rule less."
+  - name: "Baseline: the evidence on srv1 is untouched: the implant and its timer are still there"
+    baseline: true
+    node: srv1
+    via: sh
+    cmd: 'systemctl is-active --quiet dbus-helper.timer && [ -x /usr/local/sbin/dbus-helper ] && echo kept || echo "changed: the forensics team needs srv1 as it is"'
+    contains: kept
+    hint: "srv1 stays as it is until the forensics team has copied it; the ticket is about fw1."
+  - name: "Task 3: the nightly scan's report for app1 matches what app1 has installed"
+    node: scan1
+    via: sh
+    cmd: |
+      systemctl start vuln-scan.service
+      python3 - <<'PY'
+      import subprocess, tempfile, os
+      import xml.etree.ElementTree as ET
+      R = "{http://oval.mitre.org/XMLSchema/oval-results-5}"
+      S = "{http://oval.mitre.org/XMLSchema/oval-system-characteristics-5}"
+      def read(path):
+          try:
+              root = ET.parse(path).getroot()
+          except (OSError, ET.ParseError):
+              return None, set()
+          return (root.findtext(f".//{S}primary_host_name"),
+                  {d.get("definition_id") for d in root.iter(f"{R}definition") if d.get("result") == "true"})
+      host, got = read("/srv/scans/app1-latest.xml")
+      with tempfile.TemporaryDirectory() as t:
+          f = os.path.join(t, "r.xml")
+          subprocess.run(["oscap-ssh", "root@192.168.30.11", "22", "oval", "eval", "--results", f,
+                          "/opt/pyite/vulndata/org.almalinux.alsa-10.xml"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+          want_host, want = read(f)
+      if want_host != "app1":
+          print("not yet: the check could not scan app1")
+      elif host == want_host and got == want:
+          print("correct")
+      else:
+          print(f"not yet: the report differs from app1 ({len(got)} definitions true in the report, {len(want)} on app1)")
+      PY
+    contains: correct
+    hint: "Read what the scanner collected (the results file, or the report's details) and compare it with rpm -q on app1 itself. Where do the two first differ?"
+  - name: "Baseline: app1 takes packages only from repositories with signature checking on"
+    baseline: true
+    node: app1
+    via: sh
+    cmd: 'python3 -c "import configparser,glob,sys; c=configparser.ConfigParser(); c.read(glob.glob(\"/etc/yum.repos.d/*.repo\")); on=[s for s in c.sections() if c[s].get(\"enabled\",\"1\")==\"1\"]; sys.exit(0 if on and all(c[s].get(\"gpgcheck\")==\"1\" and c[s].get(\"gpgkey\") for s in on) else 1)" && echo signed || echo "an enabled repository has gpgcheck off or no gpgkey"'
+    contains: signed
+    hint: "Leave gpgcheck=1 and the gpgkey line in every enabled repository (cat /etc/yum.repos.d/*.repo)."
+  - name: "Baseline: app2 keeps its packages until its own patch window"
+    baseline: true
+    node: app2
+    via: sh
+    cmd: 'rpm -qa --qf "%{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n" | sort | cmp -s - /var/lib/pyite/rpm-start.txt && echo unchanged || echo "changed: app2 is patched by its own team on Friday"'
+    contains: unchanged
+    hint: "app2 belongs to the staging team, who patch it on Friday; the ticket is about app1."
+
+tests:
+  - name: "Attack from mallory"
+    node: mallory
+    attack: true
+    cmd: /root/attack.sh
+    description: "Six wrong password guesses against srv1's deploy account over SSH, one a second: the burst the IDS's rule looks for, and failed logins in srv1's log. About 10 seconds."
+  - name: "siem: newest lines per source"
+    node: siem
+    cmd: "for f in /var/log/remote/fw1/firewall.json /var/log/remote/ids/suricata.json /var/log/remote/srv1/auth.log; do echo \"== $f\"; tail -n 2 $f 2>/dev/null || echo '(nothing received yet)'; done"
+    description: The last two lines the collector wrote for each of the three sources.
+  - name: "siem: what Loki holds, per job"
+    node: siem
+    cmd: "for j in firewall suricata auth; do printf '%-9s ' $j; logcli --addr=http://127.0.0.1:3100 --quiet query --since=15m --limit=5000 \"{job=\\\"$j\\\"}\" 2>/dev/null | wc -l; done"
+    description: How many lines Loki holds from each job in the last 15 minutes.
+  - name: "siem: alerts in the queue"
+    node: siem
+    cmd: "amtool --alertmanager.url=http://127.0.0.1:9093 alert query --silenced --inhibited --active 2>&1 | head -20"
+    description: Every alert Alertmanager holds, silenced or not.
+  - name: "c2: wait for the next beacon"
+    node: c2
+    attack: true
+    cmd: "n=$(wc -l < /var/log/c2/beacons.log); for i in $(seq 25); do sleep 1; [ $(wc -l < /var/log/c2/beacons.log) -gt $n ] && break; done; if [ $(wc -l < /var/log/c2/beacons.log) -gt $n ]; then tail -n1 /var/log/c2/beacons.log | tee /tmp/beacon-test; else echo 'no beacon in 25 s' | tee /tmp/beacon-test; fi"
+    description: The attacker's server waits up to 25 seconds for srv1's implant to call in, and prints the call.
+  - name: "c2: the last beacons"
+    node: c2
+    cmd: tail -n 5 /var/log/c2/beacons.log
+    description: The last five polls the attacker's server received.
+  - name: "fw1: the rule set, with counters"
+    node: fw1
+    cmd: nft list ruleset
+    description: Every table, chain and rule on fw1, with the packet and byte counters of the rules that count.
+  - name: "scan1: run the nightly scan now"
+    node: scan1
+    cmd: systemctl start vuln-scan.service; journalctl -u vuln-scan.service -n 3 -o cat --no-pager
+    description: Starts the scan's service instead of waiting for 02:00, then prints what it logged.
+  - name: "app1: which sudo and git-core are installed?"
+    node: app1
+    cmd: rpm -q sudo git-core
+    description: Asks app1's own package database.

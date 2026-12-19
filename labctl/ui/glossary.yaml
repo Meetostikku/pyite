@@ -561,6 +561,19 @@ CLI:
   example: 'Typing show bgp summary into FRR''s vtysh or SR Linux''s sr_cli uses the CLI.'
   lab: 'inet-bmp-monitoring'
   see: [SSH, BMP]
+iACL:
+  expansion: 'infrastructure Access Control List'
+  explain: 'An ACL that guards the network''s own equipment: it lets traffic addressed to the routers in only from the sources and protocols they need (BGP from the configured peer, SSH from the operations network) and drops the rest, while transit traffic passes untouched.'
+  example: 'A border router accepts TCP port 179 only from its provider''s address, so a stranger''s connection to its BGP port is dropped before BGP ever sees it.'
+  lab: 'services-router-protection'
+  see: [ACL, CoPP, CPM]
+  spelled: [infrastructure ACL, infrastructure protection ACL]
+CoPP:
+  expansion: 'Control Plane Policing'
+  explain: 'Cisco''s name for rate-limiting the traffic a router hands to its own processor. Traffic is sorted into classes (routing protocols, management, ICMP, everything else), and each class gets a policer, so a flood of one kind can use only its own bounded share of the CPU.'
+  example: 'Echo requests from the Internet are policed to 20 a second, while pings from the operations network have a class of their own and keep getting answers during a flood.'
+  lab: 'services-router-protection'
+  see: [iACL, CPM, CPU]
 GTSM:
   expansion: 'Generalized TTL Security Mechanism'
   explain: 'A simple defence against off-path attacks on directly connected routing sessions. Both neighbors send packets with TTL 255 and drop anything that arrives with a lower TTL, because any router in between would have decremented it.'
@@ -643,6 +656,12 @@ AD:
   lab: 'routing-static'
   see: [RIB, FIB, LPM]
   senses:
+    cybersecurity:
+      expansion: 'Authentic Data'
+      explain: 'A flag in a DNS answer''s header that a validating resolver sets when it has checked every DNSSEC signature from its trust anchor down to the answer (RFC 4035 §3.2.3). The laptop that reads it is trusting the resolver and the path to it.'
+      example: 'dig shows "flags: qr rd ra ad" when the resolver has validated www.pyite.lab''s address.'
+      lab: 'dnsmail-dnssec-chain'
+      see: [DNSSEC, CD, DO]
     infrastructure:
       expansion: 'Active Directory'
       explain: 'Microsoft''s central directory service for Windows domains, built on LDAP for lookups and Kerberos for authentication. Linux hosts can join an Active Directory domain through SSSD so users log in with their central accounts.'
@@ -2676,6 +2695,13 @@ DS:
   example: 'A switch leaves the upper 6 DSCP bits alone and overwrites the lower 2 ECN bits of the DS byte from 10 to 11 when congested.'
   lab: 'ai-reading-lossless-ethernet-ecn-dcqcn'
   see: [DSCP, ECN, TOS]
+  senses:
+    cybersecurity:
+      expansion: 'Delegation Signer'
+      explain: 'A DNSSEC record in a parent zone that holds a digest of a child zone''s key-signing key (RFC 4034 §5). Signed by the parent, it is the link that lets a validator trust the child''s keys.'
+      example: 'The lab. zone publishes "pyite.lab. DS 31863 13 2 B10A…", the SHA-256 digest of pyite.lab''s key 31863.'
+      lab: 'dnsmail-dnssec-chain'
+      see: [DNSKEY, KSK, DNSSEC]
 EWMA:
   expansion: 'Exponentially Weighted Moving Average'
   explain: 'A running average that blends the newest measurement with the previous average so short bursts do not overreact. Classic RED uses EWMA to track average queue depth before marking or dropping.'
@@ -5409,10 +5435,20 @@ PII:
   example: 'A name with a date of birth and a home address in an HR export.'
   lab: 'compliance-reading-pii'
 PL:
-  expansion: 'Planning'
-  explain: 'The SP 800-53 control family for security and privacy plans, rules of behaviour and the architecture that ties controls together.'
-  example: 'PL-2 asks for system security and privacy plans that describe the system''s controls.'
-  lab: 'compliance-reading-nist-controls'
+  meanings:
+    - expansion: 'Planning'
+      short: 'The SP 800-53 control family for security and privacy plans.'
+      explain: 'The SP 800-53 control family for security and privacy plans, rules of behaviour and the architecture that ties controls together.'
+      example: 'PL-2 asks for system security and privacy plans that describe the system''s controls.'
+      lab: 'compliance-reading-nist-controls'
+      module: [cyber-compliance]
+    - expansion: 'Paranoia Level'
+      short: 'How strictly the OWASP Core Rule Set checks requests, from 1 to 4.'
+      explain: 'The OWASP Core Rule Set''s setting for how hard it looks: each rule belongs to one level from 1 to 4, and a WAF at level 2 runs every level 1 and level 2 rule. A higher level catches more attacks and blocks more normal requests, so it needs more tuning.'
+      example: 'At paranoia level 2 the search "lamp -- spare parts" matches rule 942440, which level 1 doesn''t run.'
+      lab: 'websec-reading-waf'
+      module: [cyber-web]
+      see: [CRS, WAF]
 PM:
   expansion: 'Program Management'
   explain: 'The SP 800-53 control family for organisation-wide security and privacy programmes rather than single systems: strategy, roles, inventories and risk management.'
@@ -6054,3 +6090,735 @@ datastore:
   example: 'A NETCONF edit-config to the candidate datastore changes nothing on the router until a commit copies it to running.'
   lab: 'py-net-netconf'
   see: [NETCONF, YANG, gNMI]
+SOC:
+  expansion: 'Security Operations Center'
+  explain: 'The team, and often the room, that watches an organisation''s logs and alerts, decides which alerts are real, and starts the response to incidents. Its analysts work in the Detect, Respond and Recover parts of the NIST Cybersecurity Framework.'
+  example: 'An SSHBruteForce alert lands in the SOC''s queue; an analyst checks the auth log, finds a successful login after the guesses and escalates it.'
+  lab: 'soc-primer'
+  see: [SIEM, IDS]
+CVSS:
+  expansion: 'Common Vulnerability Scoring System'
+  explain: 'FIRST''s way of describing how severe a software flaw is: a few questions about the attack and its impact, written as a vector, turned into a score from 0.0 to 10.0 and a rating from None to Critical. It measures severity, not risk.'
+  example: 'The vector CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H says a local user with an ordinary account gains full control; it scores 7.8, High.'
+  lab: 'soc-reading-vulnerabilities'
+  see: [CVE, KEV, EPSS]
+KEV:
+  expansion: 'Known Exploited Vulnerabilities'
+  explain: 'CISA''s catalogue of flaws that attackers have really used: each has a CVE identifier, reliable evidence of exploitation in the wild, and a clear fix. A flaw on it outranks a higher score that nobody is using.'
+  example: 'CVE-2025-32463, a sudo flaw that lets a local user become root, was added to the KEV catalogue on 2025-09-29.'
+  lab: 'soc-reading-vulnerabilities'
+  see: [CVE, CISA, BOD]
+EPSS:
+  expansion: 'Exploit Prediction Scoring System'
+  explain: 'A daily probability from FIRST, between 0 and 1, that a published CVE will be exploited in the next 30 days. It helps choose among the many flaws that are not on the KEV list.'
+  example: 'Two flaws both score 7.5; the one with the much higher EPSS probability goes first.'
+  lab: 'soc-reading-vulnerabilities'
+  see: [CVSS, KEV]
+SSVC:
+  expansion: 'Stakeholder-Specific Vulnerability Categorization'
+  explain: 'A decision tree instead of a score: answers about exploitation, technical impact, automation and what the system means to the organisation lead to Track, Track*, Attend or Act. CISA publishes its own version.'
+  example: 'An actively exploited flaw with total technical impact on a system the mission depends on ends at Act: fix it as soon as possible.'
+  lab: 'soc-reading-vulnerabilities'
+  see: [CVSS, KEV]
+ALSA:
+  expansion: 'AlmaLinux Security Advisory'
+  explain: 'AlmaLinux''s notice that an update fixes security flaws: the affected packages, the CVEs it fixes and the fixed package versions. It usually has the same number as the Red Hat advisory it was rebuilt from.'
+  example: 'ALSA-2025:11537 fixes two sudo CVEs in AlmaLinux 10 with sudo-1.9.15-8.p5.el10_0.2.'
+  lab: 'soc-reading-vulnerabilities'
+  see: [RHSA, CVE, OVAL]
+RHSA:
+  expansion: 'Red Hat Security Advisory'
+  explain: 'Red Hat''s notice that an update to Red Hat Enterprise Linux fixes security flaws, with the CVEs and the fixed package versions. Rebuilds such as AlmaLinux publish matching advisories of their own.'
+  example: 'RHSA-2025:11537 is the sudo update that AlmaLinux published as ALSA-2025:11537.'
+  lab: 'soc-reading-vulnerabilities'
+  see: [ALSA, CVE]
+CNA:
+  expansion: 'CVE Numbering Authority'
+  explain: 'An organisation allowed to assign CVE identifiers and write the CVE records for flaws in its scope: a software vendor, an open-source project or a research organisation.'
+  example: 'GitHub''s CNA wrote the record for the git flaw CVE-2025-48384, with its description and CVSS vector.'
+  lab: 'soc-reading-vulnerabilities'
+  see: [CVE]
+BOD:
+  expansion: 'Binding Operational Directive'
+  explain: 'A directive from CISA that US federal civilian agencies must follow. BOD 26-04 sets how fast they fix flaws, from exposure, the KEV list, automation and impact.'
+  example: 'Under BOD 26-04, an internet-facing system with a KEV-listed flaw that gives total control gets 3 days and a check for compromise.'
+  lab: 'soc-reading-vulnerabilities'
+  see: [CISA, KEV]
+CWE:
+  expansion: 'Common Weakness Enumeration'
+  explain: 'A catalogue of kinds of software mistakes, each with a number. A CVE record names the CWE that explains how the flaw came about.'
+  example: 'The sudo flaw CVE-2025-32463 is CWE-829: inclusion of functionality from an untrusted control sphere.'
+  lab: 'soc-reading-vulnerabilities'
+  see: [CVE]
+NVD:
+  expansion: 'National Vulnerability Database'
+  explain: 'NIST''s public database of CVE records with its own analysis, such as a CVSS score. It gives one score per CVE, so it can differ from a vendor''s score for the vendor''s own build.'
+  example: 'A vendor scores a flaw 7.8 for its package while the database shows a higher score for the upstream software.'
+  lab: 'soc-reading-vulnerabilities'
+  see: [CVE, CVSS, NIST]
+
+# cyber-firewalls
+RH0:
+  expansion: 'Type 0 Routing Header'
+  explain: 'An IPv6 routing header that listed addresses the packet should visit, the same one any number of times. It could bounce traffic between two routers to multiply an attack, so RFC 5095 deprecated it; firewalls drop it by type and let other routing header types pass.'
+  example: 'nftables drops it with: rt type 0 drop'
+  lab: 'firewall-policy-ipv6'
+UTM:
+  expansion: 'Unified Threat Management'
+  explain: 'One appliance that does several security jobs at once: firewall, intrusion prevention, antivirus, web filtering and often a VPN. NIST SP 800-41 Rev. 1 (2009) uses the term; vendors now mostly say next-generation firewall.'
+  example: 'A small office replaces its router, firewall and web filter with one UTM box.'
+  lab: 'firewall-primer'
+ECH:
+  expansion: 'Encrypted Client Hello'
+  explain: 'A TLS 1.3 extension that encrypts the real ClientHello, including the server name (SNI), inside an outer ClientHello that names only a public, shared front name. It hides from the network which site behind a provider a client is visiting.'
+  example: 'With ECH, a firewall filtering by SNI sees the provider''s public_name in the outer ClientHello, not the site the user asked for.'
+  lab: 'firewall-reading-next-generation'
+  see: [TLS, SNI]
+DPI:
+  expansion: 'Deep Packet Inspection'
+  explain: 'Reading a packet''s content, beyond the IP and TCP or UDP headers, to identify the protocol or application or to find attacks. Firewalls and intrusion prevention systems use it to tell applications apart that share a port.'
+  example: 'nDPI, an open-source DPI library, can tell two different applications apart even though both use TLS on port 443.'
+  lab: 'firewall-reading-next-generation'
+  see: [IPS, IDS]
+NGFW:
+  expansion: 'Next-Generation Firewall'
+  explain: 'A marketing name, not a standard, for a stateful firewall that also identifies applications whatever the port, maps addresses to users, filters by URL category and can decrypt TLS to inspect it.'
+  example: 'An NGFW rule can say "finance users may use the payroll application" instead of naming addresses and ports.'
+  lab: 'firewall-reading-next-generation'
+  see: [IPS, DPI]
+LGPL:
+  expansion: 'GNU Lesser General Public License'
+  explain: 'A free-software licence that lets programs under any licence link to the library, while changes to the library itself must stay under the LGPL.'
+  example: 'nDPI is licensed under the LGPL 3.0.'
+  lab: 'firewall-reading-next-generation'
+  see: [GNU]
+IDPS:
+  expansion: 'Intrusion Detection and Prevention Systems'
+  explain: 'NIST''s collective name for intrusion detection systems (which watch and alert) and intrusion prevention systems (which sit in the path and can also block), used in its guide SP 800-94.'
+  example: 'NIST SP 800-94 is titled "Guide to Intrusion Detection and Prevention Systems (IDPS)".'
+  lab: 'firewall-reading-inspection'
+  see: [IDS, IPS, NIST]
+LRO:
+  expansion: 'Large Receive Offload'
+  explain: 'A network card feature that merges many received TCP segments into one large packet before the kernel sees it, to save processing. A program that forwards packets itself, such as an inline IPS, may then see packets bigger than the wire carries.'
+  example: 'Suricata''s documentation for AF_PACKET IPS mode warns that GRO, LRO and TSO can deliver oversized packets, which it then drops.'
+  lab: 'firewall-inspection-transparent'
+  see: [GRO, TSO]
+
+# DNSSEC and mail trust (cyber-dns-email, dns1)
+CD:
+  expansion: 'Checking Disabled'
+  explain: 'A flag a DNS question can set to tell a validating resolver "don''t validate for me, send the data even if its signatures fail" (RFC 4035 §3.2.2). It exists for clients that validate themselves; for anyone else it bypasses the protection.'
+  example: 'dig +cd www.pyite.lab returns the forged address that a normal lookup refuses with SERVFAIL.'
+  lab: 'dnsmail-dnssec-bogus'
+  see: [AD, DO, DNSSEC]
+  senses:
+    automation:
+      expansion: 'Continuous Deployment'
+      explain: 'Using automation to put every merged change into service, instead of a person applying it by hand. For a network, the pipeline deploys the merged configuration to the routers, after its checks and, where the team wants one, a person''s approval.'
+      example: 'Merging a pull request into main makes the pipeline deploy the change to the staging routers s1 and s2 and run its post-checks there.'
+      lab: 'cicd-primer'
+      see: [CI, pipeline]
+DO:
+  expansion: 'DNSSEC OK'
+  explain: 'A bit in the EDNS part of a DNS question asking the server to include DNSSEC records (RRSIG, DNSKEY, NSEC) in its answer (RFC 4035 §3.2.1). Without it a signed zone answers like an unsigned one.'
+  example: 'dig +dnssec sets the DO bit, so the answer for www.pyite.lab comes with its RRSIG.'
+  lab: 'dnsmail-dnssec-sign'
+  see: [EDNS, RRSIG, DNSSEC]
+EDNS:
+  expansion: 'Extension Mechanisms for DNS'
+  explain: 'An extra pseudo-record (OPT) in DNS messages that lets the asker say how large an answer it accepts and carries flags such as DO (RFC 6891). DNSSEC answers rely on it because signatures make answers larger than the old 512-byte limit.'
+  example: 'dig prints "EDNS: version: 0, flags: do; udp: 1232": the asker accepts answers up to 1232 bytes over UDP.'
+  lab: 'dnsmail-reading-dnssec'
+  see: [DO, DNS]
+RRSIG:
+  expansion: 'Resource Record Signature'
+  explain: 'The DNSSEC record that carries a signature over one set of records, with the algorithm, the key tag and a validity window (RFC 4034 §3). A validator checks it with the zone''s public key.'
+  example: 'www.pyite.lab RRSIG A 13 3 60 … 31863 pyite.lab. is the signature over www''s address by key 31863.'
+  lab: 'dnsmail-dnssec-sign'
+  see: [DNSKEY, DNSSEC]
+DNSKEY:
+  expansion: 'DNS Public Key'
+  spelled: [DNS public key, DNSKEY record]
+  explain: 'The DNSSEC record at a zone''s apex that publishes one of its public keys (RFC 4034 §2). Flags 257 mark a key-signing key, 256 a zone-signing key.'
+  example: 'pyite.lab DNSKEY 257 3 13 … is ns1''s combined signing key with algorithm 13 (ECDSA P-256).'
+  lab: 'dnsmail-dnssec-sign'
+  see: [RRSIG, KSK, ZSK, CSK]
+NSEC:
+  expansion: 'Next Secure'
+  explain: 'A DNSSEC record that names the next name in a zone and the types at this one, so a signed zone can prove that a name does not exist (RFC 4034 §4). Following the chain lists the whole zone.'
+  example: 'An NSEC saying "after ns1 comes www" proves that mail.pyite.lab does not exist.'
+  lab: 'dnsmail-reading-dnssec'
+  see: [NSEC3, DNSSEC]
+NSEC3:
+  expansion: 'Next Secure version 3'
+  spelled: [hashed NSEC]
+  explain: 'Like NSEC, but the chain links hashes of names rather than the names (RFC 5155), so listing a zone needs guessing. RFC 9276 says to use 0 extra iterations and no salt.'
+  example: 'A pyite.lab NSEC3 record "1 0 0 -" uses SHA-1, no opt-out, no extra iterations and no salt.'
+  lab: 'dnsmail-dnssec-sign'
+  see: [NSEC, DNSSEC]
+KSK:
+  expansion: 'Key-Signing Key'
+  explain: 'The DNSSEC key that signs a zone''s set of DNSKEY records and that the parent''s DS record points at. Changing it needs the parent to publish a new DS.'
+  example: 'tld''s KSK 59366 signs lab.''s DNSKEY RRset; the root''s DS for lab. is its digest.'
+  lab: 'dnsmail-dnssec-chain'
+  see: [ZSK, CSK, DS]
+ZSK:
+  expansion: 'Zone-Signing Key'
+  explain: 'The DNSSEC key that signs a zone''s ordinary records. It is vouched for by the zone''s own key-signing key, so it can be changed without involving the parent.'
+  example: 'tld''s ZSK signs the DS record for pyite.lab and every other record in lab.'
+  lab: 'dnsmail-dnssec-rollover'
+  see: [KSK, CSK]
+CSK:
+  expansion: 'Combined Signing Key'
+  explain: 'A DNSSEC key that does the work of both a key-signing and a zone-signing key, signing the DNSKEY records and everything else. BIND''s default policy uses one.'
+  example: 'ns1 signs pyite.lab with a single CSK, algorithm 13.'
+  lab: 'dnsmail-dnssec-sign'
+  see: [KSK, ZSK]
+SEP:
+  expansion: 'Secure Entry Point'
+  explain: 'A bit in a DNSKEY''s flags (making them 257) that marks the key a parent''s DS should point at, in practice the key-signing key (RFC 4034 §2.1.1).'
+  example: 'pyite.lab DNSKEY 257 3 13 has the SEP bit set.'
+  lab: 'dnsmail-reading-dnssec'
+  see: [DNSKEY, KSK]
+CDS:
+  expansion: 'Child DS'
+  explain: 'A record a child zone publishes at its apex to tell its parent which DS record it wants (RFC 7344). The parent accepts it only if it validates from the DS it already has; "CDS 0 0 0 00" asks for removal (RFC 8078).'
+  example: 'After ns1 rolls its key it publishes a CDS for the new key, and tld''s cds-sync copies it into lab. as the DS.'
+  lab: 'dnsmail-dnssec-rollover'
+  see: [CDNSKEY, DS, KSK]
+CDNSKEY:
+  expansion: 'Child DNSKEY'
+  explain: 'Like CDS, but it carries the child''s key itself, for parents that make the DS digest themselves (RFC 7344).'
+  example: 'BIND publishes CDNSKEY next to CDS for a key it wants its parent to point at.'
+  lab: 'dnsmail-reading-dnssec'
+  see: [CDS, DNSKEY]
+HSM:
+  expansion: 'Hardware Security Module'
+  explain: 'A device that stores private keys and signs with them without ever letting the key out. NIST SP 800-81 Rev. 3 recommends one for a DNSSEC key-signing key.'
+  example: 'A registry keeps its KSK in an HSM; the signer sends the data to be signed and gets the signature back.'
+  lab: 'dnsmail-reading-dnssec'
+  see: [KSK]
+ICANN:
+  expansion: 'Internet Corporation for Assigned Names and Numbers'
+  explain: 'The non-profit that coordinates the Internet''s names and numbers, including the DNS root zone and the root''s DNSSEC key.'
+  example: 'ICANN ran the root key rollover to KSK-2024 in 2026.'
+  lab: 'dnsmail-reading-dnssec'
+  see: [IANA, KSK]
+DKIM:
+  expansion: 'DomainKeys Identified Mail'
+  explain: 'A signature a sending mail server adds to a message''s header, with its public key published in DNS (RFC 6376). The receiver checks that the domain in the signature really sent the message and it was not changed.'
+  example: 'A message signed with d=pyite.lab can be checked against the key at a selector name under _domainkey.pyite.lab.'
+  lab: 'dnsmail-email-dkim'
+  see: [SPF, DMARC]
+DMARC:
+  expansion: 'Domain-based Message Authentication, Reporting, and Conformance'
+  explain: 'A policy a domain publishes in DNS saying what receivers should do with mail whose visible From domain is not confirmed by SPF or DKIM, and where to send reports (RFC 9989).'
+  example: 'A DMARC record with p=reject asks receivers to refuse mail that claims to be from the domain but fails both checks.'
+  lab: 'dnsmail-email-dmarc'
+  see: [SPF, DKIM]
+DANE:
+  expansion: 'DNS-Based Authentication of Named Entities'
+  explain: 'Publishes, in DNSSEC-signed TLSA records, which certificate or key a server must present, so a client can check it without trusting a certificate authority alone. For mail it makes STARTTLS between servers mandatory and checked (RFC 7672).'
+  example: 'A TLSA record at _25._tcp.mail.pyite.lab tells sending servers which key mail.pyite.lab''s TLS must use.'
+  lab: 'dnsmail-email-transport'
+  see: [DNSSEC, TLS]
+MTA-STS:
+  expansion: 'SMTP MTA Strict Transport Security'
+  explain: 'A policy a mail domain publishes over HTTPS, announced in DNS, telling sending servers to use TLS with a valid certificate when delivering to it (RFC 8461). It works without DNSSEC.'
+  example: 'A sender that fetched the policy refuses to deliver in plain text when an attacker strips STARTTLS.'
+  lab: 'dnsmail-reading-email-auth'
+  see: [DANE, TLS, SMTP]
+ARC:
+  expansion: 'Authenticated Received Chain'
+  explain: 'A way for each mail server that forwards a message to sign what it saw (for example that DKIM passed when the message reached it), so a later receiver that trusts the forwarder can accept a message that forwarding would otherwise have made fail DMARC (RFC 8617, still Experimental).'
+  example: 'A mailing list adds an ARC seal recording that alice''s message arrived with a valid DKIM signature, so the final receiver can honour that.'
+  lab: 'dnsmail-reading-email-auth'
+  see: [DKIM, DMARC, SPF]
+SRS:
+  expansion: 'Sender Rewriting Scheme'
+  explain: 'A forwarder rewrites the envelope sender to one of its own, so that SPF passes for the forwarder when it relays someone else''s mail. It fixes SPF for forwarded mail but not DKIM, and not DMARC alignment on the From header.'
+  example: 'A forwarder using SRS sends alice''s mail with an envelope sender in its own domain, so its SPF check passes at the next hop.'
+  lab: 'dnsmail-reading-email-auth'
+  see: [SPF, DMARC]
+RPZ:
+  expansion: 'Response Policy Zone'
+  explain: 'A rule set a resolver applies to its own answers, so it can refuse or rewrite results for chosen names. It is often called a DNS firewall, and is used to block known-bad domains such as malware command-and-control or a DNS tunnel.'
+  example: 'An office resolver uses an RPZ to answer NXDOMAIN for the attacker''s tunnel domain, so a compromised host cannot tunnel through it.'
+  lab: 'dnsmail-tunnelling'
+  see: [DNS, NXDOMAIN]
+SPKI:
+  expansion: 'Subject Public Key Info'
+  explain: 'The part of a certificate that holds just the public key (and its algorithm). A DANE TLSA record with selector 1 matches this, so the record keeps matching when the certificate is renewed with the same key.'
+  example: 'mx2''s TLSA record 3 1 1 is the SHA-256 hash of its SubjectPublicKeyInfo, so a renewed certificate with the same key still matches.'
+  lab: 'dnsmail-email-transport'
+  see: [DANE, TLS]
+
+AP:
+  expansion: 'Access Point'
+  explain: 'The Wi-Fi station that offers a network and bridges it to a wired LAN. Clients join the access point to form one BSS; it sends beacons, admits clients and, on protected networks, runs the key exchange.'
+  example: 'ap1 beacons the SSID CoffeeShop on channel 6 and bridges joined laptops onto the wired LAN.'
+  lab: 'wifi-primer'
+  see: [BSS, SSID, BSSID]
+STA:
+  expansion: 'Station'
+  explain: 'Any 802.11 device: a laptop, a phone, or an access point. In everyday speech "station" usually means the client and "access point" the base, but the standard calls both stations.'
+  example: 'A laptop is a non-AP station; it associates to an AP station to join the BSS.'
+  lab: 'wifi-primer'
+  see: [AP, BSS]
+BSS:
+  expansion: 'Basic Service Set'
+  explain: 'One access point and the clients currently joined to it: a single Wi-Fi cell. Every member shares one channel and is coordinated by the one AP.'
+  example: 'The laptops joined to ap1 on channel 6 are one BSS.'
+  lab: 'wifi-primer'
+  see: [SSID, BSSID, AP]
+SSID:
+  expansion: 'Service Set Identifier'
+  explain: 'A Wi-Fi network''s human-readable name, the text you pick from a list. An attacker can set any SSID, so the name alone proves nothing about who owns the radio.'
+  example: 'CoffeeShop is an SSID; two different access points can both advertise it.'
+  lab: 'wifi-primer'
+  see: [BSSID, BSS]
+BSSID:
+  expansion: 'Basic Service Set Identifier'
+  explain: 'The access point''s radio MAC address for a BSS: the machine-readable identity behind the human-readable SSID. Frames carry it, so it, not the SSID, identifies which cell a frame belongs to.'
+  example: 'Two APs share SSID CoffeeShop but have different BSSIDs, such as 02:00:00:00:00:00.'
+  lab: 'wifi-primer'
+  see: [SSID, BSS]
+CSMA:
+  expansion: 'Carrier Sense Multiple Access'
+  explain: 'The listen-before-you-talk scheme Wi-Fi uses to share one channel. With Collision Avoidance (CSMA/CA), a station waits for the channel to go idle, then counts down a random backoff before sending, because a radio usually cannot hear its own collision.'
+  example: 'Laptop B hears laptop A transmitting, so it waits and backs off a random amount before trying.'
+  lab: 'wifi-primer'
+RF:
+  expansion: 'Radio Frequency'
+  explain: 'The physics of radio: signal strength, distance, interference and fading. The labs'' simulated radios (mac80211_hwsim) model real 802.11 frames but no RF, so signal strength and range mean nothing there.'
+  example: 'On hwsim every radio hears every other at a fixed -30 dBm; there is no RF, so a client never roams to a louder AP.'
+  lab: 'wifi-primer'
+WEP:
+  expansion: 'Wired Equivalent Privacy'
+  explain: 'The first 802.11 encryption (1997), now broken and removed from the standard. It used the RC4 stream cipher with a static shared key and a 24-bit IV that soon repeated, so keystreams were reused and the key could be recovered.'
+  example: 'Tools cracked WEP keys in minutes once enough frames were captured; it survives only as a warning.'
+  lab: 'wifi-reading-security'
+  see: [RC4, WPA2]
+WPA:
+  expansion: 'Wi-Fi Protected Access'
+  explain: 'The 2003 stopgap that replaced WEP while keeping the same RC4 hardware, wrapping it in TKIP with per-packet keys and a real integrity check. Superseded by WPA2.'
+  example: 'WPA/TKIP let existing WEP cards keep working until WPA2 hardware arrived.'
+  lab: 'wifi-reading-security'
+  see: [TKIP, WPA2, WEP]
+WPA2:
+  expansion: 'Wi-Fi Protected Access 2'
+  explain: 'The 2004 generation that replaced the cipher with CCMP (built on AES) and derives per-session keys with the 4-way handshake. Its personal mode shares one passphrase; its enterprise mode uses 802.1X.'
+  example: 'WPA2-Personal turns one passphrase into a unique PTK per client through the 4-way handshake.'
+  lab: 'wifi-reading-security'
+  see: [CCMP, PMK, PTK, WPA3]
+WPA3:
+  expansion: 'Wi-Fi Protected Access 3'
+  explain: 'The 2018 generation. WPA3-Personal replaces the WPA2 password step with SAE, which removes offline password guessing, and requires Protected Management Frames (PMF). Mandatory for newly certified devices from 2020.'
+  example: 'A WPA3-Personal network uses SAE, so a captured handshake cannot be used to guess the password offline.'
+  lab: 'wifi-reading-security'
+  see: [SAE, PMF, WPA2]
+WPA2-PSK:
+  expansion: 'WPA2 Pre-Shared Key'
+  explain: 'WPA2''s personal mode: everyone who joins types the same passphrase, which (with the SSID) is run through PBKDF2 to make the shared PMK. The alternative is enterprise mode, where each user has their own login.'
+  example: 'A home router''s "Wi-Fi password" is a WPA2-PSK passphrase.'
+  lab: 'wifi-personal-wpa2'
+  see: [PMK, PBKDF2, WPA2]
+CCMP:
+  expansion: 'Counter Mode with Cipher Block Chaining Message Authentication Code Protocol'
+  explain: 'WPA2''s encryption, built on the AES block cipher. It provides both confidentiality and an integrity check, so a frame cannot be read or altered unnoticed. It uses a per-packet number as a nonce, which must never repeat.'
+  example: 'KRACK forced a CCMP packet-number reset, reusing a nonce and so a keystream.'
+  lab: 'wifi-reading-security'
+  see: [WPA2, KRACK]
+PMK:
+  expansion: 'Pairwise Master Key'
+  explain: 'The root secret a Wi-Fi session''s keys are derived from. In WPA2-Personal it comes from the passphrase and SSID via PBKDF2; in WPA3-Personal from SAE; in enterprise mode it is delivered per session by the RADIUS server.'
+  example: 'Both the laptop and the AP hold the same PMK before the 4-way handshake begins.'
+  lab: 'wifi-reading-security'
+  see: [PTK, GTK, SAE]
+PTK:
+  expansion: 'Pairwise Transient Key'
+  explain: 'The per-session key that encrypts one client''s unicast traffic. The 4-way handshake derives it from the PMK and a fresh random nonce from each side, so it is unique to this session.'
+  example: 'A reused PTK (as in KRACK) means a reused keystream, which breaks confidentiality.'
+  lab: 'wifi-reading-security'
+  see: [PMK, GTK]
+GTK:
+  expansion: 'Group Temporal Key'
+  explain: 'The key shared by every client in a BSS that encrypts broadcast and multicast frames, since those go to everyone at once. The AP sends it to each client (encrypted under the PTK) in message 3 of the 4-way handshake.'
+  example: 'A broadcast ARP is encrypted with the GTK so every associated client can read it.'
+  lab: 'wifi-reading-security'
+  see: [PTK, PMK]
+MIC:
+  expansion: 'Message Integrity Code'
+  explain: 'A short cryptographic check appended to a message to prove it was not altered and that the sender held the key. In the 4-way handshake, the MIC in messages 2 and 3 proves each side knew the PMK without revealing it.'
+  example: 'An offline WPA2 attack guesses passphrases until a derived key reproduces the captured MIC.'
+  lab: 'wifi-reading-security'
+  see: [PMK, PTK]
+SAE:
+  expansion: 'Simultaneous Authentication of Equals'
+  explain: 'WPA3-Personal''s password exchange, based on the Dragonfly protocol (RFC 7664). Both sides commit and confirm so they agree a PMK, but a captured exchange gives an attacker no value to test a password guess against offline; guessing must be online.'
+  example: 'With SAE, cracking a passphrase needs a live try against the AP for each guess, which can be rate-limited.'
+  lab: 'wifi-personal-wpa3'
+  see: [WPA3, PMF, PMK]
+PMF:
+  expansion: 'Protected Management Frames'
+  explain: 'Cryptographic signing of 802.11 management frames (standardised as 802.11w), so frames such as deauthentication and disassociation cannot be forged. Optional under WPA2, required under WPA3.'
+  example: 'With PMF on, a forged deauth frame has no valid signature and is ignored, so the client stays connected.'
+  lab: 'wifi-personal-wpa3'
+  see: [WPA3, SAE]
+OWE:
+  expansion: 'Opportunistic Wireless Encryption'
+  explain: 'The basis of the Wi-Fi Alliance''s Enhanced Open (RFC 8110). It runs an unauthenticated Diffie-Hellman key exchange on an open network, so each client gets its own encryption without a password. It does not prove the AP is genuine.'
+  example: 'A café''s Enhanced Open guest SSID uses OWE, so the person at the next table cannot read your traffic.'
+  lab: 'wifi-personal-guest'
+  see: [WPA3]
+PBKDF2:
+  expansion: 'Password-Based Key Derivation Function 2'
+  explain: 'A deliberately slow function that turns a password into a key by hashing it many times. WPA2-Personal runs the passphrase and SSID through PBKDF2 (4096 iterations of HMAC-SHA1) to make the 256-bit PMK; the slowness limits offline guessing.'
+  example: 'For each guess, a WPA2 attacker computes PMK = PBKDF2(guess, SSID) and tests it against a captured MIC.'
+  lab: 'wifi-reading-security'
+  see: [PMK, WPA2-PSK]
+RC4:
+  expansion: 'Rivest Cipher 4'
+  explain: 'A fast stream cipher once widely used, now considered insecure. WEP used it with a static key and a small IV, which led to keystream reuse and key recovery; later protocols moved to AES-based CCMP.'
+  example: 'The 2001 Fluhrer-Mantin-Shamir attack recovered a WEP key from RC4''s key scheduling.'
+  lab: 'wifi-reading-security'
+  see: [WEP, CCMP]
+TKIP:
+  expansion: 'Temporal Key Integrity Protocol'
+  explain: 'WPA''s stopgap wrapper around RC4: per-packet keys and a real integrity check (Michael), so existing WEP hardware could be made safer without new chips. Superseded by CCMP and now deprecated.'
+  example: 'WPA/TKIP bridged the gap between broken WEP and WPA2''s CCMP.'
+  lab: 'wifi-reading-security'
+  see: [WPA, CCMP]
+KRACK:
+  expansion: 'Key Reinstallation Attack'
+  explain: 'A 2017 attack (Vanhoef and Piessens) on the WPA2 4-way handshake: replaying message 3 forces a client to reinstall the PTK and reset CCMP''s packet-number nonce, reusing a keystream. A state-machine flaw, fixed by patches that refuse to reinstall an installed key.'
+  example: 'KRACK hit almost every device at once because it was a protocol flaw, not a cipher weakness.'
+  lab: 'wifi-reading-security'
+  see: [CCMP, PTK]
+WLAN:
+  expansion: 'Wireless Local Area Network'
+  explain: 'A local network that connects devices over Wi-Fi instead of cables. The 802.11 standards define how WLANs work; NIST SP 800-153 gives operational security guidance for them.'
+  example: 'A company WLAN uses enterprise authentication so each employee has their own login.'
+  lab: 'wifi-reading-security'
+  see: [SSID, BSS]
+RSN:
+  expansion: 'Robust Security Network'
+  explain: 'The 802.11i name for a Wi-Fi network protected by WPA2 or WPA3. An access point announces it in the RSN information element of its beacons and probe responses: the ciphers and the key management (PSK, SAE or 802.1X) a client may use to join.'
+  example: 'A scan shows [WPA2-SAE-CCMP] for a WPA3-only network: the RSN element offers SAE key management and the CCMP cipher.'
+  lab: 'wifi-rogue'
+  see: [WPA2, WPA3, SAE]
+WIDS:
+  expansion: 'Wireless Intrusion Detection System'
+  explain: 'A sensor, or a set of them, that listens to the air and compares every access point and frame it hears with what should be there: the BSSIDs, SSIDs, channels and security you approved. It raises alerts for twins, downgrades, rogue access points and floods of deauthentication frames.'
+  example: 'The sensor hears pyite-corp from a BSSID that is not on its allowlist and raises an evil-twin alert.'
+  lab: 'wifi-rogue'
+  see: [BSSID, SSID]
+PKI:
+  expansion: 'Public Key Infrastructure'
+  explain: 'The certificate authority, the certificates it issues and the way they are renewed and revoked: everything that lets parties trust each other''s public keys. EAP-TLS needs one, because every client gets its own certificate.'
+  example: 'A lab CA signs the RADIUS server''s certificate and one certificate per laptop; a lost laptop''s certificate is put on the CRL.'
+  lab: 'wifi-enterprise-eap-tls'
+  see: [CA, CRL]
+OCSP:
+  expansion: 'Online Certificate Status Protocol'
+  explain: 'A way to ask a certificate authority''s responder, live, whether one certificate has been revoked (RFC 6960), instead of downloading the whole revocation list. It answers sooner than a CRL, but the responder must be reachable when the check runs.'
+  example: 'Instead of loading a new CRL, the RADIUS server asks the CA''s OCSP responder about the client''s certificate during each login.'
+  lab: 'wifi-enterprise-eap-tls'
+  see: [CRL, PKI]
+TPM:
+  expansion: 'Trusted Platform Module'
+  explain: 'A security chip in a computer that creates and keeps private keys so they can be used but not copied off the device (ISO/IEC 11889). A client certificate whose key lives in a TPM can''t be stolen by copying files.'
+  example: 'A laptop''s EAP-TLS key is generated inside its TPM, so a copy of the disk does not give an attacker the key.'
+  lab: 'wifi-enterprise-eap-tls'
+  see: [PKI, EAP]
+
+HSTS:
+  expansion: 'HTTP Strict Transport Security'
+  explain: 'A response header, sent over HTTPS, that tells the browser to use only HTTPS for this site for the next max-age seconds and to refuse to let the user click past a certificate error (RFC 6797).'
+  example: 'Strict-Transport-Security: max-age=63072000 keeps a browser on HTTPS for the shop for two years.'
+  lab: 'websec-tls-terminate'
+  see: [HTTPS, TLS]
+ACME:
+  expansion: 'Automatic Certificate Management Environment'
+  explain: 'A protocol (RFC 8555) that lets a program order a certificate, prove to the CA that it controls the name, and collect the certificate, with no person involved. Let''s Encrypt and step-ca speak it.'
+  example: 'In the http-01 challenge the CA fetches a token from http://<name>/.well-known/acme-challenge/ on port 80.'
+  lab: 'websec-tls-acme'
+  see: [CA, TLS]
+CBC:
+  expansion: 'Cipher Block Chaining'
+  explain: 'An older way to use a block cipher, where each block is mixed with the one before. In TLS it was paired with a separate integrity check, which led to padding-oracle attacks; current TLS profiles prefer authenticated (AEAD) modes such as GCM.'
+  example: 'ECDHE-ECDSA-AES128-SHA is a CBC suite; Mozilla''s intermediate profile no longer offers it.'
+  lab: 'websec-tls-policy'
+  see: [AEAD, TLS]
+ML-KEM:
+  expansion: 'Module-Lattice-Based Key-Encapsulation Mechanism'
+  explain: 'A post-quantum key exchange standardised by NIST in FIPS 203. In TLS it is combined with X25519 in the hybrid group X25519MLKEM768, so the session stays safe if either one is broken.'
+  example: 'Mozilla''s guidelines 6.0 list X25519MLKEM768 first; OpenSSL 3.5 supports it, OpenSSL 3.3 does not.'
+  lab: 'websec-tls-policy'
+  see: [TLS]
+
+WAF:
+  expansion: 'Web Application Firewall'
+  explain: 'A filter in front of a web application that reads each HTTP request (path, arguments, cookies, headers) and blocks or logs those that look like attacks, before the application sees them.'
+  example: 'ModSecurity in nginx with the OWASP Core Rule Set answers 403 to a login request whose user field holds an SQL injection.'
+  lab: 'websec-reading-waf'
+  see: [CRS, IDS]
+CRS:
+  expansion: 'Core Rule Set'
+  explain: 'OWASP''s generic rule set for ModSecurity-compatible WAFs. Matching rules add points by severity to an anomaly score, and a request whose score reaches the threshold is blocked; paranoia levels 1 to 4 choose how suspicious the rules are.'
+  example: 'At the default threshold of 5, one CRITICAL match (5 points) blocks a request; one NOTICE match (2 points) does not.'
+  lab: 'websec-reading-waf'
+  see: [WAF, OWASP]
+SQL:
+  expansion: 'Structured Query Language'
+  explain: 'The language programs use to ask a relational database for data and to change it. If a program builds a query by pasting user input into its text, the input can change the query: SQL injection.'
+  example: 'SELECT * FROM users WHERE name = ''alice'' reads alice''s row from the users table.'
+  lab: 'websec-reading-waf'
+SSRF:
+  expansion: 'Server-Side Request Forgery'
+  explain: 'An attack that makes a server fetch a URL the attacker chooses, so the request comes from inside the network: an internal admin page, or a cloud metadata service at 169.254.169.254.'
+  example: 'A stock-check page that fetches any URL it is given can be pointed at http://169.254.169.254/ to read the server''s cloud credentials.'
+  lab: 'websec-reading-waf'
+  see: [WAF]
+XSS:
+  expansion: 'Cross-Site Scripting'
+  explain: 'An attack in which a site sends a visitor a script the attacker wrote, so it runs in the visitor''s browser with the site''s origin: it can read the page and act as the visitor. Output encoding on the server prevents it.'
+  example: 'A comment containing <script>…</script> that the shop shows unescaped runs in every reader''s browser.'
+  lab: 'websec-reading-waf'
+  see: [WAF]
+IDOR:
+  expansion: 'Insecure Direct Object Reference'
+  explain: 'An access-control flaw: the application takes an object''s id from the request (an order number, a file name) and returns the object without checking that it belongs to the user asking.'
+  example: 'alice changes /orders/1 to /orders/2 and the shop shows her bob''s order; the request is valid in form, so a WAF passes it.'
+  lab: 'websec-waf-limits'
+  see: [WAF]
+ASVS:
+  expansion: 'Application Security Verification Standard'
+  explain: 'An OWASP standard that lists, level by level, the security requirements a web application should meet and how to test them. Developers use it as a checklist when they design, and testers as a list of what to verify.'
+  example: 'A team picks ASVS level 2 for its shop and checks every login, session and input-handling requirement in it before release.'
+  lab: 'websec-primer'
+  see: [OWASP]
+DVWA:
+  expansion: 'Damn Vulnerable Web Application'
+  explain: 'A small PHP web application that is insecure on purpose, for learning web attacks and their fixes. Each flaw comes in several security levels, the last one showing the safe code.'
+  example: 'Run DVWA on your own computer, never on the internet, to see an injection work at the low level and fail at the impossible one.'
+  lab: 'websec-primer'
+# Automation subject, module auto-gitops (Git and review for infrastructure changes)
+Git:
+  expansion: 'a distributed version control system'
+  explain: 'A program that records snapshots of a folder as commits, each with its author, time, message and parent, so you can see what changed, by whom and why, and go back. Every clone holds the whole history.'
+  example: 'git log --oneline in the router-config repository lists one line per commit, newest first.'
+  lab: 'bash-git'
+  see: [GitOps, Gitea]
+GitOps:
+  expansion: 'Git as the change process for infrastructure'
+  explain: 'A way of working in which every change to the network or servers is proposed as a commit on a branch, reviewed in a pull request, merged into main, and only then applied. The repository is then the record of what changed, who approved it and why.'
+  example: 'Instead of typing a new BGP peer on r1, Ben edits routers/r1.conf on a branch, Ana reviews the diff, and the merged main is applied to r1.'
+  lab: 'gitops-primer'
+  see: [Git, pull request, protected branch]
+Gitea:
+  expansion: 'a self-hosted Git server with a web interface'
+  explain: 'Open-source (MIT) software that hosts Git repositories with user accounts, permissions, pull requests, reviews and protected branches. The PYITE labs run it on their own node, with its update check turned off, so nothing leaves the lab.'
+  example: 'Ben pushes his branch to the lab''s Gitea and opens a pull request into main for Ana to review.'
+  lab: 'gitops-primer'
+  see: [pull request, protected branch]
+PR:
+  expansion: 'Pull Request'
+  explain: 'A request, made on a Git server such as Gitea, to merge one branch into another. It shows the diff, gathers comments, requests for changes and approvals, updates itself when the branch gets new commits, and has the Merge button.'
+  example: 'Pull request #1 asks to merge add-r3-peer into main; Ana requests a change, Ben pushes a fix, Ana approves, and it is merged.'
+  lab: 'gitops-primer'
+  see: [protected branch, Gitea]
+  spelled: ['pull request']
+pull request:
+  expansion: 'a request to merge a branch, with its review'
+  explain: 'A request, made on a Git server such as Gitea, to merge one branch into another. It shows the diff, gathers comments, requests for changes and approvals, updates itself when the branch gets new commits, and has the Merge button.'
+  example: 'Pull request #1 asks to merge add-r3-peer into main; Ana requests a change, Ben pushes a fix, Ana approves, and it is merged.'
+  lab: 'gitops-primer'
+  see: [PR, protected branch]
+protected branch:
+  expansion: 'a branch the Git server guards with rules'
+  explain: 'A branch, usually main, that the server refuses to change except as its rules allow: no direct pushes, a number of approvals before a merge, approvals removed by later commits, no force push, checks that must pass. It turns review from a habit into a rule.'
+  example: 'git push origin main is refused with an explanation, so the change has to go through a pull request with one approval.'
+  lab: 'gitops-primer'
+  see: [pull request, Gitea]
+pre-commit:
+  expansion: 'a Git hook, and a framework that manages such hooks'
+  explain: 'Git runs a pre-commit hook just before it makes a commit; if the hook fails, no commit is made. The pre-commit framework lists the checks in a committed .pre-commit-config.yaml and installs the hook with pre-commit install. It runs on the author''s machine, so it helps but enforces nothing: --no-verify skips it.'
+  example: 'With a yamllint hook installed, git commit of a YAML file with a broken indent is refused before the message is even asked for.'
+  lab: 'gitops-primer'
+  see: [yamllint, protected branch]
+yamllint:
+  expansion: 'a YAML linter'
+  explain: 'A program that checks YAML files for syntax errors and for style problems such as wrong indentation, duplicate keys or trailing spaces, and exits non-zero when it finds one, so a hook or a pipeline can stop on it.'
+  example: 'yamllint inventory.yml reports the line and column of a key indented by three spaces instead of two.'
+  lab: 'gitops-primer'
+  see: [pre-commit, YAML]
+CI:
+  expansion: 'Continuous Integration'
+  explain: 'Building and testing every change automatically as soon as it is pushed, so a broken change is caught before it is merged. A Git server reports the result on the pull request as a status check, which a protected branch can require.'
+  example: 'Each push to a pull request runs yamllint and a template render test; main refuses the merge until both pass.'
+  lab: 'gitops-primer'
+  see: [protected branch, pull request]
+fast-forward:
+  expansion: 'a merge that only moves the branch pointer'
+  explain: 'When the branch being merged already contains the current branch''s tip, Git moves the pointer forward to it and makes no new commit. If both sides have new commits, a fast-forward is not possible.'
+  example: 'git merge --ff-only add-r3-peer moves main to the branch''s tip, or refuses with "Not possible to fast-forward" if main has moved on.'
+  lab: 'gitops-reading-review'
+  see: [merge commit, rebase]
+merge commit:
+  expansion: 'a commit with two parents'
+  explain: 'The commit git merge makes when two lines of history have both moved on: its first parent is the branch you were on, its second the branch merged in. git log --first-parent then shows one line per merge.'
+  example: 'Merging pull request #1 with a merge commit gives 5b5e83e, whose parents are main''s 48ac363 and the branch''s 35ae519.'
+  lab: 'gitops-reading-review'
+  see: [fast-forward, squash merge]
+squash merge:
+  expansion: 'a branch''s changes combined into one new commit'
+  explain: 'git merge --squash puts all of a branch''s changes into one ordinary commit with one parent and records no merge. main stays linear with one commit per pull request, but the branch''s own commits are not in main''s history.'
+  example: 'Squashing pull request #1''s two commits gives one commit, a19f8ef, on top of main; git branch --merged no longer lists the branch.'
+  lab: 'gitops-reading-review'
+  see: [merge commit, rebase]
+rebase:
+  expansion: 'replaying commits on top of another commit'
+  explain: 'git rebase takes a branch''s commits and applies each change again on a new base, making new commits with new hashes. The history becomes a straight line; commits that others have already fetched must not be rebased.'
+  example: 'Rebasing add-r3-peer onto main turns 4380aa6 into 7241b34: the same change, a new parent, a new hash.'
+  lab: 'gitops-reading-review'
+  see: [fast-forward, squash merge]
+# Automation subject, module auto-ansible (Ansible in depth)
+Ansible:
+  expansion: 'an automation tool'
+  explain: 'An open-source tool that brings servers and network devices to a state you describe in YAML playbooks. It is agentless: it logs in over SSH (or a device''s API) from one control node, runs a module that checks first and changes only what differs, and reports ok or changed for each host.'
+  example: 'ansible-playbook site.yml makes sure nginx is installed and running on web1 and web2; the second run reports changed=0.'
+  lab: 'ans-primer'
+  see: [FQCN, idempotent, check mode]
+FQCN:
+  expansion: 'Fully Qualified Collection Name'
+  explain: 'A module''s or plug-in''s full name in Ansible, namespace.collection.name, so there is no doubt which collection''s code a task runs. Ansible''s documentation recommends always using it; the collections keyword is only a search path and roles don''t inherit it.'
+  example: 'ansible.builtin.copy instead of copy; nokia.srlinux.config for SR Linux''s configuration module.'
+  lab: 'ans-play-collections'
+  see: [Ansible]
+  spelled: ['Fully Qualified Collection Name', 'fully qualified collection name']
+idempotent:
+  expansion: 'safe to repeat'
+  explain: 'An operation is idempotent when doing it twice leaves the same result as doing it once. An Ansible module checks the current state first and acts only on a difference, so a second run of a good playbook changes nothing.'
+  example: 'The first run of "nginx is installed" reports changed; the second reports ok, because nginx is already there.'
+  lab: 'auto-iac-idempotence'
+  see: [Ansible, check mode]
+check mode:
+  expansion: 'Ansible''s dry run'
+  explain: 'A run (ansible-playbook --check) that reports what each task would change without changing it; with --diff it shows the lines. It is a simulation: modules that don''t support it do nothing, and tasks that depend on an earlier task''s registered result can''t be judged.'
+  example: 'ansible-playbook site.yml --check --diff shows the one line of nginx.conf a template edit would change, and changes nothing.'
+  lab: 'auto-iac-idempotence'
+  see: [idempotent, ansible-lint]
+Ansible Vault:
+  expansion: 'Ansible''s encryption for variables and files'
+  explain: 'Encrypts a secret, one variable or a whole file, so it can sit in a Git repository without being readable. It protects data at rest only: once a run decrypts it, no_log and file permissions must keep it from leaking.'
+  example: 'ansible-vault encrypt_string makes a !vault block starting $ANSIBLE_VAULT;1.2;AES256;prod; the play decrypts it with --vault-id prod@<password file>.'
+  lab: 'ans-play-vault'
+  see: [no_log, Ansible]
+no_log:
+  expansion: 'hide a task''s details from the output'
+  explain: 'A task or play keyword in Ansible. With no_log: true, the run doesn''t show that task''s arguments and results, even in verbose mode, so a decrypted password isn''t printed. It doesn''t hide data from ANSIBLE_DEBUG output.'
+  example: 'A task that sets a user''s password carries no_log: true, so ansible-playbook -v shows only that the task ran.'
+  lab: 'ans-play-vault'
+  see: [Ansible Vault]
+ansible-lint:
+  expansion: 'a linter for Ansible content'
+  explain: 'A command-line tool that reads playbooks, roles and collections without running them and reports practices that cause bugs or are hard to maintain. Its rules come in profiles, from min (Ansible can load it) to production (which adds the fqcn rule).'
+  example: 'ansible-lint site.yml reports fqcn[action-core] for a task that calls copy instead of ansible.builtin.copy.'
+  lab: 'ans-play-testing'
+  see: [FQCN, check mode]
+variable precedence:
+  expansion: 'which value of a variable wins'
+  explain: 'Ansible''s fixed order of 22 levels for a variable set in more than one place: role defaults lowest, then inventory group and host variables, play and role vars, set_fact, and extra vars (-e) highest. Each host ends up with one value per name; nothing warns when a higher level covers a lower one.'
+  example: 'web_port is 8080 in group_vars/webservers.yml and 8081 in host_vars/web2.yml: web2 gets 8081, unless the role''s vars/main.yml or -e sets it.'
+  lab: 'ans-reading-precedence'
+  see: [Ansible]
+# Automation subject, module auto-sot (NetBox as the source of truth)
+DCIM:
+  expansion: 'Data Center Infrastructure Management'
+  explain: 'The physical half of a network record: sites, racks, devices, their interfaces and the cables between them. In NetBox it is one of the two big areas next to IPAM, and its API paths start with /api/dcim/.'
+  example: 'GET /api/dcim/interfaces/?device_id=7 lists router r1''s interfaces from NetBox''s DCIM records.'
+  lab: 'sot-primer'
+  see: [IPAM, REST]
+# Automation subject, module auto-opentofu (OpenTofu in depth)
+state lock:
+  expansion: 'OpenTofu''s guard on its state'
+  explain: 'A mark a backend sets while one OpenTofu run may write the state, so a second run stops with "Error acquiring the state lock" instead of overwriting the first one''s record. It is released when the run ends; -lock-timeout makes the second run wait for it.'
+  example: 'Ana''s tofu apply holds the lock on the pg backend''s default workspace; Ben''s tofu plan a second later fails and names Ana''s operation, user and start time.'
+  lab: 'tofu-primer'
+  see: [advisory lock]
+advisory lock:
+  expansion: 'a lock a program asks PostgreSQL for by number'
+  explain: 'A PostgreSQL lock with a meaning only the application gives it: PostgreSQL just makes sure one session holds a given number at a time. It is released when the session ends, even if the program crashed, which is why OpenTofu''s pg backend uses one for its state lock and needs no force-unlock.'
+  example: 'The pg backend locks the state row with id 1 by taking the advisory lock 1; pg_locks shows it with locktype advisory while the apply runs.'
+  lab: 'tofu-reading-state'
+  see: [state lock, SQL]
+root module:
+  expansion: 'the folder OpenTofu runs in'
+  explain: 'The OpenTofu files in the working directory where you run tofu plan and apply. It holds the backend settings and calls child modules; every configuration has exactly one.'
+  example: 'envs/prod is a root module: its backend points at prod''s database, and it calls modules/router twice.'
+  lab: 'tofu-primer'
+  see: [HCL]
+# Automation subject, module auto-cicd (Pipelines for network changes)
+pipeline:
+  expansion: 'the automatic checks and steps every change goes through'
+  explain: 'A fixed sequence of jobs, such as lint, validate, deploy to staging, post-checks and deploy to production, that the Git server starts for every push. Each stage is a gate: a failure stops the change before the next one.'
+  example: 'Ana''s change fails the validate stage because FRR''s parser rejects one line, so the deploy jobs are skipped and no router is touched.'
+  lab: 'cicd-primer'
+  see: [workflow, runner, CI]
+workflow:
+  expansion: 'a pipeline written as a file in the repository'
+  explain: 'In Gitea Actions, a YAML file in .gitea/workflows/ that says which events start it (on:), which jobs it has, which runner each needs (runs-on:) and in what order (needs:). Being a file in the repository, a change to the pipeline is reviewed like any other diff.'
+  example: '.gitea/workflows/ci.yaml with the jobs lint, validate, deploy-staging and deploy-prod.'
+  lab: 'cicd-reading-workflows'
+  see: [pipeline, Gitea Actions]
+Gitea Actions:
+  expansion: 'the pipeline system built into Gitea'
+  explain: 'Gitea''s continuous integration and deployment feature, "similar and mostly compatible to GitHub Actions". Gitea keeps the workflows, the queue of jobs, their logs and results; separate runners do the work.'
+  example: 'A push to a pull request queues the job ci / lint, a runner takes it, and its result appears as a status check on the commit.'
+  lab: 'cicd-primer'
+  see: [workflow, runner, Gitea]
+runner:
+  expansion: 'the program that runs a pipeline''s jobs'
+  explain: 'Gitea Runner asks Gitea for jobs whose runs-on labels it has, runs their steps, and sends the logs and results back. It opens the connection itself, so nothing needs to reach it from outside.'
+  example: 'A runner registered with the label pyite:host takes every job with runs-on: pyite and runs it on its own machine.'
+  lab: 'cicd-primer'
+  see: [host mode, pipeline]
+host mode:
+  expansion: 'a runner that runs jobs directly on its own machine'
+  explain: 'With a label such as pyite:host, the runner runs each job''s commands as its own user on its own machine, with no container around the job. Gitea''s documentation says host jobs run "without isolation" and should be used only for trusted repositories.'
+  example: 'One job writes a file in /tmp; the next job on the same host-mode runner can read it.'
+  lab: 'cicd-primer'
+  see: [runner]
+job token:
+  expansion: 'the token Gitea makes for each pipeline job'
+  explain: 'Every Gitea Actions job gets a token (GITEA_TOKEN, ${{ gitea.token }} in a workflow) for Git over HTTP and the API. By default it reaches only the job''s own repository and public ones; a workflow''s permissions: key can narrow it further.'
+  example: 'git clone http://x-access-token:${{ gitea.token }}@git:3000/netops/routers.git checks out the repository with no one''s password.'
+  lab: 'cicd-reading-workflows'
+  see: [runner, Gitea Actions]
+status check:
+  expansion: 'a result a pipeline reports on a commit'
+  explain: 'Each job of a Gitea Actions run reports a status on the commit it checked, named workflow / job (event), such as pipeline / lint (pull_request). A protected branch can require named checks to report success before a pull request may be merged.'
+  example: 'main requires pipeline / lint (pull_request), so a pull request whose lint job failed can''t be merged, whoever approves it.'
+  lab: 'cicd-reading-workflows'
+  see: [protected branch, pipeline]
+# Automation subject, module auto-network-testing (Testing a change before it ships)
+pytest:
+  expansion: 'a Python testing tool'
+  explain: 'Runs tests written as Python functions whose names start with test, each failing if a plain assert in it is false. Fixtures prepare what a test needs, parametrize turns one function into one test per item, and the exit status (0 all passed, 1 some failed, 5 none collected) is what a pipeline gate reads.'
+  example: 'pytest -v test_routes.py runs test_r1_has_route once per loopback; the failure names the missing one, test_r1_has_route[10.255.0.3/32], and pytest exits 1.'
+  lab: 'ntest-primer'
+  see: [CI, Nornir]
+intent test:
+  expansion: 'a test of what the network is for'
+  explain: 'A test that checks an outcome, such as every BGP session Established or every loopback reachable, instead of a line of configuration. It catches faults a configuration check can''t see and stays green through a redesign that keeps the outcome.'
+  example: 'test_session_up[r1-r3] asks r1 whether its session with r3 is Established; a config test would only find the neighbor line.'
+  lab: 'ntest-primer'
+  see: [pytest]
+Batfish:
+  expansion: 'an open-source network configuration analysis tool'
+  explain: 'Reads device configuration files, builds a vendor-independent model of each device, computes the routes and forwarding they would produce, and answers questions about them, such as which BGP sessions would come up or whether any packet in a range can reach a server. No router runs; PYITE''s labs describe it but don''t run it.'
+  example: 'bf.q.differentialReachability().answer(snapshot="after", reference_snapshot="before") lists flows that a planned change would break, before it is applied.'
+  lab: 'ntest-reading-batfish'
+  see: [ACL, BGP]

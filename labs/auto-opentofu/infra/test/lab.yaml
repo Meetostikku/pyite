@@ -1,0 +1,31 @@
+title: "Testing the module: fmt, validate and tofu test"
+uid: 01MA68APA616H5TZWVKV2CHR0E
+duration: 30
+summary: Make every file canonically formatted and every root valid, write tofu test runs that check the module's plan against mock providers, and add validation rules whose failure the tests expect.
+objectives:
+  - Use tofu fmt -check and tofu validate as fast first checks
+  - Write a .tftest.hcl file with plan-only runs and assertions on outputs and resources
+  - Use mock providers so a test needs no DNS server and writes no file
+  - Add validation rules to input variables and test that a bad value is refused
+checks:
+  - name: "Task 1: every file is in canonical format, and both roots validate"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/infra && tofu fmt -check -recursive -no-color >/dev/null 2>&1; echo "fmt exit $?"; for r in live envs/staging; do (cd $r && tofu validate -no-color 2>&1 | head -1); done'
+    contains: "fmt exit 0\nSuccess! The configuration is valid.\nSuccess! The configuration is valid."
+    timeout: 120
+    hint: "tofu fmt -check -recursive lists the files that aren't in canonical format. tofu fmt -diff shows what it would change."
+  - name: "Task 2: tofu test runs the module's plan tests, and they pass"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/infra/modules/service && ls tests/*.tftest.hcl >/dev/null 2>&1 || exit 1; tofu init -backend=false -input=false -no-color >/dev/null 2>&1; timeout 90 tofu test -no-color 2>&1 | tail -n 1'
+    regex: 'Success! [2-9][0-9]* passed, 0 failed'
+    timeout: 120
+    hint: "In /root/infra/modules/service, tofu test looks for *.tftest.hcl files in tests/. Read which run and which assert failed."
+  - name: "Task 3: a TTL of 5 and a name with capitals are refused, and the tests that expect it pass"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/infra/modules/service && tofu init -backend=false -input=false -no-color >/dev/null 2>&1; timeout 90 tofu test -no-color 2>&1 | grep -E "run \"(ttl_too_short_is_refused|name_with_capitals_is_refused)\"|Success|Failure"'
+    regex: 'run "ttl_too_short_is_refused"\.\.\. pass\n.*run "name_with_capitals_is_refused"\.\.\. pass\nSuccess!'
+    timeout: 120
+    hint: "An expect_failures run passes only if the plan fails on that variable's validation. Is there a validation block on ttl and on name?"

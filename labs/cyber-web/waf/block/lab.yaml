@@ -1,0 +1,43 @@
+title: "Blocking, and the first false positive"
+uid: 01MA4MJR84W8CFT8Q539PVQ7Z7
+duration: 25
+summary: Turn ModSecurity's rule engine on, watch the attacks get 403 while a customer's visit still works, then meet the first false positive - a real customer's delivery note blocked as SQL injection - and read the audit log to find which rule fired on which argument.
+objectives:
+  - Turn the rule engine from detection only to blocking and show the attacks refused before they reach the shop
+  - Show that normal customer traffic still passes after blocking is on
+  - Recognise a false positive in the audit log and name the rule and the argument behind it
+  - Explain why a generic rule set mistakes some normal text for an attack
+
+tests:
+  - name: "A customer's order with a delivery note"
+    node: client
+    cmd: "curl -s -m3 -o /dev/null -w 'HTTP %{http_code}\\n' http://waf/checkout --data-urlencode \"name=Mary O'Neil\" --data-urlencode \"address=12 O'Connell St; Flat 3\" --data-urlencode 'note=Fish & chips shop next door; drop off at the back door'"
+    description: One real customer's order, with a delivery note, through waf.
+
+checks:
+  - name: "Task 1: eight of the nine replayed attacks get 403 from waf"
+    node: attacker
+    via: sh
+    cmd: web-attacks | grep -c '^403 '
+    regex: '^8$'
+    hint: "On waf: grep ^SecRuleEngine /etc/nginx/modsecurity.conf, then nginx -t and a reload."
+  - name: "Task 1: the login injection gets waf's 403 page, not the shop's answer"
+    node: attacker
+    via: sh
+    cmd: "curl -s -m3 http://waf/login --data-urlencode \"user=' OR 1=1--\" --data-urlencode pass=x"
+    regex: '403 Forbidden'
+    not_contains: "reached the application"
+    hint: "tail /var/log/shop/access.log on shop shows what reached the application."
+  - name: "Baseline: a customer's visit (30 requests) passes the WAF"
+    baseline: true
+    node: client
+    via: sh
+    cmd: shop-browse
+    contains: "30 requests: 30 passed, 0 blocked"
+    hint: Run A customer's visit in Tests; it lists any request that was blocked.
+  - name: "Task 2: /root/waf/false-positive.txt on waf names the rule and the argument that blocked the delivery note"
+    node: waf
+    via: sh
+    cmd: "cat /root/waf/false-positive.txt 2>/dev/null"
+    regex: '(?s)(?=.*\b942350\b)(?=.*ARGS:note)'
+    hint: "Run A customer's order with a delivery note in Tests, then read the audit log entry for /checkout: the ruleId and the data of each message."

@@ -1,0 +1,41 @@
+title: "EAP-TLS: certificates, not passwords"
+uid: 01MA4K1K3XN5M7BMDES0QX47C9
+duration: 25
+summary: Remove the password an evil twin could steal. Give each laptop a client certificate from the lab CA, make the server require EAP-TLS so there is no password to capture, and revoke a lost laptop's certificate with a CRL so it can never rejoin.
+objectives:
+  - Explain how EAP-TLS authenticates both sides with certificates and why that defeats credential theft
+  - Configure FreeRADIUS to require EAP-TLS and verify client certificates against the lab CA
+  - Switch a supplicant from a password method to a client certificate
+  - Revoke a lost device with a CRL and confirm the server now rejects it
+
+checks:
+  - name: "Task 1: the server requires EAP-TLS and no longer offers PEAP"
+    node: radius
+    cmd: "pgrep -x radiusd >/dev/null && grep -q 'default_eap_type = tls' /etc/raddb/mods-enabled/eap && ! grep -q 'peap {' /etc/raddb/mods-enabled/eap && echo TLS-ONLY"
+    contains: "TLS-ONLY"
+    hint: The eap module's default_eap_type must be tls and the peap block must be gone. Is radiusd running?
+  - name: "Task 2: alice authenticates with EAP-TLS (method 13)"
+    node: laptop1
+    cmd: "wpa_cli -i wlan0 status 2>&1"
+    regex: "EAP state=SUCCESS[\\s\\S]*selectedMethod=13"
+    hint: alice needs eap=TLS with her client_cert and private_key. Run the alice supplicant status test.
+  - name: "Task 3: the revoked laptop is rejected"
+    node: radius
+    cmd: "grep -iE 'laptop2|revoked' /var/log/radius/radius.log 2>/dev/null | tail -8"
+    regex: "(revoked|reject|laptop2.*(fail|reject))"
+    hint: Activate the CRL that lists laptop2 and make laptop2 re-authenticate; check the radius log.
+  - name: "Task 3: the revoked laptop is not authenticated"
+    node: laptop2
+    cmd: "wpa_cli -i wlan0 status 2>&1 | grep -E 'wpa_state|EAP state' || echo 'no status'"
+    not_contains: "EAP state=SUCCESS"
+    hint: Once laptop2's certificate is revoked, the server sends Access-Reject and the laptop cannot finish.
+
+tests:
+  - name: "radius: EAP decisions"
+    node: radius
+    cmd: "grep -iE 'auth|tls|crl|revoked|alice|laptop2' /var/log/radius/radius.log 2>/dev/null | tail -14 || echo 'no log yet'"
+    description: The server's recent EAP-TLS accepts and rejects, including the revocation.
+  - name: "radius: who is revoked"
+    node: radius
+    cmd: "openssl crl -in /etc/raddb/certs/crl.pem -noout -text 2>/dev/null | grep -A1 'Serial Number' | head -6; echo '--- index ---'"
+    description: The certificates currently on the lab CA's revocation list.

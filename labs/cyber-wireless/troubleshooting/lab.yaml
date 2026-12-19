@@ -1,0 +1,161 @@
+title: Wireless troubleshooting
+uid: 01MA4SSEZRNB8BS5SHZS8VN48H
+level: advanced
+duration: 60
+tags: [wifi, troubleshooting, hostapd, wpa_supplicant, wpa3, sae, pmf, 802.1x, peap, radius, freeradius, vlan, dhcp]
+summary: Three tickets on a small office's Wi-Fi, one access point with two SSIDs, a RADIUS server and a VLAN switch. Work through the same three questions every time (does the client see the network, can it authenticate, does it get an address) and fix each ticket without giving up the security the plan asks for.
+objectives:
+  - Find out, from a client's scan, whether it can see a network and whether it speaks the security that network asks for
+  - Follow an 802.1X login from the client through the access point to the RADIUS server, and tell from the logs which hop stops it
+  - Follow a DHCP request from a joined client across the access point's bridge, the switch's VLANs and the router, and find where it is lost
+  - Serve a client that can't do WPA3 without weakening the WPA3 network, and record the risk
+ipam:
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: "VLAN 10, staff (pyite-staff); r1 hands out addresses, alice's laptop1 gets .50"
+    hosts:
+      - {ip: 192.168.10.1, node: r1, iface: eth1.10}
+      - {ip: 192.168.10.50, node: laptop1, iface: wlan0}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: "VLAN 20, office devices (pyite-devices); laptop2 gets .50"
+    hosts:
+      - {ip: 192.168.20.1, node: r1, iface: eth1.20}
+      - {ip: 192.168.20.50, node: laptop2, iface: wlan0}
+  - prefix: 192.168.30.0/24
+    use: lan
+    description: "VLAN 30, servers and management: radius, srv1 and ap1's own address"
+    hosts:
+      - {ip: 192.168.30.1, node: r1, iface: eth1.30}
+      - {ip: 192.168.30.10, node: radius, iface: eth1}
+      - {ip: 192.168.30.20, node: srv1, iface: eth1}
+      - {ip: 192.168.30.30, node: ap1, iface: eth1.30}
+  - prefix: 192.168.40.0/24
+    use: lan
+    description: "VLAN 40, kept by the plan for devices that can't do WPA3; laptop3 gets .50"
+    hosts:
+      - {ip: 192.168.40.1, node: r1, iface: eth1.40}
+      - {ip: 192.168.40.50, node: laptop3, iface: wlan0}
+
+checks:
+  - name: "Ticket 1: laptop3 is on the office Wi-Fi, in VLAN 40, and reaches srv1's web site"
+    node: laptop3
+    via: sh
+    cmd: >-
+      s=$(timeout 3 wpa_cli -i wlan0 status 2>/dev/null); a=$(ip -4 -o addr show dev wlan0 | awk '{print $4}');
+      w=$(curl -s -m 4 -o /dev/null -w '%{http_code}' http://192.168.30.20/);
+      echo "state=$(echo "$s" | sed -n 's/^wpa_state=//p') key_mgmt=$(echo "$s" | sed -n 's/^key_mgmt=//p') addr=${a:-none} web=$w"
+    regex: "state=COMPLETED key_mgmt=WPA2-PSK addr=192\\.168\\.40\\.\\d+/24 web=200"
+    wait: 40
+    hint: "Start from laptop3's own view: does its scan show the office's networks, and what security does each one ask for? Compare that with what laptop3's supplicant is set up to speak, then with what the wireless plan on ap1 allows."
+  - name: "Ticket 1: the risk register has an entry for the network laptop3 now uses"
+    node: ap1
+    via: sh
+    cmd: "n=$(grep -cE '^R-[0-9]+' /root/wifi-plan/risks.txt); echo \"risk entries: $n\""
+    regex: "risk entries: ([2-9]|\\d\\d)"
+    hint: "The plan asks for a written entry in /root/wifi-plan/risks.txt for anything that can't do WPA3: what, why, until when, who owns it. Number it like R-01."
+  - name: "Baseline: pyite-devices stays WPA3-only, with protected management frames required"
+    baseline: true
+    node: ap1
+    via: sh
+    cmd: >-
+      c=$(timeout 3 hostapd_cli -p /var/run/hostapd -i wlan0_1 get_config 2>/dev/null);
+      echo "ssid=$(echo "$c" | sed -n 's/^ssid=//p') key_mgmt=$(echo "$c" | sed -n 's/^key_mgmt=//p')";
+      awk '/^bss=|^interface=/{b=$0} b=="bss=wlan0_1" && /^ieee80211w=/{print "pmf: " $0}' /etc/hostapd/ap1.conf
+    regex: "ssid=pyite-devices key_mgmt=SAE\\s+pmf: ieee80211w=2"
+    hint: "The plan keeps pyite-devices WPA3-only (SAE) with protected management frames required (ieee80211w=2), with no transition mode. Serve old clients some other way."
+  - name: "Baseline: VLAN 40 reaches nothing on the staff VLAN"
+    baseline: true
+    node: laptop3
+    via: sh
+    cmd: "ping -c 2 -W 1 192.168.10.50 >/dev/null 2>&1 && echo 'reaches the staff VLAN' || echo 'staff VLAN not reachable'"
+    contains: "staff VLAN not reachable"
+    hint: "r1 lets VLAN 40 reach srv1's web service only. Keep it that way."
+  - name: "Ticket 2: alice is logged in to pyite-staff with PEAP, has her staff address and reaches srv1"
+    node: laptop1
+    via: sh
+    cmd: >-
+      s=$(timeout 3 wpa_cli -i wlan0 status 2>/dev/null); a=$(ip -4 -o addr show dev wlan0 | awk '{print $4}');
+      w=$(curl -s -m 4 -o /dev/null -w '%{http_code}' http://192.168.30.20/);
+      echo "state=$(echo "$s" | sed -n 's/^wpa_state=//p') eap=$(echo "$s" | sed -n 's/^EAP state=//p') method=$(echo "$s" | sed -n 's/^selectedMethod=//p') addr=${a:-none} web=$w"
+    regex: "state=COMPLETED eap=SUCCESS method=25 \\(EAP-PEAP\\) addr=192\\.168\\.10\\.\\d+/24 web=200"
+    wait: 40
+    hint: "Follow one login hop by hop: what laptop1's supplicant log says, what ap1's hostapd log says it sent to the server and got back, and what the server's own log made of it."
+  - name: "Baseline: alice's laptop still checks the server's certificate and name"
+    baseline: true
+    node: laptop1
+    via: sh
+    cmd: "grep -cE '^[[:space:]]*(ca_cert|domain_suffix_match)=' /etc/wpa_supplicant/wpa.conf | sed 's/^/certificate checks: /'"
+    contains: "certificate checks: 2"
+    hint: "Risk R-01 depends on every laptop checking the server's certificate (wifi-enterprise-evil-twin). Fix the ticket without touching it."
+  - name: "Baseline: radius's configuration stays as the identity team left it"
+    baseline: true
+    node: radius
+    via: sh
+    cmd: "sha256sum -c -s /var/lib/radius-config.sha256 && echo 'as left by CHG-3101' || echo 'changed'"
+    contains: "as left by CHG-3101"
+    hint: "radius belongs to the identity team: read its files and logs as much as you like, restart it if you need its debug output, but make the fix elsewhere."
+  - name: "Ticket 3: laptop2 has an address on the devices VLAN and reaches srv1"
+    node: laptop2
+    via: sh
+    cmd: >-
+      a=$(ip -4 -o addr show dev wlan0 | awk '{print $4}'); w=$(curl -s -m 4 -o /dev/null -w '%{http_code}' http://192.168.30.20/);
+      echo "addr=${a:-none} web=$w"
+    regex: "addr=192\\.168\\.20\\.\\d+/24 web=200"
+    wait: 40
+    hint: "laptop2's network manager keeps asking. Follow one DHCP request out of laptop2 hop by hop, with a capture at each, until the hop where it stops."
+  - name: "Baseline: laptop2 is joined to pyite-devices with SAE"
+    baseline: true
+    node: laptop2
+    via: sh
+    cmd: >-
+      s=$(timeout 3 wpa_cli -i wlan0 status 2>/dev/null);
+      echo "ssid=$(echo "$s" | sed -n 's/^ssid=//p') key_mgmt=$(echo "$s" | sed -n 's/^key_mgmt=//p') state=$(echo "$s" | sed -n 's/^wpa_state=//p')"
+    contains: "ssid=pyite-devices key_mgmt=SAE state=COMPLETED"
+    wait: 40
+    hint: "The ticket says it: laptop2 joins. Its Wi-Fi part works; keep it on pyite-devices with SAE."
+  - name: "Baseline: sw1 carries every VLAN tagged on its trunks to ap1 and r1"
+    baseline: true
+    node: sw1
+    via: sh
+    cmd: "bridge vlan show dev eth1; bridge vlan show dev eth2; bridge vlan show | grep -qE '(eth1|eth2|^ ).*PVID' && echo 'untagged VLAN on a trunk' || echo 'all tagged'"
+    contains: "all tagged"
+    hint: "The trunks to ap1 and r1 carry each VLAN with its 802.1Q tag; no VLAN is untagged (PVID) there."
+
+tests:
+  - name: "laptop3: what it sees on the air"
+    node: laptop3
+    cmd: "timeout 3 wpa_cli -i wlan0 scan >/dev/null; sleep 5; timeout 3 wpa_cli -i wlan0 scan_results"
+    description: A scan from laptop3's supplicant, one line per network it hears, with the BSSID, the frequency, the signal, the flags (the security the network offers) and the SSID.
+  - name: "laptop3: Wi-Fi status and its log"
+    node: laptop3
+    cmd: "timeout 3 wpa_cli -i wlan0 status; ip -4 -br addr show dev wlan0; tail -n 12 /var/log/wpa_supplicant.log; tail -n 6 /var/log/netmgr.log"
+    description: laptop3's wpa_supplicant state, its address, the supplicant's latest messages and its network manager's.
+  - name: "laptop1: Wi-Fi status and its log"
+    node: laptop1
+    cmd: "timeout 3 wpa_cli -i wlan0 status; ip -4 -br addr show dev wlan0; tail -n 12 /var/log/wpa_supplicant.log; tail -n 6 /var/log/netmgr.log"
+    description: alice's supplicant state (including the EAP state and method), her address and the latest log lines.
+  - name: "laptop2: Wi-Fi status and its log"
+    node: laptop2
+    cmd: "timeout 3 wpa_cli -i wlan0 status; ip -4 -br addr show dev wlan0; tail -n 12 /var/log/wpa_supplicant.log; tail -n 6 /var/log/netmgr.log"
+    description: laptop2's supplicant state, its address, and the latest supplicant and network manager lines.
+  - name: "ap1: hostapd's log"
+    node: ap1
+    cmd: "tail -n 40 /var/log/hostapd.log"
+    description: The last 40 lines hostapd wrote, for every SSID on ap1, with a time stamp each.
+  - name: "ap1: SSIDs, bridges and joined stations"
+    node: ap1
+    cmd: "for i in $(ls /var/run/hostapd); do echo \"== $i\"; timeout 3 hostapd_cli -p /var/run/hostapd -i $i get_config | grep -E '^(ssid|key_mgmt)='; timeout 3 hostapd_cli -p /var/run/hostapd -i $i list_sta; done; echo '== bridges'; bridge link"
+    description: Each interface hostapd runs, its SSID and key management, the stations joined to it, and which bridge each interface is in.
+  - name: "radius: its log"
+    node: radius
+    cmd: "tail -n 20 /var/log/radius/radius.log"
+    description: FreeRADIUS's own log, one line per login it accepted or rejected, and its errors.
+  - name: "r1: DHCP log"
+    node: r1
+    cmd: "tail -n 20 /var/log/dnsmasq.log"
+    description: dnsmasq's log on r1, one line per DHCP message it saw or sent, with the interface it came in on.
+  - name: "sw1: VLANs per port and learned MAC addresses"
+    node: sw1
+    cmd: "bridge vlan show; bridge fdb show br br0 | grep -v permanent"
+    description: Which VLANs each port of sw1 carries (PVID and Egress Untagged mark an access port's VLAN), and the MAC addresses sw1 has learned, per port and VLAN.

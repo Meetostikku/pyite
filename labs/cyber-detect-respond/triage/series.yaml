@@ -1,0 +1,62 @@
+title: "Alert triage: three log sources, one queue"
+uid: 01MA3PW2YGR5TEVAA2C0VPPV9G
+level: intermediate
+tags: [security, soc, siem, triage, detection, logging, loki, promtail, logql, alertmanager, grafana, nftables, ulogd, suricata, rsyslog, ssh, brute-force, timeline]
+summary: "Send a firewall's drops, an intrusion detection system's alerts and a server's SSH log to one log store, give every line its own event time and a common source address, follow one attacker across all three, write alerting rules that join them, and work a morning's alert queue to a verdict."
+
+web:
+  - {node: siem, port: 3000, label: Grafana}
+  - {node: siem, port: 9093, label: Alertmanager}
+
+ipam:
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: the internet side (a documentation prefix, RFC 5737), bridged on fw1 (br-out)
+    hosts:
+      - {ip: 203.0.113.1, node: fw1, iface: br-out}
+      - {ip: 203.0.113.50, node: scan1, iface: eth1}
+      - {ip: 203.0.113.66, node: mallory, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: the DMZ, mirrored to ids
+    hosts:
+      - {ip: 192.168.20.1, node: fw1, iface: eth2}
+      - {ip: 192.168.20.10, node: srv1, iface: eth1}
+  - prefix: 192.168.40.0/24
+    use: lan
+    description: the SOC LAN, bridged on fw1 (br-soc); ids eth1 is the sensor port and has no address
+    hosts:
+      - {ip: 192.168.40.1, node: fw1, iface: br-soc}
+      - {ip: 192.168.40.10, node: siem, iface: eth1}
+      - {ip: 192.168.40.20, node: ids, iface: eth2}
+      - {ip: 192.168.40.30, node: mon1, iface: eth1}
+
+tests:
+  - name: "Attack from mallory"
+    node: mallory
+    attack: true
+    cmd: /root/attack.sh
+    description: "A connect scan of eight ports on srv1, then ten password guesses against the deploy account over SSH, one a second. The last guess is right. About 20 seconds."
+    record: 1m
+  - name: "siem: newest lines per source"
+    node: siem
+    cmd: "for f in /var/log/remote/fw1/firewall.json /var/log/remote/ids/suricata.json /var/log/remote/srv1/auth.log; do echo \"== $f\"; tail -n 3 $f 2>/dev/null || echo '(nothing received yet)'; done"
+    description: The last three lines the collector wrote for each of the three sources.
+  - name: "siem: what Loki holds, per job"
+    node: siem
+    cmd: "for j in firewall suricata auth; do printf '%-9s ' $j; logcli --addr=http://127.0.0.1:3100 --quiet query --since=15m --limit=5000 \"{job=\\\"$j\\\"}\" 2>/dev/null | wc -l; done"
+    description: How many lines Loki holds from each job in the last 15 minutes.
+  - name: "siem: alerts in the queue"
+    node: siem
+    cmd: "amtool --alertmanager.url=http://127.0.0.1:9093 alert query --silenced --inhibited --active 2>&1 | head -20"
+    description: Every alert Alertmanager holds, silenced or not.
+  - name: "mon1: last health checks"
+    node: mon1
+    cmd: tail -n 4 /var/log/check-srv1.log
+    description: The monitoring server's last four checks of srv1.
+steps:   # course order (ADR-0017)
+  - collect
+  - time
+  - timeline
+  - rules
+  - queue

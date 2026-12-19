@@ -1,0 +1,93 @@
+# Web security troubleshooting: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: websec-troubleshooting
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        203.0.113.10 client client-eth1
+        203.0.113.5 ca ca-eth1
+        203.0.113.80 waf waf-eth1
+        192.168.30.1 waf-eth2
+        192.168.30.10 shop shop-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    client:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: client · a customer's browser
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/client.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    ca:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: ca · the lab CA
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/ca.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    sw1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: sw1 · internet LAN
+      binds:
+      - configs/sw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    waf:
+      group: host
+      image: pyite/linux:latest
+      labels:
+        graph-level: 1
+        pyite-label: waf · nginx, TLS, ModSecurity
+      binds:
+      - configs/waf.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    shop:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: shop · the application
+      env:
+        NF_LISTEN: tcp:22
+      binds:
+      - configs/shop.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - client:eth1
+    - sw1:eth1
+  - endpoints:
+    - ca:eth1
+    - sw1:eth2
+  - endpoints:
+    - waf:eth1
+    - sw1:eth3
+  - endpoints:
+    - waf:eth2
+    - shop:eth1
