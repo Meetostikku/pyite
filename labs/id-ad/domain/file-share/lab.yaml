@@ -1,0 +1,68 @@
+title: "A file server in the domain"
+uid: 01MAK065N9KGEPJVXGBKW75E73
+duration: 80
+summary: 'Join fs1 to the domain as a Samba member file server, map domain users and groups to Linux IDs with winbind, share a folder that only the staff group can read, reach it from ws1 with a Kerberos ticket, require SMB signing, and give alice one UID on every member from the directory''s RFC 2307 attributes.'
+objectives:
+  - 'Write a member server''s smb.conf (security = ads, idmap ranges) and join it with net ads join'
+  - 'Map domain users and groups to Linux IDs with winbind''s rid backend, and read them with wbinfo and getent'
+  - 'Share a folder to one domain group, and reach it with smbclient --use-kerberos from another machine'
+  - 'Require SMB signing on the server and count the signed messages of a session before and after'
+  - 'Give users and groups RFC 2307 numbers in the directory, and make SSSD and winbind both use them, so alice has one UID everywhere'
+
+checks:
+  - name: "Task 1: fs1 is joined to the domain and winbind sees its users"
+    node: fs1
+    via: sh
+    cmd: 'net ads testjoin >/dev/null 2>&1 || { echo "not yet: net ads testjoin fails on fs1"; exit 0; }; getent passwd "HARBOR\\alice" >/dev/null 2>&1 && echo correct || echo "not yet: getent passwd HARBOR\\alice finds nothing on fs1"'
+    contains: correct
+    hint: 'smb.conf with security = ads, workgroup HARBOR, realm AD.HARBOR.TEST and idmap ranges; net ads join -U administrator; start winbind and smbd; add winbind to passwd and group in /etc/nsswitch.conf.'
+  - name: "Task 2: alice reads the projects share with her ticket; dave is refused"
+    node: ws1
+    via: sh
+    cmd: 'export KRB5CCNAME=FILE:/tmp/chk-f2; echo Alice-2026 | kinit alice >/dev/null 2>&1; a=$(smbclient --use-kerberos=required //fs1.ad.harbor.test/projects -c ls 2>&1); echo Dave-2026 | kinit dave >/dev/null 2>&1; d=$(smbclient --use-kerberos=required //fs1.ad.harbor.test/projects -c ls 2>&1); kdestroy 2>/dev/null; echo "$a" | grep -q "plan.txt" || { echo "not yet: alice sees: $(echo "$a" | tail -1)"; exit 0; }; echo "$d" | grep -q "NT_STATUS_ACCESS_DENIED" && echo correct || echo "not yet: dave got: $(echo "$d" | tail -1)"'
+    contains: correct
+    hint: 'A [projects] share with path /srv/projects and valid users = @HARBOR\staff; the folder''s group is HARBOR\staff. smbclient --use-kerberos=required uses the ticket in the cache.'
+  - name: 'Task 3: fs1 requires signing: every message of alice''s session is signed'
+    node: ws1
+    via: sh
+    cmd: 'export KRB5CCNAME=FILE:/tmp/chk-f3; echo Alice-2026 | kinit alice >/dev/null 2>&1; o=$(smbclient -d 10 --use-kerberos=required //fs1.ad.harbor.test/projects -c ls 2>&1); kdestroy 2>/dev/null; echo "$o" | grep -q plan.txt || { echo "not yet: alice cannot list the share: $(echo "$o" | tail -1)"; exit 0; }; n=$(echo "$o" | grep -c "signed SMB2 message"); [ "$n" -ge 6 ] && echo correct || echo "not yet: only $n messages of alice''s session were signed (session setup only)"'
+    contains: correct
+    hint: 'smbclient -d 10 logs each signed SMB2 message. Count them for one ls, before and after you change server signing on fs1 (smb.conf(5) says what each value does for SMB2).'
+  - name: "Task 4: your saved session log shows the SMB3 dialect alice's session used"
+    node: ws1
+    via: sh
+    cmd: 'f=/root/answers/smb-session.log; grep -q "plan.txt" $f 2>/dev/null || { echo "not yet: /root/answers/smb-session.log holds no listing of the projects share"; exit 0; }; grep -q "negotiated dialect\[SMB3" $f && echo correct || echo "not yet: /root/answers/smb-session.log names no SMB3 dialect"'
+    contains: correct
+    hint: 'smbclient -d 10 on ws1 logs every step of the session, the dialect it negotiated with fs1 too: save its whole output (both streams) for one ls.'
+
+  - name: "Task 5: the directory gives alice UID 10101, and srv1 uses it"
+    node: srv1
+    via: sh
+    cmd: 'grep -q "^ldap_id_mapping *= *false" /etc/sssd/sssd.conf || { echo "not yet: srv1 still maps IDs from SIDs (ldap_id_mapping)"; exit 0; }; u=$(id -u alice@ad.harbor.test 2>&1); g=$(getent group staff@ad.harbor.test | cut -d: -f3); [ "$u" = 10101 ] && [ "$g" = 10001 ] && echo correct || echo "not yet: on srv1 alice is UID ${u:-none} and staff is GID ${g:-none}"'
+    contains: correct
+    hint: 'On dc1: samba-tool group addunixattrs and samba-tool user addunixattrs give each group and user its number. On srv1: ldap_id_mapping = false, then remove SSSD cache (sssd-ldap(5) says the IDs change) and restart sssd.'
+  - name: "Task 6: fs1 reads the same numbers from the directory, and the share still works"
+    node: fs1
+    via: sh
+    cmd: 'testparm -s 2>/dev/null | grep -q -i "idmap config harbor : backend = ad" || { echo "not yet: fs1 still uses the rid back end for HARBOR"; exit 0; }; u=$(getent passwd "HARBOR\\alice" | cut -d: -f3); g=$(getent group "HARBOR\\staff" | cut -d: -f3); [ "$u" = 10101 ] && [ "$g" = 10001 ] || { echo "not yet: on fs1 alice is UID ${u:-none} and staff is GID ${g:-none}"; exit 0; }; [ "$(stat -c %g /srv/projects)" = 10001 ] && echo correct || echo "not yet: /srv/projects belongs to group $(stat -c %g /srv/projects), not staff (10001)"'
+    contains: correct
+    hint: 'idmap config HARBOR : backend = ad with schema_mode = rfc2307 in fs1 smb.conf; net cache flush and restart winbind; then give /srv/projects to HARBOR\staff again, since its old group number belonged to the rid back end.'
+
+views:
+  - timeline: kerberos
+  - runs:
+      note: "After Task 3. Each run lists the projects share as alice from ws1 and counts how many SMB messages of that session were signed. Pin a run, set server signing back to the default with the lever, run again and compare. Reset puts mandatory signing back."
+      measured_on: "smbclient -d 10 on ws1, one ls of the projects share with alice's ticket"
+      levers:
+        - id: signing
+          label: server signing on fs1
+          node: fs1
+          default: mandatory
+          tip: "smb.conf(5): for SMB2 and SMB3, signing can't be turned off; mandatory makes the server require it on every message."
+          choices:
+            - {value: mandatory, label: "Mandatory", cmd: "grep -q 'server signing = mandatory' /etc/samba/smb.conf || sed -i '/^\\[global\\]/a \\    server signing = mandatory' /etc/samba/smb.conf; systemctl restart smbd"}
+            - {value: default, label: "Default", cmd: "sed -i '/server signing = mandatory/d' /etc/samba/smb.conf; systemctl restart smbd"}
+      run:
+        node: ws1
+        label: "alice lists the projects share; signed messages counted"
+        cmd: 'export KRB5CCNAME=FILE:/tmp/run-sign; kdestroy 2>/dev/null; echo Alice-2026 | kinit alice >/dev/null 2>&1; sleep 1; o=$(smbclient -d 10 --use-kerberos=required //fs1.ad.harbor.test/projects -c ls 2>&1); echo "dialect: $(echo "$o" | sed -n "s/.*negotiated dialect\[\([A-Z0-9_]*\)\].*/\1/p" | head -1)"; echo "listing: $(echo "$o" | grep -q plan.txt && echo "plan.txt seen" || echo "$o" | tail -1)"; echo "signed messages: $(echo "$o" | grep -c "signed SMB2 message")"; kdestroy 2>/dev/null; true'

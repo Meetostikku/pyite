@@ -1,0 +1,58 @@
+title: "kube-proxy in nftables mode"
+uid: 01MAKE409SHPS7TJF8NFAXKPAR
+duration: 35
+summary: Switch kube-proxy from iptables to nftables on one node, read the kube-proxy table it writes - sets of ClusterIPs, one verdict map that finds a Service in a single lookup, one chain per Service that picks a backend - and compare it with the iptables chains on a node still in the old mode before you switch the rest.
+objectives:
+  - Change kube-proxy's mode on a k3s node with a configuration drop-in and a restart, and prove the change on the node itself
+  - Read the ip kube-proxy table - the cluster-ips and nodeport-ips sets, the service-ips verdict map and a Service chain's numgen map
+  - Compare how iptables mode and nftables mode find a Service's rule as the number of Services grows
+  - Explain what changes for NodePorts in nftables mode (the primary node address only)
+
+checks:
+  - name: "Baseline: cli-w2 reaches Service web"
+    node: cp
+    via: sh
+    wait: 60
+    cmd: kubectl exec cli-w2 -- wget -qO- -T2 http://web/
+    regex: "^web-\\S+ on (cp|w1|w2)$"
+    baseline: true
+    hint: This step starts from the step before solved. Read kubectl get pods -o wide and kubectl get endpointslice on cp.
+  - name: "Task 1: w1's kube-proxy writes nftables (web is in its service-ips map) and no iptables Service chains"
+    node: w1
+    via: sh
+    wait: 60
+    cmd: nft list map ip kube-proxy service-ips | grep -c 'default/web/tcp/http'; iptables-save | grep -c '^-A KUBE-SVC'
+    regex: "^1\\n0$"
+    hint: Write kube-proxy-arg+ with proxy-mode=nftables to a file in /etc/rancher/k3s/config.yaml.d on w1, restart k3s there, and read nft list tables.
+  - name: "Baseline: cli-w1 still reaches Service web, before and after w1's switch"
+    node: cp
+    baseline: true
+    via: sh
+    wait: 90
+    cmd: kubectl exec cli-w1 -- wget -qO- -T2 http://web/
+    regex: "^web-\\S+ on (cp|w1|w2)$"
+    hint: Right after a restart of w1's k3s, kubectl exec into its pods fails for up to a minute; try again. Then read nft list table ip kube-proxy on w1.
+  - name: "Task 2: cp and w2 were started with proxy-mode=nftables too"
+    node: cp
+    via: sh
+    wait: 60
+    cmd: "for n in cp w1 w2; do kubectl get node $n -o jsonpath='{.metadata.annotations.k3s\\.io/node-args}' | grep -c 'proxy-mode=nftables'; done | tr '\\n' ' '"
+    regex: "^1 1 1 $"
+    hint: Do on cp and w2 what you did on w1, cp last or first - its API server is down for a few seconds while it restarts.
+  - name: "Task 2: w2's kube-proxy writes nftables, no iptables Service chains, and takes NodePorts on 192.168.2.12 only"
+    node: w2
+    via: sh
+    wait: 60
+    cmd: nft list map ip kube-proxy service-ips | grep -c 'default/web/tcp/http'; iptables-save | grep -c '^-A KUBE-SVC'; nft list set ip kube-proxy nodeport-ips | grep -o 'elements = { .* }'
+    regex: "^1\\n0\\nelements = \\{ 192\\.168\\.2\\.12 \\}$"
+    hint: Read nft list tables on w2 and tail /var/log/k3s.log for "Using nftables Proxier".
+
+tests:
+  - name: "w1: kube-proxy's nftables table"
+    node: w1
+    cmd: nft list table ip kube-proxy
+    description: Every set, map and chain kube-proxy wrote on w1 once it runs in nftables mode.
+  - name: "w2: kube-proxy's iptables chains"
+    node: w2
+    cmd: iptables-save -t nat | grep -E '^-A KUBE-(SERVICES|SVC|SEP)'
+    description: The NAT rules kube-proxy writes in iptables mode, as long as w2 is still in it.

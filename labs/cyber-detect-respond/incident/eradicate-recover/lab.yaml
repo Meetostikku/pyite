@@ -1,0 +1,46 @@
+title: "Eradicate and recover: remove it all, close the way in, watch"
+uid: 01MA3PWXVEV8QE25VT6S82SKF3
+duration: 40
+summary: Remove the intruder's timer, service, program and SSH key from srv1, fix the root cause with key-only SSH for an allowed group and no passwordless sudo for the pipeline account, lift the quarantine to restore the web site, and watch fw1's drop counter to prove the implant no longer calls home.
+objectives:
+  - List every piece of persistence from the evidence and remove each one, checking the system's own view (systemctl, sshd -T) afterwards
+  - Find the attacker's key among authorized keys by matching its fingerprint with the journal
+  - Fix the root cause in sshd and sudo, and say why changing the password alone would not have been enough
+  - Restore the service in steps and decide what proves the attacker is gone
+
+checks:
+  - name: "Task 1: no dbus-helper unit, timer or program is left on srv1, and the attacker's key is gone"
+    node: siem
+    via: sh
+    cmd: >-
+      ssh -n srv1 'ls /etc/systemd/system/dbus-helper.* /usr/local/sbin/dbus-helper 2>/dev/null; systemctl list-units --all --no-legend "dbus-helper*";
+      sudo grep -l AAAAC3NzaC1lZDI1NTE5AAAAIBZMHFSuuPY9tP5E8ZzUNITjANa0dEsh /home/*/.ssh/authorized_keys /root/.ssh/authorized_keys 2>/dev/null; echo end' > /tmp/t1 2>&1;
+      [ "$(cat /tmp/t1)" = end ] && echo correct || { echo "not yet:"; cat /tmp/t1; }
+    contains: correct
+    hint: "On srv1: systemctl list-units --all 'dbus-helper*', ls -l /etc/systemd/system, and ssh-keygen -lf on each authorized_keys file."
+  - name: "Task 2: sshd takes keys only, from members of ssh-users (analyst is one), and deploy has no sudo"
+    node: siem
+    via: sh
+    cmd: >-
+      ssh -n srv1 'sudo sshd -T | grep -E "^(passwordauthentication|kbdinteractiveauthentication|allowgroups) "; id -nG analyst; sudo -l -U deploy' > /tmp/t2 2>&1;
+      grep -qx 'passwordauthentication no' /tmp/t2 && grep -qx 'kbdinteractiveauthentication no' /tmp/t2 && grep -qx 'allowgroups ssh-users' /tmp/t2 &&
+      grep -qw ssh-users /tmp/t2 && grep -q 'not allowed to run sudo' /tmp/t2 && echo correct || { echo "not yet:"; cat /tmp/t2; }
+    contains: correct
+    hint: "sudo sshd -T on srv1 prints the settings sshd really uses; sudo -l -U deploy what deploy may run."
+  - name: "Task 3: mon1 gets srv1's web page again"
+    node: mon1
+    via: sh
+    cmd: curl -s -m 5 -o /dev/null -w 'HTTP %{http_code}\n' http://192.168.20.10/
+    contains: HTTP 200
+    hint: "On fw1: nft list chain inet fw forward. Is srv1's traffic still sent to the quarantine chain?"
+  - name: "Task 3: the C2 block stays, and its drop counter stands still for 15 seconds: nothing calls home"
+    node: fw1
+    via: sh
+    cmd: >-
+      nft list set inet fw c2 2>/dev/null | grep -q 203.0.113.99 || { echo "not yet: no c2 set"; exit 0; };
+      a=$(nft list chain inet fw forward | grep '@c2' | grep -o 'packets [0-9]*'); sleep 15;
+      b=$(nft list chain inet fw forward | grep '@c2' | grep -o 'packets [0-9]*');
+      [ -n "$a" ] && [ "$a" = "$b" ] && echo "correct ($a, unchanged)" || echo "not yet: $a then $b"
+    contains: correct
+    wait: 90
+    hint: "Something on srv1 still tries 203.0.113.99. Look for every timer and service on srv1, not just the ones you know."

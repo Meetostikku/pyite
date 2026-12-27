@@ -1,0 +1,47 @@
+title: TLS at the reverse proxy
+uid: 01MA4KDFDS0Q6DZ7RM04PRDYV1
+duration: 40
+summary: Get shop.pyite.lab a certificate from the lab CA, turn on HTTPS at waf's nginx in front of OWASP Juice Shop with a permanent redirect and two years of HSTS, then decide how the plain-HTTP leg behind the proxy is protected and mark the shop's session cookie Secure at the proxy.
+objectives:
+  - Get a server certificate for a public name from a CA through a provisioner, and read its chain and lifetime
+  - Terminate TLS at a reverse proxy, redirect HTTP to HTTPS and say what HSTS adds to the redirect
+  - Say what protects a backend leg that the application can only speak plain HTTP on, and close the backend's port to all but the proxy
+  - Add the Secure flag to an application's cookie at the proxy, and say which cookies a proxy can't reach
+
+checks:
+  - name: "Task 1: waf holds a certificate for shop.pyite.lab that chains to the lab root"
+    node: waf
+    via: sh
+    cmd: "step certificate verify /etc/nginx/tls/shop.crt --roots /etc/pyite/root.crt --host shop.pyite.lab 2>&1 && echo CHAIN-OK"
+    contains: CHAIN-OK
+    hint: "ls -l /etc/nginx/tls on waf, then step certificate inspect --short /etc/nginx/tls/shop.crt."
+  - name: "Task 2: client completes a verified TLS handshake with shop.pyite.lab"
+    node: client
+    via: sh
+    cmd: "timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab -verify_return_error -brief </dev/null 2>&1"
+    regex: "Peer certificate: CN ?= ?shop\\.pyite\\.lab[\\s\\S]*Verification: OK"
+    hint: "On waf: nginx -t, and ss -ltnp shows whether anything listens on port 443."
+  - name: "Task 2: plain HTTP answers 301 to the same page over HTTPS"
+    node: client
+    via: sh
+    cmd: "curl -sS -m 5 -o /dev/null -w '%{http_code} %{redirect_url}' http://shop.pyite.lab/basket?id=7"
+    contains: "301 https://shop.pyite.lab/basket?id=7"
+    hint: "curl -i http://shop.pyite.lab/ from client shows the status line and the Location header."
+  - name: "Task 2: HTTPS answers carry HSTS with max-age of at least two years (63072000 s)"
+    node: client
+    via: sh
+    cmd: "curl -sS -m 5 -o /dev/null -D - https://shop.pyite.lab/ | awk -F'max-age=' 'tolower($0) ~ /^strict-transport-security:/ {split($2,a,/[^0-9]/); print (a[1] >= 63072000 ? \"HSTS-OK\" : \"HSTS-SHORT\")}'"
+    contains: HSTS-OK
+    hint: "curl -sI https://shop.pyite.lab/ from client and look for Strict-Transport-Security."
+  - name: "Task 3: the shop's port 3000 answers waf's inner address only"
+    node: waf
+    via: sh
+    cmd: "o=$(curl -sS -m 3 --interface 192.168.10.10 -o /dev/null -w '%{http_code}' http://shop:3000/ 2>/dev/null); i=$(curl -sS -m 5 -o /dev/null -w '%{http_code}' http://shop:3000/ 2>/dev/null); echo \"outer=$o inner=$i\""
+    contains: "outer=000 inner=200"
+    hint: "The first request comes from waf's outer address, 192.168.10.10, as another machine would; the second from 192.168.20.1. On shop: nft list table inet shop."
+  - name: "Task 3: over HTTPS, the token cookie the shop sets comes back marked Secure"
+    node: client
+    via: sh
+    cmd: "T=$(shop-login) && curl -sS -m 10 -o /dev/null -D - https://shop.pyite.lab/profile -H \"Cookie: token=$T\" --data-urlencode username=jim"
+    regex: "(?i)set-cookie: token=[^\\r\\n]*;\\s*secure"
+    hint: "Changing the username on /profile makes Juice Shop send a new token in Set-Cookie. On waf: nginx -T | grep proxy_cookie."

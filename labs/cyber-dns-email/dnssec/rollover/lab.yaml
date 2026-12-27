@@ -1,0 +1,60 @@
+title: Roll the keys, and the outage nobody planned
+uid: 01MA4K2D1CP1TKQKK4YVDTS1BR
+duration: 35
+summary: Roll lab.'s zone-signing key by pre-publication, roll pyite.lab's combined key with its parent following through CDS records and a registry stand-in, then live through the classic outage of an offline-signed zone whose signatures expired, fix it and add a monitor that would have warned you.
+objectives:
+  - Explain pre-publication for a zone-signing key and why no one outside the zone has to act
+  - Follow a key-signing key roll through its states and explain why the parent's DS must change
+  - Explain what CDS records ask for and what a parent must check before acting on them
+  - Explain why expired signatures break a zone for validators while every server still answers
+  - Write a monitor that alerts before signatures expire
+
+checks:
+  - name: "Baseline: client gets www.pyite.lab with the ad flag"
+    baseline: true
+    node: client
+    via: sh
+    cmd: dig www.pyite.lab @192.168.1.53
+    regex: 'flags: qr rd ra ad;'
+    hint: Run sig-expiry on resolver, then look at the last validation failure in /var/log/unbound.log.
+  - name: "Task 1: tld has rolled lab.'s zone-signing key (a second ZSK exists)"
+    node: tld
+    via: sh
+    cmd: "grep -l 'DNSKEY 256 3 13' /var/bind/keys/Klab.+013+*.key 2>/dev/null | wc -l"
+    regex: '^\s*[2-9]\s*$'
+    hint: rndc dnssec -status lab on tld. Which key is the ZSK, and has a rollover been asked for?
+  - name: "Task 2: ns1 has rolled its key, and the DS at tld follows ns1's CDS"
+    node: ns1
+    via: sh
+    cmd: |
+      files=$(ls /var/bind/keys/Kpyite.lab.+013+*.key 2>/dev/null | wc -l)
+      cds=$(dig +norec +short pyite.lab CDS @127.0.0.1 | awk '{d=""; for (i=4; i<=NF; i++) d=d $i; print $1, $2, $3, d}' | tr a-f A-F | sort)
+      ds=$(dig +norec +short pyite.lab DS @10.0.0.3 | awk '{d=""; for (i=4; i<=NF; i++) d=d $i; print $1, $2, $3, d}' | tr a-f A-F | sort)
+      echo "ns1 key files: $files"; echo "ns1 CDS: $cds"; echo "tld DS:  $ds"
+      [ "$files" -ge 2 ] && [ -n "$ds" ] && [ "$cds" = "$ds" ] && echo DS-FOLLOWS-CDS
+    contains: DS-FOLLOWS-CDS
+    hint: "rndc dnssec -status pyite.lab on ns1: has a rollover been asked for, and is the new key's CDS up (dig pyite.lab CDS @10.0.0.4)? Then run cds-sync pyite.lab on tld."
+  - name: "Task 3: the signature monitor on resolver finds every zone valid for 5 minutes or more"
+    node: resolver
+    via: sh
+    cmd: "sig-expiry 300 && echo SIGNATURES-OK"
+    contains: SIGNATURES-OK
+    hint: Is /usr/local/bin/sig-expiry on resolver? If it says ALERT for a zone, sign that zone again.
+
+tests:
+  - name: "Outage drill: the root's signer stopped a month ago"
+    node: root
+    cmd: root-sign --stopped-signer
+    description: Signs the root zone again with signatures that ran from 31 days ago to yesterday, as if nobody had signed it since. Every validating resolver starts refusing everything.
+  - name: "tld: key states of lab."
+    node: tld
+    cmd: rndc dnssec -status lab
+    description: Both zone-signing keys during the roll, and the state of their records.
+  - name: "ns1: key states of pyite.lab"
+    node: ns1
+    cmd: rndc dnssec -status pyite.lab
+    description: The old and the new combined key, and where each is in the roll.
+  - name: "resolver: signature monitor"
+    node: resolver
+    cmd: sig-expiry 300
+    description: Each zone's signature, read from its own server, and how long it has left.

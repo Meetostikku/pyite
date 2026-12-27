@@ -1,0 +1,147 @@
+title: "Troubleshooting the NOC: three tickets, two signals each"
+uid: 01MAKHND82PFSJ1C2BKZ3AKCYE
+level: advanced
+duration: 50
+tags: [observability, noc, troubleshooting, correlation, clocks, flows, syslog, blackbox, bgp, policy-routing, frr]
+summary: "Three tickets on the NOC's network, each with a symptom and no obvious cause: web1 is slow with nothing down, an alert flaps for a router that logs on time, and a user's traffic has stopped with no alert at all. Each needs two signals that agree before you change anything."
+objectives:
+  - Work a ticket from its symptom to the source that explains it, and say why the other sources don't
+  - Tell a router's own time from the collector's time, and find a sender whose clock is wrong
+  - Find a policy that steers or drops traffic without any device reporting an error
+web:
+  - {node: noc, port: 3000, label: Grafana, path: /d/noc-router}
+  - {node: noc, port: 9090, label: Prometheus}
+  - {node: noc, port: 9093, label: Alertmanager}
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: cli1's LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: cli1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: cli2's LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: eth2}
+      - {ip: 192.168.2.10, node: cli2, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: probe1's LAN (its probes of web1 leave here)
+    hosts:
+      - {ip: 192.168.3.1, node: r1, iface: eth3}
+      - {ip: 192.168.3.10, node: probe1, iface: eth1}
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: r1 ↔ r2 (eBGP AS65001 ↔ AS65002), the primary path
+    hosts:
+      - {ip: 10.0.12.0, node: r1, iface: eth4}
+      - {ip: 10.0.12.1, node: r2, iface: eth1}
+  - prefix: 10.0.13.0/31
+    use: p2p
+    description: r1 ↔ r3 (eBGP AS65001 ↔ AS65003), the backup path
+    hosts:
+      - {ip: 10.0.13.0, node: r1, iface: eth5}
+      - {ip: 10.0.13.1, node: r3, iface: eth1}
+  - prefix: 10.0.24.0/31
+    use: p2p
+    description: r2 ↔ r4 (eBGP AS65002 ↔ AS65004)
+    hosts:
+      - {ip: 10.0.24.0, node: r2, iface: eth2}
+      - {ip: 10.0.24.1, node: r4, iface: eth1}
+  - prefix: 10.0.34.0/31
+    use: p2p
+    description: r3 ↔ r4 (eBGP AS65003 ↔ AS65004), a longer route
+    hosts:
+      - {ip: 10.0.34.0, node: r3, iface: eth2}
+      - {ip: 10.0.34.1, node: r4, iface: eth2}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: web1's LAN, the service everyone uses
+    hosts:
+      - {ip: 203.0.113.1, node: r4, iface: eth3}
+      - {ip: 203.0.113.10, node: web1, iface: eth1}
+  - prefix: 192.168.101.0/24
+    use: lan
+    description: r1's management LAN to noc (syslog, traps, IPFIX, scrapes)
+    hosts:
+      - {ip: 192.168.101.1, node: r1, iface: eth6, name: true}
+      - {ip: 192.168.101.10, node: noc, iface: eth1}
+  - prefix: 192.168.102.0/24
+    use: lan
+    description: r2's management LAN to noc
+    hosts:
+      - {ip: 192.168.102.1, node: r2, iface: eth3, name: true}
+      - {ip: 192.168.102.10, node: noc, iface: eth2}
+  - prefix: 192.168.103.0/24
+    use: lan
+    description: r3's management LAN to noc
+    hosts:
+      - {ip: 192.168.103.1, node: r3, iface: eth3, name: true}
+      - {ip: 192.168.103.10, node: noc, iface: eth3}
+  - prefix: 192.168.104.0/24
+    use: lan
+    description: r4's management LAN to noc
+    hosts:
+      - {ip: 192.168.104.1, node: r4, iface: eth4, name: true}
+      - {ip: 192.168.104.10, node: noc, iface: eth4}
+  - prefix: 192.168.105.0/24
+    use: lan
+    description: probe1's management LAN to noc (Prometheus asks for probes here)
+    hosts:
+      - {ip: 192.168.105.1, node: probe1, iface: eth2, name: true}
+      - {ip: 192.168.105.10, node: noc, iface: eth5}
+  - {prefix: 10.255.0.1/32, use: loopback, description: r1 loopback, hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]}
+  - {prefix: 10.255.0.2/32, use: loopback, description: r2 loopback, hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]}
+  - {prefix: 10.255.0.3/32, use: loopback, description: r3 loopback, hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]}
+  - {prefix: 10.255.0.4/32, use: loopback, description: r4 loopback, hosts: [{ip: 10.255.0.4, node: r4, iface: lo}]}
+checks:
+  - name: "Ticket 1: r1 reaches web1 through r2, the short path"
+    node: r1
+    via: sh
+    wait: 45
+    cmd: |
+      vtysh -c 'show ip route 203.0.113.0/24'
+    regex: '\* 10\.0\.12\.1, via eth4'
+    hint: "Which path does r1 use to web1 (show ip route 203.0.113.10), and why does BGP prefer it? Compare the attributes of both paths in show ip bgp 203.0.113.10, then look at where each one is set."
+  - name: "Ticket 2: r3's log lines carry the time noc receives them, within 5 s"
+    node: noc
+    via: sh
+    wait: 75
+    cmd: |
+      python3 - <<'PY'
+      import datetime
+      lines = [l for l in open("/var/log/remote/r3.log") if "heartbeat" in l][-1:]
+      for l in lines:
+          got, rep = l.split()[0], l.split()[1].split("=", 1)[1]
+          d = (datetime.datetime.fromisoformat(got) - datetime.datetime.fromisoformat(rep)).total_seconds()
+          print(f"r3 heartbeat: received {got}, reported {rep}, gap {d:.0f} s")
+          print("ok" if abs(d) <= 5 else "skewed")
+      PY
+    regex: '^ok$'
+    hint: "Two times sit on every line in /var/log/remote/: when rsyslog received it, and what the sender wrote in it. Compare them router by router. Where one router's pair disagrees, go to that router and ask where its time comes from (the workbook's Concepts, Two times on every log line)."
+  - name: "Ticket 3: cli2 reaches web1 again"
+    node: cli2
+    via: sh
+    wait: 30
+    cmd: |
+      ping -c 3 -W 1 203.0.113.10
+    regex: '[1-3] (packets )?received'
+    hint: "Which conversations are missing from r1's flow records, and from which source address? Does r1 still receive them? Then follow one packet from that source through r1: compare what FRR's route says with what the kernel decides for it (ip route get ... from ... iif ...)."
+tests:
+  - name: "noc: the timeline of the last 10 minutes"
+    node: noc
+    cmd: timeline 10
+    description: Every source's records in one list, ordered by the time in each, with whose clock that is.
+  - name: "noc: received and reported times of each router's last heartbeat"
+    node: noc
+    cmd: for f in /var/log/remote/r*.log; do grep heartbeat "$f" | tail -n 1; done
+    description: rsyslog's receive time first, then the time the router wrote in the line.
+  - name: "noc: the newest flow records"
+    node: noc
+    cmd: tail -n 8 /var/log/noc/flows.log
+    description: r1's flow records, newest last, with the link each one crossed.
+  - name: "noc: the probe's phases"
+    node: noc
+    cmd: prom 'probe_http_duration_seconds'
+    description: How long probe1's last fetch of web1's page spent in each phase, in seconds.

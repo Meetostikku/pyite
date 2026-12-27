@@ -1,0 +1,63 @@
+title: "Single sign-on troubleshooting"
+uid: 01MAKB99CENJVHC1SG1RQXCVCY
+level: intermediate
+duration: 75
+tags: [identity, sso, keycloak, openid-connect, oauth, saml, mod_auth_openidc, mod_auth_mellon, troubleshooting]
+summary: "Work four tickets at the Harbor office, where people sign in once at Keycloak for the intranet app1, its orders API api1 and the expenses app app2: two about signing in to app1, one about app1's Orders page, and one about app2 since last night's maintenance. Follow each sign-in redirect by redirect, read what each side logged, and find the one thing behind each."
+objectives:
+  - "Follow an OpenID Connect sign-in hop by hop with pyite-sso-walk, and say which side refused and why"
+  - "Read Keycloak's event log and an app's Apache error log for the same failed sign-in"
+  - "Decode an access token and compare what it says with what the API that refused it expects"
+  - "Compare what a SAML service provider holds about its identity provider with what the identity provider publishes and holds"
+  - "Fix each fault on the one machine that has it, and prove the fix from ws1"
+
+ipam:
+  - prefix: 10.50.0.0/24
+    use: lan
+    description: the Harbor office LAN, behind sw1
+    hosts:
+      - {ip: 10.50.0.10, node: idp, iface: eth1}
+      - {ip: 10.50.0.21, node: app1, iface: eth1}
+      - {ip: 10.50.0.22, node: app2, iface: eth1}
+      - {ip: 10.50.0.23, node: api1, iface: eth1}
+      - {ip: 10.50.0.31, node: ws1, iface: eth1}
+
+web:
+  - {node: idp, port: 8080, label: "Keycloak admin console", path: /admin/master/console/}
+  - {node: app1, port: 80, label: "app1 (intranet)"}
+  - {node: app2, port: 80, label: "app2 (expenses, SAML)"}
+
+checks:
+  - name: "Ticket 1: Keycloak takes app1's sign-in request for alice and sends her back to app1 with a code"
+    node: ws1
+    via: sh
+    cmd: 'o=$(pyite-sso-walk --user alice --password Alice-2026 http://sso-troubleshooting--app1--80.localhost:8081/whoami 2>&1); echo "$o" | grep -E "^ *[0-9]+ -> GET http://sso-troubleshooting--app1--80.localhost:8081/redirect_uri\?" | grep -q "code=" && echo correct || echo "not yet: alice''s sign-in ended with: $(echo "$o" | tail -1 | cut -c1-140)"'
+    contains: correct
+    hint: "pyite-sso-walk on ws1 shows each hop of alice's sign-in and where it stops. Compare what app1 sends Keycloak in that request with what Keycloak has on file for app1."
+  - name: "Ticket 2: alice gets all the way into app1"
+    node: ws1
+    via: sh
+    cmd: 'o=$(pyite-sso-walk --user alice --password Alice-2026 http://sso-troubleshooting--app1--80.localhost:8081/whoami 2>&1 | tail -1); echo "$o" | grep -q "^final: 200.*user: alice" && echo correct || echo "not yet: alice''s sign-in to app1 ended with: $(echo "$o" | cut -c1-140)"'
+    contains: correct
+    hint: "app1's Apache error log says which check of Keycloak's answer it could not pass. Work out what that check depends on, on app1's side as well as Keycloak's."
+  - name: "Ticket 3: app1's Orders page lists the orders"
+    node: ws1
+    via: sh
+    cmd: 'o=$(pyite-sso-walk --user alice --password Alice-2026 http://sso-troubleshooting--app1--80.localhost:8081/orders 2>&1 | tail -1); echo "$o" | grep -q "mooring lines" && echo correct || echo "not yet: the Orders page ended with: $(echo "$o" | cut -c1-140)"'
+    contains: correct
+    hint: "api1's Apache error log says why it turned the request down. pyite-sso-walk --claims prints the access token app1 sends; compare it with what api1.conf asks for."
+  - name: "Ticket 4: carol signs in to app2"
+    node: ws1
+    via: sh
+    cmd: 'o=$(pyite-sso-walk --user carol --password Carol-2026 http://sso-troubleshooting--app2--80.localhost:8081/whoami 2>&1 | tail -1); echo "$o" | grep -q "user: carol" && echo correct || echo "not yet: carol''s sign-in ended with: $(echo "$o" | cut -c1-140)"'
+    contains: correct
+    hint: "app2's Apache error log says what mod_auth_mellon could not accept. Everything app2 knows about Keycloak is in /etc/apache2/mellon/idp.xml: compare it, part by part, with what Keycloak publishes now and what it holds."
+tests:
+  - name: "Which apps is Keycloak set up for?"
+    node: idp
+    cmd: 'kcadm.sh get clients -r harbor --fields clientId,protocol,redirectUris 2>&1 | grep -v -E "\"(account|account-console|admin-cli|broker|realm-management|security-admin-console)\"" '
+    description: The clients in realm harbor, and the addresses each may be sent back to.
+  - name: "What has Keycloak logged lately?"
+    node: idp
+    cmd: 'sed "s/\x1b\[[0-9;]*m//g" /tmp/keycloak.log | grep -E "WARN|ERROR" | tail -8 | cut -c1-300'
+    description: Keycloak's warnings, sign-in errors among them (type="LOGIN_ERROR", with an error= reason).

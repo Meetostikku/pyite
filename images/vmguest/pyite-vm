@@ -1,0 +1,189 @@
+#!/bin/bash
+# pyite-vm: the guest virtual machine of a pyite/vmguest lab node (images.yaml kind vm, ADR-0019).
+#   pyite-vm start            boot the guest (the node's process): KVM when /dev/kvm opens, else TCG
+#   pyite-vm wait [SECONDS]   wait until the guest is up and answers on SSH (default 180 s with KVM, 480 s with TCG)
+#   pyite-vm init             run the lab's /pyite-init.sh in the guest as root, once (after wait)
+#   pyite-vm ssh [CMD...]     the guest's shell as the learner user, or run CMD there
+#   pyite-vm root [CMD]       run CMD in the guest as root (checks and solutions); no CMD: a root shell
+#   pyite-vm console          the guest's serial console (leave with Ctrl-])
+#   pyite-vm status           what runs: accelerator, memory, CPUs, ready or booting
+#   pyite-vm stop             power the guest off cleanly
+# Settings (the node's env): PYITE_VM_MEMORY (MiB, default 1024), PYITE_VM_CPUS (default 2), PYITE_VM_DISK (default 10G).
+# The guest's network is QEMU's user network with restrict=on: it reaches nothing outside the node.
+set -euo pipefail
+
+BASE=/var/lib/pyite-vm/base.qcow2
+WORK=/var/lib/pyite-vm/run
+RUN=/run/pyite-vm
+LOGDIR=/var/log/pyite-vm
+LOG=$LOGDIR/console.log
+KEY=$RUN/id_ed25519
+PORT=2222
+USER_NAME=learner
+MARKER=PYITE-VM-READY
+
+ssh_opts() {
+  printf '%s\n' -i "$KEY" -p "$PORT" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+    -o ConnectTimeout=5 -o ServerAliveInterval=15 -o BatchMode=yes
+}
+
+accel() { cat "$RUN/accel" 2>/dev/null || echo unknown; }
+
+qemu_argv() {
+  local arch mem cpus
+  arch="$(uname -m)" mem="${PYITE_VM_MEMORY:-1024}" cpus="${PYITE_VM_CPUS:-2}"
+  case "$arch" in
+    aarch64) echo qemu-system-aarch64; echo -machine; echo virt
+             echo -bios; echo /usr/share/qemu-efi-aarch64/QEMU_EFI.fd ;;
+    x86_64)  echo qemu-system-x86_64; echo -machine; echo q35
+             echo -bios; echo /usr/share/ovmf/OVMF.fd ;;
+    *) echo "pyite-vm: no guest for $arch" >&2; exit 1 ;;
+  esac
+  if [[ "$(accel)" == kvm ]]; then
+    echo -accel; echo kvm; echo -cpu; echo host
+  else
+    echo -accel; echo tcg,thread=multi; echo -cpu
+    [[ "$arch" == aarch64 ]] && echo max,pauth-impdef=on || echo max
+  fi
+  printf '%s\n' -smp "$cpus" -m "$mem" -nodefaults -display none \
+    -drive "if=virtio,file=$WORK/disk.qcow2,format=qcow2" \
+    -drive "if=virtio,file=$WORK/seed.iso,format=raw,readonly=on" \
+    -netdev "user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:$PORT-:22" \
+    -device "virtio-net-pci,netdev=n0,romfile=" \
+    -device virtio-rng-pci \
+    -smbios "type=1,serial=ds=nocloud" \
+    -chardev "socket,id=con,path=$RUN/console.sock,server=on,wait=off,logfile=$LOG,logappend=on" \
+    -serial chardev:con \
+    -monitor "unix:$RUN/monitor.sock,server=on,wait=off"
+}
+
+console_dev() { [[ "$(uname -m)" == aarch64 ]] && echo /dev/ttyAMA0 || echo /dev/ttyS0; }
+
+seed() {
+  local d="$WORK/seed" pub host
+  rm -rf "$d"; mkdir -p "$d"
+  pub="$(cat "$KEY.pub")" host="$(hostname)"
+  printf 'instance-id: pyite-%s-%s\nlocal-hostname: %s\n' "$host" "$(date +%s)" "$host" > "$d/meta-data"
+  # cloud-init: the learner user (sudo, the node's key for SSH, a console password), nothing fetched, and a marker
+  # on the serial console when the boot is done (the console's login prompt is mixed with kernel messages)
+  cat > "$d/user-data" <<EOF
+#cloud-config
+hostname: $host
+users:
+  - name: $USER_NAME
+    gecos: PYITE learner
+    groups: [wheel]
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    shell: /bin/bash
+    lock_passwd: false
+    ssh_authorized_keys: ["$pub"]
+chpasswd:
+  expire: false
+  users: [{name: $USER_NAME, password: $USER_NAME, type: text}]
+ssh_pwauth: false
+package_update: false
+package_upgrade: false
+runcmd:
+  - [sh, -c, "printf '\\n$MARKER\\n' > $(console_dev)"]
+EOF
+  genisoimage -quiet -output "$WORK/seed.iso" -volid cidata -joliet -rock "$d/user-data" "$d/meta-data"
+}
+
+start() {
+  mkdir -p "$WORK" "$RUN" "$LOGDIR"
+  rm -f "$RUN/ready" "$RUN/init-done" "$RUN"/*.sock "$KEY" "$KEY.pub"
+  : > "$LOG"
+  if [[ -e /dev/kvm ]] && { exec 3<>/dev/kvm; } 2>/dev/null; then exec 3>&-; echo kvm > "$RUN/accel"
+  else echo tcg > "$RUN/accel"; fi
+  ssh-keygen -q -t ed25519 -N '' -C "pyite-vm@$(hostname)" -f "$KEY"
+  qemu-img create -q -f qcow2 -F qcow2 -b "$BASE" "$WORK/disk.qcow2" "${PYITE_VM_DISK:-10G}"
+  seed
+  date +%s > "$RUN/started"
+  local argv=()
+  mapfile -t argv < <(qemu_argv)
+  echo "pyite-vm: booting the guest with $(accel) (${PYITE_VM_MEMORY:-1024} MiB, ${PYITE_VM_CPUS:-2} CPUs)"
+  exec "${argv[@]}"
+}
+
+up() {   # the guest's sshd answers with the node's key
+  # shellcheck disable=SC2046
+  ssh $(ssh_opts) "$USER_NAME@127.0.0.1" true </dev/null >/dev/null 2>&1
+}
+
+wait_ready() {
+  local limit="${1:-}" t0 now
+  [[ -n "$limit" ]] || { [[ "$(accel)" == kvm ]] && limit=180 || limit=480; }
+  [[ -f "$RUN/ready" ]] && return 0
+  if [[ "$(accel)" == tcg ]]; then
+    echo "$(hostname): booting the guest in software emulation (this PYITE VM has no KVM): a minute or two"
+  fi
+  t0=$(date +%s)
+  while :; do
+    if grep -q "$MARKER" "$LOG" 2>/dev/null && up; then   # it may follow a login prompt on the same line
+      now=$(date +%s); echo "$(( now - $(cat "$RUN/started" 2>/dev/null || echo "$t0") ))" > "$RUN/ready"
+      return 0
+    fi
+    now=$(date +%s)
+    if (( now - t0 >= limit )); then
+      echo "$(hostname): the guest did not come up in ${limit} s ($(accel)); last console lines:" >&2
+      tail -n 15 "$LOG" >&2 || true
+      return 1
+    fi
+    sleep 2
+  done
+}
+
+init() {
+  [[ -f /pyite-init.sh && ! -f "$RUN/init-done" ]] || return 0
+  wait_ready
+  root "bash -s" < /pyite-init.sh
+  touch "$RUN/init-done"
+}
+
+ssh_guest() {
+  local t=()
+  [[ -t 0 ]] && t=(-t)   # a terminal (the CLI button); a script on stdin (the workbook's paste) gets none
+  # shellcheck disable=SC2046
+  exec ssh $(ssh_opts) "${t[@]}" "$USER_NAME@127.0.0.1" "$@"
+}
+
+root() {
+  local cmd="${1:-}" t=()
+  [[ -t 0 && -t 1 ]] && t=(-t)
+  if [[ -z "$cmd" ]]; then
+    # shellcheck disable=SC2046
+    ssh $(ssh_opts) -t "$USER_NAME@127.0.0.1" sudo -i
+  else
+    # shellcheck disable=SC2046
+    ssh $(ssh_opts) "${t[@]}" "$USER_NAME@127.0.0.1" "sudo bash -c $(printf %q "$cmd")"
+  fi
+}
+
+console() {
+  echo "The guest's serial console. Press Enter for a login prompt (user $USER_NAME, password $USER_NAME); leave with Ctrl-]."
+  exec socat -,raw,echo=0,escape=0x1d "UNIX-CONNECT:$RUN/console.sock"
+}
+
+status() {
+  local s="booting"
+  [[ -f "$RUN/ready" ]] && s="ready (up in $(cat "$RUN/ready") s)"
+  pgrep -f '^qemu-system' >/dev/null || s="not running"
+  echo "guest:       AlmaLinux (pyite/vmguest)"
+  echo "accelerator: $(accel)$([[ "$(accel)" == tcg ]] && echo ' (software emulation: no KVM in this PYITE VM)')"
+  echo "memory:      ${PYITE_VM_MEMORY:-1024} MiB, CPUs: ${PYITE_VM_CPUS:-2}"
+  echo "state:       $s"
+}
+
+stop() { echo system_powerdown | socat - "UNIX-CONNECT:$RUN/monitor.sock" >/dev/null; }
+
+case "${1:-}" in
+  start) start ;;
+  wait) shift; wait_ready "${1:-}" ;;
+  init) init ;;
+  ssh) shift; ssh_guest "$@" ;;
+  root) shift; root "${1:-}" ;;
+  console) console ;;
+  status) status ;;
+  stop) stop ;;
+  *) sed -n '2,12p' "$0"; exit 2 ;;
+esac

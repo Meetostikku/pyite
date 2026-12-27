@@ -1,0 +1,17 @@
+type: reading
+title: "A safe baseline for an AD domain"
+uid: 01MAJZ6SJQ85TH3586093A2WN6
+level: intermediate
+duration: 55
+tags: [identity, active-directory, samba, samba-ad-dc, hardening, ldap-signing, channel-binding, smb-signing, ntlm, kerberos, aes, rc4, tier-model, protected-users, adminsdholder, sdprop, krbtgt, gmsa, pso, fine-grained-password-policy, group-policy, audit-logging, machine-account-quota]
+summary: A defensive baseline for an Active Directory domain, built from Microsoft's and Samba's own guidance. Why LDAP traffic must be signed or carried in TLS with channel binding, why SMB must be signed, why NTLMv1 stays off and NTLM in general is limited, why Kerberos should use AES only now that RC4 is being retired, how tiered administration and separate admin accounts keep the strongest passwords off everyday machines, what the Protected Users group and AdminSDHolder do (and that Samba runs no SDProp), how and why the krbtgt key is rotated, why service accounts get long random or managed passwords and admins a stricter password policy, and how Samba's audit log records sign-ins and changes while a machine account quota of 0 stops ordinary users adding computers. Every setting is named twice, as the smb.conf option the lab sets on Samba and as the Group Policy setting a Windows domain uses.
+objectives:
+  - Explain what LDAP signing, LDAP over TLS and channel binding each protect, and name the Samba option and the Windows policy that require them
+  - Explain what SMB signing protects, and say which Samba and Windows settings make it required on domain controllers and file servers
+  - Say why NTLMv1 is off and NTLM in general is limited, and name the Samba option and Windows policies that do it
+  - Explain why a domain should use AES-only Kerberos keys, and which Samba options and Windows policy settings remove RC4
+  - Describe the tier model and why each administrator has a separate account for administration
+  - Say what the Protected Users group changes for its members, what AdminSDHolder does for protected accounts and groups on Windows, and what Samba does instead
+  - Explain why the krbtgt key is changed twice, with a wait between, and why service accounts get long random or managed passwords
+  - Explain what a fine-grained password policy, a Password Settings Object (PSO) in Samba, is and how Samba decides which one applies to a user
+  - Turn on Samba's JSON audit log for sign-ins and directory changes, read an authentication event, and say why ms-DS-MachineAccountQuota is set to 0

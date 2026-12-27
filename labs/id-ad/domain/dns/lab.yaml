@@ -1,0 +1,38 @@
+title: "How clients find a domain controller"
+uid: 01MAK065KTKSC4RFVXVKRS2Y8F
+duration: 50
+summary: 'Read the SRV records that tell a client where the domain''s LDAP and Kerberos servers are, send the office''s other names to the outside name server with a forwarder, add a record with a signed (GSS-TSIG) dynamic update, and watch an unsigned one refused.'
+objectives:
+  - 'Read the SRV records a client uses to find a domain controller, and the A records they point to'
+  - 'Explain why the domain''s zone and the office''s outside names are kept apart, and add a DNS forwarder on the DC'
+  - 'Add a record with a Kerberos-signed dynamic update (nsupdate -g) and read it back'
+  - 'See an unsigned dynamic update refused, and say what secure-only updates protect'
+
+checks:
+  - name: "Task 1: your answer names the DC that _ldap._tcp.dc._msdcs points to"
+    node: ws1
+    via: sh
+    cmd: 'a=$(tr -d " \n" < /root/answers/dc-for-ldap 2>/dev/null); a=${a%.}; [ "$a" = dc1.ad.harbor.test ] && echo correct || echo "not yet: /root/answers/dc-for-ldap says ${a:-nothing}"'
+    contains: correct
+    hint: 'host -t SRV _ldap._tcp.dc._msdcs.ad.harbor.test: the last field of each answer is the target host.'
+  - name: "Task 2: ws1 can look up www.harbor.test through dc1"
+    node: ws1
+    via: sh
+    cmd: 'o=$(host -W 3 www.harbor.test 10.40.0.11 2>&1); echo "$o" | grep -q "has address 10.40.0.2" && echo correct || echo "not yet: dc1 answered: $(echo "$o" | tail -1)"'
+    contains: correct
+    hint: 'dc1 answers only for ad.harbor.test. dns forwarder in dc1''s smb.conf names a server to ask for every other name; restart samba-ad-dc after the change.'
+  - name: "Task 3: ws1.ad.harbor.test has its address, and your saved update was signed with GSS-TSIG"
+    node: ws1
+    via: sh
+    cmd: 'host ws1.ad.harbor.test 10.40.0.11 2>/dev/null | grep -q "has address 10.40.0.31" || { echo "not yet: dc1 has no A record for ws1.ad.harbor.test"; exit 0; }; f=/root/answers/signed-update; grep -q -i "gss-tsig" $f 2>/dev/null || { echo "not yet: /root/answers/signed-update shows no GSS-TSIG signature"; exit 0; }; grep -q "opcode: UPDATE, status: NOERROR" $f && echo correct || echo "not yet: /root/answers/signed-update shows no successful update reply"'
+    contains: correct
+    hint: 'kinit administrator, then nsupdate -g -d with server 10.40.0.11, update add ws1.ad.harbor.test 300 A 10.40.0.31, send; keep what it prints (both output streams) in the answer file.'
+  - name: "Task 4: your answer gives the result of the unsigned update"
+    node: ws1
+    via: sh
+    cmd: 'grep -q -i "REFUSED" /root/answers/unsigned-update 2>/dev/null && ! host test1.ad.harbor.test 10.40.0.11 >/dev/null 2>&1 && echo correct || echo "not yet: /root/answers/unsigned-update"'
+    contains: correct
+    hint: 'nsupdate without -g sends the same kind of update with no signature. Save what it prints.'
+
+views:
+  - timeline: dns

@@ -1,0 +1,118 @@
+# Check-in for cloud-foundations, Cloud networks built by hand (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+# The questions on platform-cloud-* and platform-reading-cloud moved here from platform.yaml with their labs.
+module: cloud-foundations
+ask: 10
+pass: 8
+questions:
+  - q: In the cloud, a cluster's standby node takes over and announces the floating address with a gratuitous ARP. What happens?
+    options:
+      - Nothing changes. The provider decides where an address goes, so the move has to be made through its API
+      - Every VM in the subnet updates its ARP cache
+      - It works, but only for VMs in the same subnet
+    lab: platform-cloud-vpc-no-layer2
+    why: There is no shared layer 2; the broadcast stops at the host's virtual switch port.
+  - q: What makes an AWS subnet "public"?
+    options:
+      - Its route table sends 0.0.0.0/0 to an internet gateway
+      - A public flag chosen when the subnet is created
+      - Its VMs show public addresses on their interfaces
+    lab: platform-reading-cloud
+    why: There is no checkbox; the route is the definition, and VMs never see their public address.
+  - q: app1 sits in a private subnet behind a NAT gateway. Why can app1 open a connection to the Internet, but the Internet can't open one to app1?
+    options:
+      - app1's address is private, and the NAT gateway only translates replies to connections opened from inside
+      - A security group on app1 blocks everything inbound
+      - The internet gateway blocks every inbound connection
+    lab: platform-cloud-vpc-nat-gateway
+    why: The only public address belongs to the NAT gateway, and it keeps a translation only for connections it has tracked.
+  - q: A security group on app1 has no rule that mentions the Internet host it called. Why does that host's reply still get in?
+    options:
+      - Security groups are stateful, so a reply to a connection app1 opened is accepted
+      - The outbound rules also let the replies in
+      - Traffic from the NAT gateway is exempt from security groups
+    lab: platform-cloud-vpc-security-groups
+    why: A security group remembers connections, so replies don't need rules of their own.
+  - q: A network ACL lets web1's request reach app1 on port 8080, but no answer ever comes back. Why?
+    options:
+      - The ACL is stateless, and the reply goes to web1's random high client port, which no outbound rule allows
+      - The security group drops the reply
+      - The request was dropped on the way in
+    lab: platform-cloud-vpc-network-acls
+    why: A network ACL checks every packet on its own, so replies need their own allow rule.
+  - q: Behind a layer 7 (HTTP proxy) load balancer, what does the backend see as the source of the TCP connection?
+    options:
+      - The load balancer's own private address; the client only appears in the X-Forwarded-For header
+      - The client's public address, because load balancers keep it
+      - The load balancer's elastic IP
+    lab: platform-cloud-vpc-load-balancers
+    why: A proxy ends the client's connection and opens a new one from itself.
+  - q: VPC A is peered with VPC B, and B is peered with VPC C. B has routes to both. Can a host in A reach a host in C through B?
+    options:
+      - No. A peering connection only carries packets between the two VPCs it joins
+      - Yes, because B has routes to both
+      - Only if the packet's TTL is high enough for the extra hop
+    lab: platform-cloud-connect-peering
+    why: Peering is not transitive; a packet from A for C is dropped when it arrives in B.
+  - q: VPCs A, B and C all attach to one transit gateway, yet A can reach C but not B. What enforces that?
+    options:
+      - The route table A's attachment uses has no route to B's range
+      - A firewall rule inside the transit gateway
+      - C's route table has no route to B
+    lab: platform-cloud-connect-transit
+    why: Isolation comes from what is missing in the route table each attachment is associated with, not from a filter.
+  - q: In the route-based site-to-site VPN, the tunnel's traffic selectors cover every address (0.0.0.0/0). Which packets are actually encrypted?
+    options:
+      - Only packets the routing table sends into the tunnel interface
+      - Every packet the gateway sends, including the key exchange itself
+      - Only packets for the tunnel's own link addresses
+    lab: platform-cloud-connect-hybrid-vpn
+    why: In a route-based VPN the routing table, here filled by BGP, decides what enters the tunnel.
+  - q: You add a route through a cloud's API and the call succeeds. What has to happen before a packet follows it?
+    options:
+      - Software on the hosts, the data plane, has to be programmed with it; the API only stores the object
+      - Nothing; a successful call means packets already follow it
+      - The VM has to be restarted so it learns the new route
+    lab: platform-cloud-primer
+    why: The API is the control plane; the provider's software pushes the route to the hosts, and in the later labs cloudsync does that job.
+  - q: A ticket says a host can't reach a service. What do you do before you change anything?
+    options:
+      - Turn the ticket into a test you can repeat, then ask each construct on the path, in order, what it decided
+      - Open the security group to everything, and close it again once the service answers
+      - Restart the virtual machines on both ends
+    lab: platform-cloud-troubleshooting
+    why: A repeatable test tells you when you're done, and the first construct that decides against the packet is where the fix belongs.
+  - q: A network ACL has rule 90 that denies a range and rule 100 that allows a host inside that range. What happens to that host's packets?
+    options:
+      - Rule 90 denies them; rules are checked in number order and the first match decides
+      - Rule 100 allows them, because the more specific rule wins
+      - Both rules apply, so the packets are logged and allowed
+    lab: platform-cloud-troubleshooting
+    why: A network ACL is an ordered list, not a longest-match table; a broad deny with a lower number hides every later allow.
+  - q: A subnet's route table sends 0.0.0.0/0 to an internet gateway. Why does traffic to another subnet of the same VPC still stay inside the VPC?
+    options:
+      - The local route for the VPC's own range is more specific than 0.0.0.0/0, and the longest matching prefix wins
+      - Internet gateways drop packets with private destination addresses
+      - Traffic inside a VPC never looks at a route table
+    lab: platform-cloud-vpc-route-tables
+    why: Every table holds the local route for the VPC range; a default route only catches what nothing more specific matches.
+  - q: In AWS you want every connection between subnet A and subnet B of one VPC to pass a firewall appliance. What do you change?
+    options:
+      - In each subnet's route table, a route for the other subnet's whole range to the appliance's interface, and the source/destination check off on the appliance
+      - A route for subnet B in subnet A's table, pointing at the appliance
+      - A 0.0.0.0/0 route to the appliance in both tables
+    lab: platform-cloud-vpc-middlebox
+    why: A route more specific than local must cover a whole subnet; one direction alone makes a stateful appliance see half a conversation, and the check would drop what the appliance forwards.
+  - q: An AWS Network Load Balancer has 2 targets in zone A and 8 in zone B, and zone A's targets are overloaded. What is the likely cause?
+    options:
+      - Cross-zone load balancing is off, the Network Load Balancer's default, so each zone's node keeps its share of the traffic
+      - Client IP preservation is on
+      - The health check interval is too long
+    lab: platform-reading-cloud
+    why: With cross-zone off, each zone gets half the traffic, so each zone-A target gets 25% against 6.25% for each target in zone B.
+  - q: New connections from many VMs to one API fail through an AWS NAT gateway, while the bandwidth used is low. Why?
+    options:
+      - Its 55,000 simultaneous connections to one destination, per NAT gateway address, are used up
+      - The VPN tunnel is capped at 1.25 Gbps
+      - The security group has too many rules
+    lab: platform-reading-cloud
+    why: The limit counts connections per unique destination (address, port and protocol); the ErrorPortAllocation metric shows it.

@@ -1,0 +1,353 @@
+# Logs from many places, joined into one story
+
+## Before you start
+
+- `soc-primer`: events, alerts, incidents, and what a security operations center (SOC) does with them.
+- `security-detection-central-logging` (security): syslog, rsyslog as a collector, and why logs belong on a separate server.
+
+## One attack, three witnesses
+
+Imagine a break-in at a shop with three witnesses. The guard at the door saw someone try every door handle and get turned away from most of them. The camera inside saw a figure walk in through the one unlocked door. The till recorded who logged in and when. None of the three knows the whole story. Put their accounts side by side, in time order, and it becomes clear.
+
+A small site's logs work the same way. In this module's network, one attacker on the internet, `mallory` at 203.0.113.66, does two things: a quick scan of eight ports on the web server `srv1`, then ten password guesses over Secure Shell (SSH). Three devices write about it:
+
+- **The firewall, `fw1`**, sees every packet that crosses it, and decides which pass. It knows addresses, ports and its own verdict. It doesn't see inside the packets it lets through, and it can't tell a right password from a wrong one.
+- **The intrusion detection system (IDS), `ids`**, sees a copy of everything on the link to `srv1`, after the firewall. It matches traffic against rules: "5 new SSH connections from one address within 60 seconds." It never sees what the firewall dropped, and it can't read the encrypted SSH session, so it can't see whether a login worked.
+- **The server, `srv1`**, sees the login itself: which account, which address, failed or accepted. It doesn't see the scan of ports the firewall dropped, because those packets never reached it.
+
+```show
+title: The same attack, seen three ways
+text: "Step through mallory's attack and the line each device wrote about it, oldest first."
+simplifies: "Five lines from soc-triage-timeline's measured run, as lnav merged them (times in UTC), cut to the fields that matter (srv1 is 192.168.20.10); the real attack writes dozens."
+scene: {type: table, from: "soc-triage-timeline, lnav over the three collected files (measured run)"}
+tables:
+  "what each device wrote about 203.0.113.66":
+    columns: [time (UTC), device, line]
+    rows: []
+simulate:
+  - caption: "mallory probes port 21 on srv1. The firewall allows only SSH and the website, so it drops the packet and logs it. Only fw1 knows."
+    tables: {"what each device wrote about 203.0.113.66": {set: [["05:21:47.469", fw1, "DROP-IN 203.0.113.66 -> srv1:21"]]}}
+    mark: {"what each device wrote about 203.0.113.66": {"05:21:47.469": warn}}
+  - caption: "A second later the scan reaches port 22. The firewall lets it through and logs the new connection; a copy reaches the IDS, which counts it."
+    tables: {"what each device wrote about 203.0.113.66": {set: [["05:21:48.772", fw1, "SSH-NEW 203.0.113.66 -> srv1:22"]]}}
+  - caption: "The password guess is wrong. Only srv1 knows: the firewall and the IDS can't see inside the encrypted session."
+    tables: {"what each device wrote about 203.0.113.66": {set: [["05:21:57", srv1, "Failed password for deploy …"]]}}
+    mark: {"what each device wrote about 203.0.113.66": {"05:21:57": warn}}
+  - caption: "After enough new SSH connections from one address, the IDS rule fires and the IDS writes an alert. It never saw the dropped probes, which stopped at fw1."
+    tables: {"what each device wrote about 203.0.113.66": {set: [["05:22:08.369", ids, "alert PYITE SSH connection burst"]]}}
+    mark: {"what each device wrote about 203.0.113.66": {"05:22:08.369": warn}}
+  - caption: "The tenth guess is right, and srv1 writes Accepted password. Three devices, three partial stories: only together do they say scan, guessing, and a break-in."
+    tables: {"what each device wrote about 203.0.113.66": {set: [["05:22:35", srv1, "Accepted password for deploy"]]}}
+    mark: {"what each device wrote about 203.0.113.66": {"05:22:35": bad}}
+```
+
+Each source answers a different question. The firewall answers "who knocked, and which doors". The IDS answers "what did the traffic that got in look like". The server answers "did they get in, and as whom". The rest of this lesson is about how a security information and event management (SIEM) system puts the three accounts side by side.
+
+## Normalizing: one name for one thing
+
+Here are three real lines, from `soc-triage-collect`, about the same attacker. Each source writes the attacker's address differently:
+
+```text
+{"timestamp": "2026-12-17T21:39:32.321953-0600", ..., "oob.prefix": "SSH-NEW ", ..., "src_ip": "203.0.113.66", "dest_ip": "192.168.20.10"}
+{"timestamp":"2026-12-18T03:39:11.366815+0000",...,"event_type":"alert","src_ip":"203.0.113.66","src_port":57798,...}
+Dec 17 21:40:12 srv1 sshd-session[569]: Failed password for deploy from 203.0.113.66 port 41822 ssh2
+```
+
+The firewall's line comes from ulogd, a program that writes the packets a firewall rule logs as JavaScript Object Notation (JSON). The IDS's line comes from Suricata's `eve.json`. Both happen to call the address `src_ip`. The server's line is plain text, and the address is a word after `from`.
+
+**Normalizing** means turning each source's way of saying a thing into one shared name and one shared form. NIST SP 800-92, the guide to computer security log management, calls it converting "each log data field" to a particular representation, and notes that it makes analysis much easier when many formats are in use. After normalizing, all three lines carry a field `src_ip` with the value `203.0.113.66`. Then one question, "show me everything about 203.0.113.66", works across all of them.
+
+Without it, the analyst writes three questions in three dialects and joins the answers in their head. That is slow at 3 a.m., and it is how a line gets missed.
+
+Normalizing has a cost. It needs a parser per source, and SP 800-92 warns that it can be resource-intensive for complex entries such as IDS records. A parser also breaks when a vendor changes its format. This module needs only a handful of shared names: `src_ip`, the source (`job`), the device (`host`) and the time.
+
+```show
+title: "Three ways to write one address, then one name"
+text: "Step through how each source writes mallory's address, and what normalizing turns it into."
+simplifies: "Only the address field of the three lines quoted above; the real lines carry many more fields, and each source needs its own parser."
+scene: {type: table, from: "soc-triage-collect's three lines about 203.0.113.66, as quoted in this lesson"}
+tables:
+  "the attacker's address":
+    columns: [source, as written, after normalizing]
+    rows: []
+simulate:
+  - caption: "The firewall's line comes from ulogd, as JSON. It calls the address src_ip."
+    tables: {"the attacker's address": {set: [["fw1, ulogd JSON", "\"src_ip\": \"203.0.113.66\"", ""]]}}
+  - caption: "The IDS's line comes from Suricata's eve.json. It happens to call the address src_ip too."
+    tables: {"the attacker's address": {set: [["ids, Suricata eve.json", "\"src_ip\":\"203.0.113.66\"", ""]]}}
+  - caption: "srv1's line is plain text. There is no field at all: the address is just a word after from."
+    tables: {"the attacker's address": {set: [["srv1, syslog text", "from 203.0.113.66 port 41822", ""]]}}
+    mark: {"the attacker's address": {"srv1, syslog text": warn}}
+  - caption: "Normalizing gives each source's way of saying it one shared name and form: all three lines now carry src_ip with the value 203.0.113.66."
+    tables: {"the attacker's address": {set: [["fw1, ulogd JSON", "\"src_ip\": \"203.0.113.66\"", "src_ip=203.0.113.66"], ["ids, Suricata eve.json", "\"src_ip\":\"203.0.113.66\"", "src_ip=203.0.113.66"], ["srv1, syslog text", "from 203.0.113.66 port 41822", "src_ip=203.0.113.66"]]}}
+  - caption: "Now one question, show me everything about 203.0.113.66, works across all three sources, instead of three questions in three dialects."
+    mark: {"the attacker's address": {"fw1, ulogd JSON": ok, "ids, Suricata eve.json": ok, "srv1, syslog text": ok}}
+```
+
+## Time: the join key that lies
+
+Everything an analyst concludes depends on order. "The successful login came after the guesses" is evidence of a break-in. Reverse the order and it is a user who logged in and then mistyped. So the most important field on every line is its time, and it is the field that goes wrong most often.
+
+The three sources in this module write time in three different ways (all three were measured in `soc-triage`):
+
+| Source | As written | What it says | What it leaves out |
+|---|---|---|---|
+| fw1, ulogd JSON | `2026-12-17T21:39:32.321953-0600` | local time, with its offset from UTC | nothing: the offset makes it exact |
+| ids, Suricata `eve.json` | `2026-12-18T03:39:11.366815+0000` | UTC itself (offset zero) | nothing |
+| srv1, syslog line | `Dec 17 21:40:12` | local time, to the second | the year, and the zone |
+
+Coordinated Universal Time (UTC) is the world's reference clock, the same everywhere. The first two forms follow RFC 3339: a date, a time and an offset such as `-0600`, "six hours behind UTC". `21:39:32-0600` and `03:39:32+0000` the next day are the same instant.
+
+The third form is the old syslog stamp from RFC 3164: `Mmm dd hh:mm:ss`, "the local time", with a space before a one-digit day (`Dec  7`). It has no year and no zone. RFC 3164 itself says that adding them would break the format's original intent. To place that line in time, you need to know which zone `srv1`'s clock was set to (here, America/Chicago, six hours behind UTC in December), and guess the year. The newer syslog format, RFC 5424, fixes this with a full RFC 3339 stamp, but many servers still send the old one by default.
+
+```mermaid
+flowchart TD
+  A["Dec 17 21:40:12 (srv1, no zone)"] --> B{"Which zone was srv1's clock in?"}
+  B -->|"America/Chicago, UTC-6"| C["2026-12-18 03:40:12 UTC: right"]
+  B -->|"assumed UTC"| D["2026-12-17 21:40:12 UTC: six hours early"]
+```
+
+Two more things go wrong with time:
+
+- **Clocks drift.** Each device stamps lines from its own clock, and a clock that isn't corrected wanders. NIST SP 800-92 gives the example of timestamps saying event A came 45 seconds before event B when it really came two minutes after. The fix is the Network Time Protocol (NTP): every device sets its clock from a shared time source, which SP 800-92 recommends. (Lab containers share the host's clock, so they never drift; real servers do.)
+- **Arrival is not the event.** A line can reach the SIEM seconds or hours after it was written: a queue held it while the network was down, or the shipper was restarted and read a backlog. If the SIEM stamps each line with the time it arrived (the **ingest time**) instead of the time written in it (the **event time**), a backlog of an hour lands as one burst "now", and its order against other sources is wrong.
+
+In `soc-triage-time` you'll see both kinds of time side by side, and make the SIEM keep each line's event time, converted to UTC.
+
+## Joining: same key, same window
+
+With names and times normalized, the SIEM can **correlate**: find lines from different sources that belong together. SP 800-92 calls rule-based correlation, matching log entries from several sources by rules, the most common form.
+
+A join needs two things:
+
+- **A key**: a field both sides share, with the same meaning. Here, `src_ip`. Other common keys are a user name, a host name, a session identifier.
+- **A window**: how close in time the two sides must be. Lines from the same address a week apart are probably not one story; a minute apart, probably are.
+
+```show
+title: A five-minute window sliding over two sources
+text: "The correlation asks, at each moment: did the IDS alert on an address that also failed logins in the last 5 minutes? Step through four moments of a measured run."
+simplifies: "Counts from a throwaway run of soc-triage-rules (Dec 21, UTC), two runs of its defense test; each is a logcli instant query over the last 5 minutes. Loki's ruler evaluates every 10 seconds; four moments are shown."
+scene: {type: table, from: "throwaway run of soc-triage-rules (Dec 21): logcli instant-query, Loki ruler state"}
+tables:
+  "inside the last 5 minutes":
+    columns: [src_ip, IDS alerts, failed logins, "correlated alert?"]
+    rows:
+      - ["192.168.40.30", "", "", ""]
+      - ["203.0.113.66", "", "", ""]
+simulate:
+  - caption: "10:52:34, two minutes after mallory's first run: 9 failed logins and 1 IDS alert from 203.0.113.66, both inside the window. The key matches on both sides: one alert, IDSAlertAndSSHFailures. mon1 has 9 failed logins and no IDS alert: one side alone, no correlated alert."
+    tables: {"inside the last 5 minutes": {set: [["192.168.40.30", "0", "9", "no"], ["203.0.113.66", "1", "9", "yes: critical"]]}}
+    mark: {"inside the last 5 minutes": {"203.0.113.66": bad, "192.168.40.30": muted}}
+  - caption: "10:53:43, during a second run: 18 failed logins and 2 IDS alerts. Still one alert for the address, not a new one per run."
+    tables: {"inside the last 5 minutes": {set: [["192.168.40.30", "0", "13", "no"], ["203.0.113.66", "2", "18", "yes: critical"]]}}
+  - caption: "10:55:43: the first run's lines have slid out of the window. 1 IDS alert and 9 failed logins remain, from the second run, so the join still holds."
+    tables: {"inside the last 5 minutes": {set: [["192.168.40.30", "0", "16", "no"], ["203.0.113.66", "1", "9", "yes: critical"]]}}
+  - caption: "10:59:35, more than 5 minutes after the last guess: nothing from 203.0.113.66 is left on either side. The join finds nothing, the rule is inactive, and the alert resolves. mon1 never had an IDS alert, so it never correlated."
+    tables: {"inside the last 5 minutes": {set: [["192.168.40.30", "0", "16", "no"], ["203.0.113.66", "0", "0", "no: resolved"]]}}
+    mark: {"inside the last 5 minutes": {"203.0.113.66": ok}}
+```
+
+A correlated alert is worth more than either half. An IDS alert alone says "lots of SSH connections", which a backup job also makes. Failed logins alone are what `mon1`'s broken check makes all day. Both together, from one address, within minutes, is much more likely to be password guessing. The price is that the join only works if the key and the clock are right on both sides, which is why normalizing comes first.
+
+## How a rule becomes an alert
+
+A **detection rule** is a stored question the SIEM asks on a schedule. Each time it runs, every answer that comes back is an alert.
+
+In Loki, the log store this module uses, questions are written in **LogQL**, its query language. A LogQL query starts with a **stream selector** in braces, which picks lines by their labels, then optional **line filters**:
+
+```text
+{job="auth"} |= "Failed password"
+```
+
+This picks every line from the `auth` source that contains the text `Failed password`. Read it piece by piece:
+
+| Piece | Meaning |
+|---|---|
+| `{job="auth"}` | lines whose label `job` is `auth`: the server's authentication log |
+| `\|=` | keep lines that contain the text that follows (`!=` drops them, `\|~` matches a regular expression) |
+| `"Failed password"` | the text sshd writes for each wrong password |
+
+To turn lines into numbers, wrap the query in a **metric query**:
+
+```text
+sum by (src_ip) (count_over_time({job="auth"} |= "Failed password" [5m])) > 5
+```
+
+| Piece | Meaning |
+|---|---|
+| `count_over_time(... [5m])` | for each stream, how many matching lines in the last 5 minutes |
+| `sum by (src_ip)` | add them up per value of the `src_ip` label: one number per address |
+| `> 5` | keep only the addresses with more than 5 |
+
+Loki's **ruler** runs such expressions every few seconds (every 10 seconds in this module). Each address left after `> 5` becomes one firing alert, with `src_ip` among its labels. The ruler sends it to **Alertmanager**, which holds the queue, groups related alerts, and lets an analyst silence them. You run these queries with `logcli`, Loki's command line client, in `soc-triage-timeline`, and write the rules in `soc-triage-rules`.
+
+```mermaid
+flowchart TD
+  L["log lines in Loki"] --> Q["rule: LogQL metric query, every 10 s"]
+  Q -->|"one series per src_ip over the threshold"| A["alerts, with labels"]
+  A --> M["Alertmanager: route, group, silence"]
+  M --> V["the queue an analyst works"]
+```
+
+The correlation from the previous section is two such counts joined with `and on (src_ip)`: keep a number from the left side only where the right side has a number for the same `src_ip`. It was measured to work on this module's stack before it went into the labs.
+
+## Sigma: one rule, any SIEM
+
+Every SIEM has its own query language, LogQL in Loki being one, and a detection written for one doesn't run on another. **Sigma** is an open, shared format for writing detection rules once, in YAML, so they can be translated into any of them. The SigmaHQ project maintains the format and a public collection of rules.
+
+A Sigma rule has a few main parts:
+
+- `title`, `id`, `status`: what it detects, a unique identifier, how tested it is.
+- `logsource`: which kind of log it reads, by `category`, `product` and `service` (here: `linux`, `auth`).
+- `detection`: one or more named **selections** of field values or keywords, and a `condition` that combines them.
+- `level`: the severity, from `informational` to `critical`.
+- `tags`: links to outside frameworks, such as ATT&CK techniques (below).
+
+A threshold over time is a **correlation rule**, a second document that counts the first rule's matches. Here is the brute-force rule from this module, written in Sigma for this lesson:
+
+```yaml
+title: Failed SSH password on a Linux server
+name: ssh_failed_password
+status: experimental
+logsource:
+  product: linux
+  service: auth
+detection:
+  keywords:
+    - 'Failed password for'
+  condition: keywords
+level: low
+---
+title: SSH password guessing from one address
+status: experimental
+correlation:
+  type: event_count
+  rules:
+    - ssh_failed_password
+  group-by:
+    - src_ip
+  timespan: 5m
+  condition:
+    gt: 5
+level: medium
+tags:
+  - attack.credential-access
+  - attack.t1110.001
+```
+
+Translated by hand to LogQL, piece by piece:
+
+| Sigma | LogQL |
+|---|---|
+| `logsource: product linux, service auth` | `{job="auth"}`: the stream that carries `srv1`'s auth log |
+| `keywords: 'Failed password for'` | `\|= "Failed password for"` |
+| `type: event_count`, `timespan: 5m` | `count_over_time(... [5m])` |
+| `group-by: src_ip` | `sum by (src_ip) (...)` |
+| `condition: gt: 5` | `> 5` |
+
+```text
+sum by (src_ip) (count_over_time({job="auth"} |= "Failed password for" [5m])) > 5
+```
+
+The table shows what Sigma can't know: that this site's auth log is the stream `{job="auth"}`, and that `src_ip` is a label someone extracted from the line. That mapping from Sigma's log source and field names to one SIEM's is site configuration. The `sigma-cli` tool, with a backend per SIEM (one exists for Loki), does the translation automatically given such a mapping. This module does it by hand, so the pieces stay visible.
+
+```show
+title: "One Sigma rule, translated to LogQL piece by piece"
+text: "Step through the brute-force rule above, one Sigma part at a time, and the LogQL it becomes."
+simplifies: "The hand translation from this lesson; sigma-cli with its Loki backend does the same automatically, given the site's field mapping."
+scene: {type: table, from: "this lesson's Sigma rule and its hand translation; SigmaHQ docs on rules and correlations"}
+tables:
+  "Sigma → LogQL":
+    columns: [Sigma, LogQL]
+    rows: []
+simulate:
+  - caption: "logsource says which kind of log the rule reads: product linux, service auth. On this site that is the stream job=auth."
+    tables: {"Sigma → LogQL": {set: [["logsource: linux, auth", "{job=\"auth\"}"]]}}
+  - caption: "The detection's keyword becomes a line filter: keep the lines that contain Failed password for."
+    tables: {"Sigma → LogQL": {set: [["keywords: Failed password for", "|= \"Failed password for\""]]}}
+  - caption: "The second document is a correlation rule. Its type event_count over a timespan of 5m becomes count_over_time over 5 minutes."
+    tables: {"Sigma → LogQL": {set: [["event_count, timespan: 5m", "count_over_time(... [5m])"]]}}
+  - caption: "group-by src_ip becomes sum by (src_ip): one number per address."
+    tables: {"Sigma → LogQL": {set: [["group-by: src_ip", "sum by (src_ip) (...)"]]}}
+  - caption: "The condition gt 5 becomes > 5: keep only the addresses with more than 5."
+    tables: {"Sigma → LogQL": {set: [["condition: gt: 5", "> 5"]]}}
+  - caption: "The finished query is the module's own rule. Two rows are site configuration Sigma can't know: that the auth log is job=auth, and that src_ip is a label someone extracted."
+    mark: {"Sigma → LogQL": {"logsource: linux, auth": warn, "group-by: src_ip": warn}}
+```
+
+## Naming the attack: ATT&CK
+
+**MITRE ATT&CK** is a public catalog of what attackers do, organized as **tactics** (the goal: get credentials, discover services) and **techniques** (how: guess passwords, scan ports), each with an identifier. Two techniques cover this module's attack:
+
+- **T1110, Brute Force**, and its sub-technique **T1110.001, Password Guessing**: trying passwords, often from a list of common ones, without knowing the right one. ATT&CK's own detection advice for it includes repeated failed SSH logins followed by a success from the same address, which is exactly what `soc-triage-timeline` shows.
+- **T1046, Network Service Discovery**: listing the services a remote host offers, typically with a port scanner. ATT&CK suggests looking for many connections to many services within a time window; `fw1`'s drop log is where this module sees it.
+
+Tagging a rule with a technique (`attack.t1110.001` in the Sigma rule above) does three things. It tells the analyst what the alert is about in shared words. It lets the team ask which techniques they have rules for, and which they have none for. And it links one technique to the next: once a guess works, the attacker holds a valid account (T1078, Valid Accounts), which is where the incident series starts on `srv1`.
+
+```show
+title: "mallory's attack, named in ATT&CK"
+text: "Step through the attack in order: the technique each step is, and where this module sees it."
+simplifies: "Three techniques from this lesson; ATT&CK lists many more, and each has its own detection advice."
+scene:
+  type: lanes
+  from: "MITRE ATT&CK T1046, T1110 and T1110.001, T1078 (this lesson's Reference)"
+  lanes: [{tech: "ATT&CK technique"}, {seen: "where we see it"}]
+  slots: [{scan: "scan the ports"}, {guess: "guess passwords"}, {valid: "use the account"}]
+simulate:
+  - caption: "First mallory lists srv1's services with a port scan: T1046, Network Service Discovery. ATT&CK suggests looking for many connections to many services in a time window, which fw1's drop log shows."
+    pins: {now: scan}
+    mark: {tech.scan: {text: "T1046", tone: info}, seen.scan: {text: "fw1's drop log", tone: warn}}
+  - caption: "Then ten password guesses over SSH: T1110, Brute Force, sub-technique T1110.001, Password Guessing. Its sign is repeated failed logins, then a success, from one address."
+    pins: {now: guess}
+    mark: {tech.guess: {text: "T1110.001", tone: info}, seen.guess: {text: "fails, then a success", tone: bad}}
+  - caption: "The Sigma rule carries the tag attack.t1110.001. Now the alert says what it is about in shared words, and the team can ask which techniques it has rules for."
+    mark: {tech.guess: {text: "tag attack.t1110.001", tone: ok}}
+  - caption: "Once a guess works, mallory holds a real account: T1078, Valid Accounts. That is where the incident series picks up the story on srv1."
+    pins: {now: valid}
+    mark: {tech.valid: {text: "T1078", tone: info}, seen.valid: {text: "soc-incident, srv1", tone: bad}}
+```
+
+## Going deeper
+
+<details class="deeper"><summary>Going deeper: labels or parsing at query time</summary>
+
+Loki stores lines in **streams**, one per distinct set of labels, and indexes only the labels. So there are two ways to make `src_ip` usable: extract it when the line arrives and make it a label (a new stream per address), or keep it in the line and extract it in each query (`| json`, `| regexp`). Grafana's label best practices warn against labels with unbounded values, because every new value makes a new stream: a large index and small chunks. Source addresses on an internet-facing site are unbounded.
+
+In this module's lab, a handful of addresses ever appear, so `src_ip` becomes a label in `soc-triage-time`, which keeps every query short. On a busy site, you would keep the label set small (`job`, `host`) and parse the address at query time, or use Loki 3's structured metadata.
+
+</details>
+
+## Check your understanding
+
+1. A firewall log shows 6 dropped packets from an address, and the server's auth log shows nothing from it. What can you conclude about what the attacker reached, and what can't you?
+2. Two log lines say `Dec 17 21:40:12` and `2026-12-18T03:39:11+0000`. Which happened first? What do you need to know before you can answer?
+3. Your correlation joins IDS alerts and failed logins by `src_ip`. The IDS calls the field `src_ip`, but a new server's log calls it `client`. What happens to the correlated alert for an attack on that server, and where would you fix it?
+4. A log shipper restarts and reads an hour of backlog in one second. If the SIEM uses ingest time, what does the timeline look like, and which conclusions become wrong?
+5. You find a Sigma rule for your attack in a public collection. What do you have to supply before it runs on your SIEM?
+
+## Where you'll see this
+
+- `soc-triage-collect`: the three sources, and what each records of the attack.
+- `soc-triage-time`: the three time formats, event time against ingest time, and `src_ip` as one shared label.
+- `soc-triage-timeline`: one query across all three sources, and the timeline in the case record.
+- `soc-triage-rules`: the threshold rule above and the `and on (src_ip)` correlation, in Loki's ruler.
+- `soc-triage-queue`: what Alertmanager does with the alerts.
+
+## Reference
+
+- [NIST SP 800-92, Guide to Computer Security Log Management](https://csrc.nist.gov/pubs/sp/800/92/final): inconsistent timestamps (the 45-seconds-versus-two-minutes example) and clock synchronization to a common time source; log normalization; rule-based correlation as the most common form (normalizing, time, joining).
+- [RFC 3164 §4.1.2](https://www.rfc-editor.org/rfc/rfc3164#section-4.1.2): the `Mmm dd hh:mm:ss` local-time stamp with a space-padded day and no year or zone; §5.1 on adding a year (time).
+- [RFC 5424 §6.2.3](https://www.rfc-editor.org/rfc/rfc5424#section-6.2.3): the newer syslog timestamp, an RFC 3339 time with an offset (time).
+- [RFC 3339 §5.6](https://www.rfc-editor.org/rfc/rfc3339#section-5.6): date and time with a numeric offset from UTC (time).
+- [RFC 5905](https://www.rfc-editor.org/rfc/rfc5905): the Network Time Protocol, version 4 (time).
+- [Suricata 7.0.7, EVE JSON output](https://docs.suricata.io/en/suricata-7.0.7/output/eve/eve-json-output.html): the `eve.json` alert record and its fields (three witnesses, normalizing).
+- [netfilter, ulogd](https://www.netfilter.org/projects/ulogd/): the userspace logging daemon for netfilter, with its JSON output (three witnesses).
+- [Grafana Loki 2.9, LogQL log queries](https://grafana.com/docs/loki/v2.9.x/query/log_queries/) and [metric queries](https://grafana.com/docs/loki/v2.9.x/query/metric_queries/): stream selectors, line filters, `count_over_time`, `sum by`, comparison and the `and on` set operator (rules).
+- [Grafana Loki 2.9, Alerting and recording rules](https://grafana.com/docs/loki/v2.9.x/alert/): the ruler, Prometheus-compatible rules with LogQL expressions, `alertmanager_url` (rules).
+- [Grafana Loki 2.9, Label best practices](https://grafana.com/docs/loki/v2.9.x/get-started/labels/bp-labels/): bounded labels, streams, and filtering instead of high-cardinality labels (going deeper).
+- [Prometheus Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/): grouping, inhibition and silences (rules).
+- [Sigma, Rules](https://sigmahq.io/docs/basics/rules.html): the fields of a rule (`logsource`, `detection`, `condition`, `level`, `tags`) and `sigma-cli` backends, Grafana Loki among them (Sigma).
+- [Sigma, Correlation rules](https://sigmahq.io/docs/meta/correlations.html): `event_count`, `group-by`, `timespan`, `condition` (Sigma).
+- [MITRE ATT&CK T1110.001, Password Guessing](https://attack.mitre.org/techniques/T1110/001/) and [T1110, Brute Force](https://attack.mitre.org/techniques/T1110/): the technique and its detection advice for sshd logs (ATT&CK).
+- [MITRE ATT&CK T1078, Valid Accounts](https://attack.mitre.org/techniques/T1078/): using a real account's credentials (ATT&CK).
+- [MITRE ATT&CK T1046, Network Service Discovery](https://attack.mitre.org/techniques/T1046/): scanning for remote services and detecting many probes in a time window (ATT&CK).

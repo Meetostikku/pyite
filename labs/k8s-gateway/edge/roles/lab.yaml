@@ -1,0 +1,69 @@
+title: "One Gateway, many teams"
+uid: 01MAKEKC65A4FCD3N91PS9MKJS
+duration: 40
+summary: Split the shared Gateway into a listener per team, each allowing routes only from that team's namespace, watch a route that tries to take another team's host name get refused, send one path to a Service in a third team's namespace and see it refused until that team writes a ReferenceGrant, and give the application developer's role its RBAC rules.
+objectives:
+  - Give a Gateway one listener per host name and limit each to one namespace with allowedRoutes and kubernetes.io/metadata.name
+  - Attach a route to one listener with sectionName, and read Accepted and its reason in the route's status
+  - Explain host name hijacking and how separate listeners with namespace selectors prevent it
+  - Reference a Service in another namespace, read RefNotPermitted, and allow it with a ReferenceGrant in the target namespace
+  - Write a Role that lets an application developer edit routes in their namespace only, and test it with kubectl auth can-i
+
+checks:
+  - name: "Baseline: client reaches hello.example at 198.51.100.20"
+    node: client
+    via: sh
+    cmd: "curl -s -m3 -H 'Host: hello.example' http://198.51.100.20/ | grep -o '\"pod\": \"hello-'"
+    regex: '^"pod": "hello-$'
+    baseline: true
+    wait: 90
+    hint: This lab starts from gw-edge-lb-address solved; Cilium and the applications install in the background first (/var/log/pyite-setup.log on cp).
+  - name: "Task 1: client gets web for shop.example and blog for blog.example"
+    node: client
+    via: sh
+    cmd: "curl -s -m3 -H 'Host: shop.example' http://198.51.100.20/ | grep -o '\"pod\": \"[a-z]*'; curl -s -m3 -H 'Host: blog.example' http://198.51.100.20/ | grep -o '\"pod\": \"[a-z]*'"
+    regex: '^"pod": "web\n"pod": "blog$'
+    wait: 30
+    hint: Add listeners shop (shop.example) and blog (blog.example) on port 80 to Gateway shared, each allowing only its own namespace, and attach route shop in shop and route blog in blog to them with sectionName.
+  - name: "Task 2: route blog/promo is refused by the shop listener"
+    node: cp
+    via: sh
+    cmd: kubectl -n blog get httproute promo -o jsonpath='{.status.parents[0].conditions[?(@.type=="Accepted")].status} {.status.parents[0].conditions[?(@.type=="Accepted")].reason}'
+    regex: "^False NotAllowedByListeners$"
+    wait: 30
+    hint: Apply HTTPRoute promo in namespace blog, for shop.example, with parentRef infra/shared and sectionName shop, then read its status.
+  - name: "Task 2: shop.example still answers from web"
+    node: client
+    via: sh
+    cmd: "curl -s -m3 -H 'Host: shop.example' http://198.51.100.20/ | grep -o '\"namespace\": \"[a-z]*\"'"
+    regex: '^"namespace": "shop"$'
+    hint: Route shop must stay attached to listener shop; route promo must not.
+  - name: "Task 3: route shop sends /pay to Service checkout in namespace payments"
+    node: cp
+    via: sh
+    cmd: "kubectl -n shop get httproute shop -o jsonpath='{range .spec.rules[*]}{.matches[0].path.value}{range .backendRefs[*]} {.namespace}/{.name}{end}{\"\\n\"}{end}'"
+    regex: "^/pay payments/checkout$"
+    hint: Give route shop a second rule, PathPrefix /pay, with backendRef checkout in namespace payments, port 80.
+  - name: "Task 4: route shop resolves its references, and /pay reaches checkout in payments"
+    node: client
+    via: sh
+    cmd: "curl -s -m3 -H 'Host: shop.example' http://198.51.100.20/pay | grep -o '\"namespace\": \"[a-z]*\"'"
+    regex: '^"namespace": "payments"$'
+    wait: 30
+    hint: A route may use a Service in another namespace only if a ReferenceGrant in that namespace allows it - from HTTPRoutes in shop, to Services.
+  - name: "Task 5: shop's service account ana may create HTTPRoutes in shop but not Gateways in infra"
+    node: cp
+    via: sh
+    cmd: kubectl auth can-i create httproutes.gateway.networking.k8s.io -n shop --as=system:serviceaccount:shop:ana; kubectl auth can-i create gateways.gateway.networking.k8s.io -n infra --as=system:serviceaccount:shop:ana
+    regex: "^yes\\nno$"
+    hint: Create service account ana in shop, a Role route-editor in shop for httproutes and grpcroutes, and a RoleBinding of it to ana.
+
+tests:
+  - name: "Routes and their parents' status"
+    node: cp
+    cmd: "kubectl get httproute -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}: {range .status.parents[*]}{.parentRef.sectionName} {range .conditions[*]}{.type}={.status}({.reason}) {end}{end}{\"\\n\"}{end}'"
+    description: For each route, the listener it asked for and the conditions the controller wrote.
+  - name: "Listeners and attached routes"
+    node: cp
+    cmd: "kubectl -n infra get gateway shared -o jsonpath='{range .status.listeners[*]}{.name}: {.attachedRoutes} routes{\"\\n\"}{end}'"
+    description: How many routes each of Gateway shared's listeners has attached.

@@ -1,0 +1,14 @@
+type: reading
+title: "Reading an IPFIX message: templates, data records and timeouts"
+uid: 01MAJM9SXDHG2C5EVQKQJF1FCE
+level: intermediate
+duration: 30
+tags: [ipfix, rfc7011, templates, information-elements, iana, template-refresh, active-timeout, inactive-timeout, sampling, psamp, softflowd, nfdump]
+summary: "An IPFIX message taken apart byte by byte from a real capture: the message header, a template set and its field specifiers, a data set decoded with that template, the information elements in IANA's registry (sourceIPv4Address, octetDeltaCount, flowStartMilliseconds, bgpSourceAsNumber), why templates are sent again and again over UDP, how active and inactive timeouts cut a transfer into records, and what packet sampling (PSAMP) and flow selection do to the numbers."
+objectives:
+  - Decode an IPFIX message header and find each set by its ID and length
+  - Read a template record and use it to decode a data record by hand
+  - Look up an information element in IANA's registry and say what it counts
+  - Explain why an exporter over UDP repeats its templates, and what a collector misses until it has them
+  - Predict how active and inactive timeouts split a transfer into records
+  - Scale a sampled record back up, and say what error that carries

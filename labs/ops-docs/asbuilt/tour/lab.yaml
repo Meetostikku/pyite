@@ -1,0 +1,53 @@
+title: 'Reading Copperleaf''s NetBox as a newcomer: owners, services and what they depend on'
+uid: 01MAKD9A272WDMS8Z3HQAEVNQ7
+duration: 40
+summary: 'Read the seeded Copperleaf NetBox as a newcomer would (sites, devices, cables, prefixes), then what NetBox holds
+  beyond the network itself: contacts and their roles, services, the custom field depends_on and journal entries; record
+  priya as the shop''s owner, the two dependencies the shop''s records miss, and a journal entry naming the ticket; then
+  read the providers'' circuits, give the one without a NOC its provider''s NOC, and generate the circuits page.'
+objectives:
+- Find a device's sites, role, interfaces, cables and addresses in NetBox, in the web interface and through the API
+- Explain what contacts, contact roles and contact assignments record, and assign an owner to a service
+- Read and set a multiple-object custom field (depends_on) on a service through the REST API
+- Write a journal entry that says what changed and why, naming the ticket
+- Read a provider's circuits in NetBox and record whom to call when one fails, then generate the circuits page
+checks:
+- name: 'Baseline: NetBox holds Copperleaf''s data'
+  node: ctl
+  via: sh
+  cmd: test -s /run/pyite-nb-seeded && echo correct
+  contains: correct
+  baseline: true
+  wait: 90
+  timeout: 20
+- name: 'Task 1: priya is the Owner of the shop on web1 and on web2'
+  node: ctl
+  via: sh
+  cmd: docs-check tour-owner
+  contains: correct
+  timeout: 120
+  hint: 'Open each shop service (IPAM → Application Services) and look at its Contacts tab: is priya there with the role Owner, on both?'
+- name: 'Task 2: each shop service depends on core1, core2, edge1 and edge2'
+  node: ctl
+  via: sh
+  cmd: docs-check tour-deps
+  contains: correct
+  timeout: 120
+  hint: 'Follow the shop''s traffic from web1 to an ISP when edge1 is down: which routers does it cross? Then the same from
+    web2.'
+- name: 'Task 3: each shop service has a journal entry naming ops/tracker#2'
+  node: ctl
+  via: sh
+  cmd: docs-check tour-journal
+  contains: correct
+  timeout: 120
+  hint: 'A journal entry belongs to one object: is there one on the shop on web1 and one on the shop on web2, and does each
+    name ops/tracker#2?'
+- name: 'Task 4: each circuit names its own provider''s NOC, and /root/docs/tour/circuits.md shows them'
+  node: ctl
+  via: sh
+  cmd: docs-check tour-circuits
+  contains: correct
+  timeout: 120
+  hint: 'Open each circuit (Circuits → Circuits) and look at its Contacts tab: whom would you call when it fails? Then
+    generate the pages into /root/docs/tour and read circuits.md.'

@@ -1,0 +1,6 @@
+set / routing-policy prefix-set from-as65001 prefix 10.255.0.1/32 mask-length-range exact
+set / routing-policy prefix-set from-as65001 prefix 192.168.1.0/24 mask-length-range exact
+set / routing-policy policy import-as65001 statement 10 match prefix prefix-set from-as65001
+set / routing-policy policy import-as65001 statement 10 action policy-result accept
+set / routing-policy policy import-as65001 default-action policy-result reject
+set / network-instance default protocols bgp group ebgp import-policy [ import-as65001 ]

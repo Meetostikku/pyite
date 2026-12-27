@@ -1,0 +1,14 @@
+title: "SD-WAN paths: measuring them and choosing between them"
+uid: 01MAJ9PFWMA3B9ZDQGKNXP3TVT
+track: paths
+# the second module of the SD-WAN and SASE area (labs/areas.yaml): measure a path properly (STAMP, one-way
+# delay, probes marked like the class they measure), then decide well (windows, hysteresis, sticky flows,
+# last-resort transports).
+after: sdwan-overlays
+requires: [qos]
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-measurement
+  - reading-policy
+  - steer
+  - troubleshooting

@@ -1,0 +1,74 @@
+title: "Certificates, redirects, passthrough and re-encryption"
+uid: 01MAKEKC7YX99SSVC0RX0FP79G
+duration: 60
+summary: Issue a certificate for shop.example from the lab's certificate authority, end HTTPS at the Gateway with it and check the chain and the name from outside the cluster, redirect plain HTTP to HTTPS with a route filter, pass a second service's TLS straight through to its own pod with a TLSRoute, so the Gateway only reads the server name, rotate the shop's certificate without touching the Gateway or restarting Envoy, and re-encrypt from the Gateway to an HTTPS backend with a BackendTLSPolicy.
+objectives:
+  - Explain what the client checks in a server certificate (the chain to a trusted authority, the name) and where SNI fits
+  - Store a certificate in a kubernetes.io/tls Secret and end TLS on an HTTPS listener with it
+  - Read a server's certificate and the verification result with openssl s_client, and fetch the page with curl --cacert and --resolve
+  - Redirect HTTP to HTTPS with a RequestRedirect filter, and say why the content route must leave the plain listener
+  - Pass TLS through to a pod with a TLS listener and a TLSRoute, and say what the Gateway can and cannot see then
+  - Rotate a listener's certificate by replacing its Secret's data, and confirm the new serial from outside without restarting Envoy
+  - Re-encrypt from the Gateway to a backend with a BackendTLSPolicy (a CA in a ConfigMap and a hostname), and read the policy's status
+
+checks:
+  - name: "Baseline: shop.example/pay reaches checkout in payments"
+    node: client
+    via: sh
+    cmd: "curl -s -m3 -L --cacert /opt/pyite/lab-ca/ca.crt --resolve shop.example:80:198.51.100.20 --resolve shop.example:443:198.51.100.20 http://shop.example/pay | grep -o '\"namespace\": \"[a-z]*\"'"
+    regex: '^"namespace": "payments"$'
+    baseline: true
+    wait: 90
+    hint: This lab starts from gw-edge-roles solved; Cilium and the applications install in the background first (/var/log/pyite-setup.log on cp).
+  - name: "Task 1: shop.example on port 443 presents a certificate for shop.example that verifies against the lab CA"
+    node: client
+    via: sh
+    cmd: "openssl s_client -connect 198.51.100.20:443 -servername shop.example -verify_hostname shop.example -CAfile /opt/pyite/lab-ca/ca.crt </dev/null 2>/dev/null | grep -E '^subject=|Verify return code'"
+    regex: '(?s)subject=.*CN ?= ?shop\.example.*Verify return code: 0 \(ok\)'
+    wait: 30
+    hint: Make the certificate with pyite-cert shop.example, store it in Secret shop-cert in infra (kubectl create secret tls), and add listener shop-https (HTTPS, port 443, shop.example, mode Terminate, certificateRefs shop-cert).
+  - name: "Task 1: client fetches https://shop.example/ and gets web"
+    node: client
+    via: sh
+    cmd: "curl -s -m3 --cacert /opt/pyite/lab-ca/ca.crt --resolve shop.example:443:198.51.100.20 https://shop.example/ | grep -o '\"pod\": \"[a-z]*'"
+    regex: '^"pod": "web$'
+    wait: 30
+    hint: Route shop must name sectionName shop-https in its parentRef.
+  - name: "Task 2: http://shop.example/cart answers 301 to https://shop.example:443/cart"
+    node: client
+    via: sh
+    cmd: "curl -s -o /dev/null -m3 -w '%{http_code} %{redirect_url}' -H 'Host: shop.example' http://198.51.100.20/cart"
+    regex: "^301 https://shop\\.example(:443)?/cart$"
+    wait: 30
+    hint: Attach a second route, shop-redirect, to listener shop with a RequestRedirect filter (scheme https, statusCode 301).
+  - name: "Task 3: vault.example on port 8443 reaches the vault pod, which ends TLS itself"
+    node: client
+    via: sh
+    cmd: "curl -s -m3 --cacert /opt/pyite/lab-ca/ca.crt --resolve vault.example:8443:198.51.100.20 https://vault.example:8443/ | grep -o -E '\"(namespace|serverName)\": \"[a-z.]*\"'"
+    regex: '^"namespace": "vault"\n"serverName": "vault\.example"$'
+    wait: 30
+    hint: Add listener vault-tls (TLS, port 8443, vault.example, mode Passthrough, TLSRoute only, namespace vault) and a TLSRoute vault in namespace vault to Service vault port 8443.
+
+  - name: "Task 4: shop.example presents a new certificate with O=Shop that still verifies"
+    node: client
+    via: sh
+    cmd: "openssl s_client -connect 198.51.100.20:443 -servername shop.example -verify_hostname shop.example -CAfile /opt/pyite/lab-ca/ca.crt </dev/null 2>/dev/null | grep -E '^subject=|Verify return code'"
+    regex: '(?s)subject=.*O ?= ?Shop.*CN ?= ?shop\.example.*Verify return code: 0 \(ok\)'
+    wait: 60
+    hint: Run pyite-cert shop.example --org Shop on cp, then replace Secret infra/shop-cert's data (kubectl create secret tls ... --dry-run=client -o yaml | kubectl apply -f -).
+  - name: "Task 5: /orders reaches Service orders over TLS, with SNI orders.shop.svc from the Gateway"
+    node: client
+    via: sh
+    cmd: "curl -s -m3 --cacert /opt/pyite/lab-ca/ca.crt --resolve shop.example:443:198.51.100.20 https://shop.example/orders | grep -o -E '\"(service|serverName)\": \"[a-z.]*\"'"
+    regex: '^"service": "orders"\n"serverName": "orders\.shop\.svc"$'
+    wait: 60
+    hint: Service orders (port 8443) serves HTTPS with a certificate for orders.shop.svc; BackendTLSPolicy orders-tls targets it with caCertificateRefs ConfigMap lab-ca (key ca.crt) and hostname orders.shop.svc; HTTPRoute orders sends PathPrefix /orders on listener shop-https to it.
+tests:
+  - name: "Certificate on 443, as client sees it"
+    node: client
+    cmd: openssl s_client -connect 198.51.100.20:443 -servername shop.example -CAfile /opt/pyite/lab-ca/ca.crt </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -ext subjectAltName -dates
+    description: The subject, issuer, names and validity of the certificate the Gateway presents for shop.example.
+  - name: "Listener status"
+    node: cp
+    cmd: "kubectl -n infra get gateway shared -o jsonpath='{range .status.listeners[*]}{.name}: {.attachedRoutes} routes, {range .conditions[*]}{.type}={.status} {end}{\"\\n\"}{end}'"
+    description: Each listener's routes and conditions, including ResolvedRefs for its certificate.

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Defense test (cyber-detect-respond incident, on mallory): does the SSH key added to deploy's account
+# still log in to srv1? A working account lock prints "refused".
+if r=$(ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+    deploy@192.168.20.10 'echo logged in as $(id -un) on $(hostname)' 2>&1); then
+  echo "$r"
+else
+  echo "refused: $r"
+fi > /tmp/login-test
+cat /tmp/login-test

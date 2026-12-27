@@ -1,0 +1,80 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "pc1",
+      "position": {
+        "x": 60,
+        "y": 80
+      }
+    },
+    {
+      "id": "pc2",
+      "position": {
+        "x": 60,
+        "y": 200
+      }
+    },
+    {
+      "id": "pc3",
+      "position": {
+        "x": 60,
+        "y": 320
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 260,
+        "y": 200
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 460,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 640,
+        "y": 80
+      },
+      "script": "sudo labctl check basics-ethernet-arp",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 640,
+        "y": 140
+      },
+      "script": "sudo labctl solve basics-ethernet-arp",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 640,
+        "y": 200
+      },
+      "script": "sudo labctl reset basics-ethernet-arp",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

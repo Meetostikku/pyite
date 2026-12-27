@@ -1,0 +1,15 @@
+type: reading
+title: "WebRTC: voice and video in the browser, and how a browser call reaches a PBX"
+uid: 01MAQDXCBV0VVR4KP2TKJP1M4V
+level: intermediate
+duration: 40
+tags: [webrtc, jsep, rtcpeerconnection, getusermedia, trickle-ice, dtls-srtp, bundle, rtcp-mux, opus, data-channels, sctp, sip-over-websocket, rfc8825, rfc9429, rfc8827, rfc7118]
+summary: How a web page makes a voice or video call. The browser has the media engine but no signaling protocol, so the page sends the offer and answer itself. The lesson covers trickle ICE, the mandatory DTLS-SRTP security, one port for everything, the codecs every browser has, data channels, congestion feedback, and the WebSocket and media gateways that connect a browser to a SIP PBX.
+objectives:
+  - Explain why WebRTC defines no signaling protocol (JSEP) and name SIP over WebSocket as one choice
+  - Describe how a page gets the microphone with getUserMedia, and what the browser must ask and show the user
+  - Trace an RTCPeerConnection offer/answer and a trickle ICE exchange, and read the main lines of a WebRTC SDP offer
+  - Explain the WebRTC security rules (consent through ICE, mandatory DTLS-SRTP, fingerprints, no SDES) and what a fingerprint mismatch does
+  - Explain how BUNDLE, rtcp-mux and first-byte demultiplexing put a whole call on one port
+  - List the codecs every WebRTC browser must have and what a data channel adds
+  - Describe in outline how a browser call reaches a SIP PBX through a WebSocket server and a media gateway

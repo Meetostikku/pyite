@@ -1,0 +1,15 @@
+type: reading
+title: "Identity operations: when does access really end?"
+uid: 01MAKD0FGZS67N69E7ZNY4Y8HM
+level: expert
+duration: 60
+tags: [identity, iam, joiner-mover-leaver, least-privilege, service-accounts, access-review, audit, syslog, rsyslog, ntp, kerberos, sssd, keycloak, oidc, back-channel-logout, radius, tacacs, token-revocation, account-expiry, dormant-accounts, gmsa, token-introspection, radius-disconnect, ssh-keys, break-glass]
+summary: Running identity across a whole office - the joiner-mover-leaver process, least privilege, service accounts and their secrets, access reviews and one audit trail on a log server with synced clocks - and the idea the module is built on - that a disabled account still gets in until every credential it already holds has expired - the Kerberos ticket, SSSD's cache, the identity provider's session, the app's own cookie, tokens, an open SSH session, a local account and a nested group - and the designs that make access end on time, down to the keys, tokens and local passwords no directory ever sees.
+objectives:
+  - Walk one person through joiner, mover and leaver, and name for each step which systems change and who approves it
+  - Apply least privilege to people and to groups, and say what an access review checks and why nested groups hide access
+  - Explain why a service account is never a person's account or an admin, and how a secret is rotated, including machine accounts that rotate their own password
+  - Say which system records which event (the directory, the identity provider, RADIUS and TACACS+ accounting, the hosts), and why all of them go to one log server with synced clocks
+  - Explain why "disabled" isn't "no access" yet, list every credential that outlives the disable with the lifetime its source gives, and predict which one lasts longest
+  - Choose the designs that end access on time - short lifetimes, apps that re-check, back-channel logout, ending sessions in the leaver runbook, one list of every account
+  - Find the credentials a disable never reaches - SSH keys on shared accounts, offline and personal tokens, scheduled jobs, local and device accounts, break-glass accounts and shared secrets - and say how each is ended

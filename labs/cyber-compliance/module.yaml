@@ -1,0 +1,16 @@
+title: "Security frameworks and compliance"
+uid: 01MA3N5YXRH2BTAH07JXF3BDMS
+track: compliance
+# the home page's Cybersecurity group (labs/areas.yaml); docs/CURRICULUM.md, Cybersecurity
+after: security
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-nist-controls
+  - controls
+  - reading-stigs
+  - reading-pci
+  - pci-scoping
+  - reading-pii
+  - pii-discovery
+  - troubleshooting
+aliases: [35-cyber-compliance]   # the module's key before ADR-0017 (check-ins, links, test-labs)

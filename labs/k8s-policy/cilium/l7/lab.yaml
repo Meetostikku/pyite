@@ -1,0 +1,48 @@
+title: "Layer 7 rules with Cilium"
+uid: 01MAKFTEY5S8DJK1RKKHJ0MQRP
+duration: 45
+summary: Open the frontend's flow to the shop's API as a CiliumNetworkPolicy, narrow it to HTTP GET under /api/ so that Envoy on the node answers anything else with a 403, read both kinds of refusal in Hubble, and let the node's health checks in with a rule of their own.
+objectives:
+  - Write a CiliumNetworkPolicy with endpointSelector, fromEndpoints and toPorts, and compare it with the same NetworkPolicy
+  - Allow HTTP requests by method and path, and explain why a refused request gets a 403 and not a timeout
+  - Tell a layer 7 refusal from a layer 3/4 drop in hubble observe
+  - Allow traffic from the cluster's nodes with fromEntities
+
+checks:
+  - name: "Baseline: Cilium runs on the three nodes"
+    node: cp
+    via: sh
+    cmd: kubectl -n kube-system get pods -l k8s-app=cilium -o jsonpath='{range .items[?(@.status.phase=="Running")]}{.spec.nodeName}{"\n"}{end}' | sort | tr '\n' ' '
+    regex: "^cp w1 w2 $"
+    baseline: true
+    hint: cp.sh installs Cilium with helm after the nodes register; kubectl -n kube-system get pods -o wide shows which agent isn't Running yet.
+  - name: "Task 1: web reaches api on 8080; dev/probe doesn't"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      kubectl exec -n shop web -- wget -qO- -T2 http://api.shop:8080/api/items
+      printf '%s\n' "dev/probe http://api.shop:8080/api/items probe>api" | sh /usr/local/bin/netpol-matrix
+    regex: '^items\nprobe>api=no$'
+    hint: Two CiliumNetworkPolicies in shop - api-from-web on app=api (fromEndpoints app=web, toPorts 8080/TCP) and web-to-api on app=web (toEndpoints app=api, toPorts 8080/TCP).
+  - name: "Task 2: GET /api/items works; a POST and GET /healthz get 403, and Hubble on w2 shows Envoy dropped the POST"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      kubectl exec -n shop web -- wget -qO- -T2 http://api.shop:8080/api/items
+      kubectl exec -n shop web -- wget -qO- -T2 --post-data=x http://api.shop:8080/api/items 2>&1 | grep -o '403 Forbidden' || echo none
+      kubectl exec -n shop web -- wget -qO- -T2 http://api.shop:8080/healthz 2>&1 | grep -o '403 Forbidden' || echo none
+      a=$(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=w2 -o name)
+      kubectl -n kube-system exec $a -c cilium-agent -- hubble observe --to-pod shop/api --protocol http --verdict DROPPED --last 20 2>/dev/null | grep -c 'http-request DROPPED (HTTP/1.1 POST http://api.shop:8080/api/items)'
+    regex: '^items\n403 Forbidden\n403 Forbidden\n[1-9][0-9]*$'
+    hint: api-from-web's port rule gets rules.http with one entry, method GET and path "/api/.*".
+  - name: "Task 3: cp's health check reads /healthz on api; web still gets 403 there"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      ip=$(kubectl get pod -n shop api -o jsonpath='{.status.podIP}'); curl -s -m 3 http://$ip:8080/healthz || echo none
+      kubectl exec -n shop web -- wget -qO- -T2 http://api.shop:8080/healthz 2>&1 | grep -o '403 Forbidden' || echo none
+    regex: '^ok\n403 Forbidden$'
+    hint: A CiliumNetworkPolicy api-health on app=api with fromEntities host and remote-node, port 8080/TCP, and one HTTP rule, GET /healthz.

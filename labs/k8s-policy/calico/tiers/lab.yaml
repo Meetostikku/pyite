@@ -1,0 +1,51 @@
+title: "Calico tiers: order, Log, Deny and Pass"
+uid: 01MAKFTEXDF0DJ3893HBTCFVR0
+duration: 40
+summary: Give the security team a Calico tier of its own, ahead of every namespace's NetworkPolicy, with one GlobalNetworkPolicy that logs and denies the dev namespace into shop and passes everything else on; count the refused packets on the rule itself, read the chain of tiers Felix writes on the node, and replace the explicit Pass with the tier's default action.
+objectives:
+  - Explain how Calico orders tiers and the policies inside them, and where Kubernetes NetworkPolicies sit
+  - Write a GlobalNetworkPolicy with Log, Deny and Pass rules, and say what each action does to evaluation
+  - Read a tier's rules and their packet counters in Felix's iptables chains for one pod
+  - Explain the implicit deny at the end of a tier, and replace a Pass rule with the tier's defaultAction
+
+checks:
+  - name: "Baseline: the zero-trust spec still holds for web and api"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      printf '%s\n' "shop/web http://api.shop:8080/api/items web>api" "shop/api http://ledger.pay:8080/ api>ledger" | sh /usr/local/bin/netpol-matrix | tr '\n' ' '
+    regex: '^web>api=ok api>ledger=ok $'
+    baseline: true
+    hint: This step starts from netpol-calico-zero-trust solved. Run the Tests entry Who reaches whom.
+  - name: "Task 1: shop's test policy api-from-dev exists"
+    node: cp
+    via: sh
+    cmd: kubectl get networkpolicy api-from-dev -n shop -o jsonpath='{.spec.ingress[*].from[*].namespaceSelector.matchLabels}'
+    regex: 'kubernetes.io/metadata.name":"dev"'
+    hint: A NetworkPolicy api-from-dev in shop on app=api, ingress on TCP 8080 from the namespace dev.
+  - name: "Task 2: tier security runs first, dev/probe is refused there, and web still reaches api"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      calicoctl get tier security -o yaml | awk '$1 == "order:" {print $2}'
+      printf '%s\n' "dev/probe http://api.shop:8080/api/items probe>api" "shop/web http://api.shop:8080/api/items web>api" | sh /usr/local/bin/netpol-matrix | tr '\n' ' '
+    regex: '^300\nprobe>api=no web>api=ok $'
+    hint: A Calico Tier security with order 300, and a GlobalNetworkPolicy security.dev-to-shop in it selecting projectcalico.org/namespace == 'shop', with ingress rules Log and Deny from the namespace dev, then one that lets everything else on to the next tier.
+  - name: "Task 2: w2 counted dev's refused packets on the policy's Log rule"
+    node: w2
+    via: sh
+    cmd: iptables-save -c 2>/dev/null | grep -- '--comment "GlobalNetworkPolicy security.dev-to-shop ingress"' | grep -- '-j LOG' | cut -d' ' -f1
+    regex: '^\[[1-9][0-9]*:[0-9]+\]$'
+    hint: The api pod runs on w2, so w2 enforces its ingress policy. Felix marks each rule with a comment naming its policy; the counters in front of a rule in iptables-save -c are packets and bytes.
+  - name: "Task 3: the tier passes by default and the policy has no Pass rule of its own"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      calicoctl get tier security -o yaml | awk '$1 == "defaultAction:" {print $2}'
+      calicoctl get globalnetworkpolicy security.dev-to-shop -o yaml | awk '$1 == "-" && $2 == "action:" {printf "%s ", $3} END {print ""}'
+      printf '%s\n' "shop/web http://api.shop:8080/api/items web>api" | sh /usr/local/bin/netpol-matrix
+    regex: '^Pass\nLog Deny \nweb>api=ok$'
+    hint: defaultAction Pass on the Tier security, and the GlobalNetworkPolicy's ingress rules down to Log and Deny.

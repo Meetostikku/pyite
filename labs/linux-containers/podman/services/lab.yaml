@@ -1,0 +1,29 @@
+title: "Containers as services with Quadlet"
+uid: 01MA3N5YZR812DXKX7FCQW9CQW
+duration: 45
+summary: Describe a container in a Quadlet file and let systemd run it as a service, restart it when it fails and start it at boot, then do the same for a normal user's container with systemctl --user.
+objectives:
+  - Write a .container file in /etc/containers/systemd and run it as a service with systemctl
+  - Read the service the Quadlet generator made from it with systemctl cat
+  - Make the service restart on failure and start at boot with [Service] and [Install]
+  - Run a rootless container as a user service, with linger, from ~/.config/containers/systemd
+
+checks:
+  - name: "Task 1: clock.service runs from a Quadlet file, and its container is up"
+    node: srv1
+    via: sh
+    cmd: 'echo "$(systemctl is-active clock.service 2>/dev/null) $(podman inspect systemd-clock --format "{{.State.Status}}" 2>/dev/null || echo none) $(ls /etc/containers/systemd/clock.container 2>/dev/null)"'
+    regex: '^active running /etc/containers/systemd/clock\.container$'
+    hint: "Write /etc/containers/systemd/clock.container, then systemctl daemon-reload and systemctl start clock.service. systemctl status clock.service shows why it failed."
+  - name: "Task 2: clock.service restarts when it fails and starts at boot"
+    node: srv1
+    via: sh
+    cmd: 'echo "Restart=$(systemctl show clock.service -p Restart --value) $(ls /run/systemd/generator/multi-user.target.wants/ 2>/dev/null | tr "\n" " ")"'
+    regex: '^Restart=(always|on-failure) .*\bclock\.service\b'
+    hint: "Restart= goes in a [Service] section of the .container file and WantedBy=multi-user.target in [Install]; then systemctl daemon-reload. systemctl enable doesn't work on a generated unit."
+  - name: "Task 3: deploy's notes.service runs as a user service, from deploy's own Quadlet file"
+    node: srv1
+    via: sh
+    cmd: 'echo "$(systemctl --user -M deploy@ is-active notes.service 2>/dev/null) $(ls /home/deploy/.config/containers/systemd/notes.container 2>/dev/null)"'
+    regex: '^active /home/deploy/\.config/containers/systemd/notes\.container$'
+    hint: "As deploy: the file goes in ~/.config/containers/systemd/, then systemctl --user daemon-reload and systemctl --user start notes.service."

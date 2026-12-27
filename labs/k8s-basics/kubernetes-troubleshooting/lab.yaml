@@ -1,0 +1,121 @@
+title: "Kubernetes networking troubleshooting"
+uid: 01MAJ9SVWSEVJBQT7VKZ3KWWAM
+level: expert
+duration: 60
+tags: [linux, kubernetes, k3s, troubleshooting, flannel, vxlan, services, kube-proxy, networkpolicy, coredns, frr]
+summary: Work three tickets on the platform-kubernetes cluster - a batch job on one node that can't reach its cache on another, a Service that answers nobody, and a frontend that can't reach its API - with a method that first asks which of the cluster network's four jobs is failing, then proves each hop with a command before anything is changed.
+objectives:
+  - Turn a Kubernetes network ticket into a question about one job of the cluster network (pod addresses, pod to pod, Services, policy, or names) and pick the first command for it
+  - Separate the pod overlay from the node network under it, and follow a cross-node pod path into the fabric with ping, traceroute, tcpdump and the routers' tables
+  - Read every link from a Service to its pods (selector, labels, readiness, ports, kube-proxy's rules, policies) and find the first one that doesn't hold
+  - Split a request by name into its lookup and its connection, and test each from the pod that reported it
+  - Fix each ticket where it was caused, and confirm it from the side of the pod that reported it
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: leaf1 ↔ spine1
+    hosts:
+      - {ip: 10.0.1.0, node: leaf1, iface: eth1}
+      - {ip: 10.0.1.1, node: spine1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: leaf2 ↔ spine1
+    hosts:
+      - {ip: 10.0.2.0, node: leaf2, iface: eth1}
+      - {ip: 10.0.2.1, node: spine1, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: Router loopbacks (BGP router IDs)
+    hosts:
+      - {ip: 10.255.0.1, node: spine1, iface: lo}
+      - {ip: 10.255.0.11, node: leaf1, iface: lo}
+      - {ip: 10.255.0.12, node: leaf2, iface: lo}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Rack 1 server LAN (a bridge in leaf1)
+    hosts:
+      - {ip: 192.168.1.1, node: leaf1, iface: br0}
+      - {ip: 192.168.1.10, node: cp, iface: eth1}
+      - {ip: 192.168.1.11, node: w1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Rack 2 server LAN
+    hosts:
+      - {ip: 192.168.2.1, node: leaf2, iface: eth2}
+      - {ip: 192.168.2.12, node: w2, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: Users' LAN outside the cluster
+    hosts:
+      - {ip: 192.168.20.1, node: leaf2, iface: eth3}
+      - {ip: 192.168.20.100, node: client, iface: eth1}
+  - prefix: 10.42.0.0/16
+    use: other
+    description: Pod network (the cluster CIDR), one /24 per node
+  - prefix: 10.43.0.0/16
+    use: other
+    description: Service network (ClusterIPs)
+
+checks:
+  - name: "Baseline: all three nodes are Ready"
+    node: cp
+    via: sh
+    cmd: kubectl get nodes --no-headers | awk '$2=="Ready"' | wc -l
+    regex: "^3$"
+    baseline: true
+    hint: k3s takes under a minute to start; read /var/log/k3s.log on cp, w1 and w2.
+  - name: "Baseline: the tickets' seven pods are Running"
+    node: cp
+    via: sh
+    cmd: for n in batch shop pay; do kubectl -n $n get pods --no-headers; done | awk '$3=="Running"' | wc -l
+    regex: "^7$"
+    baseline: true
+    hint: cp applies the tickets' workloads once the nodes are Ready; read /var/log/pyite-tickets.log on cp.
+  - name: "Ticket 1: report on w2 reads the cache pod on w1, both pods where they were"
+    node: cp
+    via: sh
+    cmd: 'echo "report=$(kubectl -n batch get pod report -o jsonpath={.spec.nodeName}) cache=$(kubectl -n batch get pod cache -o jsonpath={.spec.nodeName})"; ip=$(kubectl -n batch get pod cache -o jsonpath="{.status.podIP}"); kubectl -n batch exec report -- wget -qO- -T 3 "http://$ip/"'
+    regex: "^report=w2 cache=w1\\ncache"
+    hint: "Start from the pod that reports it, then step down one layer: does the node under it reach the other node? Then follow that path hop by hop."
+  - name: "Ticket 1: the fabric carries w2's traffic to w1 on the routes it learned"
+    node: leaf2
+    cmd: show ip route 192.168.1.11 json
+    jq: '[.[][] | select(.selected == true) | .protocol] | first'
+    equals: "bgp"
+    hint: "Fix the cause where it lives, in a way that survives a restart; a workaround added on another device doesn't count."
+  - name: "Ticket 2: orders reaches the shop Service by name, the shop pods and Deployment unchanged"
+    node: cp
+    via: sh
+    cmd: 'echo "deploy=$(kubectl -n shop get deploy shop -o jsonpath="{.spec.template.metadata.labels.app}/{.spec.replicas}") pods=$(kubectl -n shop get pods --no-headers | wc -l | tr -d " ") ready=$(kubectl -n shop get endpointslices -l kubernetes.io/service-name=shop -o jsonpath="{range .items[*].endpoints[*]}{.conditions.ready}{\"\\n\"}{end}" | grep -c true)"; kubectl -n shop exec orders -- wget -qO- -T 3 http://shop/'
+    regex: "^deploy=shop-web/2 pods=3 ready=2\\nshop"
+    hint: "Read the links from the Service to its pods in order, and stop at the first one that doesn't hold. The pods and their Deployment stay as they are."
+  - name: "Ticket 3: frontend reaches the api Service by name, and its egress stays locked down"
+    node: cp
+    via: sh
+    cmd: 'kubectl -n pay exec frontend -- wget -qO- -T 3 http://api/; n=$(kubectl -n pay get networkpolicy -o jsonpath="{range .items[*]}{.spec.podSelector.matchLabels.app}:{.spec.policyTypes}{\"\\n\"}{end}" | grep -c "^frontend:.*Egress"); ip=$(kubectl -n shop get pods -l app=shop-web -o jsonpath="{.items[0].status.podIP}"); kubectl -n shop exec orders -- wget -qO- -T 3 "http://$ip/" >/dev/null 2>&1 && o=reach || o=none; kubectl -n pay exec frontend -- wget -qO- -T 3 "http://$ip/" >/dev/null 2>&1 && f=open || f=closed; echo "egress-policies=$n orders-to-shop-pod=$o frontend-to-shop-pod=$f"'
+    regex: "^api\\negress-policies=[1-9][0-9]* orders-to-shop-pod=reach frontend-to-shop-pod=closed"
+    hint: "Split the request into its lookup and its connection, and test each from the frontend pod. Then read every policy that applies to either conversation."
+
+tests:
+  - name: "Cluster nodes and the tickets' pods"
+    node: cp
+    cmd: kubectl get nodes -o wide; echo; for n in batch shop pay; do kubectl -n $n get pods -o wide; done
+    description: Which node each ticket's pod runs on and the address it got.
+  - name: "Ping w1 from w2"
+    node: w2
+    cmd: ping -c 3 -W 1 192.168.1.11
+    description: The node-to-node path that w2's pod traffic to w1 rides on, inside VXLAN.
+  - name: "Traceroute w2 to w1"
+    node: w2
+    cmd: traceroute -n -q1 -w1 192.168.1.11
+    trace: true
+    description: Each router on the path from w2 to w1, one probe per hop.
+  - name: "The shop Service and its EndpointSlice"
+    node: cp
+    cmd: kubectl -n shop get service shop -o wide; echo; kubectl -n shop get endpointslices -o wide; echo; kubectl -n shop get pods --show-labels
+    description: The shop namespace's Service, its EndpointSlices and its pods with their labels.
+  - name: "The pay namespace and name resolution"
+    node: cp
+    cmd: kubectl -n pay get pods,services,endpointslices -o wide; echo; kubectl get networkpolicy -A; echo; kubectl -n kube-system get pods,endpointslices -l k8s-app=kube-dns -o wide
+    description: The pay namespace's pods, Service and slices, every NetworkPolicy in the cluster, and CoreDNS with its Service's endpoints.

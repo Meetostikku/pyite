@@ -1,0 +1,119 @@
+title: "Traps and informs: the agent speaks first"
+uid: 01MAJC1P3Y1FYX65G3B8HG30ZC
+duration: 45
+summary: "Make r1 send link notifications to nms from 5-second checks of its own MIB, compare traps with informs that are retried until answered, hand each notification to a handler that writes JSON, and send them with SNMPv3 using the sender's engine ID."
+objectives:
+  - Tell traps from informs, and explain what each does when a message is lost
+  - Configure an agent's event monitors, notification events and destinations
+  - Configure a receiver's authorization (log, execute) and a notification handler
+  - Explain why an SNMPv3 trap receiver needs the sender's engine ID
+
+checks:
+  - name: "Task 1: r1 checks its links every 5 seconds and nms got a linkDown from it"
+    node: nms
+    via: sh
+    cmd: 'grep -E "\[UDP: \[192\.168\.2\.1\]:.*IF-MIB::linkDown" /var/log/snmptraps.log | tail -n 1'
+    contains: "IF-MIB::linkDown"
+    hint: "On r1: iquerySecName and rouser internalUser, two notificationEvent lines, two monitor -r 5 lines and a destination, then snmpd-ctl restart and a flap of eth3."
+  - name: "Task 2: r1 sends informs to nms"
+    node: r1
+    via: sh
+    cmd: 'grep -E "^informsink +192\.168\.2\.10 lab-trap" /etc/snmp/snmpd.conf; grep -c "^trap2sink" /etc/snmp/snmpd.conf'
+    regex: 'informsink +192\.168\.2\.10 lab-trap\s+0'
+    hint: "Replace the trap2sink line with informsink, same address and community."
+  - name: "Task 3: nms writes a JSON record for each notification from r1"
+    node: nms
+    via: sh
+    cmd: 'tail -n 20 /var/log/trap-events.jsonl'
+    regex: '"from":"192\.168\.2\.1","trap":"IF-MIB::link(Down|Up)"'
+    hint: "Is the handler run at all? authCommunity must allow execute, and traphandle default must name the program."
+  - name: "Task 4: nms accepts r1's SNMPv3 traps from the user traps"
+    node: nms
+    via: sh
+    cmd: 'grep -E "^createUser -e 0x80001F880472312D6167656E74 traps" /etc/snmp/snmptrapd.conf >/dev/null && grep -E "\[UDP: \[192\.168\.2\.1\]:.*SNMP v3, user traps.*IF-MIB::link(Down|Up)" /var/log/snmptraps.log | wc -l'
+    regex: '^[1-9]'
+    hint: "The receiver's createUser needs -e and r1's engine ID; authUser must name traps; and r1 needs trapsess and its own user traps."
+
+tests:
+  - name: "nms: the last notifications"
+    node: nms
+    cmd: tail -n 8 /var/log/snmptraps.log
+    description: "What snmptrapd accepted, with who sent it and how."
+  - name: "nms: the handler's records"
+    node: nms
+    cmd: tail -n 8 /var/log/trap-events.jsonl
+    description: "One JSON line per notification."
+  - name: "r1: where notifications go"
+    node: r1
+    cmd: grep -E '^(trap2sink|informsink|trapsess|monitor|notificationEvent)' /etc/snmp/snmpd.conf
+    description: "The agent's monitors and notification destinations."
+
+views:
+  - runs:   # Part 2's lever: loss on the way to nms, traps against informs (WORKBOOK_ICD §8.11, workload probes)
+      workload: probes
+      note: "Use these after Task 2. The loss lever sets a netem qdisc on r1's eth2, toward nms; set it back to 0 when you're done."
+      seconds: 60
+      measured_on: "40 numbered SNMPv2c traps, then 40 numbered informs, sent by pc1 through r1 to nms, counted in snmptrapd's log"
+      levers:
+        - id: loss
+          label: "Loss toward nms"
+          node: r1
+          range: [0, 40]
+          step: 5
+          unit: "%"
+          default: 0
+          tip: "netem on r1's eth2: this share of the packets to nms is dropped at random. The answers to informs come back on another path, so only the notifications are lost."
+          cmd: "tc qdisc replace dev eth2 root netem loss {v}%"
+      steps:
+        - {id: mark, at: 0, node: nms, cmd: "wc -l < /var/log/snmptraps.log > /tmp/runs-mark", label: "count snmptrapd's log lines so far"}
+      probes:
+        - id: send
+          label: "pc1 sends 40 traps, then 40 informs (5 retries, 1 s apart)"
+          node: pc1
+          at: 1
+          timeout: 55
+          cmd: >-
+            s=$(date +%s);
+            for i in $(seq 1 40); do snmptrap -v2c -c lab-trap 192.168.2.10 '' SNMPv2-MIB::coldStart SNMPv2-MIB::sysLocation.0 s "runs trap $i"; done;
+            m=$(date +%s);
+            for i in $(seq 1 40); do snmpinform -v2c -c lab-trap -t 1 -r 5 192.168.2.10 '' SNMPv2-MIB::coldStart SNMPv2-MIB::sysLocation.0 s "runs inform $i" >/dev/null 2>&1 || f=$((f + 1)); done;
+            e=$(date +%s);
+            echo "{\"trap_s\": $((m - s)), \"inform_s\": $((e - m)), \"gave_up\": ${f:-0}}"
+          metrics:
+            trap_s: {json: trap_s}
+            inform_s: {json: inform_s}
+            gave_up: {json: gave_up}
+        - id: log
+          label: "nms: this run's notifications in snmptrapd's log"
+          node: nms
+          at: end
+          cmd: >-
+            sleep 2;
+            tail -n +$(( $(cat /tmp/runs-mark) + 1 )) /var/log/snmptraps.log | grep -o 'runs [a-z]* [0-9]*' | sort | uniq -c |
+            awk '$3 == "trap" { t++ } $3 == "inform" { f++; if ($1 > 1) d += $1 - 1 }
+            END { printf "{\"traps_lost\": %d, \"informs_lost\": %d, \"inform_dups\": %d}\n", 40 - t, 40 - f, d }'
+          metrics:
+            traps_lost: {json: traps_lost}
+            informs_lost: {json: informs_lost}
+            inform_dups: {json: inform_dups}
+      tiles:
+        - {id: traps_lost, label: "Traps lost (of 40)", probe: log, metric: traps_lost, value: first, unit: count, better: lower}
+        - {id: informs_lost, label: "Informs lost (of 40)", probe: log, metric: informs_lost, value: first, unit: count, better: lower}
+        - {id: gave_up, label: "Informs pc1 gave up on", probe: send, metric: gave_up, value: first, unit: count, better: lower,
+           tip: "snmpinform exits with an error when no answer came after its 5 retries: the sender knows"}
+        - {id: inform_s, label: "Time to send the informs", probe: send, metric: inform_s, value: first, unit: s, better: lower}
+        - {id: trap_s, label: "Time to send the traps", probe: send, metric: trap_s, value: first, unit: s, show: false}
+        - {id: lossv, label: "loss", value: lever, lever: loss, show: false}
+      chart: {kind: bars, title: "Notifications that never reached nms, of 40 each", tiles: [traps_lost, informs_lost]}
+      verdict:
+        - if: "traps_lost is missing"
+          say: "No count from nms. Is snmptrapd running there (trapd-ctl start), and does it still accept lab-trap?"
+        - if: "traps_lost == 0 and informs_lost == 0"
+          say: "Every trap and every inform reached nms, with {lever.loss} loss toward it."
+          why: ["The informs took {inform_s} to send against {trap_s} for the traps: each waits for its answer."]
+        - if: "traps_lost > informs_lost"
+          say: "{traps_lost} of 40 traps never reached nms, and {informs_lost} of 40 informs, with {lever.loss} loss toward it."
+          why: ["A trap is sent once; pc1 never knew which were lost.",
+                "An inform is sent again every second until nms answers, up to 5 more times: sending them took {inform_s} against {trap_s}."]
+        - say: "{traps_lost} of 40 traps and {informs_lost} of 40 informs were lost, with {lever.loss} loss toward nms."
+          why: ["pc1 gave up on {gave_up} informs: those it knew were lost."]

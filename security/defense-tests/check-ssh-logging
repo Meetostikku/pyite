@@ -1,0 +1,12 @@
+#!/bin/bash
+# Defense test (cyber-detect-respond troubleshooting): six failed SSH logins the IDS and srv1's log should
+# record. Inside the lab only: srv1 (192.168.20.10), about 10 seconds.
+for pw in 123456 password deploy deploy123 qwerty letmein; do
+  if sshpass -p "$pw" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+      -o PreferredAuthentications=password -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 \
+      -o ConnectTimeout=3 deploy@192.168.20.10 true 2>/dev/null; then
+    echo "guess: $pw worked"; break
+  fi
+  echo "guess: $pw failed"
+  sleep 1
+done

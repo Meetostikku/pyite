@@ -1,0 +1,13 @@
+type: reading
+title: "Deciding: windows, hysteresis and sticky flows"
+uid: 01MAJ9PFZ4X8D5XR40BKA9X9ZJ
+level: advanced
+duration: 25
+tags: [sd-wan, path-selection, sla, window, percentile, hysteresis, hold-time, flow-stickiness, conntrack, fwmark, lte, metered, duplication, fec]
+summary: How an edge turns measurements into a decision and a decision into moved traffic. Windows and percentiles, leave and return thresholds with a hold time, preference lists and what to do when no path passes, metered last-resort links, steering flows instead of packets with connection marks, and duplication and forward error correction as products sell them.
+objectives:
+  - Choose a window and a statistic (average, median, percentile) and say what each one notices and misses
+  - Write a leave threshold, a stricter return threshold and a hold time, and explain how they stop flapping
+  - Explain how connection marks keep existing flows on their path while new flows take the new one
+  - Design a preference list with a metered last-resort link, and count what probing that link costs
+  - Explain what duplication and forward error correction protect against, and what they cost

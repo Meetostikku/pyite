@@ -1,0 +1,111 @@
+title: "Polling interface tables with GetBulk"
+uid: 01MAJB24JVM8AKBBW0QPAP37DG
+duration: 40
+summary: "Open a second router's SNMP agent to the management station only, read a whole interface table with GetBulk instead of one GetNext per value, and turn two 64-bit counter readings into a traffic rate you can check against the real stream."
+objectives:
+  - Limit an SNMP agent's community to one manager's address, and explain why a refused request times out
+  - Compare GetNext and GetBulk for one table, and set non-repeaters and max-repetitions
+  - Map ifIndex to interface names on every poll, since the index can change when the agent restarts
+  - Compute an interface's bit rate from two counter readings and the agent's uptime
+
+checks:
+  - name: "Task 1: nms reads r2's name over SNMP"
+    node: nms
+    via: sh
+    cmd: snmpget -v2c -c lab-ro -t 2 -r 1 10.255.0.2 sysName.0
+    contains: "STRING: r2"
+    hint: "On r2: grep -E '^(agentAddress|rocommunity)' /etc/snmp/snmpd.conf. Which address does snmpd listen on, and which source may use lab-ro? Did you restart it (snmpd-ctl restart)?"
+  - name: "Task 2: nms saved r1's ifXTable, with names and 64-bit counters"
+    node: nms
+    via: sh
+    cmd: 'grep -c -E "IF-MIB::(ifName\.[0-9]+ = STRING: eth[123]|ifHCInOctets\.[0-9]+ = Counter64)" /root/r1-ifxtable.txt'
+    regex: '^(6|7|8|9|[1-9][0-9]+)\s*$'
+    hint: "Is the file there (ls -l /root/r1-ifxtable.txt)? It should hold the output of snmpbulkwalk -v2c -c lab-ro -Cr25 192.168.2.1 IF-MIB::ifXTable."
+  - name: "Task 3: nms wrote r1 eth1's input rate, and it matches pc1's stream"
+    node: nms
+    via: sh
+    cmd: 'v=$(tr -dc 0-9 < /root/r1-eth1-bps.txt); [ -n "$v" ] && [ "$v" -gt 6000000 ] && [ "$v" -lt 11000000 ] && echo "RATE-OK $v" || echo "rate $v"'
+    contains: RATE-OK
+    hint: "The file should hold one number, in bits per second. Two readings of IF-MIB::ifHCInOctets for eth1, with sysUpTime.0 in the same request: (bytes difference × 8 × 100) ÷ (uptime difference). Is pc1's stream running (pgrep iperf3 on pc1)?"
+
+tests:
+  - name: "nms: walk r1's ifXTable with GetNext (one value per request)"
+    node: nms
+    cmd: snmpwalk -v2c -c lab-ro 192.168.2.1 IF-MIB::ifXTable | wc -l
+    description: "Watch the SNMP capture on r1–nms while it runs: one request and one response per value."
+  - name: "nms: the same table with GetBulk, 25 per response"
+    node: nms
+    cmd: snmpbulkwalk -v2c -c lab-ro -Cr25 192.168.2.1 IF-MIB::ifXTable | wc -l
+    description: "The same number of values, in a handful of packets."
+  - name: "pc1: SNMP get of r2's name (should time out)"
+    node: pc1
+    cmd: snmpget -v2c -c lab-ro -t 1 -r 0 10.255.0.2 sysName.0
+    description: "pc1 knows the community, but its address isn't the one r2 accepts."
+
+views:
+  - runs:   # Part 2's lever: how many values one GetBulk response carries (WORKBOOK_ICD §8.11, workload probes)
+      workload: probes
+      note: "Use these after Task 1. The delay lever sets a netem qdisc on r1's eth2, toward nms; set it back to 0 when you're done."
+      seconds: 12
+      measured_on: "nms walking r1's IF-MIB::ifXTable five times, counted by r1's own SNMPv2-MIB::snmpInPkts.0"
+      levers:
+        - id: maxrep
+          label: "GetBulk max-repetitions (-Cr)"
+          range: [1, 50]
+          step: 1
+          default: 25
+          tip: "How many rows each GetBulk response may carry. 1 makes GetBulk work like GetNext: one value per round trip."
+        - id: delay
+          label: "Delay toward nms"
+          node: r1
+          range: [0, 50]
+          step: 5
+          unit: ms
+          default: 0
+          tip: "netem on r1's eth2: each packet to nms waits this long, so every round trip grows by it"
+          cmd: "tc qdisc replace dev eth2 root netem delay {v}ms"
+      probes:
+        - id: walk
+          label: "nms walks r1's ifXTable with GetBulk"
+          node: nms
+          every: 2
+          count: 5
+          timeout: 20
+          cmd: >-
+            a=$(snmpget -v2c -c lab-ro -Oqv 192.168.2.1 SNMPv2-MIB::snmpInPkts.0);
+            s=${EPOCHREALTIME/./};
+            n=$(snmpbulkwalk -v2c -c lab-ro -Cr{maxrep} 192.168.2.1 IF-MIB::ifXTable | wc -l);
+            e=${EPOCHREALTIME/./};
+            b=$(snmpget -v2c -c lab-ro -Oqv 192.168.2.1 SNMPv2-MIB::snmpInPkts.0);
+            echo "{\"walk_ms\": $(( (e - s) / 1000 )), \"requests\": $((b - a - 1)), \"values\": $n}"
+          metrics:
+            walk_ms: {json: walk_ms}
+            requests: {json: requests}
+            values: {json: values}
+      tiles:
+        - {id: walk, label: "One walk took", probe: walk, metric: walk_ms, value: avg, unit: ms, better: lower}
+        - {id: packets, label: "Packets per walk", probe: walk, metric: requests, value: max, scale: 2, unit: count, better: lower,
+           tip: "Each request and its response: twice the requests r1 counted in snmpInPkts"}
+        - {id: values, label: "Values read", probe: walk, metric: values, value: max, unit: count}
+        - {id: per, label: "max-repetitions", value: lever, lever: maxrep, show: false}
+        - {id: wait, label: "delay", value: lever, lever: delay, show: false}
+      chart: {kind: series, title: "Each walk's time", probe: walk, metrics: [walk_ms], unit: ms}
+      verdict:
+        - if: "packets is missing or values is missing"
+          say: "nms got no answer from r1. Is Task 1 done, and does r1's snmpd still accept lab-ro from 192.168.2.10?"
+        - if: "pinned.packets > 2 * packets"
+          say: "{values} values in {packets} packets now, against {pinned.packets} for the pinned run: the walk took {walk} instead of {pinned.walk}."
+          why: ["Every round trip costs at least the path's delay, so fewer, fuller responses finish sooner."]
+        - if: "packets > 2 * pinned.packets"
+          say: "{packets} packets for {values} values now, against {pinned.packets} for the pinned run: the walk took {walk} instead of {pinned.walk}."
+          why: ["Fewer values per response means more round trips for the same table."]
+        - if: "per <= 1 and wait > 0"
+          say: "With max-repetitions 1, GetBulk works like GetNext: {packets} packets for {values} values, {walk} a walk with {lever.delay} added toward nms."
+          why: ["One value per response, so every one of the round trips waits the added delay: measured here, 10 ms on 91 round trips added about 1.05 s to the walk (capture 20261225-212045)."]
+        - if: "per <= 1"
+          say: "With max-repetitions 1, GetBulk works like GetNext: {packets} packets for {values} values, {walk} a walk."
+          why: ["One value per response, so one round trip per value, plus the one that steps past the table's end."]
+        - if: "wait > 0"
+          say: "{values} values in {packets} packets ({lever.maxrep} per response), {walk} a walk with {lever.delay} added toward nms."
+          why: ["Each round trip waits the added delay, so the walk's time grows with the round trips it needs: measured here, 50 ms on 4 round trips added about 0.28 s, and 10 ms on 91 added about 1.05 s (capture 20261225-212045)."]
+        - say: "{values} values in {packets} packets ({lever.maxrep} per response), {walk} a walk."

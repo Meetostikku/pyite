@@ -1,0 +1,117 @@
+# Check-in for obs-tracing, tracing with OpenTelemetry (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: obs-tracing
+ask: 8
+pass: 6
+questions:
+  - q: front's client span for its call to back lasts 7.3 ms, and back's server span for that call lasts 5.0 ms. What took the other 2.3 ms?
+    options:
+      - Time between the two programs, such as the network, connecting and the server's own request handling
+      - back's code, which the server span doesn't measure
+      - Nothing; the two clocks simply disagree
+    lab: trace-primer
+    why: A client span and the server span it caused measure one call from its two ends, and their difference is the time between them.
+  - q: Service A calls service B, and both record spans, but they land in two separate traces. What is most likely missing?
+    options:
+      - The span context, passed from A to B inside the request (A injects it, B extracts it)
+      - A Collector between the two services
+      - A shared clock between A and B
+    lab: trace-primer
+    why: B only knows its parent's trace ID because A told it, in a header of the request.
+  - q: How does a sampling decision made at the first service reach every service after it?
+    options:
+      - In the sampled flag of the traceparent header the request carries
+      - Each service asks the Collector whether to record
+      - Every service decides again with the same random number
+    lab: trace-primer
+    why: The flag in trace-flags carries the head's decision, and parent-based samplers follow it.
+  - q: A traceparent header arrives with a trace ID of all zeros. What does the receiving service do, by the W3C Trace Context specification?
+    options:
+      - It treats the header as invalid and ignores it
+      - It joins the trace with ID zero
+      - It answers the request with an error
+    lab: trace-primer
+    why: An all-zero trace ID or parent ID is invalid, so the receiver ignores the header.
+  - q: The services send OpenTelemetry Protocol (OTLP) to a Collector, and the team wants another trace store. What must change?
+    options:
+      - The Collector's exporter, not the services
+      - Every service's code and settings
+      - Nothing; the Collector finds the new store by itself
+    lab: trace-primer
+    why: The services only know the Collector's address, so the store behind it can change in one place.
+  - q: A trace shows the time is between two services. Can it tell you which link on the path is slow?
+    options:
+      - No; a trace sees services, not routers, so ping and the routers' own counters narrow it from there
+      - Yes; every router on the path adds a span
+      - Yes; the traceparent header records each hop
+    lab: trace-shop-slow-hop
+    why: The trace narrows it to two hosts, and the network's own tools find the link between them.
+  - q: After a change, front's client span to back grows by about 90 ms, and back's server span stays the same. Where is the time?
+    options:
+      - Between the services: the network, connecting, or queues before back's code runs
+      - In back's own code
+      - In front's own code, before it calls back
+    lab: trace-shop-slow-hop
+    why: If only the client span grows, the time is outside the server's code; if both grow by the same amount, it's inside.
+  - q: r1 delays everything it sends towards back by 40 ms, and each of front's calls opens a new connection. Why does each call get about 80 ms slower, not 40?
+    options:
+      - Two packets cross that way before back reads the request, the handshake's SYN and then the request itself
+      - netem delays both directions of the link
+      - back waits 40 ms before it answers each delayed packet
+    lab: trace-shop-slow-hop
+    why: A new Transmission Control Protocol (TCP) connection pays the delayed direction once for the handshake and once for the request.
+  - q: An order finishes, but its trace appears in Jaeger only a few seconds later. Why?
+    options:
+      - The SDK's batch span processor sends ended spans in the background, at least every 5 seconds
+      - Jaeger indexes each trace for a few seconds before it shows it
+      - The Collector waits for the whole trace before it sends any of it, always
+    lab: trace-shop-instrument
+    why: Batching keeps the Software Development Kit (SDK) from slowing the service down with a send per span.
+  - q: A team samples 10% at the head. Why can't it prefer the failed requests?
+    options:
+      - The decision is made when the first span starts, before the request has done anything
+      - Head samplers can't read span status
+      - Failed requests have no trace ID
+    lab: trace-reading-sampling
+    why: To keep failures you decide at the tail, in a Collector that sees each whole trace.
+  - q: front samples 10% of root spans. Why does back follow front's decision instead of sampling 10% on its own?
+    options:
+      - Otherwise each would keep a different 10%, and almost no kept trace would be whole
+      - back can't run a sampler of its own
+      - back's spans would get new trace IDs
+    lab: trace-shop-sampling
+    why: A parent-based sampler follows the sampled flag, so one decision at the head covers every service.
+  - q: Three Collectors with the same tail sampling policies sit behind a round-robin load balancer. Why do they keep broken traces?
+    options:
+      - Each sees only part of a trace and decides on that part; a first layer that sends all of a trace's spans to one Collector fixes it
+      - Tail sampling only works with exactly one Collector, whatever is in front of it
+      - Round robin drops spans on the way
+    lab: trace-reading-sampling
+    why: Tail sampling needs every span of a trace in the same place before it decides.
+  - q: With tail sampling on, an exemplar on a fast order's bucket points at a trace Jaeger doesn't have. Why?
+    options:
+      - An exemplar points at a trace the service measured, and the Collector may have dropped it afterwards
+      - Exemplars only work with head sampling
+      - Prometheus lost the trace ID when it stored the exemplar
+    lab: trace-reading-sampling
+    why: Exemplars of slow or failed orders, which the tail policies keep, are the ones whose traces exist.
+  - q: The objective is 99% of orders within 250 ms. Over the long window, 15% of orders are slower. What's the burn rate?
+    options:
+      - 15
+      - 0.15
+      - 1.5
+    lab: trace-shop-exemplars
+    why: The burn rate is the slow share divided by the 1% error budget.
+  - q: Why does the burn-rate alert require a short window to agree as well as the long one?
+    options:
+      - So the alert stops soon after the problem does
+      - So the alert fires on the first slow order
+      - So Prometheus keeps fewer exemplars
+    lab: trace-shop-exemplars
+    why: The long window decides when it pages; the short one ends the page about 30 seconds after the service recovers.
+  - q: A service's spans never show up in the store. How do you find where they are lost?
+    options:
+      - Follow the span hop by hop, from the service to the store; the fault is between the last hop where you saw it and the first where you didn't
+      - Restart every component and check again
+      - Read the store's page until the spans appear
+    lab: trace-troubleshooting
+    why: Each hop, from the SDK's settings to the Collector's counters to the store, has its own evidence.

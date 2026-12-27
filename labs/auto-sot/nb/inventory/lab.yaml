@@ -1,0 +1,29 @@
+title: "NetBox as Ansible's inventory: configuring the routers from NetBox"
+uid: 01MA61SK5J2R7MR80WJYNRXB0S
+duration: 35
+summary: Point Ansible's inventory at NetBox with the nb_inventory plugin, group the routers by their NetBox role and site, render each router's FRR configuration from NetBox's interfaces and addresses with one base template and a template per role, and push it with frr-reload so OSPF comes up exactly as NetBox describes.
+objectives:
+  - Configure the netbox.netbox.nb_inventory plugin and read the groups and host variables it builds
+  - Explain how a device's role in NetBox decides which play configures it
+  - Render FRR configuration from NetBox data with Jinja2 template inheritance
+  - Push rendered configuration with frr-reload, changing a router only when its file changed
+checks:
+  - name: "Task 1: netbox.yml gives Ansible r1 and r2 as core routers, r3 as edge router, each with its primary IP as ansible_host"
+    node: ctl
+    via: sh
+    cmd: '. /root/sot/netbox.env; export PATH=/opt/pyite/venv/bin:$PATH; cd /root/sot/ansible 2>/dev/null && timeout 90 ansible-inventory -i netbox.yml --list 2>/dev/null | jq -c "[(.device_roles_core_router.hosts // [] | sort), (.device_roles_edge_router.hosts // []), (._meta.hostvars.r3.ansible_host | .__ansible_unsafe? // .)]"'
+    contains: '[["r1","r2"],["r3"],"192.168.0.3"]'
+    timeout: 120
+    hint: "Run ansible-inventory -i netbox.yml --graph in /root/sot/ansible. No groups at all? Read the first warning: is the plugin line right, and is NETBOX_TOKEN set?"
+  - name: "Task 2: build/ holds the rendered files, r3's with the default route, r1's with its two link addresses and without it"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/sot/ansible/build 2>/dev/null && grep -q "default-information originate always" r3.conf && ! grep -q default-information r1.conf && grep -q "ip address 10.0.0.0/31" r1.conf && grep -q "ip address 10.0.0.2/31" r1.conf && grep -q "ospf router-id 10.255.0.1" r1.conf && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Open build/r1.conf and build/r3.conf. Which template did each come from, and does edge.j2 fill the ospf_extra block?"
+  - name: "Task 3: r1 has two full OSPF neighbors and a default route from r3, learned through OSPF"
+    node: r1
+    via: sh
+    cmd: 'vtysh -c "show ip ospf neighbor json" -c "show ip route 0.0.0.0/0 json" | jq -sr "[([.[0].neighbors[][] | select(.nbrState | startswith(\"Full\"))] | length), (.[1][\"0.0.0.0/0\"][0].protocol // \"none\")] | @tsv"'
+    contains: "2\tospf"
+    hint: "Did site.yml reach every router (the PLAY RECAP)? On r1, show running-config: are the interface addresses and router ospf there?"

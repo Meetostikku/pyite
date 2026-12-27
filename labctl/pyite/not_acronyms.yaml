@@ -1,0 +1,92 @@
+# Capitalized words in workbook prose that the acronym lint (`labctl validate`, ICD §6.4) must not
+# treat as acronyms needing a glossary entry. Add a word here, not to core.py (Q70).
+#
+#   words:  product names, plain English in capitals, and protocol keywords. A compound made of them
+#           and of glossary terms counts as known (IOS-XE, HTTP GET).
+#   fields: protocol field names and values that are written in capitals, as in figures and RFCs
+#           ("Extended IS Reachability", "Ethernet II", "LS Sequence Number", the EVPN MAX-ET tag).
+#           Unlike words, they don't make a compound known: IS-IS still needs its own entry.
+
+words:
+  # product and organization names
+  [FRR, NSD, BIND, SRL, SR, ID, IT, PC, OK, IETF, IANA, TODO, IOS-XE, IOS-XR, NEXT, REPLACE, PYITE, IEC, NVIDIA,
+   AT,  # AT&T: the lint splits the name at the &
+   JCB, EUR, POA,  # POA: the lint splits POA&M (Plan of Action and Milestones) at the &; a card brand (JCB International); the euro's currency code in a quoted GDPR fine
+   US,  # the United States, as in "US government"
+   SUSE, LWN,  # a Linux company; LWN.net, a news site
+   INPUT, OUTPUT, FORWARD, DROP, REJECT, RETURN, SECMARK,  # iptables chain and target names
+   HOWTO, NIX, ENOSPC,  # the LARTC HOWTO; *NIX in a quote; an errno name
+   GNU, XFS,  # GNU Parted; XFS, a file system name that stands for nothing
+   CONFIG-KEYS, TR,  # file and URL names in links: pmacct's CONFIG-KEYS file on GitHub; w3.org/TR/ (Technical Reports)
+   PROTO,  # a gNMI encoding keyword (PROTO, like JSON_IETF), not an abbreviation
+   # plain English in capitals (RFC 2119 keywords, emphasis)
+   AND, OR, NOT, BOTH, ONLY, MUST, SHALL, SHOULD, MAY, ALL, NO, NONE, ANY, YES, THE, NEVER,
+   PASS, FAIL,  # a check script's output lines
+   STUCK, REACHED, VERIFY,  # the literal follower rb-follow's report words ("step 3 ...: STUCK: ...", "REACHED VERIFY: yes"; ops-runbooks)
+   # protocol keywords: HTTP methods, HTTP/2 frame types, gNMI subscription modes, FRR's WORD placeholder
+   GET, POST, PUT, PATCH, DELETE, DATA, HEADERS, ONCE, POLL, SAMPLE, STREAM, WORD,
+   HEAD, BYTES, FILE, DIR,  # Git's HEAD pointer; dd and rsync placeholder names in synopses
+   ZFS, DNF5, LXD,  # names, not acronyms: the ZFS file system, the dnf 5 package manager, the LXD container manager
+   # SIP request methods (RFC 3261 §7.1 and extensions)
+   INVITE, BYE, REGISTER, CANCEL, OPTIONS, PRACK, REFER, NOTIFY, SUBSCRIBE, INFO, UPDATE,
+   # Linux signal names (signal(7)): names of numbered signals, not abbreviations to spell out
+   SIGHUP, SIGINT, SIGQUIT, SIGKILL, SIGTERM, SIGCHLD, SIGCONT, SIGSTOP, SIGTSTP, SIGUSR1, SIGUSR2, SIGSEGV,
+   SIGPIPE, SIGALRM, SIGRTMIN, HUP, TERM, KILL, CONT, STOP,
+   # CNI operation names (CNI_COMMAND values, CNI spec 1.1 section 2): names, not abbreviations
+   ADD, DEL, CHECK, GC, STATUS, VERSION,
+   # exam codes (Red Hat EX200)
+   EX200,
+   # algorithm names (RFC 7748) and program output in capitals (gpg's BAD signature)
+   X25519, BAD,
+   # MITRE ATT&CK: the lint splits the name at the & (ATT, CK); technique identifiers are names, not abbreviations
+   CK, T1046, T1070, T1078, T1110, T1562,
+   # GNU is a recursive name ("GNU's Not Unix"), read as a word: spelling it out tells the reader nothing
+   GNU,
+   # UNIX, the operating system's name (a trademark, not an abbreviation), as in UNIX time and NetFlow's UNIX Secs
+   UNIX,
+   # the Forum of Incident Response and Security Teams, an organization's name (it owns CVSS and EPSS)
+   FIRST,
+   # CVSS v4.0's score names CVSS-BT and CVSS-BTE: Base and Threat (and Environmental) metrics, FIRST's own notation
+   BT, BTE,
+   # firewall inspection: Linux and Suricata names written in capitals (the NFQUEUE target, kernel log text
+   # "SEQ is over upper bound", Suricata's "behaves like ACCEPT" and its INVALID state, FTP's PASV command),
+   # the JA3 and JA4 TLS fingerprint methods (named after their authors, not abbreviations), README files
+   NFQUEUE, SEQ, ACCEPT, INVALID, PASV, JA3, JA4, README,
+   # DNS and email security: record type names (TLSA, the DANE record; NULL, RFC 1035's type iodine uses),
+   # DANE certificate-usage names (DANE-EE, DANE-TA: RFC 7218), and MITRE ATT&CK technique T1071
+   TLSA, 'NULL', DANE-EE, DANE-TA, T1071,   # NULL quoted: bare, YAML reads it as null
+   TRIM,   # the ATA command name for a discard, not an acronym
+   NGINX,   # the web server and reverse proxy (written "engine x"), a product name; Ingress NGINX is its Kubernetes controller
+   # NATS, a messaging system's name (one of gnmic's outputs), written in capitals but not an abbreviation
+   NATS]
+
+fields:
+  [IS, II, LS,
+   # JOSE algorithm names and PKCE's code challenge method, as RFC 7518 and RFC 7636 write them (id-sso)
+   RSA-OAEP, S256,
+   # lsblk column headers (MAJ:MIN, the device number)
+   MAJ, MIN,
+   # EVPN: Ethernet Tag ID 0xFFFFFFFF on a per-ES route (RFC 7432 §8.2.1 calls it MAX-ET)
+   MAX-ET,
+   # IANA multicast address block names (RFC 5771 §9: AD-HOC Block III, 233.252.0.0/14)
+   AD-HOC, III,
+   # NIST CSF 2.0 Function codes inside outcome ids such as PR.AA-03 (NIST CSWP 29)
+   GV, PR, DE, RC,
+   # a STIG's version and release, as in "STIG V1R2" (DISA's own notation)
+   V1R2,
+   # NIST CSF 2.0 category codes inside ids such as RS.AN, ID.IM and RS.MI-01 (NIST CSWP 29)
+   AN, IM, MI,
+   # SMIv2 clause keywords in MIB definitions (RFC 2578 §7)
+   SYNTAX, MAX-ACCESS, INDEX, AUGMENTS, STATUS, DESCRIPTION, OBJECT-TYPE,
+   # syslog header field names (RFC 5424 §6, RFC 3164 §4.1, RFC 5425 §4.3)
+   APP-NAME, PROCID, MSGID, MSG, TAG, VERSION, HOSTNAME, TIMESTAMP, STRUCTURED-DATA, NILVALUE, MSG-LEN, SYSLOG-MSG,
+   # CVSS metric abbreviations inside vectors such as CVSS:3.1/AV:L/UI:N (FIRST CVSS v3.1 and v4.0 specifications), and the
+   # v3.1 Impact Sub-Score
+   AV, UI, VC, VI, VA, ISS,
+   # FreeBSD's three firewalls, by the names the FreeBSD Handbook gives them
+   PF, IPFW, IPFILTER,
+   # conntrackd's sync mode (FT-FW), which the conntrack-tools manual never expands (cyber-firewalls)
+   FTFW,
+   # ModSecurity and the OWASP Core Rule Set: rule severities (CRITICAL, ERROR, WARNING, NOTICE) and the OWASP
+   # Top 10:2025 category ids (A01 Broken Access Control ... A10), names in their own documents (cyber-web)
+   CRITICAL, ERROR, WARNING, NOTICE, A01, A02, A03, A04, A05, A06, A07, A08, A09, A10]

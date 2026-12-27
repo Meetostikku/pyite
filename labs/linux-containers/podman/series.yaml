@@ -1,0 +1,36 @@
+title: "Running containers with Podman"
+uid: 01MA3N5YZRVP6Q55DQ7GVHPMC5
+level: intermediate
+tags: [linux, containers, podman, images, containerfile, registry, volumes, quadlet, systemd, rootless]
+summary: Run, inspect and stop containers with Podman, build an image from a Containerfile and push it to the lab's registry, keep a container's data in volumes and bind mounts, also as a user without root, and run a container as a systemd service with a Quadlet file.
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the server LAN
+    hosts:
+      - {ip: 192.168.1.10, node: srv1, iface: eth1}
+      - {ip: 192.168.1.30, node: reg1, iface: eth1}
+
+tests:
+  - name: "srv1's containers"
+    node: srv1
+    cmd: podman ps -a
+    description: Every container root's Podman knows on srv1, running or not.
+  - name: "srv1's images"
+    node: srv1
+    cmd: podman images
+    description: The images in root's local storage on srv1, with the registry each name points at.
+  - name: "What the lab registry holds"
+    node: reg1
+    cmd: 'curl -s http://localhost:5000/v2/_catalog; echo; for r in $(curl -s http://localhost:5000/v2/_catalog | grep -o "\"[a-z0-9/_.-]*\"" | tr -d "\"" | grep -v repositories); do curl -s http://localhost:5000/v2/$r/tags/list; echo; done'
+    description: The repositories in reg1's registry and the tags of each.
+  - name: "srv1 has no way to the internet"
+    node: srv1
+    cmd: 'ip route get 1.1.1.1 2>&1; ip route'
+    description: srv1's routing table. With no default route, the only registry srv1 can reach is reg1 on the LAN.
+steps:   # course order (ADR-0017)
+  - run
+  - images
+  - volumes
+  - services

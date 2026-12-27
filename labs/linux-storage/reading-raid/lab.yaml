@@ -1,0 +1,15 @@
+type: reading
+title: "RAID: surviving a failed disk"
+uid: 01MAJ78GVPS1117FK8R0D0D2H4
+level: intermediate
+duration: 40
+tags: [linux, storage, raid, md, mdadm, mirroring, striping, parity, mdstat, rebuild, scrubbing, bitmap, write-hole, lvmraid]
+summary: How Linux software RAID (the md driver and mdadm) keeps a file system running when a disk dies - the RAID levels and their arithmetic, where md sits in the storage stack, reading /proc/mdstat and mdadm --detail, replacing a failed disk and why the rebuild is the risky part, scrubbing, the RAID 5 write hole, and monitoring.
+objectives:
+  - Explain what RAID protects against and why it is not a backup
+  - Work out the usable capacity and the number of disk failures each of RAID 0, 1, 5, 6 and 10 survives
+  - Recover a lost block from the others in a parity stripe, using exclusive OR
+  - Place md in the storage stack between partitions and LVM, and tell md arrays apart from LVM RAID
+  - Read the state of an array from /proc/mdstat and mdadm --detail, and say what each field means
+  - Describe the steps to replace a failed disk, and explain why the rebuild window is risky
+  - Choose between a write-intent bitmap, a scrub, a journal and a partial parity log for a given risk, and set up mail alerts

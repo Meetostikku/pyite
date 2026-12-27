@@ -1,0 +1,125 @@
+# Hardening BGP sessions: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: inet-session-hardening
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.1.10 client client-eth1
+        10.255.0.1 edge edge-lo
+        10.0.1.0 edge-eth1
+        10.0.2.0 edge-eth2
+        192.168.1.1 edge-eth3
+        10.255.0.10 cust cust-system0
+        10.0.1.1 cust-e1-1
+        203.0.113.1 cust-e1-2
+        203.0.113.10 office office-eth1
+        10.255.0.2 far far-lo
+        10.0.2.1 far-eth1
+        198.51.100.1 far-eth2
+        198.51.100.66 mallory mallory-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    srl:
+      kind: nokia_srlinux
+      image: ghcr.io/nokia/srlinux:25.10.1
+      type: ixr-d2l
+      labels:
+        nf-kind: srl
+  nodes:
+    client:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: client · your users
+      binds:
+      - configs/client.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    edge:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: edge · AS65001 (you)
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/edge.conf:/etc/pyite/start.conf:ro
+    cust:
+      group: srl
+      labels:
+        graph-level: 1
+        pyite-label: cust · AS65010
+      startup-config: configs/cust.cli
+    office:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: office
+      binds:
+      - configs/office.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    far:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: far · AS65002
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/far.conf:/etc/pyite/start.conf:ro
+    mallory:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: mallory · attacker
+      binds:
+      - configs/mallory.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - edge:eth1
+    - cust:e1-1
+  - endpoints:
+    - edge:eth2
+    - far:eth1
+  - endpoints:
+    - edge:eth3
+    - client:eth1
+  - endpoints:
+    - cust:e1-2
+    - office:eth1
+  - endpoints:
+    - far:eth2
+    - mallory:eth1

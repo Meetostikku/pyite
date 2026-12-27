@@ -1,0 +1,15 @@
+type: reading
+title: "OAuth 2.0 and OpenID Connect"
+uid: 01MAKC96EBENBDJHF9CCMGA01D
+level: intermediate
+duration: 60
+tags: [identity, sso, oauth2, openid-connect, oidc, authorization-code, pkce, state, nonce, scope, discovery, jwt, jws, jwks, kid, id-token, access-token, refresh-token, audience, client-credentials, service-account, introspection, dpop, mtls, bff, spa, rfc9700, logout, keycloak, mod-auth-openidc]
+summary: How an OpenID Connect sign-in really runs, hop by hop on alice's sign-in to app1 - the authorization code flow, confidential and public clients, PKCE with S256, single-page apps and the backend for frontend, state and nonce, scopes, the discovery document - and what comes out of it - the ID token and the access token, JSON Web Tokens and why decoding one isn't checking it, the key set and kid, audiences - then machines without a person (the client credentials grant and service accounts), lifetimes and refresh tokens, token introspection against local checks, sender-constrained tokens (DPoP and mutual TLS), the OAuth security best current practice, and the three kinds of logout.
+objectives:
+  - Follow the authorization code flow hop by hop, and say which hop carries the code and which carries the tokens
+  - Tell a confidential client from a public one, explain how PKCE with S256 makes a stolen code useless, and say why a backend for frontend keeps tokens out of a single-page app
+  - Say what state and nonce each protect, and find the nonce of a request again in the ID token
+  - Read a discovery document and a key set, and explain how kid lets an identity provider rotate keys
+  - Tell an ID token from an access token by their claims, and list the checks a receiver makes before trusting a JWT
+  - Explain the client credentials grant and service accounts, and tell a service's token from a person's
+  - Explain what token lifetimes, refresh tokens, introspection and sender-constrained tokens trade off, what RFC 9700 rules out, and what RP-initiated, front-channel and back-channel logout are

@@ -1,0 +1,14 @@
+type: reading
+title: "What the shell does with a command line"
+uid: 01MAJ9GYJKNXH61STZ5G6KZVHW
+level: foundation
+duration: 35
+tags: [linux, shell, bash, expansion, quoting, globbing, word-splitting, path, hash, alias, builtin, fork, exec, environment, export, exit-status, subshell, source, redirection, pipeline, pipefail]
+summary: One model of how bash turns a typed line into running programs, from words and the expansion order through the command search, fork, exec and the exit status, to subshells, redirections and pipelines, and how each step shows when it goes wrong.
+objectives:
+  - Trace a command line through bash's expansion stages in the manual's order and say what each stage changes and what quoting turns off
+  - Predict which alias, function, builtin or file bash runs for a name, and check the prediction with type -a and command -v
+  - Explain fork, exec and wait in plain words, and say which parts of the shell's state a child inherits and which it cannot change
+  - Decide whether a command runs in the current shell or in a subshell, and explain why cd in a script leaves your terminal where it was while source does not
+  - Describe when redirections and pipe connections are set up, and read a pipeline's exit status with and without pipefail
+  - Diagnose command not found, a glob that matched nothing, a file name split at a space and an alias hiding a program from the symptoms each one shows

@@ -1,0 +1,17 @@
+type: reading
+title: "Postmortems: learning from an incident without blame"
+uid: 01MAKE0AFZKPNYDXTMBQKJCK24
+level: intermediate
+duration: 50
+tags: [postmortem, post-incident-review, blameless, just-culture, hindsight-bias, impact, trigger, root-cause, contributing-factors, five-whys, facilitation, operations, error-budget, slo, mttr, incident-metrics, debriefing, nist-800-61]
+summary: "Why a postmortem is blameless (people act on what they knew at the time, and blame makes them stop telling you), which events call for one, what a full postmortem holds beyond the basic report (impact on users, the trigger against the causes, where we got lucky), why one root cause and a chain of five whys miss most of what happened, an error budget as a trigger, what incident metrics like MTTR can and can't tell you, how a review meeting runs, and how a facilitator asks how instead of why, all on the Copperleaf incident from ops-incident."
+objectives:
+  - Say where the postmortem sits in the operations loop, and how it differs from a troubleshooting write-up
+  - Explain why a blameless postmortem learns more than one that finds who was at fault, and rewrite a blaming sentence as a sentence about the system
+  - Decide from agreed triggers whether an event needs a postmortem, and say why the triggers are set before the incident
+  - Tell the impact on users from the length of the response, and the trigger from the causes, on a real example
+  - Describe what a five-whys chain leaves out, and list contributing factors instead of one root cause
+  - Describe how a review meeting runs, what the facilitator does and doesn't do, and what the meeting must produce
+  - Apply an error budget policy's thresholds to decide whether an incident or a class of incidents calls for a postmortem
+  - Compute an incident's time to detect and to mitigate from its records, and explain why an average across incidents misleads
+  - Ask facilitation questions that draw out descriptions instead of explanations

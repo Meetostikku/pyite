@@ -1,0 +1,180 @@
+moto 5.2.7: a VPN connection keeps the tunnel options it was created with: each tunnel's inside /30 (TunnelInsideCidr)
+and pre-shared key (PreSharedKey), checked against AWS's rules, and an outside address of its own from 203.0.113.240/28
+(TEST-NET-3). DescribeVpnConnections returns them in Options.TunnelOptions and in the customer gateway configuration,
+and ModifyVpnTunnelOptions changes them (Gitea #1853). Applied by images/auto/Dockerfile.
+
+--- a/moto/ec2/models/vpn_connections.py
++++ b/moto/ec2/models/vpn_connections.py
+@@ -1,3 +1,5 @@
++import ipaddress
++import re
+ from typing import Any
+ 
+ from ..exceptions import (
+@@ -19,6 +21,8 @@
+         vpn_gateway_id: str | None = None,
+         transit_gateway_id: str | None = None,
+         tags: dict[str, str] | None = None,
++        options: dict[str, Any] | None = None,
++        index: int = 0,
+     ):
+         self.ec2_backend = ec2_backend
+         self.id = vpn_connection_id
+@@ -28,18 +32,46 @@
+         self.vpn_gateway_id = vpn_gateway_id
+         self.transit_gateway_id = transit_gateway_id
+         self.tunnels = None
+-        self.options = None
++        # PYITE (Gitea #1853): keep the tunnel options asked for. Each tunnel gets an outside address of its own, from
++        # 203.0.113.240/28 (TEST-NET-3, RFC 5737), and its inside range and key if they were given.
++        options = options or {}
++        asked = list(options.get("TunnelOptions") or [])
++        tunnels = []
++        for i in range(2):
++            t = asked[i] if i < len(asked) and isinstance(asked[i], dict) else {}
++            o: dict[str, Any] = {"OutsideIpAddress": f"203.0.113.{241 + (2 * index + i) % 14}"}
++            if t.get("TunnelInsideCidr"):
++                o["TunnelInsideCidr"] = _inside_cidr(t["TunnelInsideCidr"])
++            if t.get("PreSharedKey"):
++                o["PreSharedKey"] = _psk(t["PreSharedKey"])
++            tunnels.append(o)
++        self.options = {"StaticRoutesOnly": str(options.get("StaticRoutesOnly", "false")).lower() == "true",
++                        "TunnelOptions": tunnels}
+         self.static_routes = None
+         self.add_tags(tags or {})
+ 
+     @property
+     def customer_gateway_configuration(self) -> str:
+         vgw_id = self.vpn_gateway_id if self.vpn_gateway_id is not None else ""
++        # PYITE (Gitea #1853): each tunnel's own outside address, inside addresses (the cloud side takes the first
++        # address of the /30, the customer side the second) and key, where moto's template had one fixed set
++        tunnels = []
++        for t in self.options["TunnelOptions"]:
++            if t.get("TunnelInsideCidr"):
++                net = ipaddress.ip_network(t["TunnelInsideCidr"])
++                vgw, cgw = str(net.network_address + 1), str(net.network_address + 2)
++            else:
++                vgw, cgw = "169.254.44.41", "169.254.44.42"
++            tunnels.append(_IPSEC_TUNNEL.replace("52.2.144.13", t["OutsideIpAddress"])
++                           .replace("169.254.44.41", vgw).replace("169.254.44.42", cgw)
++                           .replace("Iw2IAN9XUsQeYUrkMGP3kP59ugFDkfHg",
++                                    t.get("PreSharedKey", "Iw2IAN9XUsQeYUrkMGP3kP59ugFDkfHg")))
+         return _CUSTOMER_GATEWAY_CONFIGURATION.format(
+             vpn_connection_id=self.id,
+             customer_gateway_id=self.customer_gateway_id,
+             vpn_gateway_id=vgw_id,
+             vpn_connection_type=self.type,
++            tunnels="\n".join(tunnels),
+         )
+ 
+     def get_filter_value(self, filter_name: str, method_name: str | None = None) -> Any:
+@@ -57,6 +89,7 @@
+         vpn_gateway_id: str | None = None,
+         transit_gateway_id: str | None = None,
+         tags: dict[str, str] | None = None,
++        options: dict[str, Any] | None = None,
+     ) -> VPNConnection:
+         if vpn_gateway_id and transit_gateway_id:
+             # From the docs (parentheses mine):
+@@ -78,10 +111,26 @@
+             vpn_gateway_id=vpn_gateway_id,
+             transit_gateway_id=transit_gateway_id,
+             tags=tags,
++            options=options,
++            index=len(self.vpn_connections),
+         )
+         self.vpn_connections[vpn_connection.id] = vpn_connection
+         return vpn_connection
+ 
++    def modify_vpn_tunnel_options(
++        self, vpn_connection_id: str, outside_ip: str, options: dict[str, Any]
++    ) -> VPNConnection:
++        # PYITE (Gitea #1853): moto 5.2.7 has no ModifyVpnTunnelOptions; this changes the inside range and the key
++        vpn = self.describe_vpn_connections([vpn_connection_id])[0]
++        t = next((x for x in vpn.options["TunnelOptions"] if x["OutsideIpAddress"] == outside_ip), None)
++        if t is None:
++            raise InvalidParameterValue(f"The VPN tunnel outside IP address {outside_ip} is invalid")
++        if options.get("TunnelInsideCidr"):
++            t["TunnelInsideCidr"] = _inside_cidr(options["TunnelInsideCidr"])
++        if options.get("PreSharedKey"):
++            t["PreSharedKey"] = _psk(options["PreSharedKey"])
++        return vpn
++
+     def delete_vpn_connection(self, vpn_connection_id: str) -> VPNConnection:
+         if vpn_connection_id in self.vpn_connections:
+             self.vpn_connections[vpn_connection_id].state = "deleted"
+@@ -111,6 +160,31 @@
+         return generic_filter(filters, vpn_connections)
+ 
+ 
++_RESERVED_INSIDE = {f"169.254.{n}.0/30" for n in range(6)} | {"169.254.169.252/30"}
++
++
++def _inside_cidr(cidr: str) -> str:
++    """PYITE (Gitea #1853): AWS's TunnelInsideCidr rules (VpnTunnelOptionsSpecification)."""
++    try:
++        net = ipaddress.ip_network(cidr)
++    except ValueError:
++        net = None
++    if net is None or net.prefixlen != 30 or not net.subnet_of(ipaddress.ip_network("169.254.0.0/16")) \
++            or str(net) in _RESERVED_INSIDE:
++        raise InvalidParameterValue(
++            f"The tunnel inside CIDR {cidr} must be a /30 from 169.254.0.0/16 and not one of the reserved blocks")
++    return str(net)
++
++
++def _psk(key: str) -> str:
++    """PYITE (Gitea #1853): AWS's PreSharedKey rules (VpnTunnelOptionsSpecification)."""
++    if not re.fullmatch(r"[0-9A-Za-z_.]{8,64}", key) or key.startswith("0"):
++        raise InvalidParameterValue(
++            "The pre-shared key must be 8 to 64 characters: letters, digits, periods and underscores, not starting "
++            "with zero")
++    return key
++
++
+ _IPSEC_TUNNEL = """\
+           <ipsec_tunnel>
+             <customer_gateway>
+@@ -172,11 +246,7 @@
+           <customer_gateway_id>{customer_gateway_id}</customer_gateway_id>
+           <vpn_gateway_id> {vpn_gateway_id} </vpn_gateway_id>
+           <vpn_connection_type>{vpn_connection_type}</vpn_connection_type>
+-"""
+-    + _IPSEC_TUNNEL
+-    + "\n"
+-    + _IPSEC_TUNNEL
+-    + """
++{tunnels}
+         </vpn_connection>
+ """
+ )
+--- a/moto/ec2/responses/vpn_connections.py
++++ b/moto/ec2/responses/vpn_connections.py
+@@ -11,12 +11,14 @@
+         vgw_id = self._get_param("VpnGatewayId")
+         tgw_id = self._get_param("TransitGatewayId")
+         tags = add_tag_specification(self._get_param("TagSpecifications", []))
++        options = self._get_param("Options", {})   # PYITE (Gitea #1853): kept, tunnel options included
+         vpn_connection = self.ec2_backend.create_vpn_connection(
+             vpn_conn_type,
+             cgw_id,
+             vpn_gateway_id=vgw_id,
+             transit_gateway_id=tgw_id,
+             tags=tags,
++            options=options,
+         )
+         if vpn_connection.transit_gateway_id:
+             self.ec2_backend.create_transit_gateway_vpn_attachment(
+@@ -43,3 +45,12 @@
+             vpn_connection_ids=vpn_connection_ids, filters=filters
+         )
+         return ActionResult({"VpnConnections": vpn_connections})
++
++    def modify_vpn_tunnel_options(self) -> ActionResult:
++        # PYITE (Gitea #1853): a tunnel's inside range and key can change, as OpenTofu asks when they do
++        vpn_connection = self.ec2_backend.modify_vpn_tunnel_options(
++            self._get_param("VpnConnectionId"),
++            self._get_param("VpnTunnelOutsideIpAddress"),
++            self._get_param("TunnelOptions", {}),
++        )
++        return ActionResult({"VpnConnection": vpn_connection})

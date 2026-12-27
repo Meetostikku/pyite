@@ -1,0 +1,13 @@
+type: reading
+title: "Beyond one cluster: ClusterMesh and service meshes"
+uid: 01MAKCXNPBKYVPFMHETPQY8VRF
+level: expert
+duration: 30
+tags: [kubernetes, cilium, clustermesh, multi-cluster, global-services, service-mesh, sidecar, ambient, ztunnel, waypoint, envoy, mtls, istio]
+summary: Two ideas that go past one cluster's network, as concepts - Cilium ClusterMesh joining clusters into one flat pod network with shared Services and policy, and a service mesh adding identity, mutual TLS and request-level control, with the proxy either beside every pod (sidecar) or once per node (sidecarless, as Istio's ambient mode and Cilium do) - and what each asks of the network underneath.
+objectives:
+  - Explain what Cilium ClusterMesh connects, and what it requires of the clusters (unique names and IDs, non-overlapping pod ranges, node-to-node reachability, the same datapath mode)
+  - Describe a global Service across clusters and how sharing its backends is turned off for one cluster
+  - Say what a service mesh adds that a CNI plugin's network does not, and where its proxy sits
+  - Compare sidecar and sidecarless meshes by where traffic is redirected, how many proxies a request crosses, and who runs the proxies
+  - Name where each of these ideas fits with this area's labs and with OpenShift's OVN-Kubernetes

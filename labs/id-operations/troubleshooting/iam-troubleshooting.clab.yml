@@ -1,0 +1,125 @@
+# Identity operations troubleshooting: the contractor who left: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: iam-troubleshooting
+prefix: nf
+topology:
+  groups:
+    keycloak:
+      kind: linux
+      image: pyite/keycloak:latest
+      labels:
+        nf-kind: keycloak
+      exec:
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+  nodes:
+    idp:
+      group: keycloak
+      labels:
+        graph-level: 1
+        pyite-label: idp · Keycloak (identity provider)
+      env:
+        KC_HOSTNAME: ${PYITE_WEB_ORIGIN_IDP_8080:=http://iam-troubleshooting--idp--8080.localhost:8081}
+        PYITE_WEB_ORIGIN_APP1_80: ${PYITE_WEB_ORIGIN_APP1_80:=http://iam-troubleshooting--app1--80.localhost:8081}
+        KC_HOSTNAME_BACKCHANNEL_DYNAMIC: 'true'
+        PYITE_TRUST_URL: http://10.60.0.11/ca.crt
+        KC_LOG: console,syslog
+        KC_LOG_SYSLOG_ENDPOINT: 10.60.0.50:514
+        KC_LOG_SYSLOG_PROTOCOL: udp
+        KC_LOG_SYSLOG_APP_NAME: keycloak
+        KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL: info
+      binds:
+      - configs/idp.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    dc1:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 1
+        pyite-label: dc1 · domain controller (Samba AD)
+      binds:
+      - configs/dc1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    sw1:
+      group: host
+      labels:
+        graph-level: 2
+        pyite-label: sw1 · LAN switch
+      binds:
+      - configs/sw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    app1:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 3
+        pyite-label: app1 · intranet (OpenID Connect)
+      env:
+        PYITE_WEB_ORIGIN_APP1_80: ${PYITE_WEB_ORIGIN_APP1_80:=http://iam-troubleshooting--app1--80.localhost:8081}
+      binds:
+      - configs/app1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    srv1:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 3
+        pyite-label: srv1 · Linux server (SSSD)
+      binds:
+      - configs/srv1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    log1:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 3
+        pyite-label: log1 · log server (rsyslog)
+      binds:
+      - configs/log1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    ws1:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 3
+        pyite-label: ws1 · staff workstation
+      env:
+        PYITE_WEB_ORIGIN_APP1_80: ${PYITE_WEB_ORIGIN_APP1_80:=http://iam-troubleshooting--app1--80.localhost:8081}
+      binds:
+      - configs/ws1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+  links:
+  - endpoints:
+    - idp:eth1
+    - sw1:eth1
+  - endpoints:
+    - dc1:eth1
+    - sw1:eth2
+  - endpoints:
+    - app1:eth1
+    - sw1:eth3
+  - endpoints:
+    - srv1:eth1
+    - sw1:eth4
+  - endpoints:
+    - log1:eth1
+    - sw1:eth5
+  - endpoints:
+    - ws1:eth1
+    - sw1:eth6

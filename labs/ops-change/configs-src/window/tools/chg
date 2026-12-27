@@ -1,0 +1,56 @@
+#!/bin/bash
+# chg: the change requests in ops/tracker, from the command line, through Gitea's API (ctl, lab module ops-change).
+# The web form (http://git:3000/ops/tracker/issues/new/choose) is the usual way in; this does the same calls.
+#   chg list [all]            open change requests (all: closed ones too), with their labels
+#   chg show N                one issue: title, labels, body and comments
+#   chg comment N TEXT        add a comment (/go, /no-go REASON, /ready are the team's words for its decisions)
+#   chg label N add|rm NAME   add or remove a label (chg:in-progress, chg:done, chg:rolled-back ...)
+#   chg attach N FILE         attach a file to the issue (chg-check does this with its snapshots)
+#   chg close N               close the issue
+#   chg number CHG-ID         the issue number whose title starts with CHG-ID (e.g. chg number CHG-1001)
+#   chg open TITLE BODYFILE [LABEL...]   open an issue as you (the web form writes the same Markdown body)
+REPO=ops/tracker
+API=http://git:3000/api/v1/repos/$REPO
+T=$(cat ~/.config/gitea/token)
+set -o pipefail   # `api ... | jq` fails when api does
+# req METHOD URL [CURL-ARGS]: Gitea's reply on stdout. When Gitea refuses the call (HTTP 400 or more) or doesn't
+# answer, the reply goes to stderr instead, with the HTTP code, and req returns 1.
+req() {
+  local m=$1 u=$2 f c; shift 2; f=$(mktemp)
+  if c=$(curl -sS --max-time 20 --retry 3 -o "$f" -w '%{http_code}' -H "Authorization: token $T" -X "$m" "$u" "$@") && [ "$c" -lt 400 ]; then
+    cat "$f"; rm -f "$f"; return 0
+  fi
+  echo "chg: $m ${u#"$API"}: Gitea answered HTTP ${c:-000}:" >&2; cat "$f" >&2; echo >&2; rm -f "$f"; return 1
+}
+api() { local m=$1 p=$2; shift 2; req "$m" "$API$p" -H "Content-Type: application/json" "$@"; }
+label_id() { api GET "/labels?limit=100" | jq -r --arg n "$1" '.[] | select(.name == $n) | .id'; }
+case $1 in
+  list)
+    st=open; [ "$2" = all ] && st=all
+    api GET "/issues?type=issues&state=$st&labels=change&limit=50" |
+      jq -r '.[] | "#\(.number) [\(.state)] \(.title)  {\([.labels[].name] | join(", "))}"' ;;
+  show)
+    api GET "/issues/$2" | jq -r '"#\(.number) [\(.state)] \(.title)\nby \(.user.login), \(.created_at)  labels: \([.labels[].name] | join(", "))\nattachments: \([.assets[]?.name] | join(", "))\n\n\(.body)\n"' || exit 1
+    api GET "/issues/$2/comments" | jq -r '.[] | "--- \(.user.login), \(.created_at)\n\(.body)\n"' ;;
+  comment)
+    api POST "/issues/$2/comments" -d "$(jq -n --arg b "$3" '{body: $b}')" | jq -r '"comment \(.id) on #'"$2"'"' ;;
+  label)
+    id=$(label_id "$4") || exit 1; [ -n "$id" ] || { echo "no label $4 in $REPO"; exit 1; }
+    if [ "$3" = add ]; then api POST "/issues/$2/labels" -d "{\"labels\": [$id]}" >/dev/null || exit 1
+    else api DELETE "/issues/$2/labels/$id" >/dev/null || exit 1; fi
+    api GET "/issues/$2" | jq -r '"#\(.number) labels: \([.labels[].name] | join(", "))"' ;;
+  attach)
+    req POST "$API/issues/$2/assets" -F "attachment=@$3" | jq -r '"attached \(.name) to #'"$2"' (\(.browser_download_url))"' ;;
+  close)
+    api PATCH "/issues/$2" -d '{"state": "closed"}' | jq -r '"#\(.number) is \(.state)"' ;;
+  number)
+    api GET "/issues?type=issues&state=all&limit=50" | jq -r --arg c "$2" '[.[] | select(.title | startswith($c))][0].number // empty' ;;
+  open)
+    ids=$(for l in "${@:4}"; do
+            id=$(label_id "$l") || exit 1; [ -n "$id" ] || { echo "no label $l in $REPO" >&2; exit 1; }; echo "$id"
+          done | paste -sd, -) || exit 1
+    api POST /issues -d "$(jq -n --arg t "$2" --rawfile b "$3" --arg l "[$ids]" '{title: $t, body: $b, labels: ($l | fromjson)}')" |
+      jq -r '"#\(.number) \(.title)"' ;;
+  *)
+    sed -n '3,12p' "$0"; exit 1 ;;
+esac

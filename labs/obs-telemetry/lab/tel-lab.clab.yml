@@ -1,0 +1,135 @@
+# Streaming telemetry pipelines, end to end: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: tel-lab
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.1.10 cli1 cli1-eth1
+        10.255.0.1 srl1 srl1-system0
+        192.168.1.1 srl1-e1-1
+        10.0.1.0 srl1-e1-2
+        172.16.1.1 srl1-e1-3
+        10.255.0.3 r1 r1-lo
+        10.0.1.1 r1-eth1
+        10.0.2.0 r1-eth2
+        172.16.3.1 r1-eth3
+        10.255.0.2 srl2 srl2-system0
+        10.0.2.1 srl2-e1-1
+        192.168.2.1 srl2-e1-2
+        172.16.2.1 srl2-e1-3
+        192.168.2.10 srv1 srv1-eth1
+        172.16.1.10 collector collector-eth1
+        172.16.2.10 collector-eth2
+        172.16.3.10 collector-eth3
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    srl:
+      kind: nokia_srlinux
+      image: ghcr.io/nokia/srlinux:25.10.1
+      type: ixr-d2l
+      labels:
+        nf-kind: srl
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    cli1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: cli1 · traffic
+      binds:
+      - configs/cli1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    srl1:
+      group: srl
+      labels:
+        graph-level: 2
+        pyite-label: srl1 · AS65001 · gNMI
+      startup-config: configs/srl1.cli
+    r1:
+      group: frr
+      labels:
+        graph-level: 3
+        pyite-label: r1 · AS65000 · exporters
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/r1.conf:/etc/pyite/start.conf:ro
+      - configs/r1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    srl2:
+      group: srl
+      labels:
+        graph-level: 4
+        pyite-label: srl2 · AS65002 · gNMI
+      startup-config: configs/srl2.cli
+    srv1:
+      group: host
+      labels:
+        graph-level: 5
+        pyite-label: srv1 · iperf3 server
+      binds:
+      - configs/srv1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    collector:
+      group: host
+      labels:
+        graph-level: 3
+        pyite-label: collector · gnmic · Prometheus
+      binds:
+      - configs/collector.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - cli1:eth1
+    - srl1:e1-1
+  - endpoints:
+    - srl1:e1-2
+    - r1:eth1
+  - endpoints:
+    - r1:eth2
+    - srl2:e1-1
+  - endpoints:
+    - srl2:e1-2
+    - srv1:eth1
+  - endpoints:
+    - collector:eth1
+    - srl1:e1-3
+  - endpoints:
+    - collector:eth2
+    - srl2:e1-3
+  - endpoints:
+    - collector:eth3
+    - r1:eth3

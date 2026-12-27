@@ -1,0 +1,80 @@
+title: "Roll back when the trigger fires: CHG-1002, then CHG-1004"
+uid: 01MAKFVR1QR7QAS9CH07EZVFR6
+duration: 70
+tags: [change-management, change-window, rollback, rollback-trigger, pre-check, post-check, go-no-go, bgp, local-preference, maximum-prefix, git-revert, pipeline, gitea, change-failed]
+summary: Run sam's approved CHG-1002 from pre-check to merge, watch its rollback trigger fire when the replies to isp2's customers move to a congested path, roll it back at once by reverting the merge through the pipeline, and close it as rolled back with a post-check against the snapshot. Then run CHG-1004, whose revert does not bring the network back (isp1's maximum-prefix limit keeps its session down), so you close it as failed with a follow-up for isp1.
+objectives:
+  - Take the pre-check and give go for an approved change, and say why the snapshot is taken just before the work
+  - Explain how one local preference on edge1 moves the replies to isp2's customers, and why neither the review nor the pipeline could see the harm
+  - Act on a rollback trigger at once, and say why rolling back comes before finding the cause or fixing forward
+  - Roll back through the pipeline with git revert -m 1, and keep the change request open until the revert is deployed
+  - Close a change as rolled back with its evidence, after a post-check that matches the pre-check
+  - Tell a rolled-back change from a failed one by the post-check, and close a failed change with a follow-up for what the revert could not undo
+checks:
+  - name: "Task 1: CHG-1002 has its pre-check (pre.json) and your /go"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); U=http://git:3000/api/v1/repos/ops/tracker
+      [ -s /root/changes/CHG-1002/pre.json ] &&
+      curl -sS -m 10 -H "Authorization: token $T" "$U/issues/3/comments?limit=50" | jq -e 'any(.[]; .user.login == "you" and (.body | test("^/go\\b"; "m")))' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    hint: "ls ~/changes/CHG-1002 on ctl: is pre.json there (chg-check pre CHG-1002)? chg show 3: is there a comment of yours starting /go?"
+  - name: "Task 2: sam's pull request (sam/prefer-isp1) is merged into main"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); U=http://git:3000/api/v1/repos/netops/network
+      curl -sS -m 10 -H "Authorization: token $T" "$U/pulls?state=closed&limit=50" | jq -e 'any(.[]; .head.label == "sam/prefer-isp1" and .merged)' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    wait: 60
+    hint: "pr checks 1: is it approved, and is the check green? pr merge 1 says what is still missing."
+  - name: "Task 3: main carries a revert of sam's merge, deployed: edge1 runs no route-map FROM-ISP1"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); U=http://git:3000/api/v1/repos/netops/network
+      m=$(curl -sS -m 10 -H "Authorization: token $T" "$U/pulls?state=closed&limit=50" | jq -r '[.[] | select(.head.label == "sam/prefer-isp1" and .merged)][0].merge_commit_sha // empty')
+      [ -n "$m" ] || { echo "not yet"; exit 0; }
+      curl -sS -m 10 -H "Authorization: token $T" "$U/commits?sha=main&limit=30&stat=false&verification=false&files=false" | jq -e --arg m "$m" 'any(.[]; .commit.message | contains("This reverts commit " + $m))' >/dev/null &&
+      ! ssh edge1 'show running-config' | grep -q -e 'route-map FROM-ISP1' -e 'set local-preference 200' && echo correct || echo "not yet"
+    contains: correct
+    wait: 90
+    hint: "git log --oneline -5 origin/main in /root/network: is the revert there? pr runs 2: did the deploy job of its merge succeed? ssh edge1 'show running-config' shows what edge1 runs."
+  - name: "Task 4: CHG-1002 is closed as rolled back, with its post-check (post.json)"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); U=http://git:3000/api/v1/repos/ops/tracker
+      [ -s /root/changes/CHG-1002/post.json ] &&
+      curl -sS -m 10 -H "Authorization: token $T" "$U/issues/3" | jq -e '.state == "closed" and ([.labels[].name] | index("chg:rolled-back") != null) and ([.labels[].name] | index("chg:in-progress") == null)' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    hint: "chg show 3: its state and labels (chg:rolled-back, no chg:in-progress). ls ~/changes/CHG-1002: is post.json there (chg-check post CHG-1002)?"
+  - name: "Task 5: CHG-1004 is approved, has its pre-check and your /go, and its pull request is merged into main"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); A=http://git:3000/api/v1/repos
+      n=$(curl -sS -m 10 -H "Authorization: token $T" "$A/ops/tracker/issues?state=all&type=issues&limit=50" | jq -r '[.[] | select(.title | startswith("CHG-1004"))][0].number // empty')
+      [ -n "$n" ] && [ -s /root/changes/CHG-1004/pre.json ] || { echo "not yet"; exit 0; }
+      curl -sS -m 10 -H "Authorization: token $T" "$A/ops/tracker/issues/$n/timeline?limit=100" | jq -e 'any(.[]; .type == "label" and .label.name == "chg:approved")' >/dev/null &&
+      curl -sS -m 10 -H "Authorization: token $T" "$A/ops/tracker/issues/$n/comments?limit=50" | jq -e 'any(.[]; .user.login == "you" and (.body | test("^/go\\b"; "m")))' >/dev/null &&
+      curl -sS -m 10 -H "Authorization: token $T" "$A/netops/network/pulls?state=closed&limit=50" | jq -e --arg c "Change: ops/tracker#$n" 'any(.[]; .merged and ((.body // "") | contains($c)) and ((.title | startswith("Revert")) | not))' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    wait: 60
+    hint: "chg show on CHG-1004: did priya approve it after your /ready, and is there a /go of yours? ls ~/changes/CHG-1004: pre.json? pr list and pr runs 2: is its pull request merged?"
+  - name: "Task 6: CHG-1004 is reverted and closed as failed, its post-check shows isp1's session down, OPS-313 names it, and edge1's session to isp1 is up again"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); A=http://git:3000/api/v1/repos
+      n=$(curl -sS -m 10 -H "Authorization: token $T" "$A/ops/tracker/issues?state=all&type=issues&limit=50" | jq -r '[.[] | select(.title | startswith("CHG-1004"))][0].number // empty')
+      [ -n "$n" ] || { echo "not yet"; exit 0; }
+      curl -sS -m 10 -H "Authorization: token $T" "$A/ops/tracker/issues/$n" | jq -e '.state == "closed" and ([.labels[].name] | index("chg:failed") != null and index("chg:in-progress") == null and index("chg:rolled-back") == null and index("chg:done") == null)' >/dev/null &&
+      jq -e 'any(.bgp[]; .router == "edge1" and .peer == "100.64.1.0" and .state != "Established")' /root/changes/CHG-1004/post.json >/dev/null 2>&1 &&
+      curl -sS -m 10 -H "Authorization: token $T" "$A/ops/tracker/issues?state=all&type=issues&labels=ticket&limit=50" | jq -e '[.[] | select(.title | startswith("OPS-313"))][0] | (.title + " " + (.body // "")) | test("CHG-1004")' >/dev/null &&
+      ! ssh edge1 'show running-config' | grep -q -e '^  network 198.51.100.0/26$' -e 'permit 198.51.100.0/24 le 26' &&
+      ssh edge1 'show bgp summary json' | jq -e '.ipv4Unicast.peers["100.64.1.0"].state == "Established"' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    wait: 60
+    hint: "pr runs 2: is the revert deployed (ssh edge1 'show running-config' without the /26 lines)? ls ~/changes/CHG-1004: post.json, taken after the revert? chg show on CHG-1004: chg:failed, closed? chg list all: an OPS-313 ticket naming CHG-1004? Then isp1's side: in isp1's terminal, vtysh -c 'clear bgp 100.64.1.1'."

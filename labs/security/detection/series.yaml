@@ -1,0 +1,87 @@
+title: "Detection: an IDS, central logging and flow records"
+uid: 01MA3N5Z1E4D1BW719JKBBNF06
+level: advanced
+tags: [security, detection, ids, suricata, port-mirroring, span, tc-mirred, eve-json, rules, false-positives, suppress, threshold, syslog, rsyslog, central-logging, flows, ipfix, pmacct, nfacctd, frr]
+summary: Copy a switch port's traffic to an intrusion detection system, read what Suricata sees, write a rule for an attack that matters in this network, tune away the alerts nobody needs, send everything to a central log server, and turn the mirrored traffic into IPFIX flow records to find a scan from the flows alone.
+
+ipam:
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: staff LAN behind sw1
+    hosts:
+      - {ip: 192.168.10.1, node: r1, iface: eth1}
+      - {ip: 192.168.10.10, node: pc1, iface: eth1}
+      - {ip: 192.168.10.20, node: pc2, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: server network
+    hosts:
+      - {ip: 192.168.20.1, node: r1, iface: eth2}
+      - {ip: 192.168.20.10, node: srv1, iface: eth1}
+  - prefix: 192.168.30.0/24
+    use: lan
+    description: IDS management (its sensor port, ids eth1, has no address)
+    hosts:
+      - {ip: 192.168.30.1, node: r1, iface: eth3}
+      - {ip: 192.168.30.20, node: ids, iface: eth2}
+  - prefix: 192.168.40.0/24
+    use: lan
+    description: log server network
+    hosts:
+      - {ip: 192.168.40.1, node: r1, iface: eth4}
+      - {ip: 192.168.40.10, node: log, iface: eth1}
+
+tests:
+  - name: "pc2 browses srv1"
+    node: pc2
+    cmd: curl -s -m 3 -o /dev/null -w 'HTTP %{http_code}\n' http://192.168.20.10/
+    description: One ordinary web request from pc2 to srv1.
+  - name: "Test your defense: pc2 requests srv1's admin page"
+    node: pc2
+    defense_test: true
+    cmd: /opt/defense-tests/defense-test-security ids-admin
+    description: "One request from a staff laptop for srv1's admin pages, which staff have no business on. Your rule should raise one alert."
+  - name: "Test your defense: pc2 scans srv1"
+    node: pc2
+    defense_test: true
+    cmd: /opt/defense-tests/defense-test-security ids-scan
+    description: "Twelve SYNs from pc2 to common ports on srv1, a small scan. Your scan rule should raise an alert."
+  - name: "ids: what the sensor port receives"
+    node: ids
+    cmd: "timeout 8 tcpdump -c 6 -ni eth1 2>&1 | grep -v '^$'"
+    description: Up to six packets that reach ids's sensor port (eth1) in 8 seconds.
+  - name: "ids: latest Suricata alerts"
+    node: ids
+    cmd: "tail -n 8 /var/log/suricata/fast.log 2>/dev/null || echo 'no fast.log yet: Suricata is not running'"
+    description: The last alerts Suricata wrote, one line each.
+  - name: "ids: Suricata event types"
+    node: ids
+    cmd: "jq -r .event_type /var/log/suricata/eve.json 2>/dev/null | sort | uniq -c || echo 'no eve.json yet'"
+    description: How many events of each type Suricata has written to eve.json.
+  - name: "log: what the collector received"
+    node: log
+    cmd: "find /var/log/remote -type f 2>/dev/null | head; tail -n 5 /var/log/remote/*/*.log 2>/dev/null || echo 'nothing received yet'"
+    description: The per-host files on the central log server, and their last lines.
+  - name: "Test your defense: pc2 crawls srv1's admin pages"
+    node: pc2
+    defense_test: true
+    cmd: /opt/defense-tests/defense-test-security ids-crawl
+    description: "Ten admin page requests from pc2 in a second, as a vulnerability scanner or a crawler makes. Tuned, they should give one alert, not ten."
+  - name: "log: latest flow records"
+    node: log
+    cmd: "f=/var/log/flows/flows.csv; [ -s $f ] && { head -1 $f; tail -n 12 $f; } || echo 'no flow records yet'"
+    description: "The header line of the collector's flow file, and its last 12 records, one flow direction each."
+  - name: "log: who talked to whom"
+    node: log
+    cmd: "awk -F, '$1 ~ /^[0-9]/ { k = $1 \" -> \" $2 \" \" $6; f[k]++; p[k] += $9; b[k] += $10 } END { for (k in f) printf \"%-38s %5d flows %7d packets %9d bytes\\n\", k, f[k], p[k], b[k] }' /var/log/flows/flows.csv 2>/dev/null | sort -k9 -nr | head -12"
+    description: "The flow file added up by source, destination and protocol: flows, packets and bytes for each, the most bytes first."
+  - name: "ids: the flow exporter"
+    node: ids
+    cmd: "pgrep -a pmacctd || echo 'pmacctd is not running'; tail -n 5 /var/log/pmacctd.log 2>/dev/null"
+    description: "Whether pmacctd runs on ids, and the last lines of its log."
+steps:   # course order (ADR-0017)
+  - mirroring
+  - rules
+  - tuning
+  - central-logging
+  - flows

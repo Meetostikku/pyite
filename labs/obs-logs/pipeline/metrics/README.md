@@ -1,0 +1,287 @@
+# From log lines to a metric, an alert and a dashboard
+
+## Before you start
+
+- `syslog-pipeline-parse`: the `regexp` parser, `count_over_time` and `sum by`, and the label `kind="session"`. This step turns those queries into rules.
+- `auto-observability-alerts` (Automation): Prometheus alerting rules and Alertmanager. This step writes the same kind of rule, evaluated by Loki over log lines.
+
+## Scenario
+
+The network team can now ask Loki anything about its routers' logs. But nobody sits watching a query. They want three things that work on their own: a number for how often Border Gateway Protocol (BGP) sessions change, kept as a metric beside the routers' other metrics; an alert when one session keeps going down; and one screen that shows both the number and the lines behind it.
+
+All three run on `logs`. Loki's **ruler**, which evaluates rules on a schedule, is already turned on there. It sends recording rules' results to Prometheus, and alerts to Alertmanager.
+
+| Program on logs | Role in this step |
+|---|---|
+| Loki's ruler | reads rule files from `/etc/loki/rules/fake/`, evaluates them every 30 s |
+| Prometheus | stores the recording rule's results (its remote-write receiver is on) |
+| Alertmanager | holds the alerts, in the receiver `noc-queue` |
+| Grafana | dashboards from files in `/var/lib/grafana/dashboards/` |
+
+## Concepts for this lab
+
+**Logs and metrics.** A metric is a number sampled over time: cheap to store, quick to graph and to compare with a threshold, and kept for months. A log line is an event with its details: which peer, which reason. Counting log lines into a metric gives you both: the metric says when and how often, and the lines say which and why. What the metric loses is the detail: once counted, a Down is a 1, with no peer and no reason, unless you keep them as labels, with the same care for how many values they take as in Loki.
+
+**Rules in Loki.** A Loki rule file has the same layout as a Prometheus one: **groups**, each with an `interval` and a list of **rules**, but each rule's `expr` is a LogQL metric query.
+
+| Rule | What it does with the result |
+|---|---|
+| `record: <name>` | writes it as a metric with that name, one series per label set (here, to Prometheus by remote write) |
+| `alert: <name>` | makes an alert for each series where the expression has a value, with the rule's `labels` and `annotations` |
+
+A Prometheus rule's `expr` only ever looks back over Prometheus's samples; a Loki rule's `expr` reads log lines. That's why these rules run in Loki, and only their results go to Prometheus and Alertmanager.
+
+**Naming recorded metrics.** Prometheus's guidance for recording rules is a name of the form `level:metric:operations`: the labels kept, the thing measured, and what was done to it. `bgp:session_changes:count5m` reads as: per BGP labels, session changes, counted over 5 minutes.
+
+**The alert's life.** An alerting rule's alert is **pending** while its condition holds for less than the rule's `for` (none here, so it fires at once), then **firing**. The ruler sends firing alerts to Alertmanager, which groups them by `alertname` and `host` here and holds them in the queue. When the condition stops holding, the alert resolves.
+
+## Part 1 — A metric from lines
+
+```show
+title: Loki's ruler, writing to Prometheus
+text: "Step through one evaluation of the recording rule after Task 1 (bgp:session_changes:count5m), with the numbers from this lab's measured run."
+simplifies: "One evaluation of the rule; the ruler repeats it every 30 seconds."
+scene: {type: table, from: "syslog-pipeline-metrics, Task 1: Loki 2.9 ruler and Prometheus 2.52 on logs"}
+tables:
+  "the recorded series":
+    columns: [host, state, value]
+    rows:
+      - [r1, Down, "4"]
+      - [r1, Up, "4"]
+      - [r2, Down, "…"]
+simulate:
+  - caption: "Every 30 s the ruler runs the rule's LogQL: count the last 5 minutes of FRR's session lines, by host and by the state the regexp pulled out."
+    mark: {"the recorded series": {r1: {value: info}}}
+  - caption: "Each result is one series. The ruler sends them to Prometheus by remote write, under the name the rule records."
+    mark: {"the recorded series": {r1: {state: ok}}}
+  - caption: "In Prometheus it's a metric like any other: graph it, alert on it, keep it for a year. The peers and reasons stayed in Loki."
+    mark: {"the recorded series": {r2: {value: warn}}}
+```
+
+**Task 1.** On `logs`, write a rule file with one recording rule:
+
+```bash on:logs
+cat > /etc/loki/rules/fake/bgp.yaml <<'Y'
+groups:
+  - name: bgp-sessions
+    interval: 30s
+    rules:
+      - record: bgp:session_changes:count5m
+        expr: |
+          sum by (host, state) (count_over_time({kind="session"} |= "ADJCHANGE" | regexp "in vrf \\S+ (?P<state>Up|Down)" [5m]))
+Y
+```
+
+| Part | Meaning |
+|---|---|
+| `/etc/loki/rules/fake/` | the ruler's folder for the tenant `fake`, the name Loki uses when authentication is off |
+| `interval: 30s` | evaluate this group every 30 seconds |
+| `record: bgp:session_changes:count5m` | the name of the metric to write |
+| `{kind="session"} \|= "ADJCHANGE"` | FRR's session lines, by the label from the previous step, then the ADJCHANGE lines among them |
+| `regexp "in vrf \\S+ (?P<state>Up\|Down)"` | the state word as an extracted label |
+| `sum by (host, state) (count_over_time(... [5m]))` | the count of those lines in the last 5 minutes, per router and state |
+
+The ruler looks for new and changed files every 10 seconds; no restart is needed. A metric needs something to count, so on `r2` restart its session to `r1`: `clear bgp 10.0.12.0`. Within a minute, ask Prometheus:
+
+```bash on:logs
+wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=bgp:session_changes:count5m'
+```
+
+In this lab's measured run the answer began:
+
+```text
+{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"bgp:session_changes:count5m","host":"r1","state":"Down"},"value":[1798077721.841,"4"]},...
+```
+
+Four Downs on `r1` in the last 5 minutes, as one sample of a Prometheus metric. Loki lists its rules at `wget -qO- http://127.0.0.1:3100/loki/api/v1/rules`. [Open Prometheus](web:logs:9090) and graph `bgp:session_changes:count5m` to watch it change every 30 seconds.
+
+**What happened.** The ruler found `bgp.yaml`, and every 30 seconds ran its query against Loki itself, as a query in the browser would. The result, one number per router and state, went to Prometheus over its remote-write receiver. Prometheus stored it as samples of `bgp:session_changes:count5m`. Between evaluations nothing is written, so the metric is a step every 30 seconds, and a count of the last 5 minutes falls back to nothing 5 minutes after the last change.
+
+```quiz
+question: "The rule sums by (host, state). Why not by (host, peer, state)?"
+choices:
+  - text: "The peer would become a label in Prometheus, one series per peer per router, and grow as peers come and go"
+    correct: true
+    why: "A recorded metric's labels are Prometheus labels, with the same cost per value as in Loki. Per router and state is a handful of series; per peer would grow with the network. The lines keep the peer."
+  - text: "LogQL can't sum by an extracted label"
+    why: "It can: the state is an extracted label too. The question is only what's worth keeping as a metric's labels."
+  - text: "Prometheus refuses labels it didn't scrape"
+    why: "Remote write can send any labels. What to keep is a choice."
+```
+
+## Part 2 — An alert from lines
+
+A session that goes down once may be maintenance. One that goes down three times in ten minutes is flapping, and someone should look.
+
+```show
+title: The ruler's alert, into Alertmanager's queue
+text: "Step through Task 2: the ruler's view of the alert, then Alertmanager's queue, from this lab's measured run."
+simplifies: "Lines from this lab's measured run, shortened where … stands and the JSON wrapped."
+scene: {type: terminal, host: "root@logs", prompt: "#", from: "syslog-pipeline-metrics, Task 2 on logs (Loki 2.9, Alertmanager)"}
+simulate:
+  - caption: "Loki's ruler shows its alerts at a Prometheus-style address. This one is firing, with the rule's labels and its filled-in summary."
+    run:
+      cmd: "wget -qO- http://127.0.0.1:3100/prometheus/api/v1/alerts"
+      out: |
+        {"status":"success","data":{"alerts":[{"labels":{"alertname":"BGPSessionFlapping",
+          "host":"r1","peer":"10.0.12.1",…},"state":"firing",…
+      hl: {'"state":"firing"': warn}
+  - caption: "Alertmanager holds one alert for each end of the session, each with its own host and peer."
+    run:
+      cmd: "amtool --alertmanager.url=http://127.0.0.1:9093 alert query"
+      out: |
+        Alertname           Starts At                Summary                                 State
+        BGPSessionFlapping  2026-12-24 02:00:44 UTC  … 10.0.12.0 on r2 went down 3 times …  active
+        BGPSessionFlapping  2026-12-24 02:00:44 UTC  … 10.0.12.1 on r1 went down 3 times …  active
+      hl: {BGPSessionFlapping: warn, active: warn}
+```
+
+**Task 2.** On `logs`, add an alerting rule to the same group:
+
+```bash on:logs
+cat >> /etc/loki/rules/fake/bgp.yaml <<'Y'
+      - alert: BGPSessionFlapping
+        expr: |
+          sum by (host, peer) (count_over_time({kind="session"} |= "ADJCHANGE" |= " Down" | regexp "neighbor (?P<peer>[0-9.]+)" [10m])) >= 3
+        labels: {severity: warning}
+        annotations:
+          summary: "BGP session to {{ $labels.peer }} on {{ $labels.host }} went down {{ $value }} times in 10 minutes"
+Y
+```
+
+| Part | Meaning |
+|---|---|
+| `sum by (host, peer) (count_over_time(... \|= " Down" ... [10m])) >= 3` | for each router and peer, the Down lines of the last 10 minutes; the alert holds where there are 3 or more |
+| `labels: {severity: warning}` | a label added to the alert, for Alertmanager to route on |
+| `annotations: summary: ...` | text for the person reading the alert; `{{ $labels.peer }}` and `{{ $value }}` are filled in at each evaluation |
+
+Here the peer is a label of the alert, though it isn't one of the metric's. An alert exists only while its condition holds, so a label per peer costs nothing when all is well, and tells the reader exactly which session.
+
+Then flap a session. On `r2`, three times, with about 15 seconds between:
+
+```text on:r2
+configure terminal
+router bgp 65002
+neighbor 10.0.12.0 shutdown
+no neighbor 10.0.12.0 shutdown
+end
+```
+
+Wait a few seconds between `shutdown` and `no ... shutdown` each time, so the session really goes down. Within a minute of the third, the alert is in Alertmanager: `amtool --alertmanager.url=http://127.0.0.1:9093 alert query`, or [open Alertmanager](web:logs:9093).
+
+**What happened.** At each evaluation the ruler ran the alert's query. The first two times you shut the session, the count for `r2`'s peer 10.0.12.0 (and `r1`'s 10.0.12.1, the other end) was below 3, so nothing happened. At the first evaluation after the third, it was 3: the ruler made a firing alert for each of those series and sent them to Alertmanager. The count includes every Down in the window, so earlier resets you did yourself count too: in the measured run, `r1`'s count had reached 4 by the time the ruler was asked. Ten minutes after the third Down, the count drops below 3 and the alerts resolve.
+
+```quiz
+question: "A session flaps three times, the alert fires, and then the session stays up. When does the alert resolve?"
+choices:
+  - text: "When the oldest of the three Downs is more than 10 minutes old, at the next evaluation"
+    correct: true
+    why: "The rule counts Down lines in a sliding 10-minute window. Once one of the three leaves it, the count is 2, below the threshold, and the alert resolves."
+  - text: "As soon as the session is Up again"
+    why: "The rule counts Downs; an Up line doesn't change that count. It resolves when enough Downs have left the window."
+  - text: "Never, until someone silences it in Alertmanager"
+    why: "A silence only hides an alert. The ruler resolves it when its condition no longer holds."
+```
+
+## Part 3 — The number and the lines, side by side
+
+A graph that jumps says "something happened at 02:00". The person on call then wants the lines from 02:00. A dashboard that has both, one above the other on the same time range, saves the trip.
+
+```show
+title: "One dashboard, two data sources"
+text: "Step through the dashboard Task 3 builds: what each panel asks, and from where."
+simplifies: "The dashboard's two panels; Grafana draws both over the time range at the top of the page."
+scene: {type: table, from: "syslog-pipeline-metrics, Task 3: Grafana 11.0 on logs"}
+tables:
+  "dashboard BGP sessions":
+    columns: [panel, source, query]
+    rows:
+      - [time series, Prometheus, "bgp:session_changes:count5m"]
+      - [logs, Loki, "{kind=\"session\"} |= …"]
+simulate:
+  - caption: "The top panel graphs the recorded metric from Prometheus: one line per router and state."
+    mark: {"dashboard BGP sessions": {time series: {source: info}}}
+  - caption: "The panel below shows the lines themselves from Loki, over the same time range: narrow the range on the graph and the lines follow."
+    mark: {"dashboard BGP sessions": {logs: {source: ok}}}
+```
+
+**Task 3.** On `logs`, write the dashboard as a file. Grafana on `logs` loads every JavaScript Object Notation (JSON) file in `/var/lib/grafana/dashboards/`, and looks for new ones every 10 seconds:
+
+```bash on:logs
+cat > /var/lib/grafana/dashboards/bgp.json <<'J'
+{
+  "uid": "bgp-sessions",
+  "title": "BGP sessions",
+  "schemaVersion": 39,
+  "time": {"from": "now-1h", "to": "now"},
+  "refresh": "30s",
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "Session changes in the last 5 minutes",
+     "gridPos": {"x": 0, "y": 0, "w": 24, "h": 8},
+     "datasource": {"type": "prometheus", "uid": "prometheus"},
+     "targets": [{"refId": "A", "expr": "bgp:session_changes:count5m", "legendFormat": "{{host}} {{state}}"}]},
+    {"id": 2, "type": "logs", "title": "The lines behind it",
+     "gridPos": {"x": 0, "y": 8, "w": 24, "h": 10},
+     "datasource": {"type": "loki", "uid": "loki"},
+     "targets": [{"refId": "A", "expr": "{kind=\"session\"} |= \"ADJCHANGE\""}]}
+  ]
+}
+J
+```
+
+| Field | Meaning |
+|---|---|
+| `uid`, `title` | the dashboard's fixed ID (its address is `/d/bgp-sessions`) and its name |
+| `time`, `refresh` | show the last hour, and reload every 30 seconds |
+| `panels[].type` | `timeseries` draws a graph; `logs` lists log lines |
+| `panels[].datasource.uid` | `prometheus` and `loki`, the data sources already set up on `logs` |
+| `targets[].expr` | each panel's query, PromQL for the graph and LogQL for the lines |
+| `gridPos` | where the panel sits: 24 columns wide, the graph above the lines |
+
+[Open Grafana](web:logs:3000) (user `admin`, password `pyite-lab`, a lab-only test credential), go to **Dashboards**, folder **Lab**, **BGP sessions**. Drag across a step in the graph: the time range narrows, and the logs panel shows just the lines from those minutes.
+
+**What happened.** Grafana's file provider found `bgp.json` within 10 seconds and loaded it into the folder **Lab**. Each panel queries its own data source when the page draws it: the graph asks Prometheus for the recorded metric, the logs panel asks Loki for the lines, both over the page's time range. That shared range is the link between the number and the lines.
+
+```quiz
+question: "Someone changes the dashboard in Grafana's page and wants to keep the change. What does Grafana do with it?"
+choices:
+  - text: "It can't write the change back to bgp.json; with allowUiUpdates off, as here, the change can't be saved over the provisioned dashboard at all"
+    correct: true
+    why: "Grafana reads provisioned dashboards from their files and never writes them back. To change one for good, change the file, and keep the file somewhere it can be reviewed, as with any configuration."
+  - text: "It writes the change back to bgp.json"
+    why: "Grafana's file provider only reads files; its documentation says changes can't be saved back to the provisioning source."
+  - text: "It deletes the file and keeps the page's version"
+    why: "The file stays, and stays the source of the dashboard."
+```
+
+## Verify
+
+From the **Checks** panel, or in a terminal:
+
+```console
+labctl check syslog-pipeline-metrics
+```
+
+## Security lens
+
+- **What an attacker could do:** alerts are a way to make people look elsewhere. Someone who can send lines to the collector can make sessions look like they flap, and fill the queue with alerts while the real problem goes unnoticed.
+- **How you'd notice:** an alert that says a session flapped while the router's own state disagrees (`show bgp summary` shows the session up for hours), or alerts for hosts whose lines arrive from an address that isn't theirs (the relay's sender table is the check).
+- **How you'd stop it:** keep the sending side closed, as in the earlier steps, and keep rule files under review like configuration: a changed threshold or a deleted rule is as quiet as a deleted log line.
+- **Alerts need an owner:** this queue sends nothing on. A real site routes alerts to a person or a ticket system, and checks that the route works.
+
+## Further consideration
+
+1. The recorded metric counts session changes in a 5-minute window, sampled every 30 seconds. How would you graph "sessions down right now" from logs, and why is that harder than counting changes?
+2. FRR and SR Linux both log session changes, in different words. How would you extend the recording rule to count SR Linux's too, in the same metric?
+3. Some sites make every alert link to a dashboard or a query. What would you put in this alert's annotations so that whoever reads it lands on the right lines?
+
+## Reference
+
+- [Grafana Loki 2.9, Alerting and recording rules](https://grafana.com/docs/loki/v2.9.x/alert/): the ruler, rule files, remote write of recording rules, and alerts to Alertmanager (Concepts, Parts 1 and 2).
+- [Grafana Loki 2.9, Metric queries](https://grafana.com/docs/loki/v2.9.x/query/metric_queries/): `count_over_time` and `sum by` (Part 1).
+- [Prometheus, Recording rules](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/) and [naming best practices for recording rules](https://prometheus.io/docs/practices/rules/): rule groups and the `level:metric:operations` form (Concepts, Part 1).
+- [Prometheus, Alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/): `labels`, `annotations`, templates and pending versus firing (Part 2).
+- [Prometheus, Remote write receiver](https://prometheus.io/docs/prometheus/latest/querying/api/#remote-write-receiver): `--web.enable-remote-write-receiver` (Concepts).
+- [Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/): grouping, receivers and the queue (Part 2).
+- [Grafana 11.0, Provisioning](https://grafana.com/docs/grafana/v11.0/administration/provisioning/): the dashboard file provider, `updateIntervalSeconds`, `allowUiUpdates` and changes to provisioned dashboards (Part 3).
+- [Grafana 11.0, Dashboard JSON model](https://grafana.com/docs/grafana/v11.0/dashboards/build-dashboards/view-dashboard-json-model/): `uid`, `panels`, `targets` and `gridPos` (Part 3).

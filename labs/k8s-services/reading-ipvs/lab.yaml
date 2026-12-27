@@ -1,0 +1,12 @@
+type: reading
+title: "IPVS: kube-proxy's load balancer mode, and why it is going"
+uid: 01MAKE40A986SR1NKAE6NWYRQ7
+level: expert
+duration: 25
+tags: [kubernetes, kube-proxy, ipvs, lvs, load-balancing, schedulers, nftables, iptables, migration]
+summary: What IPVS, the Linux kernel's transport-layer load balancer, did for kube-proxy - a virtual server per Service, real servers per endpoint, a dummy interface holding every ClusterIP and schedulers that pick a backend - why Kubernetes deprecated the mode in 1.35 and plans to take it away, and how to move a cluster to nftables.
+objectives:
+  - Explain IPVS's model of virtual servers, real servers and schedulers, and how kube-proxy mapped Services onto it
+  - Compare schedulers as a concept (round robin, least connection, source hashing) and say what each needs to know
+  - State why IPVS mode was deprecated and when it is planned to go, from the Kubernetes sources
+  - Plan a migration from IPVS mode to nftables mode, node by node

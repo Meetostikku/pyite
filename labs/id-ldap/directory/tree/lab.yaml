@@ -1,0 +1,35 @@
+title: "Building the directory tree"
+uid: 01MAJ9XZE1G7GSK7GMQJ5YSCHS
+duration: 60
+summary: Read how slapd keeps its own settings in cn=config, load the Harbor office's tree from LDIF files, set passwords the server stores hashed, find entries with filters and scopes, and remove a person who left.
+objectives:
+  - Read slapd's configuration in cn=config and say which database holds dc=harbor,dc=test and who may change it
+  - Add entries from LDIF in the right order, parent before child, and set passwords with ldappasswd so the server hashes them
+  - Write a search with a base, a scope and a filter that combines conditions with &, | and !
+  - Change and delete entries with ldapmodify and ldapdelete, and keep a group consistent when a person leaves
+
+checks:
+  - name: "Task 1: the top of the tree and its people and groups branches are in the directory"
+    node: ws1
+    via: sh
+    cmd: 'Q() { ldapsearch -LLL -x -ZZ -H ldap://ldap1.harbor.test -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026 "$@" 2>/dev/null || ldapsearch -LLL -x -H ldap://ldap1.harbor.test "$@" 2>/dev/null; }; n=$(Q -b dc=harbor,dc=test "(|(dc=harbor)(ou=people)(ou=groups))" dn 2>/dev/null | grep -c "^dn:"); [ "$n" = 3 ] && echo correct || echo "not yet: $n of 3 entries"'
+    contains: correct
+    hint: "ldapsearch -x -LLL -H ldap://ldap1.harbor.test -b dc=harbor,dc=test dn lists what is there. ldapadd needs the administrator's name (-D) and password."
+  - name: "Task 2: the five people and four groups are in, and alice can sign in with her password"
+    node: ws1
+    via: sh
+    cmd: 'Q() { ldapsearch -LLL -x -ZZ -H ldap://ldap1.harbor.test -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026 "$@" 2>/dev/null || ldapsearch -LLL -x -H ldap://ldap1.harbor.test "$@" 2>/dev/null; }; p=$(Q -b ou=people,dc=harbor,dc=test "(objectClass=posixAccount)" dn 2>/dev/null | grep -c "^dn:"); g=$(Q -b ou=groups,dc=harbor,dc=test "(objectClass=posixGroup)" dn 2>/dev/null | grep -c "^dn:"); [ "$p" -ge 4 ] && [ "$g" = 4 ] || { echo "not yet: $p people, $g groups"; exit 0; }; { ldapwhoami -x -ZZ -H ldap://ldap1.harbor.test -D uid=alice,ou=people,dc=harbor,dc=test -w Alice-2026 || ldapwhoami -x -H ldap://ldap1.harbor.test -D uid=alice,ou=people,dc=harbor,dc=test -w Alice-2026; } >/dev/null 2>&1 && echo correct || echo "not yet: alice cannot sign in with Alice-2026"'
+    contains: correct
+    hint: "people.ldif before groups.ldif, both after base.ldif. ldapwhoami -x -D uid=alice,... -W tries alice's password."
+  - name: "Task 3: your answers hold the entryUUID of the person with an outside mail address, and the one-level count"
+    node: ws1
+    via: sh
+    cmd: 'Q() { ldapsearch -LLL -x -ZZ -H ldap://ldap1.harbor.test -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026 "$@" 2>/dev/null || ldapsearch -LLL -x -H ldap://ldap1.harbor.test "$@" 2>/dev/null; }; u=$(Q -b ou=people,dc=harbor,dc=test "(&(objectClass=inetOrgPerson)(!(mail=*@harbor.test)))" entryUUID | sed -n "s/^entryUUID: //p"); [ -n "$u" ] && [ "$(tr -d " \n" < /root/answers/outside-mail 2>/dev/null)" = "$u" ] || { echo "not yet: outside-mail does not hold the entryUUID of that person"; exit 0; }; n=$(Q -b dc=harbor,dc=test -s one "(objectClass=*)" dn | grep -c "^dn:"); [ "$(tr -d " \n" < /root/answers/one-level 2>/dev/null)" = "$n" ] && echo correct || echo "not yet: one-level"'
+    contains: correct
+    hint: "! (not) goes around one condition: (!(mail=*@harbor.test)). entryUUID is an operational attribute: ldapsearch returns it only when you name it. -s one returns only the entries directly under the base, not the base itself."
+  - name: "Task 4: erin is gone from the directory and from the staff group"
+    node: ws1
+    via: sh
+    cmd: 'Q() { ldapsearch -LLL -x -ZZ -H ldap://ldap1.harbor.test -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026 "$@" 2>/dev/null || ldapsearch -LLL -x -H ldap://ldap1.harbor.test "$@" 2>/dev/null; }; Q -b dc=harbor,dc=test "(|(uid=erin)(memberUid=erin))" dn | grep -q "^dn:" && echo "not yet" || { Q -b cn=staff,ou=groups,dc=harbor,dc=test -s base memberUid | grep -q "memberUid: alice" && echo correct || echo "not yet: alice must stay in staff"; }'
+    contains: correct
+    hint: "(|(uid=erin)(memberUid=erin)) finds every entry that still names erin. A group lists members by name, so deleting the person leaves the name behind."

@@ -1,0 +1,160 @@
+# Check-in for k8s-basics (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+# The Docker and platform-kubernetes questions moved here from platform.yaml with their labs (Dec 23).
+module: k8s-basics
+ask: 8
+pass: 6
+questions:
+  - q: Pods on one node reach each other, but no pod reaches a pod on another node. Which of a cluster network's four jobs do you look at first?
+    options:
+      - Pod to pod across nodes, done by the CNI plugin's overlay or routing and the fabric under it
+      - Services, done by kube-proxy
+      - Policy, done by the policy engine
+    lab: platform-reading-kubernetes
+    why: Pods have addresses (job 1 works) and reach their neighbors; crossing nodes is the overlay's or the routing's job.
+  - q: A cluster's network plugin has no policy engine. What happens to a NetworkPolicy you apply?
+    options:
+      - The API server stores it, and nothing enforces it, so all traffic is still allowed
+      - The API server refuses it
+      - kube-proxy enforces it instead
+    lab: platform-reading-kubernetes
+    why: Kubernetes only stores the object; the network plugin must implement it, or it has no effect.
+  - q: A Docker container publishes port 8080 on the host, and an outside client connects to it. Which source address does the container see?
+    options:
+      - The outside client's real address, because only the destination is rewritten
+      - The Docker host's own address
+      - The bridge's gateway address
+    lab: platform-docker
+    why: A published port is destination NAT (DNAT) in prerouting; the source is left alone.
+  - q: One container in a Kubernetes pod crashes and restarts. What happens to the pod's IP address?
+    options:
+      - It stays, because the pause container still holds the pod's network namespace and its interface
+      - The restarted container gets a new address from the IP address manager
+      - The pod has no address until the kubelet rebuilds its virtual cable (veth)
+    lab: platform-kubernetes-pods
+    why: The namespace belongs to the pod's sandbox (pause), not to any one app container.
+  - q: The links between nodes have an MTU of 9500, but flannel sets every pod's interface to 9450. Why?
+    options:
+      - The outer IPv4, UDP and VXLAN (Virtual Extensible LAN) headers and the pod packet's own Ethernet header ride inside the link's MTU, 50 bytes in all
+      - Kubernetes keeps 50 bytes spare for Service address translation
+      - TCP needs 50 bytes for its options
+    lab: platform-kubernetes-pod-network
+    why: Outer IPv4 20 + UDP 8 + VXLAN 8 + the inner Ethernet header 14 = 50, so a 9450-byte pod packet becomes a 9500-byte outer IP packet; the outer Ethernet header is not counted in the link's MTU.
+  - q: A pod connects to a Service's ClusterIP. Where is the destination rewritten to a real pod address?
+    options:
+      - On the sending pod's own node, in kube-proxy's NAT rules, before routing
+      - On a fabric router that has a route for the Service range
+      - On the node of the chosen pod, which owns the ClusterIP
+    lab: platform-kubernetes-services
+    why: No router knows the Service range and no interface owns a ClusterIP; the rewrite happens before the packet leaves the sender's node.
+  - q: A NetworkPolicy lets the frontend pod send only TCP port 80 to the database pod. Why does fetching http://db/ still fail?
+    options:
+      - Looking up the name db is outgoing traffic too, and no rule allows DNS (UDP port 53) to CoreDNS
+      - Outgoing rules match the Service ClusterIP, not the database pod
+      - Once a pod has an outgoing policy, the database's incoming policy blocks it
+    lab: platform-kubernetes-network-policy
+    why: The pod can't resolve the name, so it never even tries the connection that is allowed.
+  - q: The BGP sessions between MetalLB and the leaf switch are up, but the leaf has received no routes. Why?
+    options:
+      - No Service has been given a LoadBalancer address yet, so MetalLB has nothing to announce
+      - The leaf's import filter drops every route
+      - The speaker pods use the node's network, so they can't send routes
+    lab: platform-kubernetes-bgp-fabric
+    why: MetalLB only announces addresses it has assigned from a pool that has an advertisement.
+  - q: A Traefik Ingress routes shop.example to Service shop, but the client gets 404 for http://198.51.100.11/ with no Host name. Why?
+    options:
+      - The rule matches on the Host header, and a request to a bare address carries the address, not shop.example
+      - Traefik answers only on port 443
+      - The Service has no ClusterIP
+    lab: platform-kubernetes-ingress
+    why: An Ingress host rule is matched against the HTTP Host header; no matching rule means the controller's default 404.
+  - q: Pods on w2 reach pods on cp but not pods on w1, while all three nodes stay Ready. Where is the fault most likely?
+    options:
+      - In the node-to-node path between w2 and w1 that the VXLAN packets ride on, since the overlay depends on it
+      - In CoreDNS
+      - In the pods' container images
+    lab: platform-kubernetes-pod-network
+    why: The nodes talk to the API server (Ready) and the overlay works to cp, so only the underlay path to w1 is left.
+  - q: A Service's EndpointSlice lists no endpoints, but its pods are Running and Ready. What do you compare first?
+    options:
+      - The Service's selector with the pods' labels
+      - The pods' MTU with the node's
+      - The Service's ClusterIP with the pod range
+    lab: platform-kubernetes-services
+    why: The EndpointSlice controller adds only Ready pods whose labels match the selector; a selector that matches nothing leaves the slice empty.
+  - q: A Docker container on a user-defined bridge finds another container by name. Which server answers the name?
+    options:
+      - Docker's embedded DNS server, reached at 127.0.0.11 inside the container
+      - The host's /etc/hosts
+      - CoreDNS
+    lab: platform-docker
+    why: dockerd runs a DNS server for user-defined networks; NAT rules in the container's namespace redirect 127.0.0.11 to it.
+  - q: A pod runs with hostNetwork set to true and no dnsPolicy. Which DNS server does its /etc/resolv.conf name?
+    options:
+      - The node's resolver settings (in this lab the 8.8.8.8 stub k3s writes), because ClusterFirst behaves like Default for a hostNetwork pod unless dnsPolicy is ClusterFirstWithHostNet
+      - CoreDNS at 10.43.0.10, because ClusterFirst is the default policy
+      - None, because hostNetwork pods skip name resolution
+    lab: platform-kubernetes-pods
+    why: A hostNetwork pod gets the kubelet's resolver file, not the cluster DNS; dnsPolicy ClusterFirstWithHostNet is what points it at 10.43.0.10.
+  - q: A pod's eth0 has an MTU of 9450. What is the largest ICMP echo payload that crosses to another node with fragmentation forbidden?
+    options:
+      - 9422 bytes, the MTU less the 20-byte IPv4 header and the 8-byte ICMP header
+      - 9450 bytes, the whole MTU
+      - 9400 bytes, the MTU less the 50 bytes of VXLAN overhead
+    lab: platform-kubernetes-pod-network
+    why: ping -s sets only the payload; the IPv4 and ICMP headers make the packet 28 bytes larger, and the 50 VXLAN bytes are already outside the pod's MTU.
+  - q: A pod fetches a page from a machine outside the cluster, and another from a pod on another node. Which source address does each see?
+    options:
+      - The outside machine sees the node's address, the pod sees the sending pod's own address
+      - Both see the sending pod's address, because Kubernetes has no NAT between pods
+      - Both see the node's address, because everything leaving a node is masqueraded
+    lab: platform-kubernetes-pod-network
+    why: flannel masquerades only traffic from the pod network to addresses outside the cluster CIDR; pod-to-pod traffic keeps its addresses.
+  - q: A Service's name resolves, and requests to one of its pods' own addresses work, but requests to the Service fail. What do you read first?
+    options:
+      - The Service's EndpointSlice, to see whether it lists any ready endpoints
+      - CoreDNS's log, since the lookup must have failed
+      - The fabric's routes, since the pod is on another node
+    lab: platform-kubernetes-services
+    why: The name resolves and the pod answers directly, so DNS and the path to the pod work; what's left is whether the Service has ready endpoints to send to.
+  - q: CoreDNS has a server block corp.example:53 forwarding to another server, and its usual .:53 block. Which block answers web.default.svc.cluster.local?
+    options:
+      - The .:53 block, because CoreDNS picks the block with the most specific zone that matches the name
+      - The corp.example block, because it was added last
+      - Both, one after the other
+    lab: platform-kubernetes-services
+    why: Each query goes to exactly one server block, the one whose zone is the longest match for the name.
+  - q: A namespace has only a default-deny policy for both directions. Why does nslookup from one of its pods fail?
+    options:
+      - The DNS query to CoreDNS is egress, and no rule allows it
+      - CoreDNS refuses queries from namespaces with policies
+      - The deny blocks only incoming traffic, so the answer can't get in
+    lab: platform-kubernetes-network-policy
+    why: With Egress isolated, every outgoing packet needs an allow rule, the lookup included; replies to allowed traffic are always let back in.
+  - q: An egress rule allows ipBlock 192.168.0.0/16 except 192.168.20.0/24. A pod connects to 192.168.20.100. What happens?
+    options:
+      - It is refused, because the address is in the except range and no other rule allows it
+      - It is allowed, because the address is inside the /16
+      - It is allowed, because except applies only to ingress
+    lab: platform-kubernetes-network-policy
+    why: except carves its ranges out of the block, so those addresses match nothing that allows them.
+  - q: A Docker host's uplink has an MTU of 9500. You create a bridge network with no MTU option. What MTU does a container on it get?
+    options:
+      - 1500, because Docker sets a network's MTU only from its com.docker.network.driver.mtu option
+      - 9500, because the traffic leaves through the uplink
+      - Whatever path MTU discovery finds
+    lab: platform-docker
+    why: A bridge network's veth pair is a separate interface that starts at 1500; path MTU discovery changes what a sender uses per destination, not an interface's MTU.
+  - q: curl to https://secure.example/ through the Gateway fails with a certificate error, though Traefik serves a certificate for secure.example. Why?
+    options:
+      - The certificate is self-signed, so no authority the client trusts signed it
+      - The client sent no server name, so Traefik picked another certificate
+      - Traefik can't talk plain HTTP to the pods behind it
+    lab: platform-kubernetes-ingress
+    why: Terminating TLS at the Gateway works; the client still refuses a certificate it can't chain to a trusted authority unless told to trust it (--cacert).
+  - q: An Ingress rule /api has pathType Exact. What does a request for /api/v1 get?
+    options:
+      - The controller's 404, because no rule matches the path
+      - The /api backend, because the path starts with /api
+      - A redirect to /api
+    lab: platform-kubernetes-ingress
+    why: Exact matches only the path itself; a Prefix rule would match /api/v1.

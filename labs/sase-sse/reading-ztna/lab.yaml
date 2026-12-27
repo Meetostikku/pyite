@@ -1,0 +1,15 @@
+type: reading
+title: "ZTNA two ways: a broker overlay and an identity-aware proxy"
+uid: 01MAJ9PG9ESC5AQKT2Q159638D
+level: advanced
+duration: 40
+tags: [sse, ztna, zero-trust, openziti, pomerium, oidc, saml, identity-provider, posture-check, casb, dlp, nist-sp-800-207]
+summary: The two shapes ZTNA products are built on (a broker overlay with dark services, outbound-only connectors and identities in the overlay's own PKI, as OpenZiti does and the sse-pop-ztna lab builds; an identity-aware proxy that signs users in with OpenID Connect and checks their claims per route, as Pomerium does, described here only), what each knows about the device (OpenZiti's posture checks), where SAML fits beside OpenID Connect, which shape suits which application, and what CASB and DLP do (inline and API CASBs, a card-number DLP rule).
+objectives:
+  - Map the two ZTNA shapes onto NIST SP 800-207's deployment models (device agent and gateway, enclave, resource portal)
+  - Explain how a broker overlay keeps a service dark (outbound-only connectors, identities with certificates, one-time enrollment tokens, dial and bind policies)
+  - Explain how an identity-aware proxy signs a user in with OpenID Connect and decides each request from the ID token's claims
+  - Explain what an OpenZiti posture check can test, when it is evaluated, and why one policy without checks bypasses it
+  - Explain which sign-in protocols the two shapes accept from an outside identity provider (OpenID Connect, JSON Web Tokens), and how a broker lets a SAML-only directory sign users in to them
+  - Choose a shape for a given application (web or not, managed device or not, inbound ports allowed or not)
+  - Say what CASB and DLP do (inline against API, a checksum and keywords in a DLP rule), and why they need real SaaS accounts

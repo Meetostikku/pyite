@@ -1,0 +1,1219 @@
+## cloud-inspection-path-flow-logs (nothing solved)
+
+### inet (shell): for i in 1 2 3; do curl -s -m 3 -o /dev/null http://198.51.100.10/; done; nc -z -w 2 198.51.100.10 22; echo "nc $?"; sleep 14
+nc 1
+
+### api (shell): cloudsync flowlogs
+{}
+
+### api (shell): cloudsync flowlogs flow-web1 | tail -n 2000
+{
+ "error": "no records for flow-web1 yet (records come every 10 s while traffic flows)"
+}
+
+### api (shell): cloudsync export
+{
+ "version": 1,
+ "vpcs": [
+  {
+   "id": "vpc-6c1f6b56ed3760987",
+   "name": "",
+   "cidrs": [
+    "172.31.0.0/16"
+   ],
+   "router": ""
+  },
+  {
+   "id": "vpc-ca378fcf0ff78b319",
+   "name": "vpc-web",
+   "cidrs": [
+    "10.30.0.0/16"
+   ],
+   "router": "wrouter"
+  },
+  {
+   "id": "vpc-6dfea1e6355dca875",
+   "name": "vpc-insp",
+   "cidrs": [
+    "10.50.0.0/16"
+   ],
+   "router": "irouter"
+  },
+  {
+   "id": "vpc-63fb1abf2fc0ebd6a",
+   "name": "vpc-app",
+   "cidrs": [
+    "10.40.0.0/16"
+   ],
+   "router": "arouter"
+  }
+ ],
+ "subnets": [
+  {
+   "id": "subnet-cfdb533dabde79c7a",
+   "name": "",
+   "vpc": "vpc-6c1f6b56ed3760987",
+   "cidr": "172.31.0.0/20",
+   "az": "us-east-1a",
+   "route_table": "rtb-2364540aa75b6b5b3",
+   "association": "main",
+   "acl": "acl-b78e7d44f8e96143c"
+  },
+  {
+   "id": "subnet-29dc00701554a1753",
+   "name": "web-a",
+   "vpc": "vpc-ca378fcf0ff78b319",
+   "cidr": "10.30.1.0/24",
+   "az": "us-east-1a",
+   "route_table": "rtb-15414eeea4ffe152c",
+   "association": "explicit",
+   "acl": "acl-1ea2bb14a1dadc4f7"
+  },
+  {
+   "id": "subnet-ca96adcc2aa4df8fe",
+   "name": "tools-a",
+   "vpc": "vpc-ca378fcf0ff78b319",
+   "cidr": "10.30.9.0/24",
+   "az": "us-east-1a",
+   "route_table": "rtb-a965a37ecb44e3bd2",
+   "association": "main",
+   "acl": "acl-1ea2bb14a1dadc4f7"
+  },
+  {
+   "id": "subnet-d4611f8ba9be5a5e4",
+   "name": "fw-a",
+   "vpc": "vpc-6dfea1e6355dca875",
+   "cidr": "10.50.1.0/24",
+   "az": "us-east-1a",
+   "route_table": "rtb-03c18b495d2c93536",
+   "association": "main",
+   "acl": "acl-5c101e314010fbe05"
+  },
+  {
+   "id": "subnet-3212021da823c6c2d",
+   "name": "",
+   "vpc": "vpc-6c1f6b56ed3760987",
+   "cidr": "172.31.16.0/20",
+   "az": "us-east-1b",
+   "route_table": "rtb-2364540aa75b6b5b3",
+   "association": "main",
+   "acl": "acl-b78e7d44f8e96143c"
+  },
+  {
+   "id": "subnet-4c3ec2e583e71242f",
+   "name": "fw-b",
+   "vpc": "vpc-6dfea1e6355dca875",
+   "cidr": "10.50.2.0/24",
+   "az": "us-east-1b",
+   "route_table": "rtb-03c18b495d2c93536",
+   "association": "main",
+   "acl": "acl-5c101e314010fbe05"
+  },
+  {
+   "id": "subnet-8b91a4e8be47faa90",
+   "name": "app-b",
+   "vpc": "vpc-63fb1abf2fc0ebd6a",
+   "cidr": "10.40.2.0/24",
+   "az": "us-east-1b",
+   "route_table": "rtb-a449a388628881b50",
+   "association": "explicit",
+   "acl": "acl-0607a12a19d2bcc74"
+  },
+  {
+   "id": "subnet-6bcc9073036b00d21",
+   "name": "",
+   "vpc": "vpc-6c1f6b56ed3760987",
+   "cidr": "172.31.32.0/20",
+   "az": "us-east-1c",
+   "route_table": "rtb-2364540aa75b6b5b3",
+   "association": "main",
+   "acl": "acl-b78e7d44f8e96143c"
+  },
+  {
+   "id": "subnet-c5534699e8cd9f9fa",
+   "name": "",
+   "vpc": "vpc-6c1f6b56ed3760987",
+   "cidr": "172.31.48.0/20",
+   "az": "us-east-1d",
+   "route_table": "rtb-2364540aa75b6b5b3",
+   "association": "main",
+   "acl": "acl-b78e7d44f8e96143c"
+  },
+  {
+   "id": "subnet-f5d29acd46e50172a",
+   "name": "",
+   "vpc": "vpc-6c1f6b56ed3760987",
+   "cidr": "172.31.64.0/20",
+   "az": "us-east-1e",
+   "route_table": "rtb-2364540aa75b6b5b3",
+   "association": "main",
+   "acl": "acl-b78e7d44f8e96143c"
+  },
+  {
+   "id": "subnet-8a47f44c4c7b3992a",
+   "name": "",
+   "vpc": "vpc-6c1f6b56ed3760987",
+   "cidr": "172.31.80.0/20",
+   "az": "us-east-1f",
+   "route_table": "rtb-2364540aa75b6b5b3",
+   "association": "main",
+   "acl": "acl-b78e7d44f8e96143c"
+  }
+ ],
+ "enis": [
+  {
+   "id": "eni-15673e36fb2e3a669",
+   "node": "app1",
+   "port": "eth1",
+   "router": "arouter",
+   "router_port": "eth1",
+   "ips": [
+    "10.40.2.10"
+   ],
+   "subnet": "subnet-8b91a4e8be47faa90",
+   "vpc": "vpc-63fb1abf2fc0ebd6a",
+   "groups": [
+    "sg-1075d379d50042380"
+   ]
+  },
+  {
+   "id": "eni-300b161799a65c57e",
+   "node": "fw1",
+   "port": "eth1",
+   "router": "irouter",
+   "router_port": "eth1",
+   "ips": [
+    "10.50.1.10"
+   ],
+   "subnet": "subnet-d4611f8ba9be5a5e4",
+   "vpc": "vpc-6dfea1e6355dca875",
+   "groups": [
+    "sg-c1e37e152c77aba09"
+   ]
+  },
+  {
+   "id": "eni-c6c1c0a5329259129",
+   "node": "fw2",
+   "port": "eth1",
+   "router": "irouter",
+   "router_port": "eth2",
+   "ips": [
+    "10.50.2.10"
+   ],
+   "subnet": "subnet-4c3ec2e583e71242f",
+   "vpc": "vpc-6dfea1e6355dca875",
+   "groups": [
+    "sg-c1e37e152c77aba09"
+   ]
+  },
+  {
+   "id": "eni-77a3735e7910c2f86",
+   "node": "web1",
+   "port": "eth1",
+   "router": "wrouter",
+   "router_port": "eth1",
+   "ips": [
+    "10.30.1.10"
+   ],
+   "subnet": "subnet-29dc00701554a1753",
+   "vpc": "vpc-ca378fcf0ff78b319",
+   "groups": [
+    "sg-42d3ff56fec3c98a0"
+   ]
+  },
+  {
+   "id": "eni-cd9678c4d92ca53e5",
+   "node": "sensor",
+   "port": "eth1",
+   "router": "wrouter",
+   "router_port": "eth2",
+   "ips": [
+    "10.30.9.10"
+   ],
+   "subnet": "subnet-ca96adcc2aa4df8fe",
+   "vpc": "vpc-ca378fcf0ff78b319",
+   "groups": [
+    "sg-36511a593344e1554"
+   ]
+  }
+ ],
+ "route_tables": [
+  {
+   "id": "rtb-2364540aa75b6b5b3",
+   "name": "",
+   "vpc": "vpc-6c1f6b56ed3760987",
+   "router": "",
+   "table": null,
+   "kernel_name": "rt-main",
+   "main": true,
+   "subnets": [
+    "subnet-3212021da823c6c2d",
+    "subnet-6bcc9073036b00d21",
+    "subnet-8a47f44c4c7b3992a",
+    "subnet-c5534699e8cd9f9fa",
+    "subnet-cfdb533dabde79c7a",
+    "subnet-f5d29acd46e50172a"
+   ],
+   "edge": [],
+   "routes": [
+    {
+     "dst": "172.31.0.0/16",
+     "target": "local",
+     "target_type": "local",
+     "origin": "local",
+     "state": "active",
+     "kernel": "",
+     "problem": ""
+    }
+   ]
+  },
+  {
+   "id": "rtb-a965a37ecb44e3bd2",
+   "name": "",
+   "vpc": "vpc-ca378fcf0ff78b319",
+   "router": "wrouter",
+   "table": 100,
+   "kernel_name": "rt-main",
+   "main": true,
+   "subnets": [
+    "subnet-ca96adcc2aa4df8fe"
+   ],
+   "edge": [],
+   "routes": [
+    {
+     "dst": "10.30.0.0/16",
+     "target": "local",
+     "target_type": "local",
+     "origin": "local",
+     "state": "active",
+     "kernel": "",
+     "problem": ""
+    }
+   ]
+  },
+  {
+   "id": "rtb-03c18b495d2c93536",
+   "name": "",
+   "vpc": "vpc-6dfea1e6355dca875",
+   "router": "irouter",
+   "table": 101,
+   "kernel_name": "rt-main",
+   "main": true,
+   "subnets": [
+    "subnet-4c3ec2e583e71242f",
+    "subnet-d4611f8ba9be5a5e4"
+   ],
+   "edge": [],
+   "routes": [
+    {
+     "dst": "10.50.0.0/16",
+     "target": "local",
+     "target_type": "local",
+     "origin": "local",
+     "state": "active",
+     "kernel": "",
+     "problem": ""
+    }
+   ]
+  },
+  {
+   "id": "rtb-efbda48fe97e32f5e",
+   "name": "",
+   "vpc": "vpc-63fb1abf2fc0ebd6a",
+   "router": "arouter",
+   "table": 102,
+   "kernel_name": "rt-main",
+   "main": true,
+   "subnets": [],
+   "edge": [],
+   "routes": [
+    {
+     "dst": "10.40.0.0/16",
+     "target": "local",
+     "target_type": "local",
+     "origin": "local",
+     "state": "active",
+     "kernel": "",
+     "problem": ""
+    }
+   ]
+  },
+  {
+   "id": "rtb-a449a388628881b50",
+   "name": "rt-app",
+   "vpc": "vpc-63fb1abf2fc0ebd6a",
+   "router": "arouter",
+   "table": 103,
+   "kernel_name": "rt-app",
+   "main": false,
+   "subnets": [
+    "subnet-8b91a4e8be47faa90"
+   ],
+   "edge": [],
+   "routes": [
+    {
+     "dst": "10.40.0.0/16",
+     "target": "local",
+     "target_type": "local",
+     "origin": "local",
+     "state": "active",
+     "kernel": "",
+     "problem": ""
+    },
+    {
+     "dst": "10.30.0.0/16",
+     "target": "tgw-4abe4d9cc0443a57a",
+     "target_type": "transit-gateway",
+     "origin": "static",
+     "state": "active",
+     "kernel": "via 10.255.2.1 dev eth2",
+     "problem": ""
+    }
+   ]
+  },
+  {
+   "id": "rtb-15414eeea4ffe152c",
+   "name": "rt-web",
+   "vpc": "vpc-ca378fcf0ff78b319",
+   "router": "wrouter",
+   "table": 104,
+   "kernel_name": "rt-web",
+   "main": false,
+   "subnets": [
+    "subnet-29dc00701554a1753"
+   ],
+   "edge": [],
+   "routes": [
+    {
+     "dst": "10.30.0.0/16",
+     "target": "local",
+     "target_type": "local",
+     "origin": "local",
+     "state": "active",
+     "kernel": "",
+     "problem": ""
+    },
+    {
+     "dst": "0.0.0.0/0",
+     "target": "igw-274f69c20a1219c19",
+     "target_type": "internet-gateway",
+     "origin": "static",
+     "state": "active",
+     "kernel": "via 10.30.255.1 dev eth4",
+     "problem": ""
+    },
+    {
+     "dst": "10.40.0.0/16",
+     "target": "tgw-4abe4d9cc0443a57a",
+     "target_type": "transit-gateway",
+     "origin": "static",
+     "state": "active",
+     "kernel": "via 10.255.1.1 dev eth5",
+     "problem": ""
+    }
+   ]
+  }
+ ],
+ "security_groups": [
+  {
+   "id": "sg-a0be1028896bf1db1",
+   "name": "default",
+   "vpc": "vpc-6c1f6b56ed3760987",
+   "chains": {
+    "in": "sg_a0be1028896bf1db1_in",
+    "out": "sg_a0be1028896bf1db1_out"
+   },
+   "members": [],
+   "rules": [
+    {
+     "dir": "outbound",
+     "label": "all traffic",
+     "peer": "0.0.0.0/0"
+    }
+   ]
+  },
+  {
+   "id": "sg-fcf3665344b2ab524",
+   "name": "default",
+   "vpc": "vpc-ca378fcf0ff78b319",
+   "chains": {
+    "in": "sg_fcf3665344b2ab524_in",
+    "out": "sg_fcf3665344b2ab524_out"
+   },
+   "members": [],
+   "rules": [
+    {
+     "dir": "outbound",
+     "label": "all traffic",
+     "peer": "0.0.0.0/0"
+    }
+   ]
+  },
+  {
+   "id": "sg-36511a593344e1554",
+   "name": "sensor",
+   "vpc": "vpc-ca378fcf0ff78b319",
+   "chains": {
+    "in": "sg_36511a593344e1554_in",
+    "out": "sg_36511a593344e1554_out"
+   },
+   "members": [
+    "10.30.9.10"
+   ],
+   "rules": [
+    {
+     "dir": "inbound",
+     "label": "UDP 4789",
+     "peer": "10.30.0.0/16"
+    },
+    {
+     "dir": "outbound",
+     "label": "all traffic",
+     "peer": "0.0.0.0/0"
+    }
+   ]
+  },
+  {
+   "id": "sg-42d3ff56fec3c98a0",
+   "name": "web",
+   "vpc": "vpc-ca378fcf0ff78b319",
+   "chains": {
+    "in": "sg_42d3ff56fec3c98a0_in",
+    "out": "sg_42d3ff56fec3c98a0_out"
+   },
+   "members": [
+    "10.30.1.10"
+   ],
+   "rules": [
+    {
+     "dir": "inbound",
+     "label": "TCP 80",
+     "peer": "0.0.0.0/0"
+    },
+    {
+     "dir": "inbound",
+     "label": "all ICMP",
+     "peer": "0.0.0.0/0"
+    },
+    {
+     "dir": "outbound",
+     "label": "all traffic",
+     "peer": "0.0.0.0/0"
+    }
+   ]
+  },
+  {
+   "id": "sg-1c6c5834e8991a6ea",
+   "name": "default",
+   "vpc": "vpc-6dfea1e6355dca875",
+   "chains": {
+    "in": "sg_1c6c5834e8991a6ea_in",
+    "out": "sg_1c6c5834e8991a6ea_out"
+   },
+   "members": [],
+   "rules": [
+    {
+     "dir": "outbound",
+     "label": "all traffic",
+     "peer": "0.0.0.0/0"
+    }
+   ]
+  },
+  {
+   "id": "sg-c1e37e152c77aba09",
+   "name": "appliance",
+   "vpc": "vpc-6dfea1e6355dca875",
+   "chains": {
+    "in": "sg_c1e37e152c77aba09_in",
+    "out": "sg_c1e37e152c77aba09_out"
+   },
+   "members": [
+    "10.50.1.10",
+    "10.50.2.10"
+   ],
+   "rules": [
+    {
+     "dir": "inbound",
+     "label": "all traffic",
+     "peer": "0.0.0.0/0"
+    },
+    {
+     "dir": "outbound",
+     "label": "all traffic",
+     "peer": "0.0.0.0/0"
+    }
+   ]
+  },
+  {
+   "id": "sg-c75bb132850550e1a",
+   "name": "default",
+   "vpc": "vpc-63fb1abf2fc0ebd6a",
+   "chains": {
+    "in": "sg_c75bb132850550e1a_in",
+    "out": "sg_c75bb132850550e1a_out"
+   },
+   "members": [],
+   "rules": [
+    {
+     "dir": "outbound",
+     "label": "all traffic",
+     "peer": "0.0.0.0/0"
+    }
+   ]
+  },
+  {
+   "id": "sg-1075d379d50042380",
+   "name": "app",
+   "vpc": "vpc-63fb1abf2fc0ebd6a",
+   "chains": {
+    "in": "sg_1075d379d50042380_in",
+    "out": "sg_1075d379d50042380_out"
+   },
+   "members": [
+    "10.40.2.10"
+   ],
+   "rules": [
+    {
+     "dir": "inbound",
+     "label": "all ICMP",
+     "peer": "10.30.0.0/16"
+    },
+    {
+     "dir": "inbound",
+     "label": "TCP 80",
+     "peer": "10.30.0.0/16"
+    },
+    {
+     "dir": "outbound",
+     "label": "all traffic",
+     "peer": "0.0.0.0/0"
+    }
+   ]
+  }
+ ],
+ "network_acls": [
+  {
+   "id": "acl-b78e7d44f8e96143c",
+   "vpc": "vpc-6c1f6b56ed3760987",
+   "default": true,
+   "subnets": [
+    "subnet-3212021da823c6c2d",
+    "subnet-6bcc9073036b00d21",
+    "subnet-8a47f44c4c7b3992a",
+    "subnet-c5534699e8cd9f9fa",
+    "subnet-cfdb533dabde79c7a",
+    "subnet-f5d29acd46e50172a"
+   ],
+   "chains": {
+    "in": "acl_b78e7d44f8e96143c_in",
+    "out": "acl_b78e7d44f8e96143c_out"
+   },
+   "entries": [
+    {
+     "n": 100,
+     "dir": "inbound",
+     "action": "allow",
+     "label": "all 0.0.0.0/0"
+    },
+    {
+     "n": "*",
+     "dir": "inbound",
+     "action": "deny",
+     "label": "all"
+    },
+    {
+     "n": 100,
+     "dir": "outbound",
+     "action": "allow",
+     "label": "all 0.0.0.0/0"
+    },
+    {
+     "n": "*",
+     "dir": "outbound",
+     "action": "deny",
+     "label": "all"
+    }
+   ],
+   "star": 32767
+  },
+  {
+   "id": "acl-1ea2bb14a1dadc4f7",
+   "vpc": "vpc-ca378fcf0ff78b319",
+   "default": true,
+   "subnets": [
+    "subnet-29dc00701554a1753",
+    "subnet-ca96adcc2aa4df8fe"
+   ],
+   "chains": {
+    "in": "acl_1ea2bb14a1dadc4f7_in",
+    "out": "acl_1ea2bb14a1dadc4f7_out"
+   },
+   "entries": [
+    {
+     "n": 100,
+     "dir": "inbound",
+     "action": "allow",
+     "label": "all 0.0.0.0/0"
+    },
+    {
+     "n": "*",
+     "dir": "inbound",
+     "action": "deny",
+     "label": "all"
+    },
+    {
+     "n": 100,
+     "dir": "outbound",
+     "action": "allow",
+     "label": "all 0.0.0.0/0"
+    },
+    {
+     "n": "*",
+     "dir": "outbound",
+     "action": "deny",
+     "label": "all"
+    }
+   ],
+   "star": 32767
+  },
+  {
+   "id": "acl-5c101e314010fbe05",
+   "vpc": "vpc-6dfea1e6355dca875",
+   "default": true,
+   "subnets": [
+    "subnet-4c3ec2e583e71242f",
+    "subnet-d4611f8ba9be5a5e4"
+   ],
+   "chains": {
+    "in": "acl_5c101e314010fbe05_in",
+    "out": "acl_5c101e314010fbe05_out"
+   },
+   "entries": [
+    {
+     "n": 100,
+     "dir": "inbound",
+     "action": "allow",
+     "label": "all 0.0.0.0/0"
+    },
+    {
+     "n": "*",
+     "dir": "inbound",
+     "action": "deny",
+     "label": "all"
+    },
+    {
+     "n": 100,
+     "dir": "outbound",
+     "action": "allow",
+     "label": "all 0.0.0.0/0"
+    },
+    {
+     "n": "*",
+     "dir": "outbound",
+     "action": "deny",
+     "label": "all"
+    }
+   ],
+   "star": 32767
+  },
+  {
+   "id": "acl-0607a12a19d2bcc74",
+   "vpc": "vpc-63fb1abf2fc0ebd6a",
+   "default": true,
+   "subnets": [
+    "subnet-8b91a4e8be47faa90"
+   ],
+   "chains": {
+    "in": "acl_0607a12a19d2bcc74_in",
+    "out": "acl_0607a12a19d2bcc74_out"
+   },
+   "entries": [
+    {
+     "n": 100,
+     "dir": "inbound",
+     "action": "allow",
+     "label": "all 0.0.0.0/0"
+    },
+    {
+     "n": "*",
+     "dir": "inbound",
+     "action": "deny",
+     "label": "all"
+    },
+    {
+     "n": 100,
+     "dir": "outbound",
+     "action": "allow",
+     "label": "all 0.0.0.0/0"
+    },
+    {
+     "n": "*",
+     "dir": "outbound",
+     "action": "deny",
+     "label": "all"
+    }
+   ],
+   "star": 32767
+  }
+ ],
+ "transit_gateways": [
+  {
+   "id": "tgw-4abe4d9cc0443a57a",
+   "name": "tgw",
+   "hub": "hub"
+  }
+ ],
+ "tgw_attachments": [
+  {
+   "id": "tgw-attach-1cbac3d160d46b662",
+   "tgw": "tgw-4abe4d9cc0443a57a",
+   "type": "vpc",
+   "resource": "vpc-ca378fcf0ff78b319",
+   "name": "vpc-web",
+   "route_table": "tgw-rtb-9db6cbb52cd1ca485",
+   "hub_port": "eth1",
+   "hub_addr": "10.255.1.1",
+   "router_port": "eth5",
+   "router_addr": "10.255.1.0"
+  },
+  {
+   "id": "tgw-attach-ed9db244ee9d84e7b",
+   "tgw": "tgw-4abe4d9cc0443a57a",
+   "type": "vpc",
+   "resource": "vpc-63fb1abf2fc0ebd6a",
+   "name": "vpc-app",
+   "route_table": "tgw-rtb-9db6cbb52cd1ca485",
+   "hub_port": "eth2",
+   "hub_addr": "10.255.2.1",
+   "router_port": "eth2",
+   "router_addr": "10.255.2.0"
+  }
+ ],
+ "tgw_route_tables": [
+  {
+   "id": "tgw-rtb-9cc5f9ed11536c1d1",
+   "name": "",
+   "tgw": "tgw-4abe4d9cc0443a57a",
+   "hub": "hub",
+   "vrf": "tgw-rtb-9cc5f9e",
+   "table": 200,
+   "attachments": [],
+   "routes": [
+    {
+     "dst": "10.30.0.0/16",
+     "attachment": "tgw-attach-1cbac3d160d46b662",
+     "resource": "vpc-ca378fcf0ff78b319",
+     "origin": "propagated",
+     "state": "active"
+    },
+    {
+     "dst": "10.40.0.0/16",
+     "attachment": "tgw-attach-ed9db244ee9d84e7b",
+     "resource": "vpc-63fb1abf2fc0ebd6a",
+     "origin": "propagated",
+     "state": "active"
+    }
+   ]
+  },
+  {
+   "id": "tgw-rtb-9db6cbb52cd1ca485",
+   "name": "tgw-rt",
+   "tgw": "tgw-4abe4d9cc0443a57a",
+   "hub": "hub",
+   "vrf": "tgw-rt",
+   "table": 201,
+   "attachments": [
+    "tgw-attach-1cbac3d160d46b662",
+    "tgw-attach-ed9db244ee9d84e7b"
+   ],
+   "routes": [
+    {
+     "dst": "10.30.0.0/16",
+     "attachment": "tgw-attach-1cbac3d160d46b662",
+     "resource": "vpc-ca378fcf0ff78b319",
+     "origin": "propagated",
+     "state": "active"
+    },
+    {
+     "dst": "10.40.0.0/16",
+     "attachment": "tgw-attach-ed9db244ee9d84e7b",
+     "resource": "vpc-63fb1abf2fc0ebd6a",
+     "origin": "propagated",
+     "state": "active"
+    }
+   ]
+  }
+ ],
+ "nodes": {
+  "app1": [
+   {
+    "id": "address 10.40.2.10/24",
+    "why": "eni-15673e36fb2e3a669 primary private address"
+   },
+   {
+    "id": "default via 10.40.2.1",
+    "why": "subnet-8b91a4e8be47faa90 router (.1)"
+   }
+  ],
+  "arouter": [
+   {
+    "id": "router base",
+    "why": "the VPC router"
+   },
+   {
+    "id": "local route 10.40.0.0/16",
+    "why": "vpc-63fb1abf2fc0ebd6a local route 10.40.0.0/16"
+   },
+   {
+    "id": "port eth1 gateway 10.40.2.1",
+    "why": "subnet-8b91a4e8be47faa90 on app1's port"
+   },
+   {
+    "id": "host route 10.40.2.10",
+    "why": "eni-15673e36fb2e3a669 10.40.2.10"
+   },
+   {
+    "id": "link eth2 tgw-attach-ed9db244ee9d84e7b",
+    "why": "tgw-attach-ed9db244ee9d84e7b on tgw-4abe4d9cc0443a57a"
+   },
+   {
+    "id": "table 102 rt-main",
+    "why": "rtb-efbda48fe97e32f5e (rt-main)"
+   },
+   {
+    "id": "table 103 rt-app",
+    "why": "rtb-a449a388628881b50 (rt-app)"
+   },
+   {
+    "id": "route table 103 10.30.0.0/16",
+    "why": "rtb-a449a388628881b50 (rt-app) route 10.30.0.0/16"
+   },
+   {
+    "id": "rule iif eth1",
+    "why": "subnet-8b91a4e8be47faa90 (app1) -> rtb-a449a388628881b50 (rt-app), explicit association"
+   },
+   {
+    "id": "rule iif eth2",
+    "why": "tgw-attach-ed9db244ee9d84e7b arrives in subnet-8b91a4e8be47faa90 -> rtb-a449a388628881b50 (rt-app), explicit association"
+   },
+   {
+    "id": "nft table inet vpc",
+    "why": "source/destination check, security groups, peering guard"
+   }
+  ],
+  "fw1": [
+   {
+    "id": "address 10.50.1.10/24",
+    "why": "eni-300b161799a65c57e primary private address"
+   },
+   {
+    "id": "default via 10.50.1.1",
+    "why": "subnet-d4611f8ba9be5a5e4 router (.1)"
+   }
+  ],
+  "fw2": [
+   {
+    "id": "address 10.50.2.10/24",
+    "why": "eni-c6c1c0a5329259129 primary private address"
+   },
+   {
+    "id": "default via 10.50.2.1",
+    "why": "subnet-4c3ec2e583e71242f router (.1)"
+   }
+  ],
+  "hub": [
+   {
+    "id": "forwarding",
+    "why": "tgw-4abe4d9cc0443a57a"
+   },
+   {
+    "id": "vrf tgw-none",
+    "why": "attachments with no route table association"
+   },
+   {
+    "id": "vrf tgw-rtb-9cc5f9e",
+    "why": "tgw-rtb-9cc5f9ed11536c1d1 (tgw-rtb-9cc5f9e), table 200"
+   },
+   {
+    "id": "vrf tgw-rt",
+    "why": "tgw-rtb-9db6cbb52cd1ca485 (tgw-rt), table 201"
+   },
+   {
+    "id": "link eth1 tgw-attach-1cbac3d160d46b662",
+    "why": "tgw-attach-1cbac3d160d46b662 (vpc-ca378fcf0ff78b319): associated with tgw-rt"
+   },
+   {
+    "id": "link eth2 tgw-attach-ed9db244ee9d84e7b",
+    "why": "tgw-attach-ed9db244ee9d84e7b (vpc-63fb1abf2fc0ebd6a): associated with tgw-rt"
+   },
+   {
+    "id": "route vrf 200 10.30.0.0/16",
+    "why": "tgw-rtb-9cc5f9ed11536c1d1 (tgw-rtb-9cc5f9e): propagated from tgw-attach-1cbac3d160d46b662"
+   },
+   {
+    "id": "route vrf 200 10.40.0.0/16",
+    "why": "tgw-rtb-9cc5f9ed11536c1d1 (tgw-rtb-9cc5f9e): propagated from tgw-attach-ed9db244ee9d84e7b"
+   },
+   {
+    "id": "route vrf 201 10.30.0.0/16",
+    "why": "tgw-rtb-9db6cbb52cd1ca485 (tgw-rt): propagated from tgw-attach-1cbac3d160d46b662"
+   },
+   {
+    "id": "route vrf 201 10.40.0.0/16",
+    "why": "tgw-rtb-9db6cbb52cd1ca485 (tgw-rt): propagated from tgw-attach-ed9db244ee9d84e7b"
+   }
+  ],
+  "igw": [
+   {
+    "id": "forwarding",
+    "why": "igw-274f69c20a1219c19"
+   },
+   {
+    "id": "link eth1",
+    "why": "igw-274f69c20a1219c19 attachment"
+   },
+   {
+    "id": "route 10.30.0.0/16",
+    "why": "vpc-ca378fcf0ff78b319 range 10.30.0.0/16"
+   },
+   {
+    "id": "nft table ip igw",
+    "why": "igw-274f69c20a1219c19 elastic IP addresses: 198.51.100.10=10.30.1.10 (eipalloc-ddb4a1e1f552eced4)"
+   }
+  ],
+  "irouter": [
+   {
+    "id": "router base",
+    "why": "the VPC router"
+   },
+   {
+    "id": "local route 10.50.0.0/16",
+    "why": "vpc-6dfea1e6355dca875 local route 10.50.0.0/16"
+   },
+   {
+    "id": "port eth1 gateway 10.50.1.1",
+    "why": "subnet-d4611f8ba9be5a5e4 on fw1's port"
+   },
+   {
+    "id": "host route 10.50.1.10",
+    "why": "eni-300b161799a65c57e 10.50.1.10"
+   },
+   {
+    "id": "port eth2 gateway 10.50.2.1",
+    "why": "subnet-4c3ec2e583e71242f on fw2's port"
+   },
+   {
+    "id": "host route 10.50.2.10",
+    "why": "eni-c6c1c0a5329259129 10.50.2.10"
+   },
+   {
+    "id": "table 101 rt-main",
+    "why": "rtb-03c18b495d2c93536 (rt-main)"
+   },
+   {
+    "id": "rule iif eth1",
+    "why": "subnet-d4611f8ba9be5a5e4 (fw1) -> rtb-03c18b495d2c93536 (rt-main), no explicit association: the main route table"
+   },
+   {
+    "id": "rule iif eth2",
+    "why": "subnet-4c3ec2e583e71242f (fw2) -> rtb-03c18b495d2c93536 (rt-main), no explicit association: the main route table"
+   },
+   {
+    "id": "nft table inet vpc",
+    "why": "source/destination check, security groups, peering guard"
+   }
+  ],
+  "sensor": [
+   {
+    "id": "address 10.30.9.10/24",
+    "why": "eni-cd9678c4d92ca53e5 primary private address"
+   },
+   {
+    "id": "default via 10.30.9.1",
+    "why": "subnet-ca96adcc2aa4df8fe router (.1)"
+   }
+  ],
+  "web1": [
+   {
+    "id": "address 10.30.1.10/24",
+    "why": "eni-77a3735e7910c2f86 primary private address"
+   },
+   {
+    "id": "default via 10.30.1.1",
+    "why": "subnet-29dc00701554a1753 router (.1)"
+   }
+  ],
+  "wrouter": [
+   {
+    "id": "router base",
+    "why": "the VPC router"
+   },
+   {
+    "id": "local route 10.30.0.0/16",
+    "why": "vpc-ca378fcf0ff78b319 local route 10.30.0.0/16"
+   },
+   {
+    "id": "port eth1 gateway 10.30.1.1",
+    "why": "subnet-29dc00701554a1753 on web1's port"
+   },
+   {
+    "id": "host route 10.30.1.10",
+    "why": "eni-77a3735e7910c2f86 10.30.1.10"
+   },
+   {
+    "id": "port eth2 gateway 10.30.9.1",
+    "why": "subnet-ca96adcc2aa4df8fe on sensor's port"
+   },
+   {
+    "id": "host route 10.30.9.10",
+    "why": "eni-cd9678c4d92ca53e5 10.30.9.10"
+   },
+   {
+    "id": "link eth4 igw-274f69c20a1219c19",
+    "why": "igw-274f69c20a1219c19 attachment"
+   },
+   {
+    "id": "link eth5 tgw-attach-1cbac3d160d46b662",
+    "why": "tgw-attach-1cbac3d160d46b662 on tgw-4abe4d9cc0443a57a"
+   },
+   {
+    "id": "table 100 rt-main",
+    "why": "rtb-a965a37ecb44e3bd2 (rt-main)"
+   },
+   {
+    "id": "table 104 rt-web",
+    "why": "rtb-15414eeea4ffe152c (rt-web)"
+   },
+   {
+    "id": "route table 104 0.0.0.0/0",
+    "why": "rtb-15414eeea4ffe152c (rt-web) route 0.0.0.0/0"
+   },
+   {
+    "id": "route table 104 10.40.0.0/16",
+    "why": "rtb-15414eeea4ffe152c (rt-web) route 10.40.0.0/16"
+   },
+   {
+    "id": "rule iif eth1",
+    "why": "subnet-29dc00701554a1753 (web1) -> rtb-15414eeea4ffe152c (rt-web), explicit association"
+   },
+   {
+    "id": "rule iif eth2",
+    "why": "subnet-ca96adcc2aa4df8fe (sensor) -> rtb-a965a37ecb44e3bd2 (rt-main), no explicit association: the main route table"
+   },
+   {
+    "id": "rule iif eth5",
+    "why": "tgw-attach-1cbac3d160d46b662 arrives in subnet-29dc00701554a1753 -> rtb-15414eeea4ffe152c (rt-web), explicit association"
+   },
+   {
+    "id": "nft table inet vpc",
+    "why": "source/destination check, security groups, peering guard"
+   }
+  ]
+ },
+ "warnings": [],
+ "t": 1798240560.6438916
+}
+
+### wrouter (shell): cat /etc/pyite/flowlog.json 2>/dev/null; echo '=== nft'; nft list table inet vpc
+=== nft
+table inet vpc {
+	set vm_ports {
+		type ifname
+		elements = { "eth1",
+			     "eth2" }
+	}
+
+	set srcdst_check_off {
+		type ifname
+	}
+
+	set eni_addrs {
+		type ifname . ipv4_addr
+		elements = { "eth1" . 10.30.1.10,
+			     "eth2" . 10.30.9.10 }
+	}
+
+	set m_sg_36511a593344e1554 {
+		type ipv4_addr
+		elements = { 10.30.9.10 }
+	}
+
+	set m_sg_42d3ff56fec3c98a0 {
+		type ipv4_addr
+		elements = { 10.30.1.10 }
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifname @vm_ports iifname != @srcdst_check_off iifname . ip saddr != @eni_addrs counter packets 0 bytes 0 drop comment "source/destination check"
+	}
+
+	chain sg_36511a593344e1554_in {
+		ip saddr 10.30.0.0/16 udp dport 4789 meta mark set meta mark | 0x00000002 comment "sensor inbound: UDP 4789, source 10.30.0.0/16"
+	}
+
+	chain sg_36511a593344e1554_out {
+		ip daddr 0.0.0.0/0 meta mark set meta mark | 0x00000001 comment "sensor outbound: all traffic, destination 0.0.0.0/0"
+	}
+
+	chain sg_42d3ff56fec3c98a0_in {
+		ip saddr 0.0.0.0/0 tcp dport 80 meta mark set meta mark | 0x00000002 comment "web inbound: TCP 80, source 0.0.0.0/0"
+		ip saddr 0.0.0.0/0 ip protocol icmp meta mark set meta mark | 0x00000002 comment "web inbound: all ICMP, source 0.0.0.0/0"
+	}
+
+	chain sg_42d3ff56fec3c98a0_out {
+		ip daddr 0.0.0.0/0 meta mark set meta mark | 0x00000001 comment "web outbound: all traffic, destination 0.0.0.0/0"
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		iifname "eth1" jump eth1_out
+		oifname "eth1" jump eth1_in
+		iifname "eth2" jump eth2_out
+		oifname "eth2" jump eth2_in
+	}
+
+	chain eth1_out {
+		ct state established,related accept
+		jump sg_42d3ff56fec3c98a0_out
+		meta mark & 0x00000001 == 0x00000000 counter packets 0 bytes 0 drop comment "web1: no security group rule allows it outbound"
+	}
+
+	chain eth1_in {
+		ct state established,related accept
+		jump sg_42d3ff56fec3c98a0_in
+		meta mark & 0x00000002 == 0x00000000 counter packets 2 bytes 120 drop comment "web1: no security group rule allows it inbound"
+	}
+
+	chain eth2_out {
+		ct state established,related accept
+		jump sg_36511a593344e1554_out
+		meta mark & 0x00000001 == 0x00000000 counter packets 0 bytes 0 drop comment "sensor: no security group rule allows it outbound"
+	}
+
+	chain eth2_in {
+		ct state established,related accept
+		jump sg_36511a593344e1554_in
+		meta mark & 0x00000002 == 0x00000000 counter packets 0 bytes 0 drop comment "sensor: no security group rule allows it inbound"
+	}
+
+	chain nacl {
+		type filter hook forward priority filter - 5; policy accept;
+		iifname "eth1" oifname != "eth1" jump acl_1ea2bb14a1dadc4f7_out comment "leaves subnet-29dc00701554a1753 (10.30.1.0/24): acl-1ea2bb14a1dadc4f7 outbound"
+		oifname "eth1" iifname != "eth1" jump acl_1ea2bb14a1dadc4f7_in comment "enters subnet-29dc00701554a1753 (10.30.1.0/24): acl-1ea2bb14a1dadc4f7 inbound"
+		iifname "eth2" oifname != "eth2" jump acl_1ea2bb14a1dadc4f7_out comment "leaves subnet-ca96adcc2aa4df8fe (10.30.9.0/24): acl-1ea2bb14a1dadc4f7 outbound"
+		oifname "eth2" iifname != "eth2" jump acl_1ea2bb14a1dadc4f7_in comment "enters subnet-ca96adcc2aa4df8fe (10.30.9.0/24): acl-1ea2bb14a1dadc4f7 inbound"
+	}
+
+	chain acl_1ea2bb14a1dadc4f7_out {
+		ip daddr 0.0.0.0/0 return comment "rule 100 allow: all 0.0.0.0/0"
+		counter packets 0 bytes 0 log prefix "nacl:acl-1ea2bb14a1dadc4f7:out:*" group 2 drop comment "rule *: deny"
+	}
+
+	chain acl_1ea2bb14a1dadc4f7_in {
+		ip saddr 0.0.0.0/0 return comment "rule 100 allow: all 0.0.0.0/0"
+		counter packets 0 bytes 0 log prefix "nacl:acl-1ea2bb14a1dadc4f7:in:*" group 2 drop comment "rule *: deny"
+	}
+}
+
+  unknown section head '## flow-logs part 3': its lines run on the lab as it stands

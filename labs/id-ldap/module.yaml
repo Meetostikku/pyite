@@ -1,0 +1,12 @@
+title: "Running a directory: OpenLDAP and SSSD"
+uid: 01MAJ9XZDQ4P47CJACG435MH5C
+track: ldap
+# the home page's Identity group (labs/areas.yaml): run an OpenLDAP directory, protect it, point Linux servers at it
+# with SSSD, hand out sudo from it and replicate it (docs/CURRICULUM.md, Identity; plan: Identity PLAN §4.1)
+after: linux-users
+lab_sequence: yes
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-design
+  - directory
+  - troubleshooting

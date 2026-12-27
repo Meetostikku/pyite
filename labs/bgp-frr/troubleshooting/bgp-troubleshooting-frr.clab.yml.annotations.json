@@ -1,0 +1,94 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "h1",
+      "position": {
+        "x": 60,
+        "y": 220
+      }
+    },
+    {
+      "id": "edge1",
+      "position": {
+        "x": 220,
+        "y": 220
+      }
+    },
+    {
+      "id": "partner1",
+      "position": {
+        "x": 220,
+        "y": 60
+      }
+    },
+    {
+      "id": "partner3",
+      "position": {
+        "x": 220,
+        "y": 380
+      }
+    },
+    {
+      "id": "edge2",
+      "position": {
+        "x": 440,
+        "y": 220
+      }
+    },
+    {
+      "id": "partner2",
+      "position": {
+        "x": 630,
+        "y": 220
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 780,
+        "y": 220
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 960,
+        "y": 60
+      },
+      "script": "sudo labctl check bgp-troubleshooting-frr",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 960,
+        "y": 120
+      },
+      "script": "sudo labctl solve bgp-troubleshooting-frr",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 960,
+        "y": 180
+      },
+      "script": "sudo labctl reset bgp-troubleshooting-frr",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

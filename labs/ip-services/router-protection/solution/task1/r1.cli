@@ -1,0 +1,2 @@
+set / acl acl-filter cpm type ipv4 entry 60 match ipv4 source-ip prefix 192.168.10.0/24
+set / acl acl-filter cpm type ipv4 entry 70 match ipv4 source-ip prefix 192.168.10.0/24

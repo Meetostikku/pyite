@@ -1,0 +1,14 @@
+title: "Alerting on what users feel: SLIs, SLOs and burn rates"
+uid: 01MAJM3R9K12JG7BWM4E64B7FA
+track: slo
+# the Observability area's sixth module (labs/areas.yaml): SLIs from blackbox probes, SLOs and error
+# budgets, multiwindow, multi-burn-rate alerts generated with Sloth, and alert design so one failure gives
+# one page. Stops at the page being sent: paging, on-call and postmortems belong to IT operations
+# (docs/CURRICULUM.md, Observability)
+after: obs-telemetry   # area chain: ... obs-flows, obs-telemetry, obs-slo
+requires: [auto-observability-alerts]   # its readings start past alerting rules, for: and Alertmanager routing
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-burn-rate
+  - web
+  - troubleshooting

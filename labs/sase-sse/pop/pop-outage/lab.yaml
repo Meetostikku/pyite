@@ -1,0 +1,29 @@
+title: "When the point of presence fails: closed or open"
+uid: 01MAKE1R8Z93SGE9FRE7NXW1H3
+duration: 35
+summary: Let one class, the SaaS application and the DNS it needs, fail open to the branch's own broadband when the point of presence is gone while everything else fails closed, then fail the PoP and watch both happen, and bring it back.
+objectives:
+  - Show what users lose when a PoP fails and the branch fails closed
+  - Let one traffic class fail open to local breakout, and say what it loses on the way
+  - Decide which classes should fail open and which closed, and why
+checks:
+  - name: "Task 1: br1 watches pop2 and marks the fail-open class (the SaaS application and DNS)"
+    node: br1
+    via: sh
+    cmd: cat /var/log/pop-watch.log; nft list set ip branch fail_open
+    regex: '(?s)watching 10\.250\.1\.2.*192\.0\.2\.16'
+    hint: "ps | grep pop-watch on br1, and nft list table ip branch"
+  - name: "Task 2: with pop2 gone, the SaaS application works from pc1 and the news site doesn't"
+    node: pc1
+    via: sh
+    wait: 20
+    cmd: curl -s -m5 -w ' saas=%{http_code}' http://saas.example/; curl -s -m5 -o /dev/null -w ' news=%{http_code}' http://www.news.example/
+    regex: 'project tracker\s+saas=200 news=000'
+    hint: "cat /var/log/pop-watch.log and ip rule on br1: has the class failed open? Is the DNS server in the set?"
+  - name: "Task 2: pop-watch logged the moment the SaaS class failed open"
+    node: br1
+    via: sh
+    wait: 20
+    cmd: cat /var/log/pop-watch.log; ip rule
+    regex: '(?s)missed 3 probes: mark 0x10 fails open.*fwmark 0x10 lookup 10'
+    hint: "On inet: show interface eth4. On br1: ping 10.250.1.2 and cat /var/log/pop-watch.log"

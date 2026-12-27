@@ -1,0 +1,89 @@
+title: "Packet size between clouds: the transfer that hangs"
+uid: 01MAKD7K1R4STW05KA8CBMQ1G3
+duration: 50
+summary: A VM in Azure gets app1's small page from AWS but its 2 MB report hangs. Measure the largest packet the tunnels carry, see why the "fragmentation needed" message never reaches app1, build the TCP segment size clamp that Azure's VPN gateway applies on its own, and compare runs with and without the clamp and the ICMP message.
+objectives:
+  - Explain why a TCP connection whose handshake works can still hang on large segments across a tunnel
+  - Measure a path's largest packet with ping and the Don't Fragment bit, and account for the bytes
+  - Say which MTU each side uses (9001 in a VPC, 1500 on the Internet and in Azure) and what crosses a tunnel
+  - Clamp TCP's maximum segment size in both directions at the tunnel's end, as Azure's VPN gateway does
+  - Compare runs that change the clamp and the ICMP filter, and read which one rescued the transfer
+checks:
+  - name: "Task 1: you wrote the largest packet (in bytes, headers included) that crosses from app1 to azvm with Don't Fragment set"
+    node: ctl
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/tunnel-mtu 2>/dev/null)" = 1438 ] && echo correct || echo "not yet"'
+    contains: correct
+    timeout: 20
+    hint: "On app1, ping -M do -c 2 -W 1 -s <size> 10.30.1.10 sends one size with Don't Fragment set. Halve the step until you find the largest size that gets replies, then add the 28 bytes of ICMP and IP headers."
+  - name: "Task 2: azgw clamps TCP's segment size to 1360 on SYNs entering and leaving by both tunnels"
+    node: azgw
+    via: sh
+    cmd: 'nft list ruleset 2>/dev/null | grep -E "maxseg size set 1360" | grep -oE "(iif|oif)name \{ \"aws1\", \"aws2\" \}|(iif|oif)name \"aws[12]\"" | sed -E "s/name.*//" | sort -u | tr "\n" " "'
+    contains: "iif oif"
+    timeout: 30
+    hint: "One nftables rule for SYNs entering by aws1 or aws2 and one for SYNs leaving by them, each with tcp option maxseg size set and the value Microsoft documents for IPv4 over the Internet."
+  - name: "Task 2: azvm fetches all 2,000,000 bytes of app1's report within 10 seconds"
+    node: azvm
+    via: sh
+    cmd: 'curl -s -o /dev/null -m 10 -w "%{size_download}" http://10.20.1.10/report.bin'
+    regex: '^2000000$'
+    timeout: 30
+    hint: "Run the test azvm fetches app1's 2 MB report: how much arrives? tcpdump on azgw's eth2 shows the segment sizes app1 sends, and the SYN-ACK's MSS tells you why."
+
+views:
+  - runs:   # Part 4, "Compare runs": use it after Task 2 (its default clamp is Task 2's)
+      workload: probes
+      seconds: 12
+      measured_on: "azvm fetching app1's 2 MB report (curl, 10-second limit)"
+      note: "Use these after Task 2: Reset puts back the 1360 clamp Task 2 added, and the ICMP filter as the lab starts (filtered)."
+      levers:
+        - id: clamp
+          label: "MSS clamp on azgw"
+          node: azgw
+          default: "1360"
+          tip: "Azure's VPN gateway always clamps to 1360 for IPv4 over the Internet; Off shows a tunnel end that clamps nothing"
+          choices:
+            - value: "1360"
+              label: "1360, as Azure"
+              cmd: "nft add table inet azure-mss; nft 'add chain inet azure-mss forward { type filter hook forward priority mangle; policy accept; }'; nft flush chain inet azure-mss forward; nft add rule inet azure-mss forward iifname '{ \"aws1\", \"aws2\" }' tcp flags syn tcp option maxseg size set 1360; nft add rule inet azure-mss forward oifname '{ \"aws1\", \"aws2\" }' tcp flags syn tcp option maxseg size set 1360"
+            - value: "off"
+              label: "Off"
+              cmd: "nft delete table inet azure-mss 2>/dev/null; true"
+        - id: icmp
+          label: "ICMP fragmentation needed to app1"
+          node: vrouter
+          default: filtered
+          tip: "Filtered: app1's security group has no rule for it (the lab's table no-pmtud). Passes: the rule AWS asks for is there"
+          choices:
+            - value: filtered
+              label: "Filtered"
+              cmd: "nft delete table inet no-pmtud 2>/dev/null; nft -f - <<'NFT'\ntable inet no-pmtud {\n  chain forward {\n    type filter hook forward priority filter - 5; policy accept;\n    oifname \"eth1\" icmp type destination-unreachable icmp code frag-needed counter drop comment \"app1's security group: no ICMP fragmentation-needed rule\"\n  }\n}\nNFT"
+            - value: passes
+              label: "Passes"
+              cmd: "nft delete table inet no-pmtud 2>/dev/null; true"
+      steps:
+        - {id: flush, at: 0, node: app1, cmd: "ip route flush cache", label: "app1 forgets any path MTU it learned"}
+      probes:
+        - id: fetch
+          label: "azvm fetches report.bin from app1"
+          node: azvm
+          cmd: "curl -s -o /dev/null -m 10 -w 'bytes %{size_download} secs %{time_total}\\n' http://10.20.1.10/report.bin"
+          at: 1
+          timeout: 11
+          ok: {match: "bytes 2000000 "}
+          metrics:
+            bytes: {regex: "bytes (\\d+)"}
+            secs: {regex: "secs ([0-9.]+)"}
+      tiles:
+        - {id: got, label: "Delivered", probe: fetch, metric: bytes, value: first, scale: 0.000001, unit: MB, better: higher,
+           tip: "Bytes of the 2 MB report that reached azvm before curl gave up"}
+        - {id: took, label: "Time", probe: fetch, metric: secs, value: first, unit: s, better: lower,
+           tip: "curl's total time; 10 s means it hit its limit"}
+      chart: {kind: bars, tiles: [got]}
+      verdict:
+        - if: "got >= 2"
+          say: "All of the report arrived in {took}, with the clamp at {lever.clamp} and ICMP {lever.icmp}."
+          why: ["With a clamp, app1 learned from the handshake to send small enough segments. Without one, it can only learn from the fragmentation-needed message, if that reaches it."]
+        - say: "Only {got} of 2 MB arrived in {took}: app1's full-size segments didn't fit the tunnel."
+          why: ["With the clamp {lever.clamp} and ICMP {lever.icmp}, nothing told app1 to send smaller segments, so every retransmission was too large again."]

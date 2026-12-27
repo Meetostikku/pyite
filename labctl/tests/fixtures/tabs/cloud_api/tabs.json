@@ -1,0 +1,182 @@
+{
+ "tabs": [
+  {
+   "id": "cloud-path",
+   "title": "Cloud path",
+   "render": "hops",
+   "poll": 0,
+   "button": "Trace",
+   "about": "One probe sent by the source, traced on the nodes it and its reply cross (nft monitor trace) with each node's route lookup (ip route get \u2026 iif, FRR's route where FRR put it): each hop of the request and of the reply shows only the entry that matched.",
+   "form": [],
+   "evidence": false,
+   "error": "not in the capture: api: cloudsync export"
+  },
+  {
+   "id": "cloud-api",
+   "title": "API to data plane",
+   "render": "ladder",
+   "poll": 3,
+   "button": "",
+   "about": "One tofu apply: the API calls, cloudsync's decision per node, each node agent's commands and the routes and rules they left in the kernel.",
+   "form": [
+    {
+     "id": "apply",
+     "label": "Apply",
+     "kind": "select",
+     "default": "0",
+     "choices": [
+      [
+       "0",
+       "the newest"
+      ],
+      [
+       "1",
+       "1 before it"
+      ],
+      [
+       "2",
+       "2 before it"
+      ],
+      [
+       "3",
+       "3 before it"
+      ],
+      [
+       "4",
+       "4 before it"
+      ],
+      [
+       "5",
+       "5 before it"
+      ],
+      [
+       "6",
+       "6 before it"
+      ],
+      [
+       "7",
+       "7 before it"
+      ],
+      [
+       "8",
+       "8 before it"
+      ],
+      [
+       "9",
+       "9 before it"
+      ]
+     ]
+    },
+    {
+     "id": "node",
+     "label": "Node",
+     "kind": "select",
+     "default": "",
+     "choices": [
+      [
+       "",
+       "every node it changed"
+      ],
+      [
+       "ctrl",
+       "ctrl"
+      ],
+      [
+       "eigw",
+       "eigw"
+      ],
+      [
+       "fabric",
+       "fabric"
+      ],
+      [
+       "hub",
+       "hub"
+      ],
+      [
+       "hv1",
+       "hv1"
+      ],
+      [
+       "hv2",
+       "hv2"
+      ],
+      [
+       "igw",
+       "igw"
+      ],
+      [
+       "inet",
+       "inet"
+      ],
+      [
+       "lb",
+       "lb"
+      ],
+      [
+       "natx",
+       "natx"
+      ],
+      [
+       "naty",
+       "naty"
+      ],
+      [
+       "ovm1",
+       "ovm1"
+      ],
+      [
+       "ovm2",
+       "ovm2"
+      ],
+      [
+       "ovm3",
+       "ovm3"
+      ],
+      [
+       "rx",
+       "rx"
+      ],
+      [
+       "ry",
+       "ry"
+      ],
+      [
+       "user",
+       "user"
+      ],
+      [
+       "vmx",
+       "vmx"
+      ],
+      [
+       "vmy",
+       "vmy"
+      ],
+      [
+       "vrouter",
+       "vrouter"
+      ],
+      [
+       "web1",
+       "web1"
+      ],
+      [
+       "web2",
+       "web2"
+      ],
+      [
+       "za",
+       "za"
+      ],
+      [
+       "zb",
+       "zb"
+      ]
+     ]
+    }
+   ],
+   "evidence": false
+  }
+ ]
+}

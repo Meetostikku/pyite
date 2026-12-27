@@ -1,0 +1,138 @@
+# Check-in for k8s-cni (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: k8s-cni
+ask: 6
+pass: 5
+questions:
+  - q: How does a container runtime give a CNI plugin the network configuration, and how does it say which operation to do?
+    options:
+      - The configuration as JSON on the plugin's standard input, the operation in the CNI_COMMAND environment variable
+      - Both as command-line arguments
+      - Over a gRPC socket the plugin listens on
+    lab: cni-primer
+    why: A CNI plugin is an executable; the runtime sets CNI_COMMAND, CNI_CONTAINERID, CNI_NETNS, CNI_IFNAME and CNI_PATH and pipes the configuration in.
+  - q: A node has three files in /etc/cni/net.d, named 00-multus.conf, 10-pyite.conflist and 99-old.conf. Which network does containerd use for a new pod?
+    options:
+      - The one in 00-multus.conf, the first file by name
+      - All three, one interface each
+      - The newest file
+    lab: cni-primer
+    why: containerd's CRI plugin loads the first configuration in the directory in lexical order; any second network comes from a meta plugin such as Multus.
+  - q: The runtime calls DEL for a pod whose ADD never finished. What must a plugin do?
+    options:
+      - Clean up whatever exists and succeed, because DEL has to be safe to run more than once
+      - Return an error, because there is nothing to delete
+      - Run ADD first, then DEL
+    lab: cni-plugins-write-a-plugin
+    why: The specification requires DEL to tolerate missing resources and repeated calls.
+  - q: A routed plugin gives a pod 10.42.0.12/32 and a default route via 169.254.1.1. Nothing has the address 169.254.1.1. How does the pod's first packet leave?
+    options:
+      - The host's end of the veth answers the pod's ARP request for 169.254.1.1 with proxy ARP, so frames go to the host
+      - The pod sends it to the broadcast address
+      - The kernel drops it until a bridge is added
+    lab: cni-plugins-write-a-plugin
+    why: With proxy_arp on the host veth, the host answers for any address it can route, and the link-local gateway only has to exist as a next hop.
+  - q: In a configuration list of pyite-cni, tuning and portmap, what does portmap get as input on ADD?
+    options:
+      - The configuration with the previous plugins' result (prevResult), so it knows the pod's address
+      - Nothing; it reads the pod's address from the API server
+      - Only the CNI_* variables
+    lab: cni-plugins-chaining
+    why: Each plugin in a list receives the result of the one before it in prevResult, and returns its own result.
+  - q: You add tuning to a node's configuration list. Which pods get the new sysctl?
+    options:
+      - Only pods whose sandboxes are made after the change
+      - Every running pod, at once
+      - Only pods restarted with kubectl rollout restart on the node
+    lab: cni-plugins-chaining
+    why: Plugins run when a sandbox is created; a running pod keeps the network it was given.
+  - q: A pod asks for a second network with the annotation k8s.v1.cni.cncf.io/networks set to storage. What does Multus read to know how to build it?
+    options:
+      - The NetworkAttachmentDefinition named storage in the pod's namespace, whose spec.config is a CNI configuration
+      - A file named storage in /etc/cni/net.d
+      - The Service named storage
+    lab: cni-plugins-multus
+    why: Multus fetches the NetworkAttachmentDefinition from the API and runs the plugin its config names, adding net1.
+  - q: Every pod on one node stays in ContainerCreating, and the others are fine. Where do you look first?
+    options:
+      - The pod's events for the sandbox error the CNI plugin returned, then that node's configuration list and plugin directory
+      - The Service's EndpointSlice
+      - The NetworkPolicies in the namespace
+    lab: cni-troubleshooting
+    why: A pod with no network never gets past sandbox creation; the kubelet records the plugin's error as an event.
+  - q: A node has no file in /etc/cni/net.d yet. Which pods can still run on it?
+    options:
+      - Pods with hostNetwork true that tolerate the node's not-ready taint, because they need no CNI call
+      - None, until a configuration list exists
+      - Any pod, with no network until the list appears
+    lab: cni-primer
+    why: The kubelet refuses only pods that need the pod network while the runtime reports NetworkNotReady; host-network pods use the node's namespace, which is how network add-ons install their own plugin.
+  - q: A plugin fails a CHECK because the pod's address is gone. Which error code should it return?
+    options:
+      - A code of its own, 100 or higher, with a message saying what is wrong
+      - 11, so the runtime tries again later
+      - 0, with the error in the message
+    lab: cni-plugins-write-a-plugin
+    why: The specification reserves 11 for "try again later" and leaves 100 and up to plugins; a failed CHECK is not a transient condition.
+  - q: You run cnitool gc on a network whose namespaces are all still in use. What happens to them?
+    options:
+      - Their cached attachments are deleted, because cnitool passes no list of valid attachments
+      - Nothing, because GC only removes leases with no namespace
+      - GC is refused on a running network
+    lab: cni-plugins-by-hand
+    why: libcni treats every cached attachment not in cni.dev/valid-attachments as stale and runs DEL for it; a runtime passes the pods it still has.
+  - q: A host-local configuration has two range sets, one IPv4 subnet and one IPv6 subnet. What does a namespace get from one ADD?
+    options:
+      - One address from each range set, two entries in the result's ips
+      - One address from the first range set only
+      - Two addresses from the IPv4 range set
+    lab: cni-plugins-by-hand
+    why: host-local gives one address per range set, and keeps a last_reserved_ip file per set.
+  - q: A pod's eth0 has an MTU of 9000 but its node's link to the rest of the cluster is 1500. What happens to a 4000-byte packet with Don't Fragment set that leaves the pod for another node?
+    options:
+      - It leaves the pod and is dropped where it meets the 1500-byte link, so the path's MTU must be the limit for pods
+      - The pod's kernel splits it before sending
+      - It crosses, because the node raises its link's MTU to match
+    lab: cni-plugins-chaining
+    why: The pod only knows its own MTU; a packet larger than a later link, with DF set, can't be fragmented and is dropped there.
+  - q: flannel runs vxlan on nodes whose links have an MTU of 1500. What MTU does it give the pods, and why?
+    options:
+      - 1450, because the outer IP, UDP and VXLAN headers and the inner Ethernet header add 50 bytes inside the link's 1500
+      - 1486, because only the outer Ethernet header is added
+      - 1500, because VXLAN fragments what doesn't fit
+    lab: cni-flannel-backends-vxlan
+    why: Everything flannel adds rides inside the link's packet, so the pod's packet must be 50 bytes smaller; no MTU counts its own Ethernet header.
+  - q: On flannel's host-gw backend, two nodes are on different subnets with a router between them. Why can't their pods reach each other on their own?
+    options:
+      - The route to the other node's pods needs that node as a gateway on the local link, and the kernel refuses a gateway behind a router
+      - The router drops traffic with no VXLAN header
+      - host-gw encrypts traffic the router can't read
+    lab: cni-flannel-backends-host-gw
+    why: host-gw routes each node's pod subnet via that node's address; it works only on one layer 2 segment, unless the routers in between learn the pod routes.
+  - q: After switching from host-gw to wireguard-native, a route 10.42.1.0/24 via the other node's address is still on a node. What does it do?
+    options:
+      - It sends traffic for that subnet around the WireGuard tunnel, unencrypted, because it is more specific than the tunnel's 10.42.0.0/16
+      - Nothing, because the WireGuard device takes priority
+      - It blocks traffic to that subnet
+    lab: cni-flannel-backends-wireguard
+    why: The kernel uses the most specific route; a backend switch has to remove the old backend's routes and devices.
+  - q: A pod has eth0 (cluster) and net1 (storage). A client off the storage subnet pings net1's address, and the replies are dropped by a router with strict reverse-path filtering. What does chaining sbr after macvlan change?
+    options:
+      - Packets from net1's address use a routing table of their own, with a default route via net1's gateway, so replies go back the way the request came
+      - It adds a second default route to the pod's main table
+      - It turns off reverse-path filtering in the pod
+    lab: cni-plugins-multus
+    why: sbr adds a rule "from <net1 address> lookup <table>" and a default route via the interface's gateway in that table; the main table is unchanged.
+  - q: Why does the CNI dhcp IPAM plugin need `dhcp daemon` running on the node?
+    options:
+      - A DHCP lease must be renewed for the life of the container, and a plugin only runs for one ADD; the daemon holds and renews each pod's lease
+      - The daemon is the DHCP server that hands out the addresses
+      - Plugins can't open network sockets
+    lab: cni-plugins-multus
+    why: The plugin passes the request over /run/cni/dhcp.sock; the daemon runs the DHCP client from the pod's network namespace and keeps the lease alive.
+  - q: Two nodes attach pods to the same LAN with the same NetworkAttachmentDefinition. With host-local IPAM they can hand out the same address. What does Whereabouts do differently?
+    options:
+      - It keeps the range's allocations in the Kubernetes API (an IPPool object), so every node allocates from one shared record
+      - It asks a DHCP server on the LAN
+      - It gives each node its own range automatically
+    lab: cni-flannel-backends-whereabouts
+    why: host-local's leases are files on one node; Whereabouts records each allocation in a cluster-wide custom resource, so two nodes can't pick the same address.

@@ -1,0 +1,85 @@
+title: "Resolver query logs: who asked what, and where it went"
+uid: 01MAQEN6A9M5BA6YWV409MJRJS
+duration: 50
+summary: Turn on Route 53 Resolver query logging for vpc-app and vpc-data with OpenTofu, read a record field by field and tell from it which VPC and which address asked, what the answer was and whether the query came in by an inbound endpoint or left by an outbound one, then use the records to show why the billing team's new private zone answers NXDOMAIN, fix it with a system rule and see the fix in the next record.
+objectives:
+  - Create a CloudWatch Logs group, a Resolver query logging configuration and its VPC associations with OpenTofu
+  - Read a query log record field by field, and name what proves which VPC and which address asked
+  - Tell a query that came in by an inbound endpoint, or left by an outbound endpoint, from one the VPC resolver answered itself
+  - Use the records as evidence for a misrouted name, fix it, and prove the fix from the next record
+  - Name what query logs leave out (repeats answered from the cache) and compare with Azure's and Google Cloud's DNS logs
+checks:
+  - name: "Task 1: app1 asks for api.cloud.corp.example"
+    node: app1
+    via: sh
+    cmd: 'dig +short +time=2 +tries=2 api.cloud.corp.example A'
+    regex: '^10\.20\.1\.10$'
+    baseline: true   # it answered before this lab too; the record check below is Task 1's own
+    timeout: 30
+    hint: "The name has answered since the first lab of this series. If it doesn't now, check cloud-show dns on ctl."
+  - name: "Task 1: resolver-queries holds app1's query, from vpc-app, answered 10.20.1.10"
+    node: ctl
+    via: sh
+    cmd: 'query-logs resolver-queries | jq -r ''select(.srcaddr == "10.20.1.10" and .query_name == "api.cloud.corp.example.") | "\(.vpc_id) \(.query_type) \(.rcode) \(.answers[0].Rdata)"'''
+    regex: '(?m)^vpc-\S+ A NOERROR 10\.20\.1\.10$'
+    wait: 30
+    timeout: 60
+    hint: "No log group yet? tofu apply must make three resources: the log group, the query logging configuration that names it, and the association with vpc-app. No record? Ask again from app1 and give it a few seconds."
+  - name: "Task 1: lan1 asks dcdns for a cloud name dcdns has not cached"
+    node: lan1
+    via: sh
+    cmd: 'dig +time=3 +tries=2 "check$(date +%s).cloud.corp.example" A | grep -o "status: [A-Z]*"'
+    contains: "status: NXDOMAIN"
+    baseline: true   # dcdns has forwarded cloud.corp.example to the inbound endpoint since inbound-endpoint
+    timeout: 30
+    hint: "dcdns forwards cloud.corp.example to the inbound endpoint in-app. If lan1 gets SERVFAIL, check dcdns's forwarder and the endpoint's security group."
+  - name: "Task 1: resolver-queries holds dcdns's query, which came in by the inbound endpoint"
+    node: ctl
+    via: sh
+    cmd: 'query-logs resolver-queries | jq -r ''select(.srcaddr == "192.168.20.53") | "\(.srcids.resolver_endpoint) \(.rcode)"'''
+    regex: '(?m)^rslvr-in-\S+ NXDOMAIN$'
+    wait: 30
+    timeout: 60
+    hint: "The inbound endpoint lives in vpc-app, so vpc-app's association logs what arrives there. Ask from lan1 for a name under cloud.corp.example that dcdns hasn't cached, and give it a few seconds."
+  - name: "Task 2: db1 asks for api.cloud.corp.example"
+    node: db1
+    via: sh
+    cmd: 'dig +short +time=2 +tries=2 api.cloud.corp.example A'
+    regex: '^10\.20\.1\.10$'
+    baseline: true   # vpc-data has had this answer since split-horizon; the record check below is Task 2's own
+    timeout: 30
+    hint: "The private zone cloud.corp.example is associated with vpc-data too. If db1 gets nothing, check cloud-show dns on ctl."
+  - name: "Task 2: resolver-queries holds db1's query, from vpc-data"
+    node: ctl
+    via: sh
+    cmd: 'query-logs resolver-queries | jq -r ''select(.srcaddr == "10.30.1.10") | "\(.vpc_id) \(.query_name) \(.rcode)"'''
+    regex: '(?m)^vpc-\S+ api\.cloud\.corp\.example\. NOERROR$'
+    wait: 30
+    timeout: 60
+    hint: "A configuration logs only the VPCs it is associated with. Add a second aws_route53_resolver_query_log_config_association, for vpc-data, to the same configuration."
+  # Task 3's symptom (app1 gets NXDOMAIN) is gone after Task 4, so the record is the check: it keeps the rcode app1
+  # got and the endpoint the query left by, and still says so once Task 4 has changed the answer
+  - name: "Task 3: the billing zone exists, and the record of app1's query says NXDOMAIN and names an outbound endpoint"
+    node: ctl
+    via: sh
+    cmd: 'cloud-show dns | grep -q "^zone billing.corp.example\. .* private, associated with vpc-app" && query-logs resolver-queries | jq -r ''select(.srcaddr == "10.20.1.10" and .query_name == "api.billing.corp.example.") | "\(.rcode) \(.srcids.resolver_endpoint)"'''
+    regex: '(?m)^NXDOMAIN rslvr-out-\S+$'
+    wait: 30
+    timeout: 60
+    hint: "Apply billing.tf as the billing team wrote it, ask from app1, then read the record of api.billing.corp.example: which field says the query left the VPC?"
+  - name: "Task 4: app1 gets 10.20.1.10 for api.billing.corp.example"
+    node: app1
+    via: sh
+    cmd: 'dig +short +time=2 +tries=2 api.billing.corp.example A'
+    regex: '^10\.20\.1\.10$'
+    wait: 30
+    timeout: 60
+    hint: "Which rule wins for api.billing.corp.example now? Part 4 of outbound-forwarding kept cloud.corp.example at home the same way."
+  - name: "Task 4: the next record answers 10.20.1.10 from the cloud, through no endpoint"
+    node: ctl
+    via: sh
+    cmd: 'query-logs resolver-queries | jq -r ''select(.srcaddr == "10.20.1.10" and .query_name == "api.billing.corp.example.") | "\(.rcode) \(.answers[0].Rdata) \(.srcids.resolver_endpoint)"'''
+    regex: '(?m)^NOERROR 10\.20\.1\.10 null$'
+    wait: 30
+    timeout: 60
+    hint: "A system rule needs its association with vpc-app too. Then ask from app1 again: the resolver restarts with the new rule, so the answer is new and gets a record of its own."

@@ -1,0 +1,15 @@
+type: reading
+title: "Change management: changing a live network on purpose"
+uid: 01MAKE4W4PD6PSP0NYMCB3Y9TM
+level: intermediate
+duration: 55
+tags: [itops, change-management, change-control, change-request, cab, ccb, segregation-of-duties, standard-change, emergency-change, risk, risk-matrix, blast-radius, freeze, error-budget, dora, nist-800-128, nist-800-53, nist-800-30]
+summary: Why changes to a running system cause most outages; change control as NIST SP 800-128 and SP 800-53 CM-3 and CM-4 describe it, from the request to closing it out, and the board that approves it; a change request's fields and its states from draft to done, rolled back or failed; standard, normal and emergency changes; risk from impact, likelihood and how easily a change is undone, turned into a level with SP 800-30's risk matrix; blast radius from NetBox's dependencies; what DORA found about heavyweight change approval boards, and peer review and automated gates instead; freezes and the error budget as a gate, and the surge when a freeze ends; a real request, CHG-1002, from its fields to its rolled-back outcome; how a change process fails quietly, and where each failure shows; and DORA's change fail rate, deployment rework rate and failed deployment recovery time as the measure of how changes go.
+objectives:
+  - Say why changes to a live system are the most common cause of outages, and which three practices the SRE book names against it
+  - Walk a change through the nine steps of SP 800-128's change control process, and say which step an approval board performs
+  - Read a change request's state, say who moves it to the next one, and tell done, rolled back and failed apart
+  - Sort a change into standard, normal or emergency, and say when each is reviewed
+  - Weigh a change's risk from its impact, its likelihood of going wrong and how easily it is undone, read its level from a risk matrix, and read its blast radius from a dependency map
+  - Say what DORA's research found about heavyweight external change approval, and how peer review and automated gates keep segregation of duties without a board
+  - Explain how a freeze or a spent error budget stops a change, why the end of a freeze is a risk of its own, and what change fail rate, deployment rework rate and failed deployment recovery time count

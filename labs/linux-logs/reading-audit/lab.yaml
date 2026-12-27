@@ -1,0 +1,15 @@
+type: reading
+title: "Auditing a host: who did what with auditd"
+uid: 01MAJ89T6DDX38970TASSFG2T8
+level: intermediate
+duration: 40
+tags: [linux, audit, auditd, auditctl, ausearch, aureport, augenrules, loginuid, auid, logging, security, compliance, stig]
+summary: How the Linux audit system records security-relevant events in the kernel and ties each one to the user who logged in, how auditd, auditctl, augenrules, ausearch and aureport fit together, how to read a multi-record event, and how to protect the trail with immutable rules, failure modes and a published baseline.
+objectives:
+  - Explain why a kernel audit trail can still name the person who logged in after they ran sudo, and why an ordinary log line cannot
+  - Trace one audited system call from the program through the kernel's rule matching, auditd and audit.log to ausearch
+  - Read a file-watch rule and a system call rule field by field, and say which events each one records
+  - Read the records of one audit event that share a serial number, and decide who acted, on what file, and whether it worked
+  - Choose ausearch and aureport queries that answer an investigator's question, starting from a rule key
+  - Explain what immutable mode, the failure mode, the backlog limit and auditd's disk actions protect against, and what each costs
+  - Build a server's audit policy from the audit package's sample rule files instead of a list of your own

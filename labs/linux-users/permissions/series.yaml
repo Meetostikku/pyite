@@ -1,0 +1,24 @@
+title: "Permissions, ACLs and limits"
+uid: 01MA3N5Z0ECSDPRSYN84KEYK16
+level: intermediate
+tags: [linux, permissions, chmod, chown, umask, setuid, setgid, sticky, acl, setfacl, getfacl, ulimit, pam_limits, profile]
+summary: Read and set the permissions on files and directories, choose what new files get with umask, use setgid, the sticky bit and setuid safely, give one more person access with an ACL, and cap what a user's programs may use with resource limits.
+
+tests:
+  - name: "Permissions under /srv"
+    node: srv1
+    cmd: "find /srv -printf '%M %u:%g %p\\n' | sort -k3"
+    description: Every file and folder under /srv with its mode string, owner and group.
+  - name: "ACLs under /srv"
+    node: srv1
+    cmd: getfacl -R -s -p /srv
+    description: Every file under /srv that has more than the three classic entries, with its ACL.
+  - name: "Setuid and setgid programs"
+    node: srv1
+    cmd: find / -xdev -type f -perm /6000 -printf '%M %u:%g %p\n' 2>/dev/null
+    description: Every program on srv1's root file system that runs with its owner's or group's identity.
+steps:   # course order (ADR-0017)
+  - modes
+  - umask-special
+  - acls
+  - limits

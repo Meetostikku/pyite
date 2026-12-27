@@ -1,0 +1,21 @@
+# the lab map of labctl/tests/test_cloudsync.py: VPC A and B of platform-cloud-troubleshooting, plus a transit gateway with a VPN
+vpcs:
+  vpc-a: {router: vrouter}
+  vpc-b: {router: vpcb}
+nodes:
+  web1: {router_port: eth1}
+  app1: {router_port: eth3}
+  app2: {router_port: eth4}
+  batch1: {router_port: eth5}
+internet_gateways:
+  igw-a: {node: igw, router_port: eth6, router_addr: 10.20.255.0, addr: 10.20.255.1, outside: eth2}
+nat_gateways:
+  natgw-a: {node: natgw, router_port: eth2, addr: 10.20.1.20}
+peerings:
+  pcx-ab: {vpc-a: {port: eth7, addr: 10.255.12.0}, vpc-b: {port: eth2, addr: 10.255.12.1}}
+transit_gateways:
+  tgw: {node: hub}
+attachments:   # by VPC Name
+  vpc-b: {router_port: eth8, router_addr: 10.255.1.0, hub_port: eth1, hub_addr: 10.255.1.1}
+vpn_connections:
+  dc: {port: eth9, tunnels: [{addr: 203.0.113.11}, {addr: 203.0.113.12, inside: 169.254.20.4/30, psk: lab-key-two}]}

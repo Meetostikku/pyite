@@ -1,0 +1,15 @@
+# ntfy for the IT operations labs (images/host/Dockerfile): copy to /etc/ntfy/server.yml and set base-url to the
+# node's lab address. Everything that would reach the internet is off: no upstream relay (ntfy.sh), no Firebase,
+# no web push, no email; no accounts (the lab LAN only). Interface: docs/ITOPS_COMPONENTS.md.
+base-url: "http://127.0.0.1:2586"
+listen-http: ":2586"
+cache-file: "/var/lib/ntfy/cache.db"
+cache-duration: "12h"
+upstream-base-url: ""
+enable-signup: false
+enable-login: false
+require-login: false
+web-root: "/"
+log-level: info
+log-format: json
+log-file: "/var/log/ntfy.log"

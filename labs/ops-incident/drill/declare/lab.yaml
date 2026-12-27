@@ -1,0 +1,32 @@
+title: "Declare: the page, the form and the severity"
+uid: 01MAKDFKSBNA1RXXFEYYNHKGS1
+troubleshooting: drill   # an incident drill: faults sealed, no play steps, process quizzes allowed (#1854, ICD §6.7)
+duration: 40
+summary: The pager goes off for the shop. Acknowledge the page, read what the customer probes measure, declare the incident with the team's form, set the severity from the first true row of the table, name the roles, and start the timeline in the ticket.
+objectives:
+  - Acknowledge a page and say what the acknowledgment stops (the escalation to the next person)
+  - Measure the customers' impact from the probes before deciding anything, and set the severity from the first row of the table that is true
+  - Open the incident ticket from the form with its exit criteria, the commander and the operations lead named, and see the colleagues join it
+  - Write timeline entries in UTC, the first one at the time customers were first affected
+checks:
+  - name: "Task 1: an incident ticket with the severity the table gives for what the customer probes measure, and its exit criteria"
+    node: git
+    via: sh
+    cmd: inc-check severity
+    contains: "inc-check: pass"
+    wait: 60
+    hint: "ops/tracker's README: the first row that is true, and its Exit criteria section. The Tests panel shows what cust1 and cust2 see; inc show shows your ticket."
+  - name: "Task 2: you are incident commander, sam is operations lead, and sam has joined the ticket"
+    node: git
+    via: sh
+    cmd: inc-check roles
+    contains: "inc-check: pass"
+    wait: 60
+    hint: "The form's Incident commander and Operations lead fields (or inc declare --commander you --ops-lead sam)."
+  - name: "Task 3: the page is acknowledged by you, the ticket's start is when cust1 first failed, and the timeline has two entries"
+    node: git
+    via: sh
+    cmd: inc-check timeline
+    contains: "inc-check: pass"
+    wait: 60
+    hint: "pyite-pager pages on mon; the first failing line in cust1's probe log; inc tl --at TIME TEXT."

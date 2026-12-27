@@ -1,0 +1,3 @@
+set / acl acl-filter cpm type ipv4 entry 190 match ipv4 source-ip prefix 10.0.1.1/32
+set / acl acl-filter cpm type ipv4 entry 200 match ipv4 source-ip prefix 10.0.1.1/32
+set / acl acl-filter cpm type ipv4 entry 290 match ipv4 source-ip prefix 10.0.2.0/31

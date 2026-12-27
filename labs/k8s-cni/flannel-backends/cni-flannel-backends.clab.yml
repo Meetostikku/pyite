@@ -1,0 +1,124 @@
+# Flannel backends: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: cni-flannel-backends
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.10.1 r1 r1-br0
+        192.168.20.1 r1-eth3
+        192.168.10.10 n1 n1-eth1
+        192.168.10.11 n2 n2-eth1
+        192.168.20.13 n3 n3-eth1
+        192.168.10.5 reg reg-eth1
+  groups:
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    host-mgmt:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+        pyite-mgmt: default
+      exec:
+      - nf-links
+    kube-images:
+      kind: linux
+      image: pyite/kube-images:latest
+      labels:
+        nf-kind: kube-images
+      exec:
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    r1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r1 · router
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/r1.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip link add br0 type bridge stp_state 0
+      - ip link set eth1 mtu 1500
+      - ip link set eth2 mtu 1500
+      - ip link set eth3 mtu 1500
+      - ip link set eth4 mtu 1500
+      - ip link set eth1 master br0
+      - ip link set eth2 master br0
+      - ip link set eth4 master br0
+      - ip link set br0 mtu 1500
+      - ip link set br0 up
+    n1:
+      group: host-mgmt
+      image: pyite/kube:latest
+      labels:
+        graph-level: 2
+        pyite-label: n1 · k3s server · rack LAN
+      binds:
+      - configs/n1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    n2:
+      group: host-mgmt
+      image: pyite/kube:latest
+      labels:
+        graph-level: 2
+        pyite-label: n2 · k3s agent · rack LAN
+      binds:
+      - configs/n2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    n3:
+      group: host-mgmt
+      image: pyite/kube:latest
+      labels:
+        graph-level: 2
+        pyite-label: n3 · k3s agent · across r1
+      binds:
+      - configs/n3.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    reg:
+      group: kube-images
+      labels:
+        graph-level: 2
+        pyite-label: reg · lab registry
+      exec:
+      - ip link set eth1 mtu 1500
+      - ip addr add 192.168.10.5/24 dev eth1
+      - ip route add 192.168.20.0/24 via 192.168.10.1
+  links:
+  - endpoints:
+    - r1:eth1
+    - n1:eth1
+  - endpoints:
+    - r1:eth2
+    - n2:eth1
+  - endpoints:
+    - r1:eth3
+    - n3:eth1
+  - endpoints:
+    - r1:eth4
+    - reg:eth1

@@ -1,0 +1,18 @@
+type: reading
+title: "Documents that operations runs on, and where they come from"
+uid: 01MAKD99Y06JD6RHJ89X770RDD
+level: intermediate
+duration: 50
+tags: [itops, operations, documentation, diataxis, netbox, source-of-truth, docs-as-code, runbooks, contacts, services, dependencies, change-log, journal, circuits, providers, itil, ownership, review-dates, docs-testing]
+summary: Why every operations task (a change, a page at night, an incident, a postmortem) starts by reading a document; the four kinds of documentation and which one a runbook, a diagram, an IP plan and a design note each are; what every network's documents must hold; NetBox as the one reference the diagram, the IP plan and the service pages are generated from; dependencies outside your own network (circuits, circuit IDs, provider NOCs); docs kept, rebuilt and tested like code; who owns each page and when it was last checked; how documentation fails and how you'd see it; and the operations loop this area follows, on Copperleaf Outfitters' network.
+objectives:
+  - Say why operations work depends on documents, with what the Google SRE book reports about playbooks and changes
+  - Sort a runbook, a network diagram, an IP plan, a design note and a newcomer's guided lab into Diátaxis's four kinds (tutorial, how-to guide, reference, explanation), and say what each kind must not try to do
+  - List what every network's documents must hold (diagram, IP plan, device list, services with owners and dependencies, contacts) and name the NetBox object that records each one
+  - Explain why the diagram, the IP plan and the service pages are generated from NetBox instead of drawn or typed by hand, and what the change log and the journal add
+  - Record a dependency the team doesn't run (a provider's circuit) with its circuit ID and the provider's NOC contact, and say why each is needed
+  - Describe docs as code (text in Git, review, a pipeline that rebuilds and checks) and what a red run means
+  - Name the documentation tests Write the Docs describes (build, links, prose) and say what the reconcile adds and what no test can check
+  - Explain why every page needs an owner and a review date, and why a last-changed date is not a review
+  - Recognize six common documentation failures and the signal each one gives
+  - Trace the operations loop (docs, runbooks, change, on-call, incident, postmortem, back to the docs) and say what each step reads and what it gives back

@@ -1,0 +1,43 @@
+title: "The Harbor office's Active Directory domain"
+uid: 01MAK00983VB6SKHNZB7SVWXX7
+level: intermediate
+tags: [identity, active-directory, samba, samba-ad-dc, samba-tool, dns, srv, gss-tsig, nsupdate, kerberos, ldap, ou, delegation, pso, adcli, sssd, replication, drs, smb, smbclient, signing, aes]
+summary: Build the Harbor office's Active Directory domain on Samba, see how clients find a domain controller through DNS, organize users into OUs with delegated rights, join a Linux server and a file server, add a second domain controller that keeps the office working when the first one stops, and apply a defensive baseline.
+names: off   # AD and Kerberos build names from DNS: names come from the DCs' zone ad.harbor.test (#865)
+
+ipam:
+  - prefix: 10.40.0.0/24
+    use: lan
+    description: the Harbor office LAN, behind sw1
+    hosts:
+      - {ip: 10.40.0.2, node: ns1, iface: eth1}
+      - {ip: 10.40.0.11, node: dc1, iface: eth1}
+      - {ip: 10.40.0.12, node: dc2, iface: eth1}
+      - {ip: 10.40.0.21, node: srv1, iface: eth1}
+      - {ip: 10.40.0.22, node: fs1, iface: eth1}
+      - {ip: 10.40.0.31, node: ws1, iface: eth1}
+
+tests:
+  - name: "Which domain controllers does DNS list?"
+    node: ws1
+    cmd: 'host -t SRV _ldap._tcp.dc._msdcs.ad.harbor.test 2>&1; host -t SRV _kerberos._udp.ad.harbor.test 2>&1'
+    description: The SRV records a client reads to find a domain controller for LDAP and for Kerberos.
+  - name: "Is replication healthy?"
+    node: dc1
+    cmd: 'samba-tool drs showrepl --summary 2>&1 || echo "no domain yet"'
+    description: dc1's view of its replication with the other domain controllers.
+  - name: "What tickets does root hold on ws1?"
+    node: ws1
+    cmd: 'klist 2>&1'
+    description: The Kerberos tickets in root's cache on the admin workstation.
+steps:   # course order (ADR-0017)
+  - provision
+  - dns
+  - users-ous
+  - join-linux
+  - second-dc
+  - file-share
+  - secure-defaults
+  - operations
+  - gpo
+  - sites

@@ -1,0 +1,8 @@
+## cloud-hybrid-dc-vpn-two-tunnels solved
+api (shell): cloudsync export
+vrouter (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+hub (shell): for v in $(ip -br link show type vrf | awk "{print \$1}"); do echo "== ip -j route show vrf $v"; ip -j route show vrf $v; echo "== vtysh show ip route vrf $v json"; vtysh -c "show ip route vrf $v json"; done
+## cloud-hybrid-dc-vpn-failover start
+api (shell): cloudsync export
+vrouter (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+hub (shell): for v in $(ip -br link show type vrf | awk "{print \$1}"); do echo "== ip -j route show vrf $v"; ip -j route show vrf $v; echo "== vtysh show ip route vrf $v json"; vtysh -c "show ip route vrf $v json"; done

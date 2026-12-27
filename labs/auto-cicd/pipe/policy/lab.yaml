@@ -1,0 +1,31 @@
+title: "Policy as code: a compliance stage that can fail a pull request"
+uid: 01MABRS9HYWJGAVMPEV063APV1
+duration: 50
+summary: Put the security team's rules for router configurations into the repository as a checker and a rules file, run them as a policy stage that fails a pull request whose configurations break them, bring the template into line with RFC 8212 and RFC 7454 and make the check required on main, then let a colleague's temporary exception through with a waiver that has an owner, a reason and an expiry.
+objectives:
+  - Explain policy as code: rules written as data, kept in Git, and tested by a program on every change, the same way every time
+  - Add a policy stage to the pipeline that reads the rendered configurations and fails the pull request when a rule fails, before any router is touched
+  - Bring eBGP neighbors in line with RFC 8212 (an import and an export policy) and RFC 7454 section 8 (a prefix limit), and make the policy check required on main
+  - Grant a time-limited, owned exception as a reviewed waiver instead of loosening the rule, and say what happens when it expires
+checks:
+  - name: "Task 1: the policy job ran on a pull request into main and failed it"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/routers; for id in $(curl -sS -H "$A" "$U/actions/runs?event=pull_request&limit=50" | jq -r ".workflow_runs[].id"); do curl -sS -H "$A" "$U/actions/runs/$id/jobs" | jq -e ''[.jobs[] | select(.name == "policy" and .conclusion == "failure")] | length > 0'' >/dev/null 2>&1 && { echo correct; exit 0; }; done; echo "not yet"'
+    contains: correct
+    wait: 90
+    hint: "pr runs on ctl: is there a job called policy in your pull request's run? pr log with its number shows what it found."
+  - name: "Task 2: main requires the policy check, prod's template has import and export policy and a prefix limit, and p1 and p2 run prod's newest commit"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/routers; B=/var/lib/gitea/data/gitea-repositories/netops/routers.git; K="Authorization: Bearer prd-lab-0b7d4a33"; curl -sS -H "$A" $U/branch_protections/main | jq -e ''.enable_status_check and (.status_check_contexts | index("pipeline / policy (pull_request)"))'' >/dev/null 2>&1 || { echo "not yet"; exit 0; }; t=$(runuser -u git -- git -C $B show prod:templates/frr.conf.j2 2>/dev/null); echo "$t" | grep -q "maximum-prefix" && echo "$t" | grep -q "route-map peer-in in" && echo "$t" | grep -q "route-map peer-out out" && ! echo "$t" | grep -q "no bgp ebgp-requires-policy" || { echo "not yet"; exit 0; }; p=$(curl -sS -H "$A" $U/branches/prod | jq -r .commit.id); [ "$(curl -sS -H "$K" http://192.168.0.1:8080/status | jq -r .applied)" = "$p" ] && [ "$(curl -sS -H "$K" http://192.168.0.2:8080/status | jq -r .applied)" = "$p" ] && curl -sS -H "$K" "http://192.168.0.2:8080/ping?dst=10.255.0.1" | jq -e .ok >/dev/null 2>&1 && echo correct || echo "not yet"'
+    contains: correct
+    wait: 90
+    hint: "pr checks on your pull request, then pr runs: did the promotion's prod job run and go green? And does GET /branch_protections/main list the policy check?"
+  - name: "Task 3: alex's pull request for s2 is merged with a waiver for max-prefix on s2 (owner, reason, expiry), and the policy check passed on it"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/routers; B=/var/lib/gitea/data/gitea-repositories/netops/routers.git; pr=$(curl -sS -H "$A" "$U/pulls?state=closed&limit=50" | jq -c ''[.[] | select(.head.label == "alex/s2-route-server-test" and .merged)][0] // empty''); [ -n "$pr" ] || { echo "not yet"; exit 0; }; sha=$(echo "$pr" | jq -r .head.sha); [ "$(curl -sS -H "$A" "$U/commits/$sha/statuses?limit=50" | jq -r ''[.[] | select(.context == "pipeline / policy (pull_request)")] | sort_by(-.id) | .[0].status'')" = success ] || { echo "not yet"; exit 0; }; w=$(runuser -u git -- git -C $B show main:policy/waivers.yml 2>/dev/null); e=$(echo "$w" | sed -n "s/^ *expires: *\"*\([0-9]\{4\}-[0-9][0-9]-[0-9][0-9]\).*/\1/p" | head -n 1); echo "$w" | grep -q "rule: *max-prefix" && echo "$w" | grep -q "router: *s2" && echo "$w" | grep -q "owner: *[a-z]" && echo "$w" | grep -q "reason: *[^ ]" && [ -n "$e" ] && d=$(( ($(date -d "$e" +%s) - $(date +%s)) / 86400 )) && [ "$d" -ge 0 ] && [ "$d" -le 30 ] && echo correct || echo "not yet"'
+    contains: correct
+    wait: 90
+    hint: "pr checks on alex's pull request: which rule fails, on which router? Does policy/waivers.yml on his branch now hold a waiver the checker accepts (its log says WAIVED)?"

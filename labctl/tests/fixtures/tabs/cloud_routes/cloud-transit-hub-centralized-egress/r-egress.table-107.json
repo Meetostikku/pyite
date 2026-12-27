@@ -1,0 +1,1 @@
+[{"dst":"default","gateway":"10.4.255.1","dev":"eth4","flags":[]},{"dst":"10.0.0.0/8","gateway":"10.255.4.1","dev":"eth2","flags":[]}]

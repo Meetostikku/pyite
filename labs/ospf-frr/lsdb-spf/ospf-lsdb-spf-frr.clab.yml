@@ -1,0 +1,100 @@
+# The link-state database and SPF: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: ospf-lsdb-spf-frr
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.255.0.1 r1 r1-lo
+        10.0.1.0 r1-eth1
+        10.0.2.0 r1-eth2
+        10.255.0.2 r2 r2-lo
+        10.0.1.1 r2-eth1
+        10.0.3.0 r2-eth2
+        10.255.0.3 r3 r3-lo
+        10.0.2.1 r3-eth1
+        10.0.4.1 r3-eth2
+        10.255.0.4 r4 r4-lo
+        10.0.3.1 r4-eth1
+        10.0.4.2 r4-eth2
+        10.255.104.4 r4-lo
+  groups:
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    r1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: FRR · West
+      env:
+        PYITE_FRR_DAEMONS: ospfd staticd
+      binds:
+      - configs/r1.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip link set eth1 mtu 1500
+      - ip link set eth2 mtu 1500
+    r2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: FRR · North
+      env:
+        PYITE_FRR_DAEMONS: ospfd staticd
+      binds:
+      - configs/r2.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip link set eth1 mtu 1500
+      - ip link set eth2 mtu 1500
+    r3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: FRR · South
+      env:
+        PYITE_FRR_DAEMONS: ospfd staticd
+      binds:
+      - configs/r3.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip link set eth1 mtu 1500
+      - ip link set eth2 mtu 1500
+    r4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: FRR · East
+      env:
+        PYITE_FRR_DAEMONS: ospfd staticd
+      binds:
+      - configs/r4.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip link set eth1 mtu 1500
+      - ip link set eth2 mtu 1500
+  links:
+  - endpoints:
+    - r1:eth1
+    - r2:eth1
+  - endpoints:
+    - r1:eth2
+    - r3:eth1
+  - endpoints:
+    - r2:eth2
+    - r4:eth1
+  - endpoints:
+    - r3:eth2
+    - r4:eth2

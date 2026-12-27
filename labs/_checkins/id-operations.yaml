@@ -1,0 +1,110 @@
+# Check-in for id-operations (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: id-operations
+ask: 10
+pass: 8
+questions:
+  - q: alice leaves today. What does "joiner, mover, leaver" ask you to do for her?
+    options:
+      - Take away every access she has, in every system, on her last day, and keep a record of it
+      - Delete her account at once, so nothing about her stays in the directory
+      - Change her password and let the next login prompt do the rest
+    lab: iam-primer
+    why: The leaver step ends access everywhere at the right time; disabling (not deleting) keeps the account for the audit trail.
+  - q: alice's account is disabled in the domain. She already holds a Kerberos ticket for srv1. What stops her logging in to srv1 with it?
+    options:
+      - Only srv1's own check of her account, which SSSD answers from its cache until that copy expires
+      - The KDC, which takes the ticket back from her laptop
+      - Nothing: the ticket is valid for its full ten hours, and SSSD never asks the domain
+    lab: iam-ops-lifecycle
+    why: The KDC refused her new tickets at once, but a service ticket already issued goes straight to srv1; SSSD's account check said yes until its cached copy of alice expired (entry_cache_timeout, 5400 s by default).
+  - q: After the disable, a new sign-in to app1 is refused, but the browser tab alice had open still works. Why?
+    options:
+      - app1 trusts its own session cookie and doesn't ask Keycloak again unless it is set up to
+      - Keycloak's refusal takes a minute to replicate to app1
+      - The browser keeps a copy of her password
+    lab: iam-ops-lifecycle
+    why: mod_auth_openidc keeps its own session; with OIDCRefreshAccessTokenBeforeExpiry and logout_on_error it asks Keycloak again and ends the session when Keycloak says "User disabled".
+  - q: Which step of a leaver runbook is easiest to forget, and why does it matter?
+    options:
+      - Ending sessions that are already open, because a disable only stops new sign-ins
+      - Changing her email signature, because mail keeps flowing
+      - Telling the KDC, because it never reads the directory
+    lab: iam-ops-lifecycle
+    why: The terminal alice left open on srv1 stayed open after the disable until somebody ended it.
+  - q: Why send every system's sign-in records to one log server?
+    options:
+      - So one person can follow a sign-in across systems, and the record survives if a server is broken into
+      - Because each system can only keep one day of logs
+      - Because syslog won't run on servers that have users
+    lab: iam-ops-audit
+    why: On log1, a Keycloak sign-in, the domain controller's LDAP bind behind it and srv1's ssh lines sit side by side, kept away from the systems they describe.
+  - q: bob signs in to app1 with his password. Where is that password actually checked?
+    options:
+      - At dc1, by an LDAP bind that Keycloak makes on his behalf
+      - In app1, which compares it with a copy it keeps
+      - In Keycloak's own database
+    lab: iam-ops-audit
+    why: Keycloak federates the domain read-only, so it binds to dc1 as bob; dc1's audit log shows the bind coming from idp's address.
+  - q: Keycloak binds to the domain with svc-keycloak, which is in Domain Admins. What does it actually need?
+    options:
+      - A plain domain account that can read users and groups
+      - Domain Admins, because it reads passwords
+      - Enterprise Admins, because it is a web server
+    lab: iam-ops-service-accounts
+    why: Read-only federation only reads the directory; any domain account can, so the admin group only adds risk.
+  - q: What is the safest way to rotate a bind account's password without an outage?
+    options:
+      - A second account with the new password; switch the service to it, check, then disable the old one
+      - Change the password in the domain, then update the service as fast as you can
+      - Never rotate it, so nothing breaks
+    lab: iam-ops-service-accounts
+    why: With two accounts there is never a moment when the service holds a secret the domain no longer accepts.
+  - q: Who rotates the password of srv1's computer account?
+    options:
+      - srv1 itself, through SSSD, on a schedule
+      - An administrator, once a year, by hand
+      - Nobody: computer accounts have no password
+    lab: iam-ops-service-accounts
+    why: SSSD's AD provider renews the machine account password itself (ad_maximum_machine_account_password_age, 30 days by default, sssd-ad(5)).
+  - q: carol moves from the help desk to ops. In which order should her groups change, and why?
+    options:
+      - Remove the help desk group first, then add ops, so a step left undone leaves her with less access, not both roles
+      - Add ops first, so she can start work at once, and remove the help desk group at the next review
+      - Leave both, because a mover may need the old role for a while
+    lab: iam-ops-joiner-mover
+    why: A mover who keeps the old role's groups is access creep that only a later review finds.
+  - q: A contractor's access must end on the last day of the contract. What makes that happen without anyone remembering?
+    options:
+      - accountExpires on the domain account, set at the joiner step from the contract's date
+      - A calendar reminder for the help desk
+      - A password that expires on that day
+    lab: iam-ops-joiner-mover
+    why: Once accountExpires passes, the domain controller refuses new sign-ins for the account (samba-tool user setexpiry).
+  - q: samba-tool group listmembers netadmins shows bob and the group projects-2024. Who is in netadmins?
+    options:
+      - bob, and every member of projects-2024 and of any group inside it
+      - Only bob, because groups don't count as members
+      - Only the members of projects-2024
+    lab: iam-ops-review
+    why: A group inside a group passes its members on; LDAP_MATCHING_RULE_IN_CHAIN (1.2.840.113556.1.4.1941) expands the whole chain in one search.
+  - q: An enabled account in Domain Admins has a lastLogonTimestamp from eight months ago. What should the access review do?
+    options:
+      - Ask the group's owner, and remove and disable the account unless the owner approves it
+      - Nothing, because it isn't being used
+      - Delete it at once, without a record
+    lab: iam-ops-review
+    why: A dormant powerful account is a target nobody watches; disabling keeps its history and allows a rollback (CIS safeguard 5.3).
+  - q: alice is disabled, but her mail app holds a Keycloak offline token. What does the leaver runbook add?
+    options:
+      - Revoke the app's offline token for her, so a later enable brings nothing back
+      - Nothing, because Keycloak checks her at every refresh
+      - Change Keycloak's admin password
+    lab: iam-ops-lifecycle
+    why: Keycloak refuses the refresh while she is disabled, but the token survives; revoking consent and offline tokens removes it.
+  - q: A person who left still reaches a system although their domain account is disabled. Where do you look first?
+    options:
+      - For other ways in: a local account, a second account, a group inside a group, a session that never asks again
+      - At the domain controller's replication
+      - At the person's old laptop's disk
+    lab: iam-troubleshooting
+    why: Disabling one account closes only the paths that go through that account and that ask the domain each time.

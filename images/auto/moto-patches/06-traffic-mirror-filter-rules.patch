@@ -1,0 +1,200 @@
+moto 5.2.7: traffic mirror filter rules (create, modify, delete, describe, listed in the filter by direction) and
+deleting traffic mirror filters and targets, none of which moto had (Gitea #1585; moto patch family #1518). Applied
+by images/auto/Dockerfile.
+
+--- a/moto/ec2/models/traffic_mirrors.py
++++ b/moto/ec2/models/traffic_mirrors.py
+@@ -6,6 +6,7 @@
+ from ..exceptions import InvalidInputError
+ from ..utils import (
+     convert_tag_spec,
++    random_id,
+     random_traffic_mirror_filter_id,
+     random_traffic_mirror_session_id,
+     random_traffic_mirror_target_id,
+@@ -26,6 +27,7 @@
+ 
+         self.description = description
+         self.client_token = client_token
++        self.rules: dict[str, "TrafficMirrorFilterRule"] = {}  # Gitea #1585: filter rules
+ 
+         self.tags = []
+         if tag_specifications:
+@@ -41,17 +43,80 @@
+     def arn(self) -> str:
+         return f"arn:{self.ec2_backend.partition}:ec2:{self.ec2_backend.region_name}:{self.ec2_backend.account_id}:traffic-mirror-filter/{self.id}"
+ 
++    @property
++    def ingress_filter_rules(self) -> list[dict[str, Any]]:
++        return [r.to_dict() for r in self.rules.values() if r.direction == "ingress"]
++
++    @property
++    def egress_filter_rules(self) -> list[dict[str, Any]]:
++        return [r.to_dict() for r in self.rules.values() if r.direction == "egress"]
++
+     def to_dict(self) -> dict[str, Any]:
+         traffic_mirror_filter = {
+             "TrafficMirrorFilterId": self.id,
+-            "IngressFilterRules": [],
+-            "EgressFilterRules": [],
++            "IngressFilterRules": self.ingress_filter_rules,
++            "EgressFilterRules": self.egress_filter_rules,
+             "NetworkServices": [],
+             "Description": self.description,
+             "Tags": self.tags or [],
+         }
+ 
+         return traffic_mirror_filter
++
++
++class TrafficMirrorFilterRule:
++    """One rule of a traffic mirror filter (Gitea #1585: moto 5.2.7 had none)."""
++
++    def __init__(self, filter_id: str, params: dict[str, Any]):
++        self.id = random_id(prefix="tmfr")
++        self.filter_id = filter_id
++        self.update(params)
++
++    def update(self, params: dict[str, Any]) -> None:
++        for key, attr in (
++            ("TrafficDirection", "direction"),
++            ("RuleNumber", "rule_number"),
++            ("RuleAction", "action"),
++            ("Protocol", "protocol"),
++            ("DestinationPortRange", "dst_ports"),
++            ("SourcePortRange", "src_ports"),
++            ("DestinationCidrBlock", "dst_cidr"),
++            ("SourceCidrBlock", "src_cidr"),
++            ("Description", "description"),
++        ):
++            if key in params and params[key] is not None:
++                setattr(self, attr, params[key])
++            elif not hasattr(self, attr):
++                setattr(self, attr, None)
++        for field in params.get("RemoveFields") or []:
++            attr = {
++                "destination-port-range": "dst_ports",
++                "source-port-range": "src_ports",
++                "protocol": "protocol",
++                "description": "description",
++            }.get(field)
++            if attr:
++                setattr(self, attr, None)
++
++    def to_dict(self) -> dict[str, Any]:
++        out: dict[str, Any] = {
++            "TrafficMirrorFilterRuleId": self.id,
++            "TrafficMirrorFilterId": self.filter_id,
++            "TrafficDirection": self.direction,
++            "RuleNumber": int(self.rule_number) if self.rule_number is not None else None,
++            "RuleAction": self.action,
++            "DestinationCidrBlock": self.dst_cidr,
++            "SourceCidrBlock": self.src_cidr,
++            "Tags": [],
++        }
++        if self.protocol not in (None, ""):
++            out["Protocol"] = int(self.protocol)
++        for key, ports in (("DestinationPortRange", self.dst_ports), ("SourcePortRange", self.src_ports)):
++            if ports:
++                out[key] = {k: int(v) for k, v in ports.items() if v is not None}
++        if self.description is not None:
++            out["Description"] = self.description
++        return out
+ 
+ 
+ class TrafficMirrorTarget(TaggedEC2Resource):
+@@ -374,3 +439,48 @@
+         if description is not None:
+             session.description = description
+         return session
++
++    # Gitea #1585: filter rules, and deleting filters and targets (moto 5.2.7 had neither)
++    def _find_rule(self, rule_id: str) -> "TrafficMirrorFilterRule":
++        for f in self.traffic_mirror_filters.values():
++            if rule_id in f.rules:
++                return f.rules[rule_id]
++        raise InvalidInputError(f"The traffic mirror filter rule {rule_id} does not exist.")
++
++    def create_traffic_mirror_filter_rule(self, params: dict[str, Any]) -> "TrafficMirrorFilterRule":
++        f = self.traffic_mirror_filters.get(params.get("TrafficMirrorFilterId", ""))
++        if f is None:
++            raise InvalidInputError(
++                f"The traffic mirror filter {params.get('TrafficMirrorFilterId')} does not exist."
++            )
++        rule = TrafficMirrorFilterRule(f.id, params)
++        f.rules[rule.id] = rule
++        return rule
++
++    def modify_traffic_mirror_filter_rule(self, params: dict[str, Any]) -> "TrafficMirrorFilterRule":
++        rule = self._find_rule(params.get("TrafficMirrorFilterRuleId", ""))
++        rule.update(params)
++        return rule
++
++    def delete_traffic_mirror_filter_rule(self, rule_id: str) -> str:
++        rule = self._find_rule(rule_id)
++        self.traffic_mirror_filters[rule.filter_id].rules.pop(rule_id, None)
++        return rule_id
++
++    def describe_traffic_mirror_filter_rules(
++        self, rule_ids: list[str] | None, filter_id: str | None
++    ) -> list["TrafficMirrorFilterRule"]:
++        rules = [r for f in self.traffic_mirror_filters.values() for r in f.rules.values()]
++        if rule_ids:
++            rules = [r for r in rules if r.id in rule_ids]
++        if filter_id:
++            rules = [r for r in rules if r.filter_id == filter_id]
++        return rules
++
++    def delete_traffic_mirror_filter(self, filter_id: str) -> str:
++        self.traffic_mirror_filters.pop(filter_id, None)
++        return filter_id
++
++    def delete_traffic_mirror_target(self, target_id: str) -> str:
++        self.traffic_mirror_targets.pop(target_id, None)
++        return target_id
+--- a/moto/ec2/responses/traffic_mirrors.py
++++ b/moto/ec2/responses/traffic_mirrors.py
+@@ -137,3 +137,43 @@
+         )
+ 
+         return ActionResult({"TrafficMirrorSession": mirror_session.to_dict()})
++
++    # Gitea #1585: filter rules, and deleting filters and targets (moto 5.2.7 had neither)
++    def _rule_params(self) -> dict:
++        p = {k: self._get_param(k) for k in (
++            "TrafficMirrorFilterId", "TrafficMirrorFilterRuleId", "TrafficDirection", "RuleAction",
++            "DestinationCidrBlock", "SourceCidrBlock", "Description")}
++        p["RuleNumber"] = self._get_int_param("RuleNumber")
++        p["Protocol"] = self._get_int_param("Protocol")
++        for k in ("DestinationPortRange", "SourcePortRange"):
++            p[k] = self._get_param(k) or None
++        p["RemoveFields"] = self._get_param("RemoveFields") or []
++        return p
++
++    def create_traffic_mirror_filter_rule(self) -> ActionResult:
++        rule = self.ec2_backend.create_traffic_mirror_filter_rule(self._rule_params())
++        return ActionResult(
++            {"TrafficMirrorFilterRule": rule.to_dict(), "ClientToken": self._get_param("ClientToken")}
++        )
++
++    def modify_traffic_mirror_filter_rule(self) -> ActionResult:
++        rule = self.ec2_backend.modify_traffic_mirror_filter_rule(self._rule_params())
++        return ActionResult({"TrafficMirrorFilterRule": rule.to_dict()})
++
++    def delete_traffic_mirror_filter_rule(self) -> ActionResult:
++        rid = self.ec2_backend.delete_traffic_mirror_filter_rule(self._get_param("TrafficMirrorFilterRuleId"))
++        return ActionResult({"TrafficMirrorFilterRuleId": rid})
++
++    def describe_traffic_mirror_filter_rules(self) -> ActionResult:
++        rules = self.ec2_backend.describe_traffic_mirror_filter_rules(
++            self._get_param("TrafficMirrorFilterRuleIds"), self._get_param("TrafficMirrorFilterId")
++        )
++        return ActionResult({"TrafficMirrorFilterRules": [r.to_dict() for r in rules]})
++
++    def delete_traffic_mirror_filter(self) -> ActionResult:
++        fid = self.ec2_backend.delete_traffic_mirror_filter(self._get_param("TrafficMirrorFilterId"))
++        return ActionResult({"TrafficMirrorFilterId": fid})
++
++    def delete_traffic_mirror_target(self) -> ActionResult:
++        tid = self.ec2_backend.delete_traffic_mirror_target(self._get_param("TrafficMirrorTargetId"))
++        return ActionResult({"TrafficMirrorTargetId": tid})

@@ -1,0 +1,5 @@
+/* viewer-tab-routes.css: V2 Route table (provider cloud-routes, labctl/pyite/tabs/cloud_routes.py). The generic table
+   renderer draws it; AWS ids (tgw-attach-…, vpn-…) are long, so cells wrap anywhere and the mark column stays in view. */
+.ptab[data-p="cloud-routes"] .pt-table { table-layout: auto; font-size: calc(12px * var(--ui-scale, 1)); }
+.ptab[data-p="cloud-routes"] .pt-table td { overflow-wrap: anywhere; }
+.ptab[data-p="cloud-routes"] .pt-table td.pt-mark { overflow-wrap: normal; }

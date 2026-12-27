@@ -1,0 +1,13 @@
+type: reading
+title: "Knowing what you have: hardware and software inventory"
+uid: 01MAJ7MJ3HKYA117VJYNZ81DB7
+level: intermediate
+duration: 30
+tags: [security, soc, asset-inventory, software-inventory, sbom, discovery, nmap, dhcp, csf-identify, cis-controls]
+summary: Why every defense starts from a list of what is on the network and what runs on it; what an asset record holds; active, passive and DHCP-based discovery and what each misses; comparing what you find with what you expected; software inventory, supported versions and SBOMs; and how the inventory feeds vulnerability scans and incident response.
+objectives:
+  - Say why vulnerability management and incident response both depend on an asset inventory, with CSF 2.0's ID.AM outcomes
+  - List what an asset record should hold, and who owns keeping it current
+  - Compare active scanning, passive listening and DHCP logs as ways to discover devices, and say what each one misses
+  - Decide what to do with an unknown device found on the network
+  - Explain a software inventory and an SBOM, and how a new vulnerability is matched against them

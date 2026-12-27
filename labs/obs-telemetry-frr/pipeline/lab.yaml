@@ -1,0 +1,179 @@
+title: "A metrics pipeline for FRR routers: scrape, process, store"
+uid: 01MAKE453NM36SJ9SKC2T5WSGE
+variant_of: 01MAKGKETHB2RY8474WFV36B8Q
+level: advanced
+duration: 60
+tags: [telemetry, prometheus, frr_exporter, node_exporter, scrape, relabeling, cardinality, grafana, pull, frr, observability]
+summary: "Build the pull pipeline that stands in for streaming telemetry on FRR: scrape node_exporter and frr_exporter on three routers, count the series each one creates, cut them at the source and at the collector, and draw the result in Grafana."
+objectives:
+  - Name the three stages of a pull pipeline (scrape, process, store) and say where each one runs
+  - Scrape two exporters on three routers with one job each, and label every target with its router
+  - Count the series a scrape creates, and cut them at the exporter and at the collector
+  - Fill a gap in what frr_exporter publishes with the textfile collector and a vtysh JSON scrape
+  - Say what an FRR router scraped by exporters can't show that a gNMI subscription can
+web:
+  - {node: collector, port: 9090, label: Prometheus}
+  - {node: collector, port: 3000, label: Grafana}
+ipam:
+  - prefix: 192.168.11.0/24
+    use: lan
+    description: cli1's LAN, behind r1
+    hosts:
+      - {ip: 192.168.11.1, node: r1, iface: eth1}
+      - {ip: 192.168.11.10, node: cli1, iface: eth1}
+  - prefix: 192.168.22.0/24
+    use: lan
+    description: srv1's LAN, behind r2
+    hosts:
+      - {ip: 192.168.22.1, node: r2, iface: eth1}
+      - {ip: 192.168.22.10, node: srv1, iface: eth1}
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: r1 ↔ r2 (eBGP AS65001 ↔ AS65002), the monitored link
+    hosts:
+      - {ip: 10.0.12.0, node: r1, iface: eth2}
+      - {ip: 10.0.12.1, node: r2, iface: eth2}
+  - prefix: 10.0.13.0/31
+    use: p2p
+    description: r1 ↔ r3 (eBGP AS65001 ↔ AS65003)
+    hosts:
+      - {ip: 10.0.13.0, node: r1, iface: eth3}
+      - {ip: 10.0.13.1, node: r3, iface: eth1}
+  - prefix: 10.0.23.0/31
+    use: p2p
+    description: r2 ↔ r3 (eBGP AS65002 ↔ AS65003)
+    hosts:
+      - {ip: 10.0.23.0, node: r2, iface: eth3}
+      - {ip: 10.0.23.1, node: r3, iface: eth2}
+  - prefix: 192.168.100.0/24
+    use: lan
+    description: the collector's LAN, behind r3; every scrape crosses it
+    hosts:
+      - {ip: 192.168.100.1, node: r3, iface: eth3}
+      - {ip: 192.168.100.10, node: collector, iface: eth1}
+  - {prefix: 10.255.0.1/32, use: loopback, description: "r1 loopback, its exporters listen here", hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]}
+  - {prefix: 10.255.0.2/32, use: loopback, description: "r2 loopback, its exporters listen here", hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]}
+  - {prefix: 10.255.0.3/32, use: loopback, description: "r3 loopback, its exporters listen here", hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]}
+checks:
+  - name: "Task 1: Prometheus scrapes node_exporter and frr_exporter on r1, r2 and r3, each labeled with its router"
+    node: collector
+    via: sh
+    wait: 40
+    cmd: |
+      curl -s --get --data-urlencode 'query=count(up{job=~"node|frr",router=~"r1|r2|r3"} == 1)' http://127.0.0.1:9090/api/v1/query
+    jq: '.data.result[0].value[1] // "0"'
+    equals: "6"
+    hint: "Look at the targets: curl -s http://127.0.0.1:9090/api/v1/targets | jq -r '.data.activeTargets[] | \"\\(.labels.job) \\(.labels.router) \\(.scrapeUrl) \\(.health) \\(.lastError)\"'. Did reload-prom say 'Prometheus reloaded'? The exporters listen on each router's loopback, 10.255.0.1 to 10.255.0.3."
+  - name: "Task 2: each router's node_exporter sends fewer than 300 samples per scrape"
+    node: collector
+    via: sh
+    wait: 40
+    cmd: |
+      curl -s --get --data-urlencode 'query=count(scrape_samples_scraped{job="node"} < 300)' http://127.0.0.1:9090/api/v1/query
+    jq: '.data.result[0].value[1] // "0"'
+    equals: "3"
+    hint: "prom 'scrape_samples_scraped{job=\"node\"}' shows each router's count. On a router, tr '\\0' ' ' < /proc/$(pidof node_exporter)/cmdline shows the options node_exporter runs with."
+  - name: "Task 3: the node job keeps fewer samples than it scrapes, and nothing from lo or eth0"
+    node: collector
+    via: sh
+    wait: 40
+    cmd: |
+      curl -s --get --data-urlencode 'query=(count(scrape_samples_post_metric_relabeling{job="node"} < scrape_samples_scraped{job="node"}) or vector(0)) + 10 * (count(timestamp({job="node",device=~"lo|eth0"}) > time() - 20) or vector(0))' http://127.0.0.1:9090/api/v1/query
+    jq: '.data.result[0].value[1] // "0"'
+    equals: "3"
+    hint: "prom 'scrape_samples_post_metric_relabeling{job=\"node\"}' against prom 'scrape_samples_scraped{job=\"node\"}'. metric_relabel_configs belongs under the node job, at the same depth as static_configs; promtool check config says where a file is wrong."
+  - name: "Task 4: Prometheus holds r1's BGP connection counters from the textfile collector"
+    node: collector
+    via: sh
+    wait: 45
+    cmd: |
+      curl -s --get --data-urlencode 'query=count(bgp_neighbor_connections_dropped_total{job="node",router="r1"})' http://127.0.0.1:9090/api/v1/query
+    jq: '.data.result[0].value[1] // "0"'
+    equals: "2"
+    hint: "On r1: is bgp-textfile running (pgrep -af bgp-textfile), and is /var/lib/node_exporter/textfile/bgp.prom there? On collector: curl -s http://10.255.0.1:9100/metrics | grep bgp_neighbor shows what the exporter offers; does the node job's keep rule let it through?"
+
+tests:
+  - name: "What one scrape of r1's node_exporter returns"
+    node: collector
+    cmd: curl -s http://10.255.0.1:9100/metrics | grep -vc '^#'; curl -s http://10.255.0.1:9100/metrics | grep 'device="eth2"' | grep -E '_bytes_total|carrier_changes'
+    description: "The number of sample lines on the page, then r1 eth2's byte counters and carrier changes."
+  - name: "What one scrape of r1's frr_exporter returns"
+    node: collector
+    cmd: curl -s http://10.255.0.1:9342/metrics | grep -E '^frr_bgp_peer_(state|uptime)|^frr_collector_up'
+    description: "BGP peer state and uptime per neighbor, and which of frr_exporter's collectors worked."
+  - name: "Prometheus's targets"
+    node: collector
+    cmd: curl -s http://127.0.0.1:9090/api/v1/targets | jq -r '.data.activeTargets[] | "\(.labels.job)  \(.labels.router // "-")  \(.scrapeUrl)  \(.health)  \(.lastScrapeDuration)"'
+    description: "Each job's targets, whether the last scrape worked, and how long it took in seconds."
+  - name: "Samples per scrape, scraped and kept"
+    node: collector
+    cmd: prom 'scrape_samples_scraped'; echo; prom 'scrape_samples_post_metric_relabeling'
+    description: "How many samples each target sent on its last scrape, then how many Prometheus kept after metric_relabel_configs."
+  - name: "Series in Prometheus's head block"
+    node: collector
+    cmd: prom 'prometheus_tsdb_head_series'
+    description: "Every series Prometheus holds in memory right now, from every job."
+  - name: "Send 20 Mbit/s from cli1 to srv1 for 10 s"
+    node: cli1
+    cmd: iperf3 -c 192.168.22.10 -b 20M -t 10 | tail -4
+    description: "Traffic across r1–r2, so the dashboard's lines climb."
+
+views:
+  - runs:
+      workload: probes
+      seconds: 40
+      measured_on: "collector's Prometheus, about r1's node_exporter, at the end of a 40-second window"
+      levers:
+        - id: collectors
+          label: "r1's node_exporter collectors"
+          node: r1
+          default: net
+          tip: "Every default collector, or only netdev, netclass and textfile. Applied before the window: node_exporter restarts with them"
+          choices:
+            - {value: all, label: "Every default collector", cmd: "node-exporter-run all"}
+            - {value: net, label: "Network and textfile only", cmd: "node-exporter-run net"}
+        - id: interval
+          label: "Prometheus's scrape interval"
+          node: collector
+          default: 15s
+          tip: "The global scrape_interval in /etc/prometheus/prometheus.yml (set-scrape-interval changes it and reloads)"
+          choices:
+            - {value: 15s, label: "15 s", cmd: "set-scrape-interval 15s"}
+            - {value: 5s, label: "5 s", cmd: "set-scrape-interval 5s"}
+            - {value: 1s, label: "1 s", cmd: "set-scrape-interval 1s"}
+      probes:
+        - id: numbers
+          label: "collector reads Prometheus's own numbers"
+          node: collector
+          cmd: "pipeline-numbers"
+          at: end
+          metrics:
+            scraped: {regex: "r1_scraped ([0-9.]+)"}
+            kept: {regex: "r1_kept ([0-9.]+)"}
+            appended: {regex: "appended_per_s ([0-9.]+)"}
+            series: {regex: "head_series ([0-9.]+)"}
+            scrape_ms: {regex: "r1_scrape_ms ([0-9.]+)"}
+      tiles:
+        - {id: scraped, label: "Samples r1 sends per scrape", probe: numbers, metric: scraped, value: last, better: lower,
+           tip: "scrape_samples_scraped for r1's node_exporter: every line on its page"}
+        - {id: kept, label: "Samples Prometheus keeps", probe: numbers, metric: kept, value: last, better: lower,
+           tip: "scrape_samples_post_metric_relabeling: what is left after the node job's metric_relabel_configs"}
+        - {id: appended, label: "Samples stored per second, all jobs", probe: numbers, metric: appended, value: last, better: lower,
+           tip: "rate(prometheus_tsdb_head_samples_appended_total[20s]): how fast the store grows"}
+        - {id: series, label: "Series in memory", probe: numbers, metric: series, value: last, better: lower,
+           tip: "prometheus_tsdb_head_series. A series that stops appearing stays here until the head is cut, up to 3 hours, so this number falls slowly"}
+        - {id: scrape_ms, label: "One scrape of r1's node_exporter", probe: numbers, metric: scrape_ms, value: last, unit: ms, better: lower,
+           tip: "scrape_duration_seconds for r1's node job: what each scrape costs r1 and the collector"}
+      chart: {kind: bars, title: "Per scrape and per second", tiles: [scraped, kept, appended]}
+      verdict:
+        - if: "scraped is missing"
+          say: "Prometheus has no scrape of r1's node_exporter yet."
+          why: ["Do Task 1 first: the node job with r1's target, labeled router r1."]
+        - if: "kept < scraped and pinned.appended is present and appended > 2 * pinned.appended"
+          say: "The store now grows at {appended} samples a second, against {pinned.appended} in the pinned run, with {kept} of r1's {scraped} samples kept per scrape."
+          why: ["Cadence multiplies everything you keep: a scrape interval of {lever.interval} stores each kept series that many times more often.", "The number of series didn't change: cardinality is what you keep, cadence is how often."]
+        - if: "kept < scraped"
+          say: "r1 sends {scraped} samples per scrape and Prometheus keeps {kept}; the store grows at {appended} a second."
+          why: ["The node job's metric_relabel_configs drop the rest after the scrape: r1 and the network still carried all {scraped}.", "Trimming collectors on the router (the first lever) cuts at the source instead, so nothing crosses the network."]
+        - say: "r1 sends {scraped} samples per scrape and Prometheus keeps all of them; the store grows at {appended} a second."
+          why: ["Without metric_relabel_configs on the node job, everything the exporter offers is stored. Task 3 adds the filter."]

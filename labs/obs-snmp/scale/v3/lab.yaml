@@ -1,0 +1,43 @@
+title: "SNMPv3: users, keys and views"
+uid: 01MAJC1NYR4TD0BF9XJQZ9Z88C
+duration: 40
+summary: "Give two teams their own SNMPv3 users on r1, one authPriv with a view of the interface tables and one authNoPriv with a view of the system group, see discovery and the three security levels in a capture, and limit the old community to a view."
+objectives:
+  - Explain what USM and VACM each do, and how a community maps onto VACM
+  - Choose a security level by what the data shows, and read msgFlags in a capture
+  - Explain engine ID, boots and time, discovery and key localization
+  - Write views, groups and access rules, and tell No Such Object from authorizationError
+
+checks:
+  - name: "Task 1: mon reads interfaces with authPriv and sees nothing outside them"
+    node: nms
+    via: sh
+    cmd: 'snmpget -v3 -l authPriv -u mon -a SHA-256 -A mon-auth-pass -x AES -X mon-priv-pass 192.168.2.1 IF-MIB::ifName.1 sysName.0 2>&1 | tr "\n" " "'
+    regex: 'ifName\.1 = STRING: lo .*sysName\.0 = No Such Object'
+    hint: "On r1: a view monView with .1.3.6.1.2.1.2, .1.3.6.1.2.1.31 and .1.3.6.1.2.1.1.3 (sysUpTime), group monitoring usm mon, access monitoring with level priv and read view monView, and createUser mon in /var/lib/net-snmp/snmpd.conf while snmpd is stopped."
+  - name: "Task 2: audit reads the system group with authNoPriv and nothing else"
+    node: nms
+    via: sh
+    cmd: 'snmpget -v3 -l authNoPriv -u audit -a SHA-256 -A audit-auth-pass 192.168.2.1 sysName.0 IF-MIB::ifName.1 2>&1 | tr "\n" " "'
+    regex: 'sysName\.0 = STRING: r1 .*ifName\.1 = No Such Object'
+    hint: "On r1: view systemView included .1.3.6.1.2.1.1, group auditors usm audit, access auditors with level auth, and createUser audit SHA-256 audit-auth-pass."
+  - name: "Task 3: the community lab-ro sees the interface tables only"
+    node: nms
+    via: sh
+    cmd: 'snmpget -v2c -c lab-ro 192.168.2.1 IF-MIB::ifName.1 sysUpTime.0 sysContact.0 2>&1 | tr "\n" " "'
+    regex: 'ifName\.1 = STRING: lo .*sysUpTimeInstance = Timeticks.*sysContact\.0 = No Such Object'
+    hint: "rocommunity takes a view with -V at the end of its line: rocommunity lab-ro 192.168.2.10 -V monView."
+
+tests:
+  - name: "nms: mon, authPriv, an interface name"
+    node: nms
+    cmd: snmpget -v3 -l authPriv -u mon -a SHA-256 -A mon-auth-pass -x AES -X mon-priv-pass 192.168.2.1 IF-MIB::ifName.1 sysName.0
+    description: "The monitoring user's view: interfaces yes, system no."
+  - name: "nms: audit, authNoPriv, walk"
+    node: nms
+    cmd: snmpwalk -v3 -l authNoPriv -u audit -a SHA-256 -A audit-auth-pass 192.168.2.1
+    description: "The auditor's view stops at the end of the system group."
+  - name: "r1: the stored users"
+    node: r1
+    cmd: grep '^usmUser' /var/lib/net-snmp/snmpd.conf
+    description: "Localized keys, not passwords."

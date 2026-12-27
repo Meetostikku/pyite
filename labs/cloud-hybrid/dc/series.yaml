@@ -1,0 +1,137 @@
+title: "A data center joined to a VPC: VPN tunnels and private circuits"
+uid: 01MAJYBA9GYWAPB0RK9RNK82GQ
+level: advanced
+tags: [cloud, aws, azure, google-cloud, hybrid, site-to-site-vpn, ipsec, ikev2, strongswan, bgp, bfd, direct-connect, expressroute, interconnect, transit-gateway, opentofu, moto]
+summary: Join Kestrel Water's data center to its VPC on AWS-style terms — a site-to-site VPN with two tunnels made with OpenTofu against the lab's own cloud API, its failover, a Direct Connect circuit with one VLAN and one BGP session per virtual interface, the VPN as the circuit's backup, steering between two circuit locations, and the prefixes the cloud announces and takes over a circuit — and compare each step with Azure and Google Cloud.
+# Memory: 13 small containers, no guest VMs: FRR x7 (hub, two Internet paths, two circuit locations, two data center
+# routers), host x4, pyite/auto x2 (ctl with OpenTofu, api with moto and cloudsync). Size S.
+
+ipam:
+  - prefix: 10.250.0.0/24
+    use: lan
+    description: the provider's control network through ctrl (OpenTofu to the API, the API to the cloud routers); no customer traffic
+    hosts:
+      - {ip: 10.250.0.5, node: api, iface: eth1}
+      - {ip: 10.250.0.10, node: ctl, iface: eth1}
+      - {ip: 10.250.0.21, node: vrouter, iface: eth3}
+      - {ip: 10.250.0.23, node: hub, iface: eth6}
+  - prefix: 10.20.1.0/24
+    use: lan
+    description: vpc-app's subnet app (the VPC is 10.20.0.0/16); the VPC router answers for .1
+    hosts:
+      - {ip: 10.20.1.10, node: app1, iface: eth1}
+  - prefix: 10.255.1.0/31
+    use: p2p
+    description: vpc-app's transit gateway attachment (no addresses in a real cloud)
+    hosts:
+      - {ip: 10.255.1.0, node: vrouter, iface: eth2}
+      - {ip: 10.255.1.1, node: hub, iface: eth1}
+  - prefix: 203.0.113.10/31
+    use: p2p
+    description: the Internet to the VPN's tunnel 1 endpoint (203.0.113.11, placed by cloudsync)
+    hosts:
+      - {ip: 203.0.113.10, node: inet1, iface: eth1}
+      - {ip: 203.0.113.11, node: hub, iface: eth2}
+  - prefix: 203.0.113.12/31
+    use: p2p
+    description: the Internet to the VPN's tunnel 2 endpoint (203.0.113.13, placed by cloudsync)
+    hosts:
+      - {ip: 203.0.113.12, node: inet2, iface: eth1}
+      - {ip: 203.0.113.13, node: hub, iface: eth3}
+  - prefix: 198.51.100.0/31
+    use: p2p
+    description: the data center's first Internet uplink
+    hosts:
+      - {ip: 198.51.100.0, node: inet1, iface: eth2}
+      - {ip: 198.51.100.1, node: onprem1, iface: eth1}
+  - prefix: 198.51.100.2/31
+    use: p2p
+    description: the data center's second Internet uplink
+    hosts:
+      - {ip: 198.51.100.2, node: inet2, iface: eth2}
+      - {ip: 198.51.100.3, node: onprem1, iface: eth2}
+  - prefix: 198.51.100.10/32
+    use: loopback
+    description: the customer gateway's public address
+    hosts:
+      - {ip: 198.51.100.10, node: onprem1, iface: lo}
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: the data center LAN
+    hosts:
+      - {ip: 192.168.10.1, node: onprem1, iface: eth3}
+      - {ip: 192.168.10.10, node: lan1, iface: eth1}
+  - prefix: 192.168.255.0/31
+    use: p2p
+    description: between the data center's two routers (iBGP)
+    hosts:
+      - {ip: 192.168.255.0, node: onprem1, iface: eth4}
+      - {ip: 192.168.255.1, node: onprem2, iface: eth3}
+  - prefix: 169.254.101.0/30
+    use: p2p
+    description: transit virtual interface at location 1, VLAN 101 on the cross-connect
+    hosts:
+      - {ip: 169.254.101.1, node: dx1, iface: eth1.101}
+      - {ip: 169.254.101.2, node: onprem2, iface: eth1.101}
+  - prefix: 169.254.102.0/30
+    use: p2p
+    description: transit virtual interface at location 2, VLAN 102 on the cross-connect
+    hosts:
+      - {ip: 169.254.102.1, node: dx2, iface: eth1.102}
+      - {ip: 169.254.102.2, node: onprem2, iface: eth2.102}
+  - prefix: 10.255.101.0/31
+    use: p2p
+    description: the Direct Connect gateway, location 1 to the transit gateway (inside the cloud)
+    hosts:
+      - {ip: 10.255.101.0, node: dx1, iface: eth2}
+      - {ip: 10.255.101.1, node: hub, iface: eth4}
+  - prefix: 10.255.102.0/31
+    use: p2p
+    description: the Direct Connect gateway, location 2 to the transit gateway (inside the cloud)
+    hosts:
+      - {ip: 10.255.102.0, node: dx2, iface: eth2}
+      - {ip: 10.255.102.1, node: hub, iface: eth5}
+  - prefix: 169.254.10.0/29
+    use: p2p
+    description: the VPN tunnels' inside addresses (/30 each), chosen by cloudsync and shown by vpn-config
+    note: true
+
+tests:
+  - name: "lan1 reaches app1 (ping and the web page)"
+    node: lan1
+    cmd: ping -c 2 -W 1 10.20.1.10 | tail -2; curl -s -m 3 http://10.20.1.10/ || echo "no answer on port 80"
+    description: From the data center LAN to the VM in the VPC, by whichever path the routers chose.
+  - name: "lan1 traces to app1"
+    node: lan1
+    cmd: traceroute -n -q1 -w1 -T -p 80 10.20.1.10
+    trace: true
+    description: "The hops a packet takes from the data center to the VPC, traced with TCP SYNs to port 80: app1's security group lets those through, and drops the UDP probes a plain traceroute sends."
+  - name: "The transit gateway's route table tgw-rt"
+    node: hub
+    cmd: ip route show vrf tgw-rt
+    description: Every route in tgw-rt, the hub's VRF for the route table of that name, with each next hop.
+  - name: "BGP on the transit gateway"
+    node: hub
+    cmd: vtysh -c "show bgp vrf tgw-rt summary"
+    description: The hub's BGP sessions in tgw-rt (the VPN's tunnels and the Direct Connect gateway's locations), with their state.
+  - name: "The VPN's tunnels on onprem1"
+    node: onprem1
+    cmd: swanctl --list-sas 2>/dev/null | grep -E "ESTABLISHED|INSTALLED|CONNECTING" || echo "no IPsec security associations"
+    description: Each IKE and child security association (SA) onprem1 holds, with its state.
+  - name: "What the API holds (ctl)"
+    node: ctl
+    cmd: cd /root/cloud && tofu state list
+    description: Every resource in OpenTofu's state for this cloud.
+  - name: "What cloudsync did on the hub"
+    node: hub
+    cmd: tail -n 25 /var/log/cloudsync.log
+    description: The node agent's last commands on the transit gateway, each with the API object it comes from.
+views:
+  - tabs: [cloud-routes, cloud-path]   # provider tabs (ADR-0020): a hub or VPC route table in cloud terms; one flow hop by hop
+steps:   # course order (ADR-0017)
+  - vpn-two-tunnels
+  - vpn-failover
+  - direct-connect
+  - dx-vpn-backup
+  - dx-traffic-engineering
+  - allowed-prefixes

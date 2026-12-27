@@ -1,0 +1,31 @@
+set / system name host-name cust
+set / interface ethernet-1/1 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 address 10.0.1.1/31
+set / interface ethernet-1/2 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 address 203.0.113.1/24
+set / interface system0 subinterface 0 ipv4 admin-state enable
+set / interface system0 subinterface 0 ipv4 address 10.255.0.10/32
+set / network-instance default interface ethernet-1/1.0
+set / network-instance default interface ethernet-1/2.0
+set / network-instance default interface system0.0
+set / network-instance default next-hop-groups group discard admin-state enable
+set / network-instance default next-hop-groups group discard blackhole generate-icmp false
+set / network-instance default static-routes route 10.20.0.0/16 next-hop-group discard
+set / network-instance default static-routes route 100.64.0.0/10 next-hop-group discard
+set / network-instance default static-routes route 0.0.0.0/0 next-hop-group discard
+set / network-instance default static-routes route 203.0.113.128/26 next-hop-group discard
+set / routing-policy policy accept-all default-action policy-result accept
+set / routing-policy policy export-sloppy statement 10 match protocol static
+set / routing-policy policy export-sloppy statement 10 action policy-result accept
+set / routing-policy policy export-sloppy statement 20 match protocol local
+set / routing-policy policy export-sloppy statement 20 action policy-result accept
+set / routing-policy policy export-sloppy default-action policy-result reject
+set / network-instance default protocols bgp autonomous-system 65010
+set / network-instance default protocols bgp router-id 10.255.0.10
+set / network-instance default protocols bgp afi-safi ipv4-unicast admin-state enable
+set / network-instance default protocols bgp group provider peer-as 65001
+set / network-instance default protocols bgp group provider import-policy [ accept-all ]
+set / network-instance default protocols bgp group provider export-policy [ export-sloppy ]
+set / network-instance default protocols bgp neighbor 10.0.1.0 peer-group provider

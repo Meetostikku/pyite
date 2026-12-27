@@ -1,0 +1,49 @@
+title: "AgentX: the routing daemons answer for themselves"
+uid: 01MAJC1P9CV0Q52JF2JBPAAEPT
+duration: 35
+summary: "Make snmpd a master agent on both routers, connect FRR's zebra, ospfd and bgpd to it as AgentX subagents, read OSPF-MIB, BGP4-MIB and IP-FORWARD-MIB from nms, and get BGP's own notifications when a session drops and comes back."
+objectives:
+  - Explain the master agent and subagent roles in AgentX, and who checks security
+  - Configure snmpd as a master agent with the socket permissions FRR needs, and FRR's agentx
+  - Read OSPF neighbor, BGP peer and route-protocol values by number
+  - Read BGP's backward-transition and established notifications, with their error codes
+
+checks:
+  - name: "Task 1: nms reads r1's BGP peer as established, as mon"
+    node: nms
+    via: sh
+    cmd: 'snmpwalk -v3 -l authPriv -u mon -a SHA-256 -A mon-auth-pass -x AES -X mon-priv-pass 192.168.2.1 .1.3.6.1.2.1.15.3.1.2 2>&1'
+    regex: 'mib-2\.15\.3\.1\.2\.10\.0\.1\.1 = INTEGER: 6'
+    wait: 60
+    hint: "On r1: master agentx with agentXPerms for frr, a fresh /var/agentx, OSPF-MIB and BGP4-MIB in monView, and agentx in FRR's configuration."
+  - name: "Task 2: nms reads r2's BGP peer as established"
+    node: nms
+    via: sh
+    cmd: 'snmpbulkwalk -v2c -c lab-ro 10.255.0.2 .1.3.6.1.2.1.15.3.1.2 2>&1'
+    regex: 'mib-2\.15\.3\.1\.2\.10\.0\.1\.0 = INTEGER: 6'
+    wait: 60
+    hint: "The mirror image of task 1 on r2; its community already sees the whole tree."
+  - name: "Task 3: nms got a BGP backward-transition notification from r1"
+    node: nms
+    via: sh
+    cmd: 'grep -E "\[UDP: \[192\.168\.2\.1\]:.*mib-2\.15\.0\.2" /var/log/snmptraps.log | tail -n 1'
+    contains: "mib-2.15.0.2"
+    hint: "r1's bgpd sends it through snmpd when its session leaves Established: shut the neighbor down on r2, then bring it back."
+
+tests:
+  - name: "nms: r1's OSPF neighbors, as mon"
+    node: nms
+    cmd: snmpwalk -v3 -l authPriv -u mon -a SHA-256 -A mon-auth-pass -x AES -X mon-priv-pass 192.168.2.1 .1.3.6.1.2.1.14.10.1.6
+    description: "ospfNbrState per neighbor: 8 is full."
+  - name: "nms: r2's routes by protocol"
+    node: nms
+    cmd: snmpbulkwalk -v2c -c lab-ro 10.255.0.2 .1.3.6.1.2.1.4.24.4.1.7
+    description: "ipCidrRouteProto per route: 2 local, 13 ospf, 14 bgp."
+  - name: "r1: the AgentX socket"
+    node: r1
+    cmd: ls -l /var/agentx
+    description: "The master's socket, which FRR's daemons connect to."
+  - name: "nms: the last BGP notifications"
+    node: nms
+    cmd: "grep -E 'mib-2\\.15\\.0\\.[12]' /var/log/snmptraps.log | tail -n 4"
+    description: "Backward transitions (15.0.2) and established (15.0.1)."

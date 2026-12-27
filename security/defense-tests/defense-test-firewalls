@@ -1,0 +1,104 @@
+#!/bin/sh
+# defense-test-firewalls NAME: the one-click defense tests of the cyber-firewalls labs, run on the
+# lab's outside or attacker node from Tests. Each prints what the defender needs: what answered, and
+# what was sent. The lab's checks re-run the same test and pass when the firewall's defense holds.
+set -u
+case "${1:-}" in
+  traversal-web)        # firewall-inspection-ips: a path traversal request to web, through fw1's IPS
+    curl -s -m 3 --path-as-is -o /dev/null -w 'HTTP %{http_code}\n' http://192.168.20.10/../../etc/passwd || true ;;
+  traversal-srv1)       # firewall-inspection-transparent: the same request to srv1, through br1
+    curl -s -m 3 --path-as-is -o /dev/null -w 'HTTP %{http_code}\n' http://192.168.30.10/../../etc/passwd || true ;;
+  tls-client)           # firewall-inspection-ips: a scripted (Python ssl) TLS client to www.example.net
+    python3 - <<'PY'
+import socket, ssl
+c = ssl.create_default_context(); c.check_hostname = False; c.verify_mode = ssl.CERT_NONE
+s = c.wrap_socket(socket.create_connection(("192.168.20.10", 443), timeout=3), server_hostname="www.example.net")
+s.send(b"GET / HTTP/1.0\r\nHost: www.example.net\r\n\r\n"); print(s.recv(200).decode(errors="replace").splitlines()[0])
+PY
+    ;;
+  blind-segments)       # firewall-inspection-state: guessed segments and resets into client's status feed
+    python3 - <<'PY'
+from scapy.all import IP, TCP, Raw, conf, send
+conf.verb = 0
+for i in range(8):
+    send(IP(src="192.168.10.10", dst="192.168.20.10") / TCP(sport=40100, dport=9000, flags="PA", seq=(i << 29) + 777, ack=1) / Raw(b"ATTACKER"))
+for i in range(8):
+    send(IP(src="192.168.10.10", dst="192.168.20.10") / TCP(sport=40100, dport=9000, flags="R", seq=(i << 29) + 777))
+print("sent 8 data segments and 8 resets as client:40100 -> web:9000, sequence numbers guessed")
+PY
+    ;;
+  conn-flood)           # firewall-inspection-state: 20 connections at once to web's HTTPS
+    python3 - <<'PY'
+import socket, time
+held, refused = [], 0
+for i in range(20):
+    s = socket.socket(); s.settimeout(2)
+    try:
+        s.connect(("192.168.20.10", 443)); held.append(s)
+    except OSError:
+        refused += 1
+print(len(held), "connections open,", refused, "refused")
+time.sleep(3)
+PY
+    ;;
+  syn-flood)            # firewall-inspection-synproxy: 2000 SYNs from made-up sources, about 160 a second
+    python3 - <<'PY'
+import random, time
+from scapy.all import IP, TCP, conf
+conf.verb = 0
+s = conf.L3socket()
+for i in range(2000):        # 2000 SYNs at about 160 a second (the traffic budget allows 500)
+    s.send(IP(src="198.51.100.%d" % random.randint(2, 254), dst="192.168.30.10") /
+           TCP(sport=random.randint(1024, 65535), dport=80, flags="S", seq=random.randint(0, 2**32 - 1)))
+    time.sleep(0.005)
+print("sent 2000 SYNs to srv1:80 from random addresses in 198.51.100.0/24")
+PY
+    ;;
+  ipv6-scan)            # firewall-policy-ipv6: which of five TCP ports app1 answers over IPv6
+    python3 - <<'PY'
+from scapy.all import IPv6, TCP, conf, sr
+conf.verb = 0
+ans, _ = sr(IPv6(dst="2001:db8:5::10") / TCP(sport=40100, dport=[22, 80, 443, 3389, 8443], flags="S"), iface="eth1", timeout=2)
+o = sorted(r[TCP].sport for s, r in ans if TCP in r and r[TCP].flags & 0x12 == 0x12)
+print("app1 answers over IPv6 on TCP: " + (", ".join(map(str, o)) if o else "nothing"))
+PY
+    ;;
+  rh0)                  # firewall-policy-ipv6: a plain SYN and one with a type 0 routing header to web
+    python3 - <<'PY'
+import time
+from scapy.all import IPv6, IPv6ExtHdrRouting, TCP, AsyncSniffer, conf, send
+conf.verb = 0
+t = AsyncSniffer(iface="eth1", filter="ip6 and tcp and src host 2001:db8:2::10 and src port 80"); t.start(); time.sleep(0.5)
+send(IPv6(dst="2001:db8:2::10") / TCP(sport=40080, dport=80, flags="S", seq=1000), iface="eth1")
+send(IPv6(dst="2001:db8:2::10") / IPv6ExtHdrRouting(type=0, addresses=["2001:db8:2::10"], segleft=0) / TCP(sport=40081, dport=80, flags="S", seq=2000), iface="eth1")
+time.sleep(2)
+a = {x[TCP].dport for x in t.stop() if TCP in x}
+print("plain SYN to web:80: " + ("answered" if 40080 in a else "no answer"))
+print("RH0 SYN to web:80: " + ("REACHED web" if 40081 in a else "blocked"))
+PY
+    ;;
+  forbidden-probes)     # firewall-site-evidence, firewall-site-assess: two connections the plan forbids
+    for a in 2001:db8:1:20::10/22 2001:db8:ff::1/3389; do
+      if timeout 2 bash -c "</dev/tcp/$a" 2>/dev/null; then echo "$a: answered"; else echo "$a: no answer"; fi
+    done ;;
+  traversal-web1)       # firewall-site-evidence, firewall-site-assess: a path traversal to web1, IPv4 and IPv6
+    for u in 'http://192.0.2.80/../../etc/passwd' 'http://[2001:db8:1:20::10]/../../etc/passwd'; do
+      printf '%s: ' "$u"; curl -s -o /dev/null -w '%{http_code}\n' -m 3 --path-as-is "$u" || echo 'no answer'
+    done ;;
+  spoofed-sources)      # firewall-site-edge: SYNs to web1 claiming an inside source, and two honest ones
+    python3 - <<'PY'
+from scapy.all import Ether, IP, IPv6, TCP, conf, getmacbyip, getmacbyip6, sendp
+conf.verb = 0
+g4 = getmacbyip("198.51.100.129"); g6 = getmacbyip6("2001:db8:e2::1")
+sendp([Ether(dst=g4) / IP(src="10.1.10.10", dst="192.0.2.80") / TCP(sport=31337, dport=80, flags="S"),
+       Ether(dst=g6) / IPv6(src="2001:db8:1:110::10", dst="2001:db8:1:20::10") / TCP(sport=31337, dport=80, flags="S"),
+       Ether(dst=g4) / IP(src="198.51.100.138", dst="192.0.2.80") / TCP(sport=31338, dport=80, flags="S"),
+       Ether(dst=g6) / IPv6(src="2001:db8:e2::10", dst="2001:db8:1:20::10") / TCP(sport=31338, dport=80, flags="S")],
+      iface="eth1", inter=0.2)
+print("sent 2 SYNs to web1 that claim staff1 as their source (port 31337), and 2 with inet-scan as the source (port 31338)")
+PY
+    ;;
+  *)
+    echo "usage: defense-test-firewalls traversal-web|traversal-srv1|tls-client|blind-segments|conn-flood|syn-flood|ipv6-scan|rh0|forbidden-probes|traversal-web1|spoofed-sources" >&2
+    exit 2 ;;
+esac

@@ -1,0 +1,43 @@
+title: "Hubble: flows from one node and from the whole cluster"
+uid: 01MAKD6Q0NB5B1EJ5CNKGD9BEH
+duration: 35
+summary: Watch what Cilium's datapath did with each packet - a node's own flows from the Hubble server in its agent, the whole cluster's through Hubble Relay, filters that find one planted dropped flow among the rest, one web request followed across two nodes, and Hubble UI's service map opened through PYITE.
+objectives:
+  - Read a Hubble flow field by field - time, source and destination with their pods, observation point, verdict and reason
+  - Explain why a node's own Hubble server sees only that node's flows, and how Relay gathers every node's
+  - Build an hubble observe filter (namespace, pod, port, verdict) that returns exactly the flows you are after
+  - Follow one HTTP request from pod a to a web pod through the flows it leaves on w1 and on w2
+  - Turn on Hubble's metrics and read hubble_drop_total by reason on the node that dropped the packets
+
+checks:
+  - name: "Baseline: Hubble Relay reaches all three nodes"
+    node: cp
+    via: sh
+    cmd: timeout 30 hubble status 2>/dev/null | grep -E '^Connected Nodes:'
+    regex: 'Connected Nodes: 3/3'
+    baseline: true
+    hint: Relay runs since install; on cp, hubble reaches it through a port-forward to localhost:4245. Read kubectl -n kube-system get pods -l k8s-app=hubble-relay.
+  - name: "Task 1: scanner runs in namespace lab, and Relay has its flows from both w1 and w2"
+    node: cp
+    via: sh
+    cmd: timeout 30 hubble observe --from-pod lab/scanner --last 200 -o json 2>/dev/null | jq -r '.flow.node_name' | sed 's|.*/||' | sort -u | tr '\n' ' '
+    regex: '^(cp )?w1 w2 $'   # cp too: scanner's DNS lookups go to CoreDNS there
+    hint: kubectl apply -f /root/k8s/scanner.yaml on cp, wait a minute, then hubble observe --from-pod lab/scanner.
+  - name: "Task 2: the filter in /root/filter.txt returns only scanner's dropped attempts on web, and some"
+    node: cp
+    via: sh
+    cmd: timeout 30 hubble observe $(cat /root/filter.txt 2>/dev/null || echo --pod none/none) --last 200 -o json 2>/dev/null | jq -r '[.flow.source.namespace // "-", .flow.source.pod_name // "-", ((.flow.destination.labels // []) | map(select(. == "k8s:app=web")) | length), .flow.verdict] | @tsv' | awk '{ n++; if ($1=="lab" && $2 ~ /^scanner/ && $3==1 && $4=="DROPPED") ok++ } END { print n+0, ok+0 }'
+    regex: '^([1-9]\d*) \1$'
+    hint: Put the flags only, on one line, in /root/filter.txt - a namespace or pod for the source, the web pods for the destination, and the verdict.
+  - name: "Task 3: pod a's request to web left flows on w1 and on w2"
+    node: cp
+    via: sh
+    cmd: timeout 30 hubble observe --from-pod default/a --to-label app=web --last 200 -o json 2>/dev/null | jq -r '.flow.node_name' | sed 's|.*/||' | sort -u | tr '\n' ' '
+    regex: '^w1 w2 $'
+    hint: kubectl exec a -- wget -qO- http://web on cp, then hubble observe --from-pod default/a.
+  - name: "Task 5: w2's agent serves Hubble's metrics, with scanner's drops counted as POLICY_DENIED"
+    node: w2
+    via: sh
+    cmd: curl -s -m 5 http://127.0.0.1:9965/metrics | grep -E '^hubble_drop_total\{'
+    regex: 'hubble_drop_total\{[^}]*reason="POLICY_DENIED"[^}]*\} [1-9]'
+    hint: helm upgrade with every state file so far plus /root/k8s/hubble-metrics.yaml, wait for the cilium DaemonSet, then curl port 9965 on w2.

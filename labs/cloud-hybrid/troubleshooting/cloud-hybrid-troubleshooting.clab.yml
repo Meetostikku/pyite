@@ -1,0 +1,265 @@
+# Hybrid cloud troubleshooting: four tickets after a busy week: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: cloud-hybrid-troubleshooting
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.250.0.10 ctl ctl-eth1
+        10.250.0.5 api api-eth1
+        10.250.0.21 vrouter vrouter-eth3
+        10.255.1.0 vrouter-eth2
+        10.20.1.10 app1 app1-eth1
+        10.21.1.10 meter1 meter1-eth1
+        10.250.0.23 hub hub-eth6
+        10.255.1.1 hub-eth1
+        203.0.113.11 hub-eth2
+        203.0.113.13 hub-eth3
+        10.255.101.1 hub-eth4
+        10.255.102.1 hub-eth5
+        203.0.113.10 inet1 inet1-eth1
+        198.51.100.0 inet1-eth2
+        203.0.113.12 inet2 inet2-eth1
+        198.51.100.2 inet2-eth2
+        10.255.101.0 dx1 dx1-eth2
+        10.255.102.0 dx2 dx2-eth2
+        198.51.100.10 onprem1 onprem1-lo
+        198.51.100.1 onprem1-eth1
+        198.51.100.3 onprem1-eth2
+        192.168.10.1 onprem1-eth3
+        192.168.255.0 onprem1-eth4
+        192.168.255.1 onprem2 onprem2-eth3
+        192.168.10.10 lan1 lan1-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    ctl:
+      group: host
+      image: pyite/auto:latest
+      labels:
+        graph-level: 1
+        pyite-label: you · OpenTofu
+      binds:
+      - configs/ctl.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    api:
+      group: host
+      image: pyite/auto:latest
+      labels:
+        graph-level: 1
+        pyite-label: cloud API · moto + cloudsync
+      binds:
+      - configs/api.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    ctrl:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: provider control network
+      binds:
+      - configs/ctrl.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    vrouter:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: VPC router · vpc-app
+      binds:
+      - configs/vrouter.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    app1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: VM · 10.20.1.10
+      binds:
+      - configs/app1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    meter1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: VM · 10.21.1.10
+      binds:
+      - configs/meter1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    hub:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: transit gateway · AS 64512
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/hub.conf:/etc/pyite/start.conf:ro
+      - configs/hub-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    inet1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Internet path 1
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/inet1.conf:/etc/pyite/start.conf:ro
+      - configs/inet-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    inet2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Internet path 2
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/inet2.conf:/etc/pyite/start.conf:ro
+      - configs/inet-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dx1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Direct Connect location 1
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/dx1.conf:/etc/pyite/start.conf:ro
+      - configs/dx1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    dx2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Direct Connect location 2
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/dx2.conf:/etc/pyite/start.conf:ro
+      - configs/dx2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    onprem1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: VPN router · AS 65010
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/onprem1.conf:/etc/pyite/start.conf:ro
+      - configs/onprem1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    onprem2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: circuit router · AS 65010
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/onprem2.conf:/etc/pyite/start.conf:ro
+      - configs/onprem2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    lan1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: server · data center LAN
+      binds:
+      - configs/lan1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - ctl:eth1
+    - ctrl:eth1
+  - endpoints:
+    - api:eth1
+    - ctrl:eth2
+  - endpoints:
+    - vrouter:eth3
+    - ctrl:eth3
+  - endpoints:
+    - hub:eth6
+    - ctrl:eth4
+  - endpoints:
+    - vrouter:eth1
+    - app1:eth1
+  - endpoints:
+    - vrouter:eth4
+    - meter1:eth1
+  - endpoints:
+    - vrouter:eth2
+    - hub:eth1
+  - endpoints:
+    - hub:eth2
+    - inet1:eth1
+  - endpoints:
+    - hub:eth3
+    - inet2:eth1
+  - endpoints:
+    - inet1:eth2
+    - onprem1:eth1
+  - endpoints:
+    - inet2:eth2
+    - onprem1:eth2
+  - endpoints:
+    - onprem1:eth3
+    - lan1:eth1
+  - endpoints:
+    - onprem1:eth4
+    - onprem2:eth3
+  - endpoints:
+    - hub:eth4
+    - dx1:eth2
+  - endpoints:
+    - hub:eth5
+    - dx2:eth2
+  - endpoints:
+    - dx1:eth1
+    - onprem2:eth1
+  - endpoints:
+    - dx2:eth1
+    - onprem2:eth2

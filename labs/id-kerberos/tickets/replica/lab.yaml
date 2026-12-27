@@ -1,0 +1,68 @@
+title: "A second KDC"
+uid: 01MAQF11K44YCVX8EP0A09SJQQ
+duration: 60
+summary: Make kdc2 a replica of kdc1 with host keys, kpropd and a kprop of the database dump, give every client a second kdc line, take kdc1 down and watch tickets still come from kdc2 while changes wait for the primary, then bring kdc1 back and propagate again.
+objectives:
+  - Give each KDC a host key, and say what kprop and kpropd use them for
+  - Set up kpropd and its access list on a replica, and propagate the database with kdb5_util dump and kprop
+  - Add a second kdc line to every client, and show tickets issued by the replica while the primary is down
+  - Explain why changes wait for the primary, and why a replica is only as current as its last propagation
+
+checks:
+  - name: "Task 1: kdc1 and kdc2 each hold their own host key"
+    node: kdc2
+    via: sh
+    cmd: 'klist -k /etc/krb5.keytab 2>/dev/null | grep -q " host/kdc2.harbor.test@HARBOR.TEST" && [ "$(stat -c %a /etc/krb5.keytab)" = 600 ] && echo correct || echo "not yet: kdc2 has no host/kdc2.harbor.test key in a root-only /etc/krb5.keytab"'
+    contains: correct
+    hint: "On kdc2: kadmin -p alice/admin with addprinc -randkey host/kdc2.harbor.test, then ktadd. kdc1 gets host/kdc1.harbor.test the same way, or with kadmin.local."
+  - name: "Task 1: kdc1 holds its own host key"
+    node: kdc1
+    via: sh
+    cmd: 'klist -k /etc/krb5.keytab 2>/dev/null | grep -q " host/kdc1.harbor.test@HARBOR.TEST" && echo correct || echo "not yet: kdc1 has no host/kdc1.harbor.test key in /etc/krb5.keytab"'
+    contains: correct
+    hint: "kprop on kdc1 signs in to kpropd on kdc2 as host/kdc1.harbor.test, with the key in kdc1's keytab."
+  - name: "Task 2: kpropd on kdc2 listens on TCP 754 and accepts kdc1"
+    node: kdc2
+    via: sh
+    cmd: 'grep -qx "host/kdc1.harbor.test@HARBOR.TEST" /etc/krb5kdc/kpropd.acl 2>/dev/null || { echo "not yet: /etc/krb5kdc/kpropd.acl does not list host/kdc1.harbor.test@HARBOR.TEST"; exit 0; }; ss -lnt | grep -q ":754 " && echo correct || echo "not yet: nothing listens on TCP 754 on kdc2"'
+    contains: correct
+    hint: "kpropd.acl lists the host principals allowed to send a database, one per line. Debian's service for kpropd is krb5-kpropd."
+  - name: "Task 3: kdc2 holds the realm's database and answers on port 88"
+    node: kdc2
+    via: sh
+    cmd: 'p=$(kadmin.local -q listprincs 2>/dev/null); echo "$p" | grep -qx "svc-report@HARBOR.TEST" && echo "$p" | grep -qx "host/kdc2.harbor.test@HARBOR.TEST" || { echo "not yet: kdc2 has no copy of the database"; exit 0; }; systemctl is-active -q krb5-kdc && ss -lnu | grep -q ":88 " && echo correct || echo "not yet: the KDC on kdc2 is not running"'
+    contains: correct
+    hint: "On kdc1: kdb5_util dump, then kprop -f with that file and kdc2.harbor.test. On kdc2, a stash file for the master key, then start krb5-kdc."
+  - name: "Task 4: ws1 knows both KDCs"
+    node: ws1
+    via: sh
+    cmd: 'awk "/^ *HARBOR.TEST = \\{/,/\\}/" /etc/krb5.conf | grep -qE "^[[:space:]]*kdc[[:space:]]*=[[:space:]]*kdc2\\.harbor\\.test" && echo correct || echo "not yet: ws1''s krb5.conf has no kdc = kdc2.harbor.test line for HARBOR.TEST"'
+    contains: correct
+    hint: "In [realms], HARBOR.TEST = { ... }, add kdc = kdc2.harbor.test after the kdc1 line. Clients try the lines in order."
+  - name: "Task 4: srv1 and web1 know both KDCs"
+    node: srv1
+    via: sh
+    cmd: 'grep -qE "^[[:space:]]*kdc[[:space:]]*=[[:space:]]*kdc2\\.harbor\\.test" /etc/krb5.conf && echo correct || echo "not yet: srv1 has no kdc = kdc2.harbor.test line"'
+    contains: correct
+    hint: "Every host that asks for tickets gets the second kdc line."
+  - name: "Task 4: kdc2 issued alice a TGT for ws1"
+    node: kdc2
+    via: sh
+    cmd: 'journalctl -u krb5-kdc --no-pager 2>/dev/null | grep -q "10\\.30\\.0\\.31: ISSUE: .* alice@HARBOR\\.TEST for krbtgt/HARBOR\\.TEST@HARBOR\\.TEST" && echo correct || echo "not yet: kdc2''s journal shows no TGT issued to alice on ws1"'
+    contains: correct
+    hint: "Stop krb5-kdc and krb5-admin-server on kdc1, then kinit alice on ws1: the client moves on to the next kdc line."
+  - name: "Task 5: kdc1 is back, and carol, added there, has reached kdc2"
+    node: kdc2
+    via: sh
+    cmd: 'kadmin.local -q "getprinc carol" 2>/dev/null | grep -q "^Principal: carol@HARBOR.TEST" && echo correct || echo "not yet: kdc2 has no carol"'
+    contains: correct
+    hint: "kadmin changes go to kdc1, the admin_server; start it again, add carol there, then dump and kprop once more."
+  - name: "Task 5: kdc1's KDC and kadmind run again"
+    node: kdc1
+    via: sh
+    cmd: 'systemctl is-active -q krb5-kdc && systemctl is-active -q krb5-admin-server && kadmin.local -q "getprinc carol" 2>/dev/null | grep -q "^Principal: carol@" && echo correct || echo "not yet: kdc1 is not fully back, or has no carol"'
+    contains: correct
+    hint: "systemctl start krb5-kdc krb5-admin-server on kdc1."
+
+views:
+  - timeline: kerberos

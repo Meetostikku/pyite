@@ -1,0 +1,30 @@
+# Capture for the cloud-api tab (labctl/pyite/tabs/cloud_api.py, V7 API to data plane), round 2, on series
+# cloud-design-zones, step availability-zones solved:
+#   dispatch.py <worktree> cloud-design-zones --capture <this file> --images
+# Agents with millisecond log lines (pyite-cloudsync-agent, Dec 25) and the tofu wrapper's switch (images/auto/tofu-wrapper):
+# off in the image (the solution's applies leave no /var/log/tofu.log), turned on for this capture's one apply only by
+# PYITE_TOFU_LOG=1 in that command's environment (no lab file changed). The apply is the Runs lever's (lab.yaml):
+# b-private's default route moves to zone a's NAT gateway. Then the exact commands the provider runs (PROVIDER).
+## cloud-design-zones-availability-zones solved
+ctl (shell): command -v tofu; bash -lc 'command -v tofu'; grep -n '^PYITE_TOFU_LOG' /usr/local/sbin/tofu; env | grep -i '^tf_\|^pyite_tofu'; ls -l /var/log/tofu.log 2>&1; tofu version | head -n 1
+vrouter (shell): tail -n 4 /var/log/cloudsync.log
+ctl (shell): cd /root/cloud && cat terraform.tfvars 2>/dev/null; echo 'private_nat = {a = "a", b = "a"}' > terraform.tfvars && date +%s.%N && PYITE_TOFU_LOG=1 timeout -k 30 300 tofu apply -auto-approve -input=false -no-color; date +%s.%N
+ctl (shell): sleep 12; date +%s.%N; ls -l /var/log/tofu.log
+# PROVIDER: cloudsync's events (api), with the fallback for an image without them
+api (shell): curl -s -m 5 http://127.0.0.1:5001/events
+api (shell): journalctl -u cloudsync -o short-iso-precise --no-pager -n 300
+# PROVIDER: OpenTofu's state on ctl and its provider log
+ctl (shell): cd /root/cloud 2>/dev/null && stat -c '%.6Y %s %n' terraform.tfstate terraform.tfstate.backup
+ctl (shell): cd /root/cloud && cat terraform.tfstate && echo '#PYITE-BACKUP#' && cat terraform.tfstate.backup
+ctl (shell): f=/var/log/tofu.log; [ -r $f ] || exit 0; tail -c 30000000 $f | awk '/^[0-9][0-9][0-9][0-9]-/ { if (e != "") print e; e = $0; next } { e = e " " $0 } END { if (e != "") print e }' | grep -a -E 'HTTP Re(quest Sent|sponse Received)' | grep -a -v -E 'rpc.method=[A-Za-z0-9]+/(Describe|Get|List|Search)' | tail -n 300 | cut -c1-6000
+# PROVIDER: each node the apply may have touched: its agent's log, then its rules and routes
+vrouter (shell): tail -n 400 /var/log/cloudsync.log; echo '#PYITE#'; ip rule show; echo '#PYITE#'; ip route show table all; ip -6 route show table all
+igw (shell): tail -n 400 /var/log/cloudsync.log; echo '#PYITE#'; ip rule show; echo '#PYITE#'; ip route show table all; ip -6 route show table all
+za (shell): tail -n 400 /var/log/cloudsync.log; echo '#PYITE#'; ip rule show; echo '#PYITE#'; ip route show table all; ip -6 route show table all
+zb (shell): tail -n 400 /var/log/cloudsync.log; echo '#PYITE#'; ip rule show; echo '#PYITE#'; ip route show table all; ip -6 route show table all
+web1 (shell): tail -n 400 /var/log/cloudsync.log; echo '#PYITE#'; ip rule show; echo '#PYITE#'; ip route show table all; ip -6 route show table all
+web2 (shell): tail -n 400 /var/log/cloudsync.log; echo '#PYITE#'; ip rule show; echo '#PYITE#'; ip route show table all; ip -6 route show table all
+lb (shell): tail -n 400 /var/log/cloudsync.log; echo '#PYITE#'; ip rule show; echo '#PYITE#'; ip route show table all; ip -6 route show table all
+# the switch off again: a plain tofu run logs nothing more
+ctl (shell): wc -c /var/log/tofu.log; cd /root/cloud && timeout -k 30 120 tofu plan -input=false -no-color -lock-timeout=30s >/dev/null 2>&1; echo "plan exit $?"; wc -c /var/log/tofu.log
+vrouter (shell): date; date +%Z

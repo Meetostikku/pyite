@@ -1,0 +1,188 @@
+title: "Two NVAs behind one route: ECMP, a stateful firewall and the reply that goes the other way"
+uid: 01MAQGTW6YXCZY6ZM6N9RXMQGZ
+duration: 60
+summary: Make Pellmoor Freight's Azure appliance a stateful firewall, add a second NVA that announces the same spoke ranges to the Route Server stand-in so the spokes get two equal routes (ECMP), and watch about half of the connections between the spokes fail because a request and its reply pick different NVAs; then measure three ways to symmetry (one hash for both directions, one active NVA, source NAT on the NVAs) and keep the one Microsoft names for Route Server designs.
+objectives:
+  - Explain what a stateful firewall's connection tracking needs to see, and why a reply it never saw the request for is dropped
+  - Add a second NVA to Route Server and give the spokes equal-cost routes through both, with BGP multipath
+  - Show from conntrack and nftables counters that ECMP chose a different NVA for a request and its reply
+  - Compare three fixes by measurement (symmetric hashing, one active NVA by AS path length, source NAT) and say what each costs
+  - Say how Azure's documented designs handle the same problem (Route Server needs SNAT for symmetry; an internal load balancer picks one NVA for both directions)
+
+checks:
+  - name: "Task 1: az-nva drops packets that belong to no connection it saw start"
+    node: az-nva
+    via: sh
+    cmd: 'nft list chain inet nva forward 2>&1 | grep -E "ct state invalid .*drop" || echo "no stateful rule on az-nva"'
+    regex: 'ct state invalid [^\n]*drop'
+    wait: 10
+    timeout: 30
+    hint: "A table inet nva with a chain forward (type filter hook forward priority filter; policy accept) and one rule: ct state invalid counter drop. az-nva2 already has it: nft list table inet nva on az-nva2."
+  - name: "Baseline: az-vm1 still fetches az-vm2's page through az-nva"
+    baseline: true
+    node: az-vm1
+    via: sh
+    cmd: 'curl -s -m 3 http://10.32.1.4/ || echo "no answer"'
+    contains: "hello from az-vm2"
+    wait: 10
+    timeout: 30
+    hint: "With one NVA, the request and the reply both pass az-nva, so conntrack sees the whole connection. If this fails, read the rule's counter: nft list table inet nva."
+  - name: "Task 2: az-nva2's network interface has IP forwarding enabled"
+    node: az-sdn
+    via: sh
+    cmd: 'nft list set inet azsdn ip_forwarding'
+    regex: 'elements = \{[^}]*"?eth5"?'
+    hint: "az-nva2's port on the fabric is eth5. Add it to the set ip_forwarding, as Task 2 of the last lab did for eth3."
+  - name: "Task 2: Route Server has both NVAs' routes for each spoke, as multipath"
+    node: az-rs
+    via: sh
+    cmd: 'vtysh -c "show bgp ipv4 unicast 10.32.0.0/16"'
+    regex: '10\.30\.1\.4[\s\S]*multipath[\s\S]*10\.30\.1\.5|10\.30\.1\.5[\s\S]*multipath[\s\S]*10\.30\.1\.4'
+    wait: 30
+    timeout: 60
+    hint: "az-nva2 needs its BGP session (router bgp 65020, neighbor 10.30.2.4 remote-as 65515 ebgp-multihop 2, the two network statements), az-rs needs the neighbor 10.30.1.5 and maximum-paths 2 under address-family ipv4 unicast."
+  - name: "Task 2: both spokes' tables have two next hops for the other spoke"
+    node: az-sdn
+    via: sh
+    cmd: 'ip route show table 31 10.32.0.0/16 | grep -c "nexthop via 10.30.1"; ip route show table 32 10.31.0.0/16 | grep -c "nexthop via 10.30.1"'
+    contains: "2\n2"
+    wait: 30
+    timeout: 60
+    hint: "Route Server must send the fabric both paths (neighbor 10.30.2.1 addpath-tx-all-paths on az-rs), and the fabric must install both (maximum-paths ibgp 2 in vnet-hub's BGP instance on az-sdn). ip route show table 31 on az-sdn."
+  - name: "Task 3: both NVAs translate the spokes' source addresses"
+    node: az-nva2
+    via: sh
+    cmd: 'nft list table ip nvanat 2>&1 | grep -c masquerade'
+    regex: '^[1-9]'
+    wait: 10
+    timeout: 30
+    hint: "The same table on both NVAs: table ip nvanat, a chain post (type nat hook postrouting priority srcnat), and a rule that masquerades traffic from one spoke to the other."
+  - name: "Task 3: az-nva translates too"
+    node: az-nva
+    via: sh
+    cmd: 'nft list table ip nvanat 2>&1 | grep -c masquerade'
+    regex: '^[1-9]'
+    wait: 10
+    timeout: 30
+    hint: "Do on az-nva what you did on az-nva2: a NAT rule on one NVA only leaves the other one's connections asymmetric."
+  - name: "Baseline: 20 of 20 connections from az-vm1 to az-vm2 are answered (two NVAs break this until Task 3)"
+    baseline: true
+    node: az-vm1
+    via: sh
+    cmd: 'ok=0; for i in $(seq 20); do curl -s -m 2 -o /dev/null http://10.32.1.4/ && ok=$((ok+1)); done; echo "$ok of 20 answered"'
+    contains: "20 of 20 answered"
+    wait: 20
+    timeout: 90
+    hint: "Each reply must come back to the NVA that saw the request. With SNAT, az-vm2 answers the NVA's own address: does vnet-spoke2's table (32 on az-sdn) reach 10.30.1.4 and 10.30.1.5?"
+
+tests:
+  - name: "az-vm1 opens 20 connections to az-vm2"
+    node: az-vm1
+    cmd: 'ok=0; for i in $(seq 20); do curl -s -m 2 -o /dev/null http://10.32.1.4/ && ok=$((ok+1)); done; echo "$ok of 20 answered"'
+    description: Twenty requests for az-vm2's page, each on a new TCP connection with a new source port, and how many were answered.
+  - name: "What each NVA saw (az-nva)"
+    node: az-nva
+    cmd: nft list table inet nva; conntrack -L -p tcp 2>/dev/null | head -8
+    description: The stateful rule with its drop counter, and the connections az-nva tracks (the [UNREPLIED] ones never saw a reply).
+  - name: "What each NVA saw (az-nva2)"
+    node: az-nva2
+    cmd: nft list table inet nva; conntrack -L -p tcp 2>/dev/null | head -8
+    description: The same on the second NVA.
+  - name: "The spokes' routes to each other (az-sdn)"
+    node: az-sdn
+    cmd: for t in 31 32; do echo "== table $t"; ip route show table $t proto bgp; done
+    description: vnet-spoke1's and vnet-spoke2's routes from Route Server, with one next hop per NVA.
+  - name: "Which NVA one connection's packets take (az-sdn)"
+    node: az-sdn
+    cmd: 'for p in 40001 40002 40003 40004; do printf "request from port %s: " $p; ip route get 10.32.1.4 from 10.31.1.4 iif eth1 ipproto tcp sport $p dport 80 | grep -o "via [0-9.]*"; printf "  its reply: "; ip route get 10.31.1.4 from 10.32.1.4 iif eth2 ipproto tcp sport 80 dport $p | grep -o "via [0-9.]*"; done'
+    description: The fabric's ECMP choice for four connections' requests and replies, without sending a packet.
+  - name: "BGP on Route Server (az-rs)"
+    node: az-rs
+    cmd: vtysh -c "show bgp summary" -c "show bgp ipv4 unicast"
+    description: Route Server's sessions with the fabric and both NVAs, and each spoke's range with its two paths.
+
+views:
+  - runs:   # Parts 2-4, "Measure it": 20 connections each way, and the drops on each NVA (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 40
+      note: "Use after Task 2. The run measures the lab as it is: before Task 3 every lever shows its own effect; after Task 3 (SNAT) every setting answers all connections. Pin a run, change one lever, run again."
+      measured_on: "az-vm1 and az-vm2 each opening 20 TCP connections to the other, and the stateful rule's drop counter on both NVAs"
+      levers:
+        - id: hash
+          label: "How the fabric spreads flows"
+          node: az-sdn
+          default: source
+          choices:
+            - {value: source, label: "Each direction on its own (source only)", cmd: "sysctl -qw net.ipv4.fib_multipath_hash_policy=3 net.ipv4.fib_multipath_hash_fields=0x0011; ip route flush cache 2>/dev/null; true"}
+            - {value: both, label: "Both directions alike (5-tuple, symmetric)", cmd: "sysctl -qw net.ipv4.fib_multipath_hash_policy=1; ip route flush cache 2>/dev/null; true"}
+        - id: standby
+          label: "az-nva2's announcement"
+          node: az-nva2
+          default: equal
+          choices:
+            - {value: equal, label: "Same AS path as az-nva (active/active)", cmd: "vtysh -c 'configure terminal' -c 'router bgp 65020' -c 'address-family ipv4 unicast' -c 'no neighbor 10.30.2.4 route-map rs-out out' >/dev/null 2>&1; true"}
+            - {value: prepend, label: "One AS longer (active/standby)", cmd: "vtysh -c 'configure terminal' -c 'route-map rs-out permit 10' -c 'set as-path prepend 65020' -c 'exit' -c 'router bgp 65020' -c 'address-family ipv4 unicast' -c 'neighbor 10.30.2.4 route-map rs-out out'"}
+      probes:
+        - id: one
+          label: "az-vm1 opens 20 connections to az-vm2"
+          node: az-vm1
+          at: 9
+          timeout: 50
+          cmd: "ok=0; for i in $(seq 20); do curl -s -m 1 -o /dev/null http://10.32.1.4/ && ok=$((ok+1)); done; echo \"answered=$ok\""
+          ok: {match: "answered=20$"}
+          metrics:
+            answered: {regex: "answered=(\\d+)"}
+        - id: two
+          label: "az-vm2 opens 20 connections to az-vm1"
+          node: az-vm2
+          at: 9
+          timeout: 50
+          cmd: "ok=0; for i in $(seq 20); do curl -s -m 1 -o /dev/null http://10.31.1.4/ && ok=$((ok+1)); done; echo \"answered=$ok\""
+          ok: {match: "answered=20$"}
+          metrics:
+            answered: {regex: "answered=(\\d+)"}
+        - id: drops1
+          label: "az-nva's stateful rule: packets dropped so far"
+          node: az-nva
+          every: 4
+          cmd: "nft list chain inet nva forward 2>/dev/null | grep -o 'invalid counter packets [0-9]*' || echo 'invalid counter packets 0'"
+          metrics:
+            dropped: {regex: "packets (\\d+)"}
+        - id: drops2
+          label: "az-nva2's stateful rule: packets dropped so far"
+          node: az-nva2
+          every: 4
+          cmd: "nft list chain inet nva forward 2>/dev/null | grep -o 'invalid counter packets [0-9]*' || echo 'invalid counter packets 0'"
+          metrics:
+            dropped: {regex: "packets (\\d+)"}
+        - id: paths
+          label: "vnet-spoke1's next hops for spoke 2, at the end"
+          node: az-sdn
+          at: end
+          cmd: "ip route show table 31 10.32.0.0/16"
+          metrics:
+            hops: {count: "via 10\\.30\\.1\\."}
+      tiles:
+        - {id: a1, label: "az-vm1 to az-vm2: answered", probe: one, metric: answered, value: first, unit: count, better: higher,
+           tip: "Twenty curl requests, each on a new connection with a new source port, each given 1 s"}
+        - {id: a2, label: "az-vm2 to az-vm1: answered", probe: two, metric: answered, value: first, unit: count, better: higher,
+           tip: "The same from the other side, at the same time"}
+        - {id: d1, label: "Dropped by az-nva", probe: drops1, metric: dropped, value: delta, better: lower,
+           tip: "Packets az-nva's rule ct state invalid drop counted during the run: replies (and later packets) of connections it never saw start"}
+        - {id: d2, label: "Dropped by az-nva2", probe: drops2, metric: dropped, value: delta, better: lower,
+           tip: "The same counter on az-nva2"}
+        - {id: hops, label: "Next hops in vnet-spoke1 for spoke 2", probe: paths, metric: hops, value: first,
+           tip: "How many NVAs vnet-spoke1's route to 10.32.0.0/16 points at, read on az-sdn after the run (1 is a single nexthop written as 'via')"}
+      chart: {kind: bars, title: "Connections answered, of 20 each way", tiles: [a1, a2]}
+      verdict:
+        - if: "a1 == 20 and a2 == 20 and hops < 2"
+          say: "Every connection was answered: the spokes had one route, through one NVA."
+          why: ["With {lever.standby}, Route Server kept only the shorter AS path, so both directions passed the same appliance. The second NVA is idle until the first one's session goes."]
+        - if: "a1 == 20 and a2 == 20"
+          say: "Every connection was answered over two NVAs: 20 of 20 each way."
+          why: ["The NVAs' stateful rules dropped {d1} and {d2} packets. With the fabric set to {lever.hash} and the NVAs as they are now, each reply reached the NVA that had seen its request."]
+        - if: "pinned.a1 is missing"
+          say: "{a1} of 20 connections from az-vm1 and {a2} of 20 from az-vm2 were answered; az-nva dropped {d1} packets and az-nva2 {d2}."
+          why: ["The spokes had {hops} next hops. A connection fails when its request and its reply pick different NVAs: the one that sees only the reply finds no connection for it and drops it."]
+        - say: "{a1} and {a2} of 20 answered (pinned run: {pinned.a1} and {pinned.a2}); az-nva dropped {d1} packets, az-nva2 {d2}."
+          why: ["Fabric: {lever.hash}; az-nva2: {lever.standby}. Every failed connection is one whose reply went to the other NVA."]

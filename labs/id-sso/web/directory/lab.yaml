@@ -1,0 +1,85 @@
+title: "Users and groups from the office directory"
+uid: 01MAKA1JFQ6954DCG1MVMWG1YH
+duration: 60
+summary: 'Connect Keycloak to the office directory on ldap1, read-only over LDAPS, so its people sign in to every app with their directory password; bring the directory''s groups in; open app1''s admin pages to the ops group only; give ops the realm role admin; and watch a change in the directory reach the next sign-in; let Keycloak sync changed entries every minute; and see a person whose password the directory has ended refused everywhere.'
+objectives:
+  - 'Federate an LDAP directory into Keycloak read-only: LDAPS, a bind account that can only read, the people subtree'
+  - 'Map directory groups to Keycloak groups, and a group to a realm role'
+  - 'Restrict part of an app to one group with a claim in the ID token'
+  - 'Say where a password is checked when a directory user signs in, and what Keycloak stores about them'
+  - 'Follow a change in the directory to the claims of the next sign-in'
+  - 'Say what Keycloak''s periodic sync copies, and what it doesn''t need to'
+  - 'Disable a person in the directory, and say why Keycloak then refuses them without a sync'
+
+checks:
+  - name: "Task 1: Keycloak reads ldap1 read-only over LDAPS, and erin signs in to app1"
+    node: ws1
+    via: sh
+    cmd: 't=$(curl -s -d grant_type=password -d client_id=admin-cli -d username=admin -d password=Admin-Lab-2026 http://idp:8080/realms/master/protocol/openid-connect/token | jq -r .access_token); c=$(curl -s -H "Authorization: Bearer $t" "http://idp:8080/admin/realms/harbor/components?type=org.keycloak.storage.UserStorageProvider" | jq -c "[.[] | select(.providerId==\"ldap\")][0].config // {}"); [ "$(echo "$c" | jq -r ".editMode[0]")" = READ_ONLY ] || { echo "not yet: no LDAP user store with editMode READ_ONLY"; exit 0; }; echo "$c" | jq -r ".connectionUrl[0]" | grep -q "^ldaps://" || { echo "not yet: the connection URL is $(echo "$c" | jq -r ".connectionUrl[0]"), not ldaps://"; exit 0; }; [ "$(echo "$c" | jq -r ".bindDn[0]")" = "cn=keycloak,ou=services,dc=harbor,dc=test" ] || { echo "not yet: Keycloak binds as $(echo "$c" | jq -r ".bindDn[0]"), not the read-only account"; exit 0; }; o=$(pyite-sso-walk --user erin --password Erin-2026 http://sso-web--app1--80.localhost:8081/whoami 2>&1 | tail -1); echo "$o" | grep -q "user: erin" || { echo "not yet: erin''s sign-in ended with: $o"; exit 0; }; echo correct'
+    contains: correct
+    hint: 'kcadm.sh create components -r harbor with providerId=ldap, connectionUrl ldaps://ldap1, the bind DN cn=keycloak,ou=services,dc=harbor,dc=test, usersDn ou=people,dc=harbor,dc=test, editMode READ_ONLY.'
+  - name: "Task 2: erin's ID token lists her directory groups, ops and staff"
+    node: ws1
+    via: sh
+    cmd: 'o=$(pyite-sso-walk --user erin --password Erin-2026 --show http://sso-web--app1--80.localhost:8081/whoami 2>&1 | grep "OIDC_CLAIM_groups="); echo "$o" | grep -q ops && echo "$o" | grep -q staff && echo correct || echo "not yet: erin''s groups claim: ${o:-none}"'
+    contains: correct
+    hint: 'A mapper of type group-ldap-mapper under the LDAP component: groups.dn ou=groups,dc=harbor,dc=test, groupOfNames, membership attribute member (a DN), READ_ONLY.'
+  - name: "Task 3: app1's /admin/ opens for ops (erin) and not for others (frank)"
+    node: ws1
+    via: sh
+    cmd: 'e=$(pyite-sso-walk --user erin --password Erin-2026 http://sso-web--app1--80.localhost:8081/admin/ 2>&1 | tail -1); f=$(pyite-sso-walk --user frank --password Frank-2026 http://sso-web--app1--80.localhost:8081/admin/ 2>&1 | tail -1); echo "$e" | grep -q "^final: 200.*admin pages" || { echo "not yet: erin got $e"; exit 0; }; echo "$f" | grep -q -E "^final: (401|403)" && echo correct || echo "not yet: frank got $f"'
+    contains: correct
+    hint: 'In app1.conf, a <Location /admin> with AuthType openid-connect and Require claim groups:ops.'
+  - name: "Task 4: the ops group gives the realm role admin: erin's access token carries it"
+    node: ws1
+    via: sh
+    cmd: 'pyite-sso-walk --user erin --password Erin-2026 --claims http://sso-web--app1--80.localhost:8081/whoami 2>&1 | sed -n "/access_token_claims/,\$p" | tr -d " \n" | grep -q "\"realm_access\":{\"roles\":\[[^]]*\"admin\"" && echo correct || echo "not yet: erin''s access token has no realm role admin"'
+    contains: correct
+    hint: 'kcadm.sh add-roles -r harbor --gname ops --rolename admin (the group ops, as the directory mapper brought it in).'
+  - name: "Task 5: Keycloak picks up changed directory entries every minute: frank's new address reaches Keycloak"
+    node: ws1
+    via: sh
+    wait: 90
+    cmd: 't=$(curl -s -d grant_type=password -d client_id=admin-cli -d username=admin -d password=Admin-Lab-2026 http://idp:8080/realms/master/protocol/openid-connect/token | jq -r .access_token); A="Authorization: Bearer $t"; c=$(curl -s -H "$A" "http://idp:8080/admin/realms/harbor/components?type=org.keycloak.storage.UserStorageProvider" | jq -c "[.[] | select(.providerId==\"ldap\")][0].config // {}"); p=$(echo "$c" | jq -r ".changedSyncPeriod[0] // \"-1\""); [ "$p" -gt 0 ] 2>/dev/null && [ "$p" -le 300 ] || { echo "not yet: Keycloak does not sync changed entries every few minutes (changedSyncPeriod is $p)"; exit 0; }; m=$(curl -s -H "$A" "http://idp:8080/admin/realms/harbor/users?username=frank&exact=true" | jq -r ".[0].email"); [ "$m" = frank.shore@harbor.test ] && echo correct || echo "not yet: Keycloak has $m for frank"'
+    contains: correct
+    hint: 'On idp: config.changedSyncPeriod=["60"] on the LDAP component (kcadm.sh update components/<id>). On ldap1: change frank''s mail to frank.shore@harbor.test with ldapmodify as cn=admin. The next changed-users sync, within a minute, copies it.'
+  - name: "Task 6: hank's password has an end date in the past: ldap1 refuses his bind"
+    node: ldap1
+    via: sh
+    cmd: 'e=$(ldapsearch -LLL -x -H ldapi:/// -D cn=admin,dc=harbor,dc=test -w Admin-2026 -b uid=hank,ou=people,dc=harbor,dc=test -s base pwdEndTime 2>/dev/null | sed -n "s/^pwdEndTime: //p"); [ -n "$e" ] || { echo "not yet: hank''s entry has no pwdEndTime"; exit 0; }; ldapwhoami -x -H ldaps://ldap1 -D uid=hank,ou=people,dc=harbor,dc=test -w Hank-2026 >/dev/null 2>&1 && echo "not yet: hank can still bind with his password" || echo correct'
+    contains: correct
+    hint: 'ldapmodify as cn=admin: replace pwdEndTime on uid=hank,ou=people,dc=harbor,dc=test with a time in the past, in LDAP''s GeneralizedTime (YYYYMMDDHHMMSSZ).'
+  - name: "Task 6: Keycloak refuses hank's sign-in, and his user is still there"
+    node: ws1
+    via: sh
+    cmd: 'o=$(pyite-sso-walk --user hank --password Hank-2026 http://sso-web--app1--80.localhost:8081/whoami 2>&1); echo "$o" | grep -q "refused" || { echo "not yet: hank''s sign-in ended with: $(echo "$o" | tail -1 | cut -c1-100)"; exit 0; }; t=$(curl -s -d grant_type=password -d client_id=admin-cli -d username=admin -d password=Admin-Lab-2026 http://idp:8080/realms/master/protocol/openid-connect/token | jq -r .access_token); n=$(curl -s -H "Authorization: Bearer $t" "http://idp:8080/admin/realms/harbor/users?username=hank&exact=true" | jq length); [ "${n:-0}" = 1 ] && echo correct || echo "not yet: Keycloak has no user hank any more"'
+    contains: correct
+    hint: 'Keycloak checks a directory user''s password with a bind to ldap1, so once ldap1 refuses the bind, the sign-in is refused too. Disable in the directory; don''t delete.'
+
+views:
+  - runs:
+      note: "After Task 3. Each run signs erin in to app1 and prints her groups and what /admin/ answers. Pin a run, take erin out of ops in the directory with the lever, run again and compare."
+      measured_on: "pyite-sso-walk on ws1 as erin: /whoami (groups claim), then /admin/"
+      levers:
+        - id: member
+          label: erin in the directory group ops
+          node: ldap1
+          default: "yes"
+          tip: "The change is made on ldap1 as its administrator, cn=admin,dc=harbor,dc=test. ldap1 is the source of truth: Keycloak reads group membership from it (LOAD_GROUPS_BY_MEMBER_ATTRIBUTE); with cachePolicy NO_CACHE it reads at every sign-in."
+          choices:
+            - value: "yes"
+              label: "erin is in ops"
+              cmd: >-
+                ldapsearch -LLL -x -H ldapi:/// -D cn=admin,dc=harbor,dc=test -w Admin-2026 -b cn=ops,ou=groups,dc=harbor,dc=test member | grep -q uid=erin ||
+                printf "dn: cn=ops,ou=groups,dc=harbor,dc=test\nchangetype: modify\nadd: member\nmember: uid=erin,ou=people,dc=harbor,dc=test\n" | ldapmodify -x -H ldapi:/// -D cn=admin,dc=harbor,dc=test -w Admin-2026
+            - value: "no"
+              label: "erin is taken out of ops"
+              cmd: >-
+                ! ldapsearch -LLL -x -H ldapi:/// -D cn=admin,dc=harbor,dc=test -w Admin-2026 -b cn=ops,ou=groups,dc=harbor,dc=test member | grep -q uid=erin ||
+                printf "dn: cn=ops,ou=groups,dc=harbor,dc=test\nchangetype: modify\ndelete: member\nmember: uid=erin,ou=people,dc=harbor,dc=test\n" | ldapmodify -x -H ldapi:/// -D cn=admin,dc=harbor,dc=test -w Admin-2026
+      run:
+        node: ws1
+        label: "erin signs in: her groups, and app1's admin pages"
+        cmd: >-
+          echo "groups: $(pyite-sso-walk --user erin --password Erin-2026 --show http://sso-web--app1--80.localhost:8081/whoami 2>&1 | sed -n 's/^OIDC_CLAIM_groups=//p')";
+          echo "/admin/: $(pyite-sso-walk --user erin --password Erin-2026 http://sso-web--app1--80.localhost:8081/admin/ 2>&1 | tail -1 | cut -d: -f2 | cut -c1-4)"; true

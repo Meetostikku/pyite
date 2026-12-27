@@ -1,0 +1,13 @@
+title: "Documentation from the running network"
+uid: 01MAKDJDGF1GSEN0K5TA3M1VJF
+track: docs
+# the home page's IT operations group (labs/areas.yaml): documentation kept in NetBox, checked against what the
+# running network says about itself, and generated from NetBox by a pipeline (docs/CURRICULUM.md, IT operations)
+after: auto-sot
+requires: [auto-sot, switching]   # NetBox (sot-primer, sot-reading-ipam, sot-nb) and LLDP (switching-lacp-lldp): linked, not taught again
+lab_sequence: yes
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-discovery
+  - asbuilt
+  - troubleshooting

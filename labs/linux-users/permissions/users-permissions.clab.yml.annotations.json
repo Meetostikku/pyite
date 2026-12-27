@@ -1,0 +1,65 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "srv1",
+      "position": {
+        "x": 300,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 480,
+        "y": 200
+      },
+      "script": "sudo labctl check users-permissions",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 480,
+        "y": 260
+      },
+      "script": "sudo labctl solve users-permissions",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 480,
+        "y": 320
+      },
+      "script": "sudo labctl reset users-permissions",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 480,
+        "y": 380
+      },
+      "script": "sudo labctl next users-permissions",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

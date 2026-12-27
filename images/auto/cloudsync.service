@@ -1,0 +1,18 @@
+# cloudsync, the reconciler of the Cloud networking labs (images/auto/cloudsync): reads moto every 2 seconds and
+# serves each lab node what it must hold on port 5001; pyite-cloudsync-agent on each node applies it. Disabled: a lab
+# writes /etc/pyite/cloudsync.yaml (its map) and runs `systemctl start moto cloudsync`.
+[Unit]
+Description=cloudsync (moto to lab nodes, lab use)
+After=moto.service
+Requires=moto.service
+ConditionPathExists=/etc/pyite/cloudsync.yaml
+
+[Service]
+Type=simple
+Environment=PYTHONPATH=/opt/pyite/cloudsync PYTHONUNBUFFERED=1
+ExecStart=/opt/pyite/venv/bin/python3 -m cloudsync run
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

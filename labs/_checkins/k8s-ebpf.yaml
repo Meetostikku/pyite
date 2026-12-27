@@ -1,0 +1,145 @@
+# Check-in for k8s-ebpf (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: k8s-ebpf
+ask: 6
+pass: 5
+questions:
+  - q: A loader's bpf() call fails with a verifier error. What has the program done in the kernel so far?
+    options:
+      - Nothing; the verifier runs inside the load, before the program is kept, compiled by the JIT or attached
+      - It ran once, and the verifier stopped it when it misbehaved
+      - It is loaded but detached, waiting for a fixed version
+    lab: ebpf-primer
+    why: The verifier proves every path safe at load time; a program it can't prove is refused, and its log says which instruction failed.
+  - q: The verifier refuses a program with "R0 invalid mem access 'map_value_or_null'". What is missing from the program?
+    options:
+      - A test that the map lookup's result is not null before reading through it
+      - A larger map, because the lookup ran past its last entry
+      - The GPL license string, so the helper may be called
+    lab: ebpf-primer
+    why: A lookup returns a value pointer or null; on the path where the key is missing the read would be through null, so the verifier wants the test first.
+  - q: A tracing tool built once loads on kernels of different versions and reads the right sk_buff fields on each. What makes that work?
+    options:
+      - CO-RE relocations in the object, fixed at load time from the running kernel's BTF in /sys/kernel/btf/vmlinux
+      - The JIT recompiles the C source for each kernel
+      - Every kernel keeps sk_buff's fields at the same offsets
+    lab: ebpf-primer
+    why: The compiler records which field each access means; libbpf matches the records against the kernel's own BTF and patches the offsets.
+  - q: You must drop a flood from one source address on a node before the kernel allocates memory for the packets. Which hook fits?
+    options:
+      - XDP, which runs in the driver on received frames before an sk_buff exists
+      - tc egress on the same interface
+      - The cgroup connect4 hook
+    lab: ebpf-primer
+    why: XDP is the earliest receive hook; tc runs on the sk_buff (both directions), and connect4 runs on local processes' connect() calls.
+  - q: On a Cilium node with kube-proxy replacement, a pod's connection to a Service leaves the pod already addressed to a backend pod. Which program did that?
+    options:
+      - A cgroup program at the connect hook, which rewrote the socket's destination from a Service map
+      - The tc program on the pod's veth, rewriting each packet
+      - An iptables DNAT rule in the KUBE-SERVICES chain
+    lab: ebpf-primer
+    why: Socket load balancing looks the Service up at connect(), so no packet carries the Service address and no lower-layer NAT is needed.
+  - q: A tool was uninstalled and no process of it runs, yet a program still drops traffic on eth1. How can it still be there?
+    options:
+      - An attachment to eth1's hook or a pin in /sys/fs/bpf still holds it, so the kernel keeps it after the loader's file descriptor closed
+      - The JIT cached its machine code until the next reboot
+      - The verifier keeps every accepted program for reuse
+    lab: ebpf-primer
+    why: A program lives while something holds it - a file descriptor, an attachment or a pin; bpftool net, bpftool prog and /sys/fs/bpf find it.
+  - q: You look for Cilium's socket load-balancing program with bpftool net show and don't find it, though Services work without kube-proxy. Why?
+    options:
+      - It is attached to a cgroup, not a network device, so it appears in bpftool cgroup tree instead
+      - It is not loaded; Services are handled by CoreDNS
+      - bpftool net show lists only XDP programs
+    lab: ebpf-primer
+    why: bpftool-net's manual says programs attached to cgroups (socket address, sockops) are listed with bpftool cgroup.
+  - q: An XDP program is attached to an interface whose driver has no XDP support. What happens?
+    options:
+      - The kernel runs it in generic mode, later in the receive path, once the packet is already an sk_buff
+      - The attach fails, and the interface drops every frame
+      - The program runs on the NIC itself instead
+    lab: ebpf-primer
+    why: ip-link(8) describes the fallback to a slower, driver-independent generic XDP; xdpdrv refuses that fallback, and only xdpoffload runs on the card.
+  - q: Two programs need the same table of blocked addresses, and a script must change it while they run. Where does the table live?
+    options:
+      - In a map, which programs reach through helpers and the script through the bpf() system call
+      - In each program's 512-byte stack, refreshed by reloading the program
+      - In an nftables set the programs read directly
+    lab: ebpf-primer
+    why: Maps are kernel tables shared between programs, even of different types, and user space; a program keeps nothing between runs.
+  - q: On a Cilium node, a pod's connection to a Service never shows the Service's address on the wire. Where do you look for the program that changed it?
+    options:
+      - The cgroup socket hooks, such as connect4, which run when the socket connects, before any packet exists
+      - The XDP hook on the node's eth1, which rewrites each arriving packet
+      - The nftables nat table, where kube-proxy's rules live
+    lab: ebpf-observe-read
+    why: Cilium's socket load balancing attaches at a cgroup's connect4 hook and rewrites the socket's destination, so bpftool net doesn't list it and no packet carries the ClusterIP.
+  - q: A connection's first packet arrives on a node and gets no answer. A trace of the packet ends in kfree_skb with the reason NETFILTER_DROP. What do you read next?
+    options:
+      - The node's netfilter ruleset and its counters, for the rule that matched
+      - The node's routing table and rp_filter setting
+      - The interface's XDP program
+    lab: ebpf-observe-pwru
+    why: The drop reason names who dropped the packet; a reverse-path drop would say IP_RPFILTER, and an XDP drop would end on the XDP path's functions instead.
+  - q: A UDP flood is dropped by an XDP program in native mode, and a second flood by an nftables rule at the input hook. Which counters rise for the first flood?
+    options:
+      - The XDP program's own map counters, but no netfilter rule's counter
+      - Both the XDP map and the input rule's counter
+      - Only the nftables counter, since XDP doesn't count
+    lab: ebpf-observe-xdp
+    why: In native mode the program drops each frame at the driver's XDP hook, before tc, IP and netfilter, so no later counter sees it.
+  - q: A bpftrace script times tcp_sendmsg from its kprobe to its kretprobe, and most calls take one to two milliseconds. What does that time include?
+    options:
+      - Everything between entry and return, including time the thread slept waiting for send-buffer space
+      - Only the processor time tcp_sendmsg used
+      - The time the segments took to reach the receiver
+    lab: ebpf-observe-bpftrace
+    why: The clock runs from entry to return; tcp_sendmsg_locked can sleep in sk_stream_wait_memory() until acknowledgments free buffer space, so the histogram mixes work and waiting.
+  - q: Why does a lab script that counts drops by reason filter on the program name or a network namespace, on a node that is one container of many?
+    options:
+      - kprobes and tracepoints fire for every process on the kernel the containers share, so without a filter other containers' events are counted too
+      - bpftrace refuses to run a script without a filter
+      - The kernel's tracepoints only fire for the container that attached them
+    lab: ebpf-observe-bpftrace
+    why: Tracing hooks are kernel-wide; a container's view of processes doesn't limit what a kprobe sees.
+  - q: A load fails with "R0 invalid mem access 'map_value_or_null'" in the verifier log. What do you change, and what was attached meanwhile?
+    options:
+      - Add a test that the lookup's result is not NULL before using it; nothing was attached, because the load itself failed
+      - Enlarge the map; the old program stays attached until the new one loads
+      - Load it in generic mode, where the verifier is less strict
+    lab: ebpf-observe-xdp
+    why: The verifier refuses the whole load, so no program exists to attach; generic and native mode run the same verifier.
+  - q: You reload an XDP program and its counters start again from zero. How do you keep them across a reload?
+    options:
+      - Pin the map in /sys/fs/bpf and load the new program with that pinned map, so both loads use the same map
+      - Detach the old program before loading the new one
+      - Switch from a per-CPU array to an array
+    lab: ebpf-observe-xdp
+    why: A map lives while something holds it; a pin holds it after the old program is freed, and bpftool prog load can reuse it (map name … pinned …) instead of creating a new one.
+  - q: On a veth, an XDP program in native mode drops a frame. What happens to the frame's sk_buff?
+    options:
+      - The veth driver frees it, because the sending peer had already built it; a physical NIC's driver would have run XDP before allocating one
+      - There is none; native XDP always runs before any sk_buff exists
+      - It is handed on to tc ingress with a drop mark
+    lab: ebpf-observe-xdp
+    why: veth's native XDP runs in veth_xdp_rcv_skb on the sender's sk_buff and frees it with kfree_skb() on XDP_DROP.
+  - q: bpftool net show prints link_id beside a tcx program. What does that tell you about what keeps the program on the interface?
+    options:
+      - It was attached through a BPF link, so it stays only while the link is held by a file descriptor or a pin
+      - It is linked into the kernel image and can't be removed
+      - Another program must run before it on the same hook
+    lab: ebpf-observe-read
+    why: Releasing a link's last holder detaches its program; bpftool link show lists the links, and Cilium keeps its links pinned so restarts don't detach its programs.
+  - q: A ticket says a filter is "loaded and attached" but traffic still passes. What do you establish first?
+    options:
+      - Where the packet ends, with pwru, and where the filter is attached, its hook, direction and mode, with bpftool net show
+      - Whether the program's source compiles
+      - The kernel version, since filters only work on the newest kernels
+    lab: ebpf-troubleshooting
+    why: A program decides only about the packets that pass its hook; the trace and the attachment line show whether the two meet.
+  - q: A wrapper script prints "added" after changing a filter's map. How do you confirm the change happened?
+    options:
+      - Read the map back with bpftool map dump and compare it with the change you meant
+      - Trust the message, since the wrapper calls bpftool
+      - Restart the program so it rereads its configuration
+    lab: ebpf-troubleshooting
+    why: The kernel's state is the evidence; a tool's message is only a claim about it.

@@ -1,0 +1,14 @@
+title: "Observability with Prometheus and Grafana"
+uid: 01MAB7YN5T6C151N4YZJM84R0T
+track: auto   # the series kept its ids (auto-observability-*) when it moved here from the automation module
+# the home page's Observability group (labs/areas.yaml; moved there from Automation on Dec 23, 2026, as a whole
+# module): Prometheus scraping three FRR routers, PromQL, your own exporter, dashboards as code and alerts
+# (docs/CURRICULUM.md, Observability)
+after: obs-snmp
+requires: [automation]   # its primer names auto-telemetry-frr, from Automation, as its prerequisite (#1478)
+labs:   # course order (ADR-0017)
+  - observability-primer
+  - observability
+  - observability-scale
+  - observability-capacity
+  - observability-troubleshooting

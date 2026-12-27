@@ -1,0 +1,20 @@
+type: reading
+title: Running an availability incident
+uid: 01MAKDFKMGBAB25JTWFJYCT3B6
+level: intermediate
+duration: 50
+tags: [itops, incident, incident-command, outage, severity, major-incident, roles, handover, mitigation, residual-risk, emergency-change, third-party, game-day, sre]
+summary: "What changes when the incident is an outage rather than an intruder; the incident and the problem record told apart; declaring early; severity from user impact and the service's objective; the incident command roles (commander, operations lead, communications lead, scribe) and where they come from; mitigation before root cause; the living incident record; the risk a mitigation leaves behind, and rollback against drain; a clean handover of command, on a call and in writing; when an incident is resolved and closed; incidents caused by a provider; practicing with role play, tabletops and game days; what goes wrong; and the drill's own record, read as a review would."
+objectives:
+  - Tell an incident from a problem record, and say which one ends when customers are served again
+  - Say what an availability incident shares with a security incident, and what it does differently
+  - Decide whether to declare an incident with three questions, and explain why declaring early is cheaper than declaring late
+  - Set a severity from what users can and can't do, and say what to do when you are unsure between two levels
+  - Name the four incident command roles, what each does, and which one alone changes the system
+  - Explain why the response mitigates first and finds the root cause later, and what it keeps for later
+  - Say what the incident record holds, and how command is handed over so that nobody is in doubt who leads
+  - Say when an incident is resolved, when it is closed, and what happens next
+  - Name the residual risk a mitigation leaves, and say when a rollback comes before a drain
+  - Run an incident whose cause is a provider, and say who stays in touch with them
+  - Tell a disaster role play, a tabletop exercise and a game day apart
+  - Read an incident record for its start, its mitigation and the time between, and say why averages of those times mislead

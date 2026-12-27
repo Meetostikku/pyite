@@ -1,0 +1,202 @@
+# Check-in for cloud-design, Designing a cloud network (docs/CHECKIN_DESIGN.md). The first option is the right
+# one; the UI shuffles. Every question was checked against the reading it names (Dec 23).
+module: cloud-design
+ask: 10
+pass: 8
+questions:
+  - q: 'Why does AWS''s guidance put production and development in separate accounts, not just separate VPCs?'
+    options:
+      - 'An account is a boundary for permissions, quotas and costs, so a mistake in dev can''t reach prod'
+      - 'Two VPCs in one account must share one address range'
+      - 'VPCs in different accounts can never be connected, which keeps them safe'
+    lab: cloud-design-primer
+    why: 'Separate accounts separate security controls, quotas and costs by default; peering and transit gateways still join them where needed.'
+  - q: 'Your AWS service must survive the loss of one availability zone. What does the address plan need?'
+    options:
+      - 'A subnet range for each zone the service uses, because an AWS subnet lives in exactly one zone'
+      - 'One large subnet that AWS spreads over all zones'
+      - 'Nothing: a VPC moves its subnets to a healthy zone by itself'
+    lab: cloud-design-primer
+    why: 'An AWS subnet can''t span zones, so VMs in two zones need two subnets, each with its own range.'
+  - q: 'Two AWS accounts both list a zone called us-east-1a. How do you check they mean the same physical place?'
+    options:
+      - 'Compare the zone IDs (such as use1-az1), which name the same place in every account'
+      - 'Compare the zone names, which are the same everywhere'
+      - 'Ping between them and compare the delay'
+    lab: cloud-design-primer
+    why: 'In AWS''s oldest regions, older accounts map zone names independently; the zone ID is the same place in every account.'
+  - q: 'Two teams built VPCs with the same range, 10.0.0.0/16. A shared-services VPC must reach both. What happens?'
+    options:
+      - 'It can peer with only one: AWS refuses peering between overlapping ranges, and one table can hold one route for 10.0.0.0/16'
+      - 'Both peerings work, because the VPCs are in different accounts'
+      - 'Both peerings work once you add a second route for 10.0.0.0/16'
+    lab: cloud-design-primer
+    why: 'Overlap blocks peering, and even a router that allowed it couldn''t tell which VPC a reply address belongs to; renumbering or address translation are the ways out.'
+  - q: 'How many addresses can VMs use in an AWS subnet 10.32.240.0/28?'
+    options:
+      - '11: AWS keeps the first four addresses and the last one'
+      - '14: only the network and broadcast addresses are lost'
+      - '12: AWS keeps four addresses, as Google Cloud does'
+    lab: cloud-design-primer
+    why: 'A /28 holds 16 addresses; AWS reserves .0, .1 (VPC router), .2, .3 and .15, leaving 11.'
+  - q: 'An Azure plan uses /29 subnets for small appliance groups. What happens if a team copies it to AWS?'
+    options:
+      - 'AWS refuses the subnets: its smallest subnet is /28, while Azure allows /29'
+      - 'It works as it is, with three usable addresses per subnet as in Azure'
+      - 'It works, with four usable addresses per subnet'
+    lab: cloud-design-primer
+    why: 'AWS allows subnets from /28 to /16; Azure from /29 to /2, so an Azure /29 has no AWS equivalent.'
+  - q: 'In VPC 10.32.0.0/16 on AWS, which address does a VM in subnet 10.32.16.0/20 use as its DNS server?'
+    options:
+      - '10.32.0.2, the VPC range''s base plus two'
+      - '10.32.16.2, its own subnet''s base plus two'
+      - '10.32.16.1, its subnet''s router'
+    lab: cloud-design-primer
+    why: 'AWS''s DNS server is at the base of the VPC''s primary range plus two; each subnet''s .2 is reserved but not the DNS server.'
+  - q: 'tofu apply succeeded and moto shows your new route, but the VPC router''s table doesn''t have it. Where do you look?'
+    options:
+      - 'cloudsync warnings on api and /var/log/cloudsync.log on the router'
+      - 'The OpenTofu state file, since the apply must have been partial'
+      - 'Nowhere: moto installs the route on the router itself after a while'
+    lab: cloud-design-primer
+    why: 'moto only stores the route. cloudsync warns about what it can''t build, and the node agent logs each item it applied and each command that FAILED.'
+  - q: 'Why do clouds put VPC policy in a virtual switch on each host instead of in the core routers?'
+    options:
+      - 'The policy is per customer and per VM and too complex for core hardware; on the hosts it grows with the number of servers'
+      - 'Core routers can''t forward packets between hosts'
+      - 'So customers can log in to the switch and change it'
+    lab: cloud-design-reading-under-the-hood
+    why: 'The VFP paper gives that reason: host software scales with the servers and lets the physical network stay simple and fast.'
+  - q: 'In Azure''s VFP, why do later packets of a connection cost less than its first packet?'
+    options:
+      - 'The first packet''s result from all layers is cached as one action per connection in the unified flow table'
+      - 'Later packets skip the security rules entirely'
+      - 'Later packets go through the layers in reverse order'
+    lab: cloud-design-reading-under-the-hood
+    why: 'The first packet takes the slow path through every layer; the combined action is cached, and later packets get it in one step.'
+  - q: 'A VM sends to 10.1.0.5, another VM of its VPC on a different host. What does the physical network between the hosts see?'
+    options:
+      - 'An outer header from the sending host to the receiving host, with the VM''s packet inside'
+      - 'A packet addressed to 10.1.0.5, routed like any other'
+      - 'An ARP broadcast asking for 10.1.0.5'
+    lab: cloud-design-reading-under-the-hood
+    why: 'The host looks up which host holds 10.1.0.5 and encapsulates; the physical network routes only on host addresses.'
+  - q: 'What does Google''s Andromeda do with a packet a host has no route for?'
+    options:
+      - 'It sends it to a Hoverboard gateway; if the flow grows busy, the controller programs a direct route on the host'
+      - 'It sends the packet to the controller, which answers with a route'
+      - 'It drops it until a full mesh of routes is installed'
+    lab: cloud-design-reading-under-the-hood
+    why: 'Hoverboards carry the long tail of small and idle flows, so hosts only get direct routes for the busy ones.'
+  - q: 'What does AWS''s Nitro whitepaper say about where VPC networking runs?'
+    options:
+      - 'On Nitro Cards separate from the main board; the hypervisor has no networking stack'
+      - 'In a virtual switch inside the hypervisor, as in Azure'
+      - 'In the physical routers of the data center'
+    lab: cloud-design-reading-under-the-hood
+    why: 'The whitepaper places networking I/O on the Nitro Cards, offered to instances through SR-IOV; it doesn''t describe the encapsulation or the mapping.'
+  - q: 'An OpenTofu check block''s assertion fails during an apply. What happens?'
+    options:
+      - 'OpenTofu reports a warning and the apply carries on'
+      - 'The apply stops before it changes anything'
+      - 'OpenTofu rolls back the resources the apply already created'
+    lab: cloud-design-zones-address-plan
+    why: 'A failed check block assertion reports a warning without halting the operation; a precondition, a postcondition or a variable validation is what stops it, so the address plan refuses an overlap with a precondition.'
+  - q: 'A tofu test run block lists output.vpcs under expect_failures. When does that run pass?'
+    options:
+      - 'When the custom condition on output.vpcs fails, as the test expects'
+      - 'When output.vpcs has no value at all'
+      - 'When every assert in the run block fails'
+    lab: cloud-design-zones-address-plan
+    why: 'expect_failures names checkable objects whose custom conditions should fail; the run passes only if they do, which proves the plan refuses an overlap.'
+  - q: 'An Application Load Balancer target group has interval 5 s and unhealthy threshold 2. A web server stops answering. About how soon does the load balancer stop sending it requests?'
+    options:
+      - 'After two failed checks, about 10 seconds'
+      - 'At once, on the first failed request'
+      - 'After the default 30 s interval has passed five times'
+    lab: cloud-design-zones-availability-zones
+    why: 'The unhealthy threshold is the number of consecutive failed checks before a target is marked unhealthy; at 5 s apart, two failures take about 10 s.'
+  - q: 'Every target of an Application Load Balancer is unhealthy at once. What does the load balancer do?'
+    options:
+      - 'It fails open: it sends requests to all targets anyway'
+      - 'It answers every request with an error until one target is healthy'
+      - 'It moves its address to another region'
+    lab: cloud-design-zones-availability-zones
+    why: 'AWS documents that when no target is healthy, the load balancer routes requests to all targets, on the chance that the health check itself is wrong.'
+  - q: 'Why does AWS tell you to control an egress-only internet gateway''s traffic with a network ACL?'
+    options:
+      - 'You can''t associate a security group with an egress-only internet gateway, but a network ACL filters the subnet that routes through it'
+      - 'Security groups don''t understand IPv6 addresses'
+      - 'A network ACL is stateful and a security group is not'
+    lab: cloud-design-zones-ipv6-dual-stack
+    why: 'Security groups belong to network interfaces and the gateway has none of yours; a network ACL sits at the subnet''s edge. It is stateless, so replies need their own entries.'
+  - q: 'A private subnet''s network ACL allows TCP 80 out to ::/0, and nothing else in. web1 can''t fetch a page over IPv6. Why?'
+    options:
+      - 'The ACL is stateless: the reply arrives on an ephemeral port and needs its own inbound entry'
+      - 'TCP 80 must also be allowed inbound for the request to leave'
+      - 'IPv6 needs ICMPv6 allowed before any TCP works'
+    lab: cloud-design-zones-ipv6-dual-stack
+    why: 'A network ACL saves no information about traffic it has seen, so an inbound entry for the client''s ephemeral ports (1024-65535 in this lab) lets the reply back in.'
+  - q: 'Two VPCs both use 10.0.0.0/16. In AWS''s private NAT gateway design, how does a third VPC tell their traffic apart?'
+    options:
+      - 'Each VPC''s traffic leaves through a private NAT gateway with an address in a small routable range of its own'
+      - 'The transit gateway adds a tag to each packet saying which VPC sent it'
+      - 'The third VPC learns both 10.0.0.0/16 routes and picks by account'
+    lab: cloud-design-zones-overlapping-ranges
+    why: 'The NAT gateway translates the overlapping source to its own routable address, so the third VPC only ever sees two distinct, non-overlapping ranges.'
+  - q: 'In that design, why is route propagation turned off for the two overlapping VPCs?'
+    options:
+      - 'Propagation would put 10.0.0.0/16 into the transit gateway route table from both, and a transit gateway can''t route between identical CIDRs'
+      - 'Propagation costs extra per route'
+      - 'Propagation works only for VPN attachments'
+    lab: cloud-design-zones-overlapping-ranges
+    why: 'Static routes for the routable ranges replace propagation, so only distinct ranges reach the transit gateway route table.'
+  - q: 'In the EVPN lab, what does ARP suppression change?'
+    options:
+      - 'The host answers a VM''s ARP request from EVPN-learned entries instead of flooding it to other hosts'
+      - 'VMs stop using ARP and send every packet to the broadcast address'
+      - 'The fabric drops all ARP, so VMs need static neighbor entries'
+    lab: cloud-design-zones-overlay-hosts
+    why: 'With neigh_suppress the local VXLAN device answers from the MAC and IP routes EVPN carried, so no ARP crosses the underlay.'
+  - q: 'Why does every host in the EVPN lab give a subnet''s gateway the same IP and the same MAC address?'
+    options:
+      - 'So a VM''s first hop is always its own host, wherever the VM runs'
+      - 'So the fabric can load-share between the hosts'
+      - 'Because Linux bridges need identical MAC addresses to join a VXLAN'
+    lab: cloud-design-zones-overlay-hosts
+    why: 'An anycast gateway is the same address and MAC on every host, so routing starts locally and a VM keeps its gateway if it moves.'
+  - q: 'An AWS subnet has no explicit route table association. Which route table does it use?'
+    options:
+      - 'The VPC''s main route table, through an implicit association'
+      - 'No route table, so it loses all routes'
+      - 'The route table of the other subnet in its zone'
+    lab: cloud-design-troubleshooting
+    why: 'Subnets without an explicit association are implicitly associated with the main route table.'
+  - q: 'Private instances in two zones reach the internet through one NAT gateway in zone a. Why does AWS''s guidance put a NAT gateway in each zone?'
+    options:
+      - 'So a zone''s failure takes out only its own path, and traffic doesn''t cross zones to reach the NAT gateway, which is charged per GB'
+      - 'Because a NAT gateway can serve only one subnet'
+      - 'Because traffic through a NAT gateway is free only within its own zone'
+    lab: cloud-design-primer
+    why: 'One NAT gateway is a zonal dependency for every zone, and the cross-zone hop to it adds data transfer charges on top of the NAT gateway''s own per-GB processing.'
+  - q: 'In a shared VPC (AWS RAM subnet sharing), a participant account wants a new route to its transit gateway. Who can add it?'
+    options:
+      - 'Only the owner account: participants can read the subnets and route tables but not change them'
+      - 'The participant, because the subnet was shared with it'
+      - 'Any account in the organization'
+    lab: cloud-design-primer
+    why: 'The VPC owner creates and changes subnets, route tables, network ACLs and gateway attachments; participants run their own resources in the shared subnets.'
+  - q: 'A design adds a sixth IPv4 range to an AWS VPC. What should you check first?'
+    options:
+      - 'The VPC''s quota of IPv4 ranges: 5 by default, adjustable up to 50'
+      - 'Nothing: a VPC takes any number of ranges'
+      - 'Whether the region has a sixth availability zone'
+    lab: cloud-design-primer
+    why: 'AWS''s VPC quotas page lists 5 IPv4 CIDR blocks per VPC by default, adjustable up to 50; quotas like this are design inputs, not afterthoughts.'
+  - q: 'A stateless network ACL allows only TCP from ::/0 inbound. Small IPv6 downloads work; large ones hang. Why?'
+    options:
+      - 'ICMPv6 Packet Too Big from a router on the path is dropped, so the sender never learns to send smaller packets'
+      - 'The egress-only internet gateway limits the transfer size'
+      - 'IPv6 routers fragment large packets and the ACL drops the fragments'
+    lab: cloud-design-zones-ipv6-dual-stack
+    why: 'IPv6 routers never fragment; Path MTU Discovery depends on Packet Too Big, which RFC 4890 lists among the ICMPv6 messages that must not be dropped.'

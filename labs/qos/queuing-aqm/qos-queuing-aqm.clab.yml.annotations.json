@@ -1,0 +1,87 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "phone",
+      "position": {
+        "x": 80,
+        "y": 70
+      }
+    },
+    {
+      "id": "cam",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "pc",
+      "position": {
+        "x": 80,
+        "y": 330
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 260,
+        "y": 200
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 450,
+        "y": 200
+      }
+    },
+    {
+      "id": "server",
+      "position": {
+        "x": 630,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 810,
+        "y": 70
+      },
+      "script": "sudo labctl check qos-queuing-aqm",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 810,
+        "y": 130
+      },
+      "script": "sudo labctl solve qos-queuing-aqm",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 810,
+        "y": 190
+      },
+      "script": "sudo labctl reset qos-queuing-aqm",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

@@ -1,0 +1,169 @@
+# SNMP troubleshooting
+
+## Before you start
+
+- `snmp-scale-poll`, `snmp-scale-wrap`: GetBulk, ifIndex, counters, rates and the poller `poll-rate`.
+- `snmp-scale-v3`, `snmp-scale-traps`, `snmp-scale-agentx`: SNMPv3 users and views, engine IDs, notifications and AgentX.
+
+## Scenario
+
+The Simple Network Management Protocol (SNMP) setup from the series has run for a month. Last week the team made three changes, each one small and each one reviewed: the poller moved to 64-bit counters, `r2`'s SNMP agent settings were brought in line with the naming plan, and `r1`'s notifications moved to SNMPv3. Now three tickets are waiting. Each comes from someone who saw a symptom, not a cause. Find the cause by asking each part what it saw, fix it with the smallest change, and confirm the fix the way the person who filed the ticket would.
+
+| Node | Role | Address |
+|---|---|---|
+| `nms` | management station: net-snmp tools, `poll-rate`, `snmptrapd` writing to `/var/log/snmptraps.log` | `eth1` 192.168.2.10/24 |
+| `r1` | FRRouting (FRR) router with `snmpd` as AgentX master; polled at 192.168.2.1 | loopback 10.255.0.1 |
+| `r2` | FRR router with `snmpd` as AgentX master; polled at its loopback | loopback 10.255.0.2 |
+| `pc1` | sends a steady 8 Mbit/s to `nms` through `r1` eth1 | `eth1` 192.168.1.10/24 |
+
+The test secrets: the community `lab-ro`, the SNMPv3 user `mon` (`SHA-256` `mon-auth-pass`, `AES` `mon-priv-pass`) on both routers, and the SNMPv3 user `traps` (`trap-auth-pass`, `trap-priv-pass`). On the routers, `snmpd-ctl stop|start|restart` manages the agent; its configuration is `/etc/snmp/snmpd.conf`, and its persistent file, with the users, `/var/lib/net-snmp/snmpd.conf`. On `nms`, `trapd-ctl stop|start|restart` manages `snmptrapd`, configured in `/etc/snmp/snmptrapd.conf`; each log line says how a notification came (version, and community or user).
+
+> **What's real here.** net-snmp's agent, tools and receiver, and FRR, are the real programs. `poll-rate` is a small shell script; read it with `cat /usr/local/bin/poll-rate`.
+
+## Concepts for this lab
+
+### A method for an SNMP problem
+
+An SNMP answer passes several checks before anyone sees a number. When the end looks wrong, walk it from the start:
+
+1. **Reproduce the symptom** exactly as the person saw it: the same command, the same user, the same router.
+2. **Read the error word for word.** SNMP's errors are precise, and each points at one layer: the transport, the version, the User-based Security Model (USM) that checks who you are, the View-based Access Control Model (VACM) that checks what you may see, or the receiver.
+3. **Split the path in two:** does a simpler request work (a v2c `get` of `sysUpTime.0`, another user, another router)? Then the fault is in what differs.
+4. **Look on the wire**, with a capture on the link: did the request leave, did an answer come back, what did it say?
+5. **Fix it, then prove it** with the real request, or a real event for a notification.
+
+### What each answer means
+
+| What you see | Which layer said no | What to look at |
+|---|---|---|
+| `Timeout: No Response` | nothing answered: address, port, agent not running, or a community or user it silently ignores | the agent's `agentAddress`, `rocommunity`, a capture |
+| `Unknown user name` | USM: the agent found no user that matches the request | the agent's users, as it stores them, and its settings |
+| `Authentication failure` | USM: the user exists, the key doesn't match | the password, the protocol |
+| `authorizationError` | VACM: the level is below what the group requires | the group's `access` line |
+| `No Such Object` | VACM's view, or no one serves that object | the view, AgentX registrations |
+| `There is no such variable name in this MIB` | an SNMPv1 error (noSuchName) | the request: its version and the objects it asks for |
+| A notification shows up in a capture but not in the log | the receiver dropped it | `snmptrapd.conf`, against what the notification carries |
+
+## Part 1 — Ticket 1: the poller went quiet
+
+> **Ticket.** "Since we switched `poll-rate` to the 64-bit counter on Tuesday, it prints nothing useful for r1 eth1. Before, it worked. r1 is fine, and traffic is flowing. — capacity planning"
+
+### Where to look
+
+Reproduce it, then read what the script asks for, and ask the same thing by hand:
+
+```bash on:nms
+poll-rate 192.168.2.1 eth1 5 1
+grep -nE '^(V|OID)=|snmp(get|walk)' /usr/local/bin/poll-rate
+```
+
+```show
+title: "Live: the poller's requests to r1"
+text: "Live: SNMP on the r1–nms link while poll-rate runs. Decode each request and its response, and compare them with a request that works."
+live:
+  link: r1:eth2
+  filter: SNMP
+```
+
+Then send r1 the same request in two ways, and compare the answers:
+
+```bash on:nms
+snmpget -v1 -c lab-ro 192.168.2.1 sysUpTime.0
+snmpget -v2c -c lab-ro 192.168.2.1 sysUpTime.0
+```
+
+Add the 64-bit counter of eth1 (its ifIndex is in `snmpwalk -v2c -c lab-ro 192.168.2.1 IF-MIB::ifName`) to each and compare.
+
+**Predict.** If the community were wrong, would the answer look like this?
+
+**Task 1.** Make `poll-rate 192.168.2.1 eth1 5 1` print eth1's rate again, keeping the 64-bit counter.
+
+**What the check confirms.** On `nms`, `poll-rate 192.168.2.1 eth1 5 1` prints a rate between 6 and 11 Mbit/s.
+
+## Part 2 — Ticket 2: r2 says it doesn't know us
+
+> **Ticket.** "Our monitoring user `mon` reads r1 fine, but every request to r2 fails with 'Unknown user name'. Nobody touched the users on r2: the change last week was only the naming plan. — network operations"
+
+### Where to look
+
+Reproduce it for both routers, then read r2's agent configuration and the users it has stored, and compare them with r1's:
+
+```bash on:nms
+M="-v3 -l authPriv -u mon -a SHA-256 -A mon-auth-pass -x AES -X mon-priv-pass"
+snmpget $M 192.168.2.1 sysUpTime.0
+snmpget $M 10.255.0.2 sysUpTime.0
+```
+
+```bash on:r2
+grep -vE '^(#|$)' /etc/snmp/snmpd.conf
+grep '^usmUser' /var/lib/net-snmp/snmpd.conf
+```
+
+```show
+title: "Live: mon's request to r2"
+text: "Live: SNMP on the r1–r2 link, where nms's requests to r2's loopback travel. Decode each request and what r2 sends back, field by field."
+live:
+  link: r1:eth3
+  filter: SNMP
+```
+
+**Predict.** The ticket says nobody touched the users on r2. If that's true, what else could make a user that is stored on the router stop matching a request?
+
+**Task 2.** Make `mon` read `r2` again, with authPriv as before.
+
+**What the check confirms.** On `nms`, `mon` at authPriv reads `ifName.1` on 10.255.0.2.
+
+## Part 3 — Ticket 3: r1's traps vanished
+
+> **Ticket.** "Since r1's notifications moved to SNMPv3, nms hasn't logged a single link trap from it, though we pulled a cable on purpose to test. The capture shows the traps arriving. — network operations"
+
+### Where to look
+
+Make an event, watch for it on the wire, and look at what the receiver logged and how it's set up:
+
+```bash on:r1
+ip link set eth3 down; sleep 12; ip link set eth3 up
+grep -n '^trapsess' /etc/snmp/snmpd.conf
+```
+
+```show
+title: "Live: r1's notifications to nms"
+text: "Live: SNMP on the r1–nms link during the flap. Decode each trap's header, and compare it with what the receiver is set up to accept."
+live:
+  link: r1:eth2
+  filter: SNMP
+```
+
+```bash on:nms
+tail -n 5 /var/log/snmptraps.log
+cat /etc/snmp/snmptrapd.conf
+```
+
+**Predict.** The receiver logged r1's traps before the move to SNMPv3. What does `snmptrapd` need, before it can accept an SNMPv3 notification, that it didn't need for a v2c one?
+
+**Task 3.** Make `nms` log `r1`'s SNMPv3 link traps. Test it with a flap of eth3 on `r1`.
+
+**What the check confirms.** On `nms`, the log has a `linkDown` from `r1`.
+
+## Verify
+
+```console
+labctl check snmp-troubleshooting
+```
+
+## Security lens
+
+- Every fix here could have been "turn security off": `-v2c` with a community everywhere, `disableAuthorization yes` on the receiver. They'd close the tickets and open the network. Fix the layer that's wrong instead.
+- A change to an SNMP agent's settings that looks cosmetic can break every user on the device and every receiver of its notifications. Treat it like a security change, with a plan for both ends.
+- Error messages are evidence: `Unknown user name` and `authorizationError` are different problems in different layers. Keep the exact text in the ticket.
+
+## Further consideration
+
+1. Which of these three faults would a check after the change have caught, and what would that check be?
+2. Your network has 400 routers. How would you find every router where Ticket 2's problem is waiting, before anyone files a ticket, without logging in to each?
+
+## Reference
+
+- [RFC 3416](https://www.rfc-editor.org/rfc/rfc3416) and [RFC 3584](https://www.rfc-editor.org/rfc/rfc3584): the protocol operations and errors, and how SNMPv1 and later versions coexist (Concepts)
+- [RFC 3414](https://www.rfc-editor.org/rfc/rfc3414) and [RFC 3415](https://www.rfc-editor.org/rfc/rfc3415): USM and VACM, and their errors (Concepts)
+- [net-snmp snmpd.conf(5)](http://www.net-snmp.org/docs/man/snmpd.conf.html) and [snmptrapd.conf(5)](http://www.net-snmp.org/docs/man/snmptrapd.conf.html): the agent's and the receiver's settings (Concepts)

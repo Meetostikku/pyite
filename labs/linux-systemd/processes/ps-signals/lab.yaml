@@ -1,0 +1,29 @@
+title: "Processes, states and signals"
+uid: 01MA3N5Z0CJHQA2TSEJN38BJXD
+duration: 45
+summary: List the processes on a server and read their state, then talk to them with signals - make a daemon read its settings again, wake a paused program and stop one that won't listen.
+objectives:
+  - Find a process and its parent with ps, pgrep and pstree, and read its state letter
+  - Make a daemon read its settings again with SIGHUP
+  - Resume a stopped process with SIGCONT
+  - Stop a process that ignores SIGTERM, and say why SIGKILL always works
+
+checks:
+  - name: "Task 1: tallyd has read its new greeting"
+    node: srv1
+    via: sh
+    cmd: 'pgrep -x tallyd >/dev/null && grep -q "greeting is \"Good morning\"" /var/log/tallyd.log && echo correct || echo "not yet"'
+    contains: correct
+    hint: "tail /var/log/tallyd.log shows what tallyd last read. Is tallyd still running (pgrep -a tallyd)? Did the settings file change?"
+  - name: "Task 2: exporter is running again, not stopped"
+    node: srv1
+    via: sh
+    cmd: 's=$(ps -o stat= -C exporter | head -1); [ -n "$s" ] && [ "${s#T}" = "$s" ] && echo correct || echo "not yet ($s)"'
+    contains: correct
+    hint: "ps -o pid,stat,cmd -C exporter shows its state letter. T means stopped."
+  - name: "Task 3: reportgen is gone"
+    node: srv1
+    via: sh
+    cmd: 'pgrep -x reportgen >/dev/null && echo "still running" || echo stopped'
+    contains: stopped
+    hint: "pgrep -a reportgen finds it. Did a plain kill do anything? grep Sig /proc/PID/status shows which signals it ignores."

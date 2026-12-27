@@ -1,0 +1,144 @@
+title: "When paging itself breaks: the watchdog and silences"
+uid: 01MAQEA6TW0AFCM7V0YQNKE0XA
+level: intermediate
+duration: 60
+tags: [itops, operations, on-call, paging, alertmanager, prometheus, watchdog, heartbeat, dead-mans-switch, meta-monitoring, silences, amtool, ntfy, frr]
+summary: "Copperleaf's paging works until the day it doesn't, and then nothing tells anyone. Add the always-firing Watchdog alert and route it through the pager to a heartbeat topic that a small watcher reads; stop the pager and watch the watcher raise the alarm on a path that doesn't need it. Then silence a planned change with amtool, with matchers, an author, a comment and a duration, and expire it when the change is done; and find the forgotten 30-day silence that hides a real outage, expire it, and write a guard that flags any silence longer than two hours."
+objectives:
+  - "Explain why an alerting path needs an alert that always fires, and what the Watchdog proves and doesn't prove"
+  - "Route the Watchdog through the pager to a heartbeat receiver, and say how fast it must repeat for a given staleness limit"
+  - "Break the paging path on purpose and confirm the staleness alarm arrives on a path that doesn't depend on it"
+  - "Create a silence for a planned change with amtool, with narrow matchers, an author, a comment and a duration; query it and expire it"
+  - "Find a silence that hides a real alert from Alertmanager's own state, and guard against long silences"
+# Memory as oncall-shift (13 nodes, the same topology). No lab clock: this lab runs on real time.
+
+web:
+  - {node: mon, port: 2586, label: ntfy (pages)}
+  - {node: git, port: 3000, label: Gitea}
+  - {node: mon, port: 9093, label: Alertmanager}
+  - {node: mon, port: 9090, label: Prometheus}
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: "Copperleaf's ops LAN through sw1, management only, never routed"
+    hosts:
+      - {ip: 192.168.0.1, node: edge1, iface: eth1, name: true}
+      - {ip: 192.168.0.2, node: edge2, iface: eth1, name: true}
+      - {ip: 192.168.0.3, node: core1, iface: eth1, name: true}
+      - {ip: 192.168.0.4, node: core2, iface: eth1, name: true}
+      - {ip: 192.168.0.11, node: git, iface: eth1}
+      - {ip: 192.168.0.12, node: mon, iface: eth1}
+      - {ip: 192.168.0.31, node: web1, iface: eth1, name: true}
+      - {ip: 192.168.0.32, node: web2, iface: eth1, name: true}
+      - {ip: 192.168.0.41, node: cust1, iface: eth1, name: true}
+      - {ip: 192.168.0.42, node: cust2, iface: eth1, name: true}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: "Copperleaf's address block (documentation range, RFC 5737), announced to both ISPs; two shop LANs"
+    hosts:
+      - {ip: 198.51.100.1, node: core1, iface: eth4}
+      - {ip: 198.51.100.10, node: web1, iface: eth2}
+      - {ip: 198.51.100.65, node: core2, iface: eth4}
+      - {ip: 198.51.100.74, node: web2, iface: eth2}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: "isp1's customer LAN (cust1)"
+    hosts:
+      - {ip: 203.0.113.1, node: isp1, iface: eth3}
+      - {ip: 203.0.113.10, node: cust1, iface: eth2}
+  - prefix: 192.0.2.0/24
+    use: lan
+    description: "isp2's customer LAN (cust2)"
+    hosts:
+      - {ip: 192.0.2.1, node: isp2, iface: eth3}
+      - {ip: 192.0.2.10, node: cust2, iface: eth2}
+  - prefix: 100.64.0.0/22
+    use: p2p
+    description: "the ISP links (edge1–isp1 100.64.1.0/31, edge2–isp2 100.64.2.0/31, isp1–isp2 100.64.0.0/31)"
+    hosts:
+      - {ip: 100.64.1.1, node: edge1, iface: eth2}
+      - {ip: 100.64.1.0, node: isp1, iface: eth1}
+      - {ip: 100.64.2.1, node: edge2, iface: eth2}
+      - {ip: 100.64.2.0, node: isp2, iface: eth1}
+      - {ip: 100.64.0.0, node: isp1, iface: eth2}
+      - {ip: 100.64.0.1, node: isp2, iface: eth2}
+  - prefix: 10.0.0.0/29
+    use: p2p
+    description: "Copperleaf's internal links, OSPF area 0 (edge1–core1 .0/31, edge2–core2 .2/31, core1–core2 .4/31, edge1–edge2 .6/31)"
+    hosts:
+      - {ip: 10.0.0.0, node: edge1, iface: eth3}
+      - {ip: 10.0.0.1, node: core1, iface: eth2}
+      - {ip: 10.0.0.2, node: edge2, iface: eth3}
+      - {ip: 10.0.0.3, node: core2, iface: eth2}
+      - {ip: 10.0.0.4, node: core1, iface: eth3}
+      - {ip: 10.0.0.5, node: core2, iface: eth3}
+      - {ip: 10.0.0.6, node: edge1, iface: eth4}
+      - {ip: 10.0.0.7, node: edge2, iface: eth4}
+  - prefix: 10.255.0.0/23
+    use: loopback
+    description: "loopbacks and router IDs (Copperleaf 10.255.0.x, the ISPs 10.255.1.x)"
+    hosts:
+      - {ip: 10.255.0.1, node: edge1, iface: lo}
+      - {ip: 10.255.0.2, node: edge2, iface: lo}
+      - {ip: 10.255.0.3, node: core1, iface: lo}
+      - {ip: 10.255.0.4, node: core2, iface: lo}
+      - {ip: 10.255.1.1, node: isp1, iface: lo}
+      - {ip: 10.255.1.2, node: isp2, iface: lo}
+
+tests:
+  - name: "The heartbeat"
+    node: mon
+    cmd: oncall-heartbeat status
+    description: "Whether the Watchdog's beat is reaching the ntfy topic heartbeat, and when the last one came."
+  - name: "The silences"
+    node: mon
+    cmd: amtool silence query
+    description: "Every active silence in Alertmanager: its id, matchers, end, author and comment."
+  - name: "What Alertmanager has, silenced or not"
+    node: mon
+    cmd: amtool alert query --active --silenced
+    description: "The alerts Alertmanager holds now, those a silence hides included."
+  - name: "Open pages"
+    node: mon
+    cmd: pyite-pager pages --open
+    description: "The pages nobody has acknowledged yet (the heartbeat acknowledges its own)."
+  - name: "What each customer sees now"
+    node: mon
+    cmd: "wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=ops_probe_success' | jq -r '.data.result[] | \"\\(.metric.customer) \\(.metric.target) \\(.value[1])\"' | sort"
+    description: "The last probe result from cust1 and cust2 for web1, web2 and the shop (1 = answered)."
+
+checks:
+  - name: "Task 1: the Watchdog fires and beats through the pager to the heartbeat topic"
+    node: mon
+    via: sh
+    cmd: oncall-watchdog-check beat
+    contains: correct
+    wait: 45
+    hint: "amtool config routes test --config.file=/etc/alertmanager/alertmanager.yml alertname=Watchdog severity=none should print heartbeat. oncall-heartbeat status says whether a beat has come; tail /var/log/alertmanager.log shows a webhook the pager refused."
+  - name: "Task 1: with the pager stopped, the stale alarm reached page-you, and the beat came back"
+    node: mon
+    via: sh
+    cmd: oncall-watchdog-check stale
+    contains: correct
+    wait: 45
+    hint: "oncall-heartbeat log lists first, stale and back. Stop the pager with pkill -f 'pyite-pager serve', wait more than 40 s, then oncall-alerts use yours starts it again."
+  - name: "Task 2: your silence covered isp2's change, matched only BGPPeerDown on edge2, and was expired by hand"
+    node: mon
+    via: sh
+    cmd: oncall-watchdog-check silence
+    contains: correct
+    hint: "amtool silence query --expired shows your silence's matchers, author and end. Make it before oncall-change isp2, and expire it once amtool alert query --active --silenced no longer shows BGPPeerDown."
+  - name: "Task 3: jo's silence is gone and priya's deploy paged"
+    node: mon
+    via: sh
+    cmd: oncall-watchdog-check outage
+    contains: correct
+    wait: 60
+    hint: "amtool alert query --silenced shows what a silence hides; amtool silence query shows who made it, with what matchers, until when. pyite-pager pages --open shows the page after it."
+  - name: "Task 3: silence-guard flags a silence longer than 2 hours"
+    node: mon
+    via: sh
+    cmd: oncall-watchdog-check guard
+    contains: correct
+    hint: "Run /root/oncall/silence-guard yourself with a test silence of 3 hours, then of 1 hour (amtool silence add alertname=Test --comment=test --duration=3h), and expire them afterward."

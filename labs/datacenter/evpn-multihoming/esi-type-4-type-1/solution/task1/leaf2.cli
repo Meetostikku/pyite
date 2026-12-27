@@ -1,0 +1,5 @@
+set / system network-instance protocols bgp-vpn bgp-instance 1
+set / system network-instance protocols evpn ethernet-segments bgp-instance 1 ethernet-segment es-h1 admin-state enable
+set / system network-instance protocols evpn ethernet-segments bgp-instance 1 ethernet-segment es-h1 esi 00:11:11:11:11:11:11:11:11:01
+set / system network-instance protocols evpn ethernet-segments bgp-instance 1 ethernet-segment es-h1 multi-homing-mode all-active
+set / system network-instance protocols evpn ethernet-segments bgp-instance 1 ethernet-segment es-h1 interface lag1

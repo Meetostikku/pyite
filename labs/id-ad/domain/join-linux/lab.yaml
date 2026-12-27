@@ -1,0 +1,48 @@
+title: "A Linux server in the domain"
+uid: 01MAK065MK0ADBZVN47G0S2WS4
+duration: 75
+summary: 'Join srv1 to the domain with adcli, let SSSD''s AD provider bring the domain''s users and groups to Linux, sign in from ws1 with a ticket and no password, allow only the staff group to log in, give each user a home folder and let the ops group use sudo.'
+objectives:
+  - 'Join a Linux server to an AD domain with adcli, and read the computer account and keytab it makes'
+  - 'Configure SSSD''s AD provider and read a domain user with id, including ID mapping from the user''s SID'
+  - 'Explain how SSSD''s localauth plugin maps a Kerberos principal to a fully qualified login name'
+  - 'Sign in over SSH with GSSAPI from another machine, and restrict logins to one group with the simple access provider'
+  - 'Make home folders at first login with pam_mkhomedir, and give an AD group sudo rights in /etc/sudoers.d'
+
+checks:
+  - name: "Task 1: srv1 is joined: adcli testjoin succeeds and its keytab holds host/srv1"
+    node: srv1
+    via: sh
+    cmd: 'adcli testjoin --domain=ad.harbor.test >/dev/null 2>&1 || { echo "not yet: adcli testjoin fails on srv1"; exit 0; }; klist -k /etc/krb5.keytab 2>/dev/null | grep -q "host/srv1.ad.harbor.test@AD.HARBOR.TEST" && echo correct || echo "not yet: srv1 keytab has no host/srv1.ad.harbor.test"'
+    contains: correct
+    hint: 'adcli join --domain=ad.harbor.test -U administrator asks for the password and writes /etc/krb5.keytab; klist -k lists it.'
+  - name: "Task 2: srv1 knows alice@ad.harbor.test and her group staff"
+    node: srv1
+    via: sh
+    cmd: 'o=$(id alice@ad.harbor.test 2>&1); echo "$o" | grep -q "staff@ad.harbor.test" && echo correct || echo "not yet: id alice@ad.harbor.test says: $o"'
+    contains: correct
+    hint: 'sssd.conf with a [domain/ad.harbor.test] section, id_provider = ad, mode 600; start sssd. id shows the groups.'
+  - name: "Task 3: alice signs in to srv1 from ws1 with her ticket"
+    node: ws1
+    via: sh
+    cmd: 'export KRB5CCNAME=FILE:/tmp/chk-j3; echo Alice-2026 | kinit alice >/dev/null 2>&1 || { echo "not yet: alice cannot get a TGT"; exit 0; }; o=$(ssh -o GSSAPIAuthentication=yes -o BatchMode=yes -o PasswordAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 alice@ad.harbor.test@srv1.ad.harbor.test id -un 2>&1); kdestroy 2>/dev/null; [ "$o" = alice@ad.harbor.test ] && echo correct || echo "not yet: ssh said: $o"'
+    contains: correct
+    hint: 'sshd on srv1 needs GSSAPIAuthentication yes. The login name is alice@ad.harbor.test, so ssh to alice@ad.harbor.test@srv1.ad.harbor.test.'
+  - name: "Task 4: only the staff group may log in: alice can, dave can't"
+    node: ws1
+    via: sh
+    cmd: 'export KRB5CCNAME=FILE:/tmp/chk-j4; echo Alice-2026 | kinit alice >/dev/null 2>&1; a=$(ssh -o GSSAPIAuthentication=yes -o BatchMode=yes -o PasswordAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 alice@ad.harbor.test@srv1.ad.harbor.test id -un 2>&1); echo Dave-2026 | kinit dave >/dev/null 2>&1; d=$(ssh -o GSSAPIAuthentication=yes -o BatchMode=yes -o PasswordAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 dave@ad.harbor.test@srv1.ad.harbor.test id -un 2>&1); kdestroy 2>/dev/null; [ "$a" = alice@ad.harbor.test ] || { echo "not yet: alice cannot log in: $a"; exit 0; }; [ "$d" = dave@ad.harbor.test ] && { echo "not yet: dave can still log in"; exit 0; }; echo correct'
+    contains: correct
+    hint: 'access_provider = simple with simple_allow_groups = staff@ad.harbor.test in sssd.conf; restart sssd.'
+
+  - name: "Task 5: alice has her own home folder on srv1, and only the ops group may use sudo"
+    node: srv1
+    via: sh
+    cmd: 'h=/home/alice@ad.harbor.test; [ -d $h ] || { echo "not yet: srv1 has no $h"; exit 0; }; [ "$(stat -c %U $h)" = alice@ad.harbor.test ] || { echo "not yet: $h belongs to $(stat -c %U $h)"; exit 0; }; visudo -c >/tmp/chk-v 2>&1 || { echo "not yet: visudo -c says: $(tail -1 /tmp/chk-v)"; exit 0; }; b=$(sudo -l -U bob@ad.harbor.test 2>&1); echo "$b" | grep -q "(ALL : ALL) ALL" || { echo "not yet: sudo -l -U bob@ad.harbor.test says: $(echo "$b" | tail -1)"; exit 0; }; a=$(sudo -l -U alice@ad.harbor.test 2>&1); echo "$a" | grep -q "not allowed to run sudo" && echo correct || echo "not yet: alice may use sudo too: $(echo "$a" | tail -1)"'
+    contains: correct
+    hint: 'pam_mkhomedir in /etc/pam.d/common-session makes the folder at the first login. A file in /etc/sudoers.d with %ops@ad.harbor.test ALL=(ALL:ALL) ALL, mode 0440, checked with visudo -cf; sudo -l -U lists what a user may run.'
+
+views:
+  - timeline: kerberos
+  - timeline: ldap
+  - timeline: dns

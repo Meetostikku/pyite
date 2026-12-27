@@ -1,0 +1,51 @@
+title: "SSH with a ticket"
+uid: 01MAJQTKJS7K8S5FYYAFNDEGNS
+duration: 65
+summary: Give srv1 its own principal and keytab, turn on GSSAPI in its SSH server, sign in from ws1 with a ticket and no password, read the service ticket the login left in alice's cache and the server's own record of it, and decide who may sign in as whom with .k5login and auth_to_local.
+objectives:
+  - Create a host principal with a random key and write it into a server's keytab with kadmin, as an administrator principal
+  - Read a keytab with klist -k and say why it must be readable by root only
+  - Turn on GSSAPI authentication in sshd and sign in with a Kerberos ticket, and find the TGS exchange that login caused
+  - Read the server's journal for the method and principal of each sign-in, and explain why the login fails once the tickets are gone
+  - Let one principal into a shared account with .k5login, and map a two-part principal to a local account with an auth_to_local rule
+
+checks:
+  - name: "Task 1: srv1 has its host key in /etc/krb5.keytab, readable by root only"
+    node: srv1
+    via: sh
+    cmd: 'klist -k /etc/krb5.keytab 2>/dev/null | grep -q "host/srv1.harbor.test@HARBOR.TEST" || { echo "not yet: no host/srv1.harbor.test key in /etc/krb5.keytab"; exit 0; }; [ "$(stat -c %a:%U /etc/krb5.keytab)" = 600:root ] && echo correct || echo "not yet: the keytab is $(stat -c %a:%U /etc/krb5.keytab), not 600 root"'
+    contains: correct
+    hint: "kadmin -p alice/admin (not kadmin.local: that runs only on kdc1) with addprinc -randkey, then ktadd. klist -k reads a keytab."
+  - name: "Task 2: sshd on srv1 accepts GSSAPI"
+    node: srv1
+    via: sh
+    cmd: 'sshd -T 2>/dev/null | grep -qx "gssapiauthentication yes" && echo correct || echo "not yet: sshd -T says gssapiauthentication no"'
+    contains: correct
+    hint: "sshd_config(5): GSSAPIAuthentication. sshd -T prints the settings sshd runs with; restart ssh after a change."
+  - name: "Task 3: alice signed in to srv1 from her own account with a ticket, and alice holds a ticket for srv1"
+    node: ws1
+    via: sh
+    cmd: 'su - alice -c "klist" 2>/dev/null | grep -q "host/srv1.harbor.test@HARBOR.TEST" || { echo "not yet: alice holds no ticket for host/srv1.harbor.test"; exit 0; }; export KRB5CCNAME=FILE:/tmp/chk-ssh; kdestroy 2>/dev/null; o=$(ssh -o GSSAPIAuthentication=yes -o BatchMode=yes -o PasswordAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 alice@srv1.harbor.test id -un 2>&1); case "$o" in *"Permission denied"*) echo correct;; *) echo "not yet: with no ticket at all, ssh said: $o";; esac'
+    contains: correct
+    hint: "Sign in as alice (su - alice), with her TGT: ssh -o GSSAPIAuthentication=yes srv1.harbor.test, or put that line in her ~/.ssh/config. ssh -v shows which methods srv1 offers and which one worked."
+  - name: "Task 3: srv1's own journal records alice's sign-in with a ticket"
+    node: srv1
+    via: sh
+    cmd: 'journalctl -u ssh --no-pager 2>/dev/null | grep -q "Accepted gssapi-with-mic for alice from 10\.30\.0\.31 port [0-9]* ssh2: alice@HARBOR\.TEST" && echo correct || echo "not yet: srv1 has logged no gssapi-with-mic sign-in for alice from ws1"'
+    contains: correct
+    hint: "journalctl -u ssh on srv1: each Accepted line names the method that signed the user in, and for GSSAPI the principal."
+  - name: "Task 4: bob, and only bob, signs in to the shared ops account with his ticket"
+    node: ws1
+    via: sh
+    cmd: 'S="-o GSSAPIAuthentication=yes -o BatchMode=yes -o PasswordAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10"; export KRB5CCNAME=FILE:/tmp/chk-k5b; echo Harbor-Bob-2027 | kinit bob >/dev/null 2>&1; b=$(ssh -n $S ops@srv1.harbor.test id -un 2>&1); kdestroy 2>/dev/null; export KRB5CCNAME=FILE:/tmp/chk-k5a; echo Alice-2026 | kinit alice >/dev/null 2>&1; a=$(ssh -n $S ops@srv1.harbor.test id -un 2>&1); kdestroy 2>/dev/null; [ "$b" = ops ] || { echo "not yet: bob as ops got: $b"; exit 0; }; case "$a" in *"Permission denied"*) echo correct;; *) echo "not yet: alice as ops got: $a";; esac'
+    contains: correct
+    hint: "On srv1, a .k5login in ops's home folder lists the principals that may sign in as ops, one per line; the file must belong to ops (or root)."
+  - name: "Task 5: alice's administrator principal signs her in to her own account on srv1"
+    node: ws1
+    via: sh
+    cmd: 'export KRB5CCNAME=FILE:/tmp/chk-a2l; echo Admin-2026 | kinit alice/admin >/dev/null 2>&1 || { echo "not yet: no TGT for alice/admin"; exit 0; }; o=$(ssh -n -o GSSAPIAuthentication=yes -o BatchMode=yes -o PasswordAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 alice@srv1.harbor.test id -un 2>&1); kdestroy 2>/dev/null; [ "$o" = alice ] && echo correct || echo "not yet: ssh alice@srv1 with an alice/admin ticket said: $o"'
+    contains: correct
+    hint: "The DEFAULT rule maps only one-part principals. An auth_to_local RULE line in srv1's krb5.conf, in the HARBOR.TEST block of [realms], can turn alice/admin@HARBOR.TEST into alice; keep auth_to_local = DEFAULT after it."
+
+views:
+  - timeline: kerberos

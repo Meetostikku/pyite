@@ -1,0 +1,29 @@
+title: "dpkg: the package database and package files"
+uid: 01MA3N5Z00KCW8TV5CJM0PXRF8
+duration: 45
+summary: Ask dpkg which package owns a file and what a package installed, find a program file someone overwrote with dpkg --verify and repair it, then install a package file a supplier sent and let apt fetch the dependency dpkg can't.
+objectives:
+  - List installed packages and their state with dpkg -l, and read the two-letter state
+  - Find the package that owns a file with dpkg -S, and a package's files with dpkg -L
+  - Check installed files against the package's checksums with dpkg --verify, and reinstall a damaged package
+  - Install a .deb file, and resolve the dependency dpkg leaves unresolved with apt
+
+checks:
+  - name: "Task 1: /root/answers/owner names the package that installed /usr/sbin/nft"
+    node: srv1
+    via: sh
+    cmd: 'cat /root/answers/owner 2>/dev/null'
+    regex: '^\s*nftables\s*$'
+    hint: "dpkg -S takes a path and prints the package that owns it."
+  - name: "Task 2: every file of hello matches its package again, and hello says hello"
+    node: srv1
+    via: sh
+    cmd: '[ -z "$(dpkg --verify hello)" ] && hello'
+    contains: "Hello, world!"
+    hint: "dpkg --verify prints one line per file that differs from the package. apt can install the same version again."
+  - name: "Task 3: acme-agent from /root/acme-agent_1.4_all.deb is installed and configured, with its dependency tree"
+    node: srv1
+    via: sh
+    cmd: 'dpkg-query -W -f="\${db:Status-Abbrev} \${Version}\n" acme-agent tree 2>&1 && acme-agent'
+    regex: '(?s)^ii +1\.4\nii .*acme-agent 1\.4'
+    hint: "dpkg -i installs only the file you give it. dpkg -l acme-agent: what state did it stop in?"

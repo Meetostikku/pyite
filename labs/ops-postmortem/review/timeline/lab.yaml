@@ -1,0 +1,41 @@
+title: "The timeline: five records, one clock"
+uid: 01MAKE0ANV3QHD8ZA1S63H9CRC
+duration: 45
+summary: Build CHG-1014's incident timeline from the records that hold each event, the Git history, edge1's log lines in Loki (written in edge1's local time), cust1's probes in Prometheus, Alertmanager's log, the pager's log and the incident issue, every time converted to UTC, in the postmortem file the template gives; then measure time to detect, declare and mitigate from those rows, and see what such numbers can and can't tell.
+objectives:
+  - Name the record that holds each key event of an outage, and say why the incident issue alone is not enough
+  - Read a time stamp's zone from the record that wrote it, and convert a local time with no zone to UTC
+  - Find when customers' impact began and ended from the probes, not from the page
+  - Fill a timeline whose every row names its source, so anyone can check it
+  - Measure time to detect, declare and mitigate from the timeline as information about the system, and name the limits of such numbers
+
+checks:
+  - name: "Task 1: the change's times: merged (Git) and deployed (edge1's log), in UTC"
+    node: mon
+    via: sh
+    cmd: >-
+      pm-check timeline merged,deployed
+    contains: correct
+    wait: 90
+    hint: "git log -1 --format=%cI on the merge commit gives its time with its offset; edge1's line in Loki carries edge1's local time (US Central, UTC-6): add six hours."
+  - name: "Task 2: detection: impact-start, alert, page and ack, each from its own record"
+    node: mon
+    via: sh
+    cmd: >-
+      pm-check timeline impact-start,alert,page,ack
+    contains: correct
+    hint: "impact-start is cust1's first failed probe (Prometheus), not the page. Alertmanager's log line says msg=\"Notify success\"; the pager's log has a send and an ack event."
+  - name: "Task 3: the response: declared, mitigated, impact-end and resolved"
+    node: mon
+    via: sh
+    cmd: >-
+      pm-check timeline declared,mitigated,impact-end,resolved
+    contains: correct
+    hint: "The incident issue's created_at and closed_at are in UTC (the API's Z). mitigated is when edge1 applied the revert's commit, from Loki like deployed."
+  - name: "Task 4: the incident metrics: time to detect, declare and mitigate, from the timeline's rows"
+    node: mon
+    via: sh
+    cmd: >-
+      pm-check metrics
+    contains: correct
+    hint: "A section ## Incident metrics in postmortems/CHG-1014.md, with lines 'time to detect: <n> s', 'time to declare: <n> s' and 'time to mitigate: <n> s', each counted from impact-start (to page, declared and mitigated)."

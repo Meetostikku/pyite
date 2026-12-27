@@ -1,0 +1,167 @@
+# Check-in for k8s-cilium (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+# Each question points at the lab that shows it: the cilium-fabric step, or cilium-primer for the concepts.
+module: k8s-cilium
+ask: 6
+pass: 5
+questions:
+  - q: The cilium-operator pod is down for a minute. What happens to traffic between pods that are already running?
+    options:
+      - It keeps flowing; the agents' eBPF programs on each node forward and filter it
+      - It stops, because the operator decides each new connection
+      - It falls back to kube-proxy's iptables rules
+    lab: cilium-fabric-install
+    why: The operator does once-per-cluster work and is not in the critical path of forwarding or policy; the per-node agents and their programs are.
+  - q: Ten pods of one Deployment run on three nodes, all with the same labels. How many security identities do they use?
+    options:
+      - One, shared by all ten, the same number on every node
+      - Ten, one per pod address
+      - Three, one per node
+    lab: cilium-fabric-install
+    why: An identity stands for a set of security-relevant labels, cluster-wide, so pods with the same labels share it wherever they run.
+  - q: A packet arrives at a node from an address that no endpoint in the cluster owns. Which identity does Cilium's datapath give its source?
+    options:
+      - The reserved identity world (2)
+      - The reserved identity host (1)
+      - A new identity, allocated for that address
+    lab: cilium-primer
+    why: Anything outside the cluster is reserved:world, number 2; host (1) is the node itself.
+  - q: Where does Cilium's program meet the packets a pod sends, with the default veth device mode?
+    options:
+      - At tc ingress on the host's end of the pod's veth, before the host's routing table
+      - At tc egress on the pod's own eth0, inside the pod
+      - On the node's uplink interface, as the packet leaves the node
+    lab: cilium-fabric-install
+    why: A veth pair hands what the pod sends to the host's end as received, and cil_from_container is attached at that end's tc ingress hook.
+  - q: The cluster uses tunnel mode with the default protocol. Which capture filter on the spine shows pod traffic between racks?
+    options:
+      - udp port 8472
+      - udp port 4789
+      - proto 4
+    lab: cilium-fabric-routing
+    why: Cilium's VXLAN uses the Linux default port 8472, not IANA's 4789; protocol 4 is IP-in-IP, which Cilium's tunnel mode doesn't use.
+  - q: The nodes run in native routing mode and the BGP control plane announces every PodCIDR to the leaves. Pod-to-pod traffic across racks still fails, and the leaves have every PodCIDR. What is missing?
+    options:
+      - The sending node's own route toward its leaf for the other racks' pod addresses; the BGP control plane doesn't program the datapath
+      - A VXLAN tunnel between the racks
+      - A second identity for the pods in the other rack
+    lab: cilium-fabric-routing
+    why: Cilium's BGP control plane only announces routes to its peers; the node still needs a route for remote pod addresses, here toward its leaf.
+  - q: With socket load balancing on, you capture on the fabric while a pod talks to a ClusterIP Service with its backend on another node. What destination address do the packets carry?
+    options:
+      - The backend pod's own address
+      - The ClusterIP, translated at the backend's node
+      - The ClusterIP inside a VXLAN header
+    lab: cilium-fabric-service-lb
+    why: Socket load balancing picks the backend at connect() and connects the socket to it, so no packet ever carries the ClusterIP.
+  - q: A client outside the cluster reaches a NodePort on w1, with the default load-balancer mode. Which way does the backend's reply go?
+    options:
+      - Back through w1, which translated both the source and the destination of the request
+      - Straight from the backend to the client
+      - Through the node that runs the cilium-operator
+    lab: cilium-fabric-service-lb
+    why: The default mode is SNAT, so the request's source became w1 and the reply must return through it; Direct Server Return (DSR) is the mode where the backend answers directly.
+  - q: hubble observe, run inside the agent pod on cp, never shows a flow between two pods on w2. Why?
+    options:
+      - The hubble command in an agent pod reads only its own node's Hubble server; the cluster's flows come through Hubble Relay
+      - Hubble records only dropped flows
+      - Flows between pods on one node are not recorded
+    lab: cilium-fabric-hubble
+    why: Each node's Hubble server records its own datapath; Relay connects to every node's server (TCP 4244) and serves the whole cluster.
+  - q: You turn on WireGuard encryption in tunnel mode. Which traffic between two pods on different nodes do you now see on the fabric?
+    options:
+      - UDP to port 51871 between the node addresses, carrying the VXLAN-wrapped pod packet
+      - Plain VXLAN on UDP 8472, with an encrypted inner packet
+      - Nothing changes on the wire; WireGuard encrypts only inside the node
+    lab: cilium-fabric-encryption
+    why: In tunnel mode pod traffic is wrapped twice, first by VXLAN, then by WireGuard, whose endpoint on each node is UDP 51871.
+  - q: You switch a running cluster from veth to netkit pod devices with helm upgrade. What happens to the pods already running?
+    options:
+      - They keep their veth devices; they must be recreated to get netkit, and an agent in netkit mode won't start beside veth pods
+      - Their devices are converted to netkit in place when the agents restart
+      - They lose their network until the operator moves them
+    lab: cilium-fabric-datapath-options
+    why: Cilium's tuning guide says a running cluster can't be switched in place; a pod keeps the device it was created with.
+  - q: In Direct Server Return (DSR) mode, a client outside the cluster asks w1's NodePort and the backend runs on w2. Where does the reply go?
+    options:
+      - From w2 straight to the client, with the Service's address as its source
+      - Back through w1, which translates it
+      - Through the node that runs the cilium-operator
+    lab: cilium-fabric-datapath-options
+    why: w1 keeps the client's address as source and passes the Service address in an IPv4 option; w2 answers the client directly.
+  - q: Two iperf3 runs, one on veth and one on netkit, differ by 2%. Their interval lines spread by 10%. What can you conclude?
+    options:
+      - Nothing yet; the difference is within one run's own spread, so repeat the runs the same way before calling it
+      - netkit is 2% faster on this cluster
+      - veth is broken
+    lab: cilium-fabric-datapath-options
+    why: A difference smaller than the noise of a single run isn't a measured difference; compare several runs made the same way.
+  - q: A node's pods suddenly can't reach some newly allowed identities, and the policy allows a few hundred identities on a hundred ports. Which limit do you check first?
+    options:
+      - The endpoint's policy map size (bpf.policyMapMax, 16384 entries per endpoint by default)
+      - The ipcache size
+      - The Service map size
+    lab: cilium-fabric-install
+    why: Each endpoint has its own policy map with one entry per identity, direction and port; a few hundred identities times a hundred ports fills it.
+  - q: cilium-dbg status --all-health on w1 shows w2's node address reachable but w2's health endpoint not. Where is the problem most likely?
+    options:
+      - In the pod network toward w2 (routes, tunnel or w2's endpoints), not in the fabric between the nodes
+      - In the fabric links between the racks
+      - In the Kubernetes API server
+    lab: cilium-fabric-install
+    why: The node address crosses the same links and answers; the health endpoint has a pod-range address, so only the pod network's path differs.
+  - q: You want to graph policy drops per reason over a week, with no packet capture. What do you turn on?
+    options:
+      - Hubble's drop metric (hubble.metrics.enabled with drop), read as hubble_drop_total by reason on port 9965 of each node
+      - hubble observe --verdict DROPPED --last 100000
+      - cilium-dbg monitor on every node, saved to a file
+    lab: cilium-fabric-hubble
+    why: A counter keeps a running total per reason; flows live only in each node's ring buffer.
+  - q: A pod on w1 connects to a server outside the cluster, outside ipv4NativeRoutingCIDR. What source address does the server see, with no egress gateway policy?
+    options:
+      - w1's own address, by Cilium's masquerading
+      - The pod's own address
+      - The address of the node that runs the cilium-operator
+    lab: cilium-fabric-egress
+    why: Cilium rewrites the source of traffic leaving the cluster to the node's address; only destinations inside the native routing range keep the pod's.
+  - q: You apply a CiliumEgressGatewayPolicy with egressIP 192.168.2.50 on gateway w2, but w2 has no such address. What happens to the selected pods' traffic?
+    options:
+      - It is dropped; the egress IP must already be on a device of the gateway node, and Cilium doesn't add it
+      - Cilium adds the address to w2's interface
+      - It leaves with w1's address instead
+    lab: cilium-fabric-egress
+    why: Cilium's egress gateway page says the egress IP must be assigned to a network device on the node; Cilium uses it, it doesn't create it.
+  - q: Working a ticket, you find two things built from one plan that differ. What is the next step?
+    options:
+      - Check whether that difference explains the symptom before changing it; not every difference is a fault
+      - Make them identical at once
+      - Restart every agent to clear the difference
+    lab: cilium-troubleshooting
+    why: A difference is a lead, not a diagnosis; change one thing at a time and test from the side that reported the problem.
+  - q: Hubble Relay is down, and you need to know why one node drops a pod's packets. What do you run on that node?
+    options:
+      - cilium-dbg monitor --type drop, which prints the node's own drop notifications with their reason
+      - hubble observe --verdict DROPPED, which needs Relay on cp
+      - tcpdump on the pod's device, which names the drop reason
+    lab: cilium-troubleshooting
+    why: The agent receives its datapath's drop events locally; Hubble's flows come from the same events, but the hubble command on cp reads them through Relay.
+  - q: A LoadBalancer Service's pods all run on w2, and the Service has externalTrafficPolicy Local. Which nodes announce its address over BGP?
+    options:
+      - Only w2, the node with a local endpoint; the others withdraw the /32
+      - Every node the BGP cluster config selects
+      - Only the control plane node
+    lab: cilium-fabric-routing
+    why: With externalTrafficPolicy Local, Cilium's BGP control plane stops advertising the address on nodes with no local endpoint for the Service.
+  - q: A cluster runs Cilium with netkit devices. What happens if you set bpf.hostLegacyRouting to true?
+    options:
+      - The agent refuses to start, because netkit devices need eBPF host routing
+      - Pods move back to veth devices
+      - Traffic goes through the host's stack, and netkit keeps working
+    lab: cilium-fabric-datapath-options
+    why: Cilium 1.20's agent fails with "netkit devices cannot be used with --enable-host-legacy-routing=true".
+  - q: Which of these keeps Cilium's IPv4 BIG TCP from being supported on a cluster, according to the tuning guide?
+    options:
+      - WireGuard encryption between the nodes
+      - Native routing
+      - A Linux 6.8 kernel
+    lab: cilium-fabric-datapath-options
+    why: The guide lists tunneling and encryption disabled among BIG TCP's requirements, with Linux 6.3 or later and eBPF host routing.

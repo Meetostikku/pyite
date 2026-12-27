@@ -1,0 +1,12 @@
+delete / network-instance lan interface ethernet-1/1.0
+delete / interface ethernet-1/1 subinterface 0
+set / interface ethernet-1/2 description "sw2 eth2"
+set / interface ethernet-1/1 ethernet aggregate-id lag1
+set / interface ethernet-1/2 ethernet aggregate-id lag1
+set / interface ethernet-1/2 admin-state enable
+set / interface lag1 admin-state enable
+set / interface lag1 lag lag-type lacp
+set / interface lag1 lag lacp lacp-mode ACTIVE
+set / interface lag1 lag lacp interval FAST
+set / interface lag1 subinterface 0 type bridged
+set / network-instance lan interface lag1.0

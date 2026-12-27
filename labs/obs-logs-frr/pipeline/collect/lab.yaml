@@ -1,0 +1,65 @@
+title: "Collect four routers' logs through a relay"
+uid: 01MAQED0J0JDV2XBGZKSDJC8V3
+variant_of: 01MAJKCNAJK0Y3NA80BDGTB2W9
+duration: 40
+summary: "Finish a site's log path: have the relay forward over TCP to the collector, turn on r1's FRR logging and its syslog daemon's forwarding, turn on a fourth FRR router's logging with the relay forwarding only its BGP lines, and find both ends of one BGP session's failure in Loki with a single query."
+objectives:
+  - Say what a syslog relay adds between the routers and the collector, and what it costs
+  - Forward with rsyslog's omfwd over TCP with octet counting and an action queue, using a template that writes RFC 5424
+  - Turn on FRR's syslog output with a severity and facility, and forward BusyBox syslogd's lines with -R and -L
+  - Set what an FRR router sends by severity on the router, and by program with an rsyslog filter on the relay
+  - Ask Loki for one event across vendors by its labels (host, app, severity, facility) and a line filter
+
+checks:
+  - name: "Task 1: logs has archived a BGP session change from r2, forwarded by the relay"
+    node: logs
+    via: sh
+    wait: 30
+    cmd: |
+      grep -c 'ADJCHANGE' /var/log/remote/r2.log 2>/dev/null || echo 0
+    regex: '^[1-9][0-9]*'
+    hint: "On relay: cat /etc/rsyslog.d/forward/*.conf and systemctl status rsyslog; tail /var/log/senders/r2.log. On logs: ss -lnt | grep 514. Then clear r2's BGP sessions so it logs something new."
+  - name: "Task 2: Loki holds r1's own BGP lines"
+    node: logs
+    via: sh
+    wait: 45
+    cmd: |
+      lq '{host="r1", app="bgpd"} |= "ADJCHANGE"' --since=30m --limit=200 2>/dev/null | wc -l
+    regex: '^[1-9][0-9]*'
+    hint: "On r1: show running-config | include log (is log syslog there?), then in the shell tr '\\0' ' ' < /proc/$(pidof syslogd)/cmdline (does it have -R 192.168.11.1:514?). On relay: ls /var/log/senders/. Then restart r1's session from r2."
+  - name: "Task 3: r4's FRR logs to syslog at informational and above"
+    node: r4
+    via: sh
+    wait: 30
+    cmd: |
+      vtysh -c 'show running-config' | grep '^log syslog'
+    regex: 'log syslog informational'
+    hint: "On r4: show running-config | include log. In the shell: tr '\\0' ' ' < /proc/$(pidof syslogd)/cmdline (where does syslogd send?)."
+  - name: "Task 3: the relay's own copy holds a line r4 logged from another program than bgpd"
+    node: relay
+    via: sh
+    wait: 30
+    cmd: |
+      grep -c -v ' r4 bgpd ' /var/log/senders/r4.log 2>/dev/null || echo 0
+    regex: '^[1-9][0-9]*'
+    hint: "In r4's shell: logger -t pyite-test -p local7.notice 'filter test'. Then on relay: tail /var/log/senders/r4.log. Is it there? If not, where does r4's syslogd send (tr '\\0' ' ' < /proc/$(pidof syslogd)/cmdline)?"
+  - name: "Task 3: from r4, logs has bgpd's lines and nothing else"
+    node: logs
+    via: sh
+    wait: 45
+    cmd: |
+      a=$(lq '{host="r4", app="bgpd"}' --since=10m --limit=500 2>/dev/null | wc -l)
+      o=$(lq '{host="r4", app!="bgpd"}' --since=10m --limit=500 2>/dev/null | wc -l)
+      echo "bgpd=$a other=$o"
+    regex: 'bgpd=[1-9][0-9]* other=0$'
+    hint: "On relay: cat /etc/rsyslog.d/forward/*.conf (is there a rule for r4 that comes before logs.conf?), and compare tail /var/log/senders/r4.log with what logs holds. Lines that got through before the filter count for 10 minutes. Then clear r4's session: clear bgp 10.0.34.0."
+  - name: "Task 4: Loki holds both ends of the r3–r4 session going down"
+    node: logs
+    via: sh
+    wait: 45
+    cmd: |
+      a=$(lq '{host="r3", app="bgpd"} |= "10.0.34.1" |= "Down"' --since=30m --limit=200 2>/dev/null | wc -l)
+      b=$(lq '{host="r4", app="bgpd"} |= "10.0.34.0" |= "Down"' --since=30m --limit=200 2>/dev/null | wc -l)
+      echo "r3=$a r4=$b"
+    regex: 'r3=[1-9][0-9]* r4=[1-9][0-9]*'
+    hint: "Run the test logs: lines in Loki per host. Is r4 there? If not, check Task 3 and tail /var/log/senders/r4.log on relay. Then shut and re-enable r3's neighbor 10.0.34.1."

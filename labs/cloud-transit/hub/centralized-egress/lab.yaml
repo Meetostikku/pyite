@@ -1,0 +1,112 @@
+title: "Central egress: every spoke out through one NAT gateway"
+uid: 01MAKD70A9QQ6T5XCSPJXHG94A
+duration: 60
+summary: Give Pellmoor Freight's egress VPC an internet gateway, an elastic IP address and a public NAT gateway, route its two subnets so that what the transit gateway brings in leaves through the NAT gateway and the replies go back to the hub, then point prod's and dev's subnets at the transit gateway for everything. Check what the Internet sees, and predict what the NAT gateway would do to segmentation without the blackhole route.
+objectives:
+  - Build a centralized egress VPC with a public NAT gateway, an elastic IP address and an internet gateway, with OpenTofu
+  - Route the attachment subnet to the NAT gateway and the NAT gateway's subnet to the internet gateway and back to the transit gateway
+  - Follow one request from a spoke VM to the Internet through four route tables and two address translations
+  - Explain how a centralized NAT gateway could carry traffic between spokes, and why the blackhole route stops it
+
+checks:
+  - name: "Task 1: rt-egress-tgw sends everything to the NAT gateway; rt-egress-pub sends the Internet to the internet gateway and 10.0.0.0/8 to the transit gateway"
+    node: r-egress
+    via: sh
+    cmd: 'ip route show table rt-egress-tgw 2>&1 | grep -E "^default"; ip route show table rt-egress-pub 2>&1 | grep -E "^(default|10\.0\.0\.0/8)"'
+    regex: '^default via 10\.4\.1\.20 dev eth1[^\n]*\ndefault via 10\.4\.255\.1 dev eth4[^\n]*\n10\.0\.0\.0/8 via 10\.255\.4\.1 dev eth2'
+    wait: 30
+    timeout: 60
+    hint: "Two aws_route_table resources in vpc-egress (Name tags rt-egress-tgw and rt-egress-pub), each with an aws_route_table_association to its subnet: egress-tgw and egress-public. The NAT gateway's Name tag must be natgw-egress and the internet gateway's igw-egress, as the lab's map names them."
+  - name: "Task 1: natgw has its address in egress-public, and igw maps it to an elastic IP address"
+    node: igw
+    via: sh
+    cmd: 'nft list map ip igw eip_out 2>&1 | grep -oE "10\.4\.1\.20 : [0-9.]+" || echo "no elastic IP for the NAT gateway"'
+    # the lab's cloud hands out elastic IP addresses in order from 198.51.100.128/25 (#1672); this is the first
+    regex: '^10\.4\.1\.20 : 198\.51\.100\.128$'
+    wait: 30
+    timeout: 60
+    hint: "An aws_eip (domain vpc) and an aws_nat_gateway with connectivity_type public, allocation_id the elastic IP's id and subnet_id egress-public. The internet gateway must be attached to vpc-egress."
+  - name: "Task 2: rt-prod and rt-dev send 0.0.0.0/0 to the transit gateway"
+    node: r-prod
+    via: sh
+    cmd: 'ip route show table rt-prod 2>&1 | grep -E "^default" || echo "no default route in rt-prod"'
+    regex: '^default via 10\.255\.1\.1 dev eth2'
+    wait: 30
+    timeout: 60
+    hint: "A route block for 0.0.0.0/0 with transit_gateway_id in aws_route_table.spoke, for prod and dev only (a dynamic block). Not an aws_route resource: the provider can't mix those with inline route blocks on one table."
+  - name: "Task 2: dev's subnet has its default route to the transit gateway too"
+    node: r-dev
+    via: sh
+    cmd: 'ip route show table rt-dev 2>&1 | grep -E "^default" || echo "no default route in rt-dev"'
+    regex: '^default via 10\.255\.2\.1 dev eth2'
+    wait: 30
+    timeout: 60
+    hint: "The same dynamic block covers dev: check its for_each condition."
+  - name: "Task 2: prod1 fetches inet's page, and still can't reach dev1"
+    node: prod1
+    via: sh
+    cmd: 'curl -s -m 5 http://203.0.113.80/ || echo "no answer from inet"; ping -c 2 -W 1 10.2.1.10 >/dev/null 2>&1 && echo "dev1 answers" || echo "dev1 unreachable"'
+    contains: "hello from inet\ndev1 unreachable"
+    wait: 30
+    timeout: 60
+    hint: "Follow the request: rt-prod (default to the transit gateway), rt-spokes on hub (default to vpc-egress's attachment), rt-egress-tgw (default to the NAT gateway), rt-egress-pub (default to the internet gateway). The reply comes back by rt-egress-pub's 10.0.0.0/8 and tgw-rt."
+  - name: "Task 2: dev1 fetches inet's page, and still can't reach prod1"
+    node: dev1
+    via: sh
+    cmd: 'curl -s -m 5 http://203.0.113.80/ || echo "no answer from inet"; ping -c 2 -W 1 10.1.1.10 >/dev/null 2>&1 && echo "prod1 answers" || echo "prod1 unreachable"'
+    contains: "hello from inet\nprod1 unreachable"
+    wait: 30
+    timeout: 60
+    hint: "dev uses the same path as prod: its own subnet's table, then rt-spokes."
+  - name: "Task 2: igw translated the spokes' requests to the NAT gateway's elastic IP address"
+    node: igw
+    via: sh
+    cmd: 'eip=$(nft list map ip igw eip_out 2>/dev/null | grep -oE "10\.4\.1\.20 : [0-9.]+" | awk "{print \$3}"); echo "elastic IP ${eip:-none}"; [ -n "$eip" ] && conntrack -L -p tcp --orig-dst 203.0.113.80 --dport 80 2>/dev/null | grep -c "src=203.0.113.80 dst=$eip " || echo 0'
+    regex: '^elastic IP [0-9.]+\n[1-9]'
+    wait: 30
+    timeout: 60
+    hint: "The connection table on igw holds the requests to 203.0.113.80 for two minutes. Fetch the page from prod1 or dev1 again, then check."
+  - name: "Task 3: /root/answers/egress-source holds the source address inet saw"
+    node: ctl
+    via: sh
+    cmd: |
+      want=$(/opt/pyite/venv/bin/python3 - <<'PY'
+      import boto3
+      e = boto3.client("ec2", endpoint_url="http://api:5000", region_name="us-east-1", aws_access_key_id="pyite",
+                       aws_secret_access_key="pyite")
+      print(next((a["PublicIp"] for n in e.describe_nat_gateways()["NatGateways"] if n.get("State") != "deleted"
+                  for a in n.get("NatGatewayAddresses", []) if a.get("PublicIp")), "none"))
+      PY
+      )
+      got=$(tr -d " \n" < /root/answers/egress-source 2>/dev/null)
+      [ -n "$got" ] && [ "$got" = "$want" ] && echo correct || echo "not yet"
+    contains: correct
+    timeout: 30
+    hint: "Run inet watches who fetches its page from Tests, and while it watches, fetch the page from prod1. Write the source address it prints into /root/answers/egress-source on ctl."
+
+tests:
+  - name: "prod1 fetches inet's page"
+    node: prod1
+    cmd: curl -s -m 5 -w "HTTP %{http_code} in %{time_total} s\n" http://203.0.113.80/
+    description: One request from prod's VM to the web server on the Internet.
+  - name: "inet watches who fetches its page (20 s)"
+    node: inet
+    cmd: timeout 20 tcpdump -n -l -q -i eth1 -c 2 "tcp dst port 80 and tcp[tcpflags] & tcp-syn != 0"
+    description: The first two connection requests that reach the Internet's web server, with the source address it sees. Start it, then fetch the page from prod1 or dev1.
+  - name: "prod1 traces to inet"
+    node: prod1
+    cmd: traceroute -n -q1 -w1 203.0.113.80
+    trace: true
+    description: Every hop from prod1 to the Internet, the NAT gateway among them.
+  - name: "vpc-egress's route tables and rules (r-egress)"
+    node: r-egress
+    cmd: ip rule show; for t in rt-egress-tgw rt-egress-pub; do echo "== $t"; ip route show table $t; done
+    description: Which port looks up which table, and the two tables' routes.
+  - name: "The NAT gateway's translations (natgw)"
+    node: natgw
+    cmd: conntrack -L 2>/dev/null | grep -E "dport=80 " | head -5; nft list table ip natgw
+    description: Each connection the NAT gateway has rewritten, with the spoke's address on one side and its own on the other, and its source NAT rule.
+  - name: "The internet gateway's elastic IP addresses (igw)"
+    node: igw
+    cmd: nft list table ip igw
+    description: The one-to-one map between private addresses in vpc-egress and their elastic IP addresses.

@@ -1,0 +1,202 @@
+# Every signal on one network, provisioned from one inventory: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: noc-stack
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.101.1 r1 r1-eth6
+        192.168.1.1 r1-eth1
+        192.168.2.1 r1-eth2
+        192.168.3.1 r1-eth3
+        10.0.12.0 r1-eth4
+        10.0.13.0 r1-eth5
+        10.255.0.1 r1-lo
+        192.168.102.1 r2 r2-eth3
+        10.0.12.1 r2-eth1
+        10.0.24.0 r2-eth2
+        10.255.0.2 r2-lo
+        192.168.103.1 r3 r3-eth3
+        10.0.13.1 r3-eth1
+        10.0.34.0 r3-eth2
+        10.255.0.3 r3-lo
+        192.168.104.1 r4 r4-eth4
+        10.0.24.1 r4-eth1
+        10.0.34.1 r4-eth2
+        203.0.113.1 r4-eth3
+        10.255.0.4 r4-lo
+        192.168.1.10 cli1 cli1-eth1
+        192.168.2.10 cli2 cli2-eth1
+        192.168.105.1 probe1 probe1-eth2
+        192.168.3.10 probe1-eth1
+        203.0.113.10 web1 web1-eth1
+        192.168.101.10 noc noc-eth1
+        192.168.102.10 noc-eth2
+        192.168.103.10 noc-eth3
+        192.168.104.10 noc-eth4
+        192.168.105.10 noc-eth5
+  groups:
+    frr-snmp:
+      kind: linux
+      image: pyite/frr-snmp:latest
+      labels:
+        nf-kind: frr-snmp
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    r1:
+      group: frr-snmp
+      labels:
+        graph-level: 1
+        pyite-label: r1 · AS65001 · site
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/r1.conf:/etc/pyite/start.conf:ro
+      - configs/r1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    r2:
+      group: frr-snmp
+      labels:
+        graph-level: 1
+        pyite-label: r2 · AS65002 · primary
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/r2.conf:/etc/pyite/start.conf:ro
+      - configs/r2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    r3:
+      group: frr-snmp
+      labels:
+        graph-level: 1
+        pyite-label: r3 · AS65003 · backup
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/r3.conf:/etc/pyite/start.conf:ro
+      - configs/r3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    r4:
+      group: frr-snmp
+      labels:
+        graph-level: 1
+        pyite-label: r4 · AS65004 · web1's site
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/r4.conf:/etc/pyite/start.conf:ro
+      - configs/r4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    cli1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: cli1 · user
+      binds:
+      - configs/cli1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    cli2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: cli2 · user
+      binds:
+      - configs/cli2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    probe1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: probe1 · blackbox
+      binds:
+      - configs/probe1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    web1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: web1 · nginx
+      binds:
+      - configs/web1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    noc:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: noc · every pipeline
+      binds:
+      - configs/noc.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - r1:eth1
+    - cli1:eth1
+  - endpoints:
+    - r1:eth2
+    - cli2:eth1
+  - endpoints:
+    - r1:eth3
+    - probe1:eth1
+  - endpoints:
+    - r1:eth4
+    - r2:eth1
+  - endpoints:
+    - r1:eth5
+    - r3:eth1
+  - endpoints:
+    - r2:eth2
+    - r4:eth1
+  - endpoints:
+    - r3:eth2
+    - r4:eth2
+  - endpoints:
+    - r4:eth3
+    - web1:eth1
+  - endpoints:
+    - r1:eth6
+    - noc:eth1
+  - endpoints:
+    - r2:eth3
+    - noc:eth2
+  - endpoints:
+    - r3:eth3
+    - noc:eth3
+  - endpoints:
+    - r4:eth4
+    - noc:eth4
+  - endpoints:
+    - probe1:eth2
+    - noc:eth5

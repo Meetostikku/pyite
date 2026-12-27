@@ -1,0 +1,17 @@
+type: reading
+title: "Designing a cloud network: from one VPC to many"
+uid: 01MAJKG11H55CSYEXXWX1XGTWJ
+level: advanced
+duration: 55
+tags: [cloud, aws, azure, google-cloud, vpc, subnet, availability-zone, region, address-plan, quotas, data-transfer, landing-zone, opentofu, moto, reconciler]
+summary: How one VPC grows into many across accounts, environments, regions and availability zones, why the address plan is the decision that is hardest to change later, how many addresses each cloud keeps in every subnet and which quotas cap a design, what each path of traffic costs, how a landing zone decides who owns the network, and how one route in OpenTofu becomes a Linux command on a lab node through moto and the cloudsync reconciler.
+objectives:
+  - Explain why organizations split environments into separate accounts, and name Azure's and Google Cloud's equivalents
+  - Place subnets in availability zones and say why an AWS subnet can't follow its VMs into another zone
+  - Write an address plan for several VPCs in two regions that leaves room to grow and never overlaps
+  - Work out the usable addresses in a subnet on AWS, Azure and Google Cloud from their reserved addresses and size limits
+  - Read the default network quotas of AWS, Azure and Google Cloud and say which ones a design must plan around
+  - Trace which data transfer, NAT gateway and load balancer charges a path crosses, and remove them with a NAT gateway per zone and gateway endpoints
+  - Explain how AWS Organizations, VPC sharing and service control policies split network ownership, and name Google Cloud's and Azure's equivalents
+  - Follow one aws_route from tofu apply through moto, cloudsync's routes.py and the node agent to ip route replace on the VPC router
+  - Name what the mock API doesn't model and how that limits what a lab result tells you

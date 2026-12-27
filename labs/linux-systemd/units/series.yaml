@@ -1,0 +1,37 @@
+title: "Services with systemd"
+uid: 01MA3N5Z0DZA8KVFY4PQN5GNSM
+level: intermediate
+tags: [linux, systemd, systemctl, services, unit-files, targets, cron, at, timers, cgroups]
+summary: Start, stop, enable and mask services with systemctl, write a service unit that restarts itself and change it with a drop-in, move the server between targets, schedule jobs with cron, at and systemd timers side by side, and hold a service to a memory and processor limit with control groups.
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the office LAN
+    hosts:
+      - {ip: 192.168.1.10, node: srv1, iface: eth1}
+      - {ip: 192.168.1.20, node: ws1, iface: eth1}
+
+tests:
+  - name: "Ping srv1 from ws1"
+    node: ws1
+    cmd: ping -c3 -W1 192.168.1.10
+    description: Three ICMP echo requests from the workstation to the server, and their replies.
+  - name: "Is systemd running on srv1?"
+    node: srv1
+    cmd: systemctl is-system-running; systemctl --failed --no-legend
+    description: Asks srv1's process 1, systemd, whether every unit started.
+  - name: "Fetch srv1's web page from ws1"
+    node: ws1
+    cmd: curl -sS -m 5 http://192.168.1.10/
+    description: One HTTP request from the workstation to nginx on the server.
+  - name: "Fetch srv1's status page from ws1"
+    node: ws1
+    cmd: curl -sS -m 5 http://192.168.1.10/status.txt
+    description: One HTTP request for the page the statuspage service writes (lab 2 onwards).
+steps:   # course order (ADR-0017)
+  - services
+  - unit-files
+  - targets
+  - timers
+  - resources

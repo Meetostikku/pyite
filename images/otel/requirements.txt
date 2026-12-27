@@ -1,0 +1,18 @@
+# pyite/otel: the OpenTelemetry Python SDK for the tracing labs (labs/obs-tracing), installed into /opt/pyite/venv by
+# images/otel/Dockerfile with pip install --no-deps --require-hashes --only-binary :all: (every line a pure-Python
+# wheel, py3-none-any, pinned by version and sha256). requests and typing-extensions come from Alpine 3.20 (the venv
+# sees the system's packages). The SDK, its OTLP/HTTP span exporter and the packages that exporter needs: the
+# OTLP protobuf messages (opentelemetry-proto), protobuf itself (its pure-Python wheel) and Google's common protos.
+# prometheus-client: the front end's latency histogram, with exemplars (a trace ID per bucket) in OpenMetrics.
+# Hashes: the wheel files' sha256 as PyPI lists them (https://pypi.org/pypi/<name>/<version>/json), Dec 24, 2026.
+opentelemetry-api==1.46.2 --hash=sha256:fabde235081afc2c5a5203d5df75e15297720295c423a6258ac729b60d6ac15e
+opentelemetry-sdk==1.46.2 --hash=sha256:97eb8db96090b74ef5532ffff5fa3af44ab2ff1bdf5406dca74940b499860af6
+opentelemetry-semantic-conventions==0.67b2 --hash=sha256:aae493a3c8c5947a905bc4ed4983b2a38d149f312e5cf43098bb697abcb3d8c5
+opentelemetry-exporter-otlp-proto-http==1.46.2 --hash=sha256:3a1d6fe871a6977a0a1cef5c2d55015b6e3cea62b0ef8e761bd55ed25a999b13
+opentelemetry-exporter-otlp-proto-common==1.46.2 --hash=sha256:7015dd787cf1bd9ae1fe6f3b4069162f080ecb3e13b487357d1fad8e6e3d552d
+opentelemetry-exporter-otlp-common==0.67b2 --hash=sha256:8be5c186b010caef4bc3713f8736d4c46cd08f9c9d2f0c9501a2776c65dfbde8
+opentelemetry-exporter-http-transport==0.67b2 --hash=sha256:028d48b43a204239f703361310256562f93632de60123f11c349c65376b74f99
+opentelemetry-proto==1.46.2 --hash=sha256:541730434c7e286b36add8f6cb9ec999e5ba9d005486e2542d5abe6cab540872
+protobuf==7.37.1 --hash=sha256:4bd055200f6efc2ce1a7bdfc73c9849092b2c12b3a3f6be4d39cc1d1c4a7331d
+googleapis-common-protos==1.76.0 --hash=sha256:59e13344a9f3651aa201a03e2bee815a3bf43a4baf1f9ff8a9b62a840ce25fac
+prometheus-client==0.27.0 --hash=sha256:1698cdc725dec6256cc9e7080217907ac8dd6cc7fa580eefd11af72c9db10b78

@@ -1,0 +1,253 @@
+title: "Password quality and account lockout"
+uid: 01MAQE74GQBJYT4BQZRHY8DGZW
+duration: 50
+summary: Turn on pam_pwquality and give srv1 a password policy that passwd enforces, count failed logins with pam_faillock in the right place of Debian's common-auth, set how many failures lock an account and for how long, and unlock a user who locked herself out.
+objectives:
+  - Turn on pam_pwquality with pam-auth-update and read where it sits in the password stack, in front of pam_unix
+  - Set a length and character-class policy in pwquality.conf and test passwords against it with pwscore and passwd
+  - Put pam_faillock before and after pam_unix in common-auth, with the jump count adjusted, so every login counts failures
+  - Set deny and unlock_time in faillock.conf and show that the policy's number of wrong passwords locks an account and one fewer doesn't
+  - Read a locked-out user's failure records with faillock --user and unlock her with --reset
+
+checks:
+  - name: "Task 1: pam_pwquality checks new passwords before pam_unix stores them, and passwd refuses dave a dictionary word"
+    node: srv1
+    via: sh
+    cmd: |
+      f=/etc/pam.d/common-password
+      awk '/^password/ && /pam_pwquality\.so/ {q=NR} /^password/ && /pam_unix\.so/ {u=NR} END {exit !(q && u && q < u)}' $f || { echo "not yet: no pam_pwquality line in front of pam_unix in $f"; exit 0; }
+      drv=$(cat <<'PY'
+      import os, pty, select, sys, time
+      user, cmd, answers = sys.argv[1], sys.argv[2], [a.encode() + b"\n" for a in sys.argv[3:]]
+      pid, fd = pty.fork()
+      if pid == 0:
+          os.execvp("runuser", ["runuser", "-u", user, "--", "sh", "-c", cmd])
+      buf, pos, sent, end = b"", 0, 0, time.time() + 25
+      while time.time() < end:
+          r = select.select([fd], [], [], 0.5)[0]
+          if not r:
+              continue
+          try:
+              data = os.read(fd, 1024)
+          except OSError:
+              break
+          if not data:
+              break
+          buf += data
+          if buf[pos:].rstrip().endswith(b":"):
+              if sent == len(answers):
+                  break
+              os.write(fd, answers[sent])
+              sent += 1
+              pos = len(buf)
+      try:
+          os.kill(pid, 9)
+      except ProcessLookupError:
+          pass
+      print(buf.decode(errors="replace").replace("\r", ""))
+      PY
+      )
+      out=$(python3 -c "$drv" dave passwd Dave-2026 sunshine no-match-1 </dev/null)
+      case "$out" in *"BAD PASSWORD"*) echo correct;; *) echo "not yet: passwd did not refuse sunshine for dave";; esac
+    contains: correct
+    timeout: 90
+    hint: "grep ^password /etc/pam.d/common-password shows the password stack in order. ls /usr/share/pam-configs lists the profiles pam-auth-update knows."
+  - name: "Task 2: the office policy refuses passwords under 12 characters or from fewer than 3 classes"
+    node: srv1
+    via: sh
+    cmd: |
+      s() { printf '%s\n' "$1" | pwscore >/dev/null 2>&1 && echo ok || echo no; }
+      r="$(s 'lanternmoss42') $(s 'Ln7-moss') $(s 'Lantern-moss-42')"
+      [ "$r" = "no no ok" ] && echo correct || echo "not yet: lanternmoss42, Ln7-moss, Lantern-moss-42 score $r"
+    contains: correct
+    hint: "echo 'Ln7-moss' | pwscore prints why a password is refused, or its score. Which settings in pwquality.conf(5) set a length and a number of classes?"
+  - name: "Task 3: after four wrong passwords, dave's right password is refused"
+    node: srv1
+    via: sh
+    cmd: |
+      drv=$(cat <<'PY'
+      import os, pty, select, sys, time
+      user, cmd, answers = sys.argv[1], sys.argv[2], [a.encode() + b"\n" for a in sys.argv[3:]]
+      pid, fd = pty.fork()
+      if pid == 0:
+          os.execvp("runuser", ["runuser", "-u", user, "--", "sh", "-c", cmd])
+      buf, pos, sent, end = b"", 0, 0, time.time() + 25
+      while time.time() < end:
+          r = select.select([fd], [], [], 0.5)[0]
+          if not r:
+              continue
+          try:
+              data = os.read(fd, 1024)
+          except OSError:
+              break
+          if not data:
+              break
+          buf += data
+          if buf[pos:].rstrip().endswith(b":"):
+              if sent == len(answers):
+                  break
+              os.write(fd, answers[sent])
+              sent += 1
+              pos = len(buf)
+      try:
+          os.kill(pid, 9)
+      except ProcessLookupError:
+          pass
+      print(buf.decode(errors="replace").replace("\r", ""))
+      PY
+      )
+      try() { python3 -c "$drv" alice "su dave -c 'echo LOGGED-IN'" "$1" </dev/null; }
+      faillock --user dave --reset
+      ok=$(try Dave-2026)
+      for i in 1 2 3 4; do try wrong-password >/dev/null; done
+      after=$(try Dave-2026)
+      faillock --user dave --reset
+      case "$ok" in *LOGGED-IN*) ;; *) echo "not yet: dave's right password doesn't work at all"; exit 0;; esac
+      case "$after" in *LOGGED-IN*) echo "not yet: dave still gets in after four wrong passwords";; *) echo correct;; esac
+    contains: correct
+    timeout: 90
+    hint: "Fail a few logins as dave, then run faillock --user dave. Are failures being recorded? Read the auth lines of /etc/pam.d/common-auth top to bottom and count the jumps."
+  - name: "Task 4: three wrong passwords don't lock dave, four lock him, and the lock lasts 20 minutes"
+    node: srv1
+    via: sh
+    cmd: |
+      conf=$(grep -Ev '^[[:space:]]*(#|$)' /etc/security/faillock.conf)
+      echo "$conf" | grep -Eq '^deny *= *4 *$' && echo "$conf" | grep -Eq '^unlock_time *= *1200 *$' || { echo "not yet: deny or unlock_time in faillock.conf"; exit 0; }
+      drv=$(cat <<'PY'
+      import os, pty, select, sys, time
+      user, cmd, answers = sys.argv[1], sys.argv[2], [a.encode() + b"\n" for a in sys.argv[3:]]
+      pid, fd = pty.fork()
+      if pid == 0:
+          os.execvp("runuser", ["runuser", "-u", user, "--", "sh", "-c", cmd])
+      buf, pos, sent, end = b"", 0, 0, time.time() + 25
+      while time.time() < end:
+          r = select.select([fd], [], [], 0.5)[0]
+          if not r:
+              continue
+          try:
+              data = os.read(fd, 1024)
+          except OSError:
+              break
+          if not data:
+              break
+          buf += data
+          if buf[pos:].rstrip().endswith(b":"):
+              if sent == len(answers):
+                  break
+              os.write(fd, answers[sent])
+              sent += 1
+              pos = len(buf)
+      try:
+          os.kill(pid, 9)
+      except ProcessLookupError:
+          pass
+      print(buf.decode(errors="replace").replace("\r", ""))
+      PY
+      )
+      try() { python3 -c "$drv" alice "su dave -c 'echo LOGGED-IN'" "$1" </dev/null; }
+      faillock --user dave --reset
+      for i in 1 2 3; do try wrong-password >/dev/null; done
+      three=$(try Dave-2026)
+      faillock --user dave --reset
+      for i in 1 2 3 4; do try wrong-password >/dev/null; done
+      four=$(try Dave-2026)
+      faillock --user dave --reset
+      case "$three" in *LOGGED-IN*) ;; *) echo "not yet: three wrong passwords locked dave"; exit 0;; esac
+      case "$four" in *LOGGED-IN*) echo "not yet: four wrong passwords didn't lock dave";; *) echo correct;; esac
+    contains: correct
+    timeout: 90
+    hint: "man faillock.conf lists each option with its unit. grep -v '^#' /etc/security/faillock.conf shows what is set."
+  - name: "Task 5: alice was locked out, her records are cleared, and her password works again"
+    node: srv1
+    via: sh
+    cmd: |
+      journalctl -q --no-pager -t su | grep -q 'Consecutive login failures for user alice' || { echo "not yet: alice has not been locked out"; exit 0; }
+      n=$(faillock --user alice | awk 'NR > 2' | grep -c .)
+      [ "$n" = 0 ] || { echo "not yet: alice still has $n failure records"; exit 0; }
+      drv=$(cat <<'PY'
+      import os, pty, select, sys, time
+      user, cmd, answers = sys.argv[1], sys.argv[2], [a.encode() + b"\n" for a in sys.argv[3:]]
+      pid, fd = pty.fork()
+      if pid == 0:
+          os.execvp("runuser", ["runuser", "-u", user, "--", "sh", "-c", cmd])
+      buf, pos, sent, end = b"", 0, 0, time.time() + 25
+      while time.time() < end:
+          r = select.select([fd], [], [], 0.5)[0]
+          if not r:
+              continue
+          try:
+              data = os.read(fd, 1024)
+          except OSError:
+              break
+          if not data:
+              break
+          buf += data
+          if buf[pos:].rstrip().endswith(b":"):
+              if sent == len(answers):
+                  break
+              os.write(fd, answers[sent])
+              sent += 1
+              pos = len(buf)
+      try:
+          os.kill(pid, 9)
+      except ProcessLookupError:
+          pass
+      print(buf.decode(errors="replace").replace("\r", ""))
+      PY
+      )
+      out=$(python3 -c "$drv" dave "su alice -c 'echo LOGGED-IN'" Alice-2026 </dev/null)
+      case "$out" in *LOGGED-IN*) echo correct;; *) echo "not yet: alice's password is refused";; esac
+    contains: correct
+    timeout: 90
+    hint: "faillock --user alice shows her records. journalctl -t su shows what pam_faillock wrote when it locked her."
+
+tests:
+  - name: "Score three passwords against the policy"
+    node: srv1
+    cmd: "for p in lanternmoss42 Ln7-moss Lantern-moss-42; do printf '%-16s ' \"$p\"; printf '%s\\n' \"$p\" | pwscore 2>&1; done"
+    description: pwscore checks each password against pwquality.conf and prints a score from 0 to 100, or the reason it is refused. It never stores anything.
+  - name: "Four wrong passwords for dave, then his right one"
+    node: srv1
+    cmd: |
+      drv=$(cat <<'PY'
+      import os, pty, select, sys, time
+      user, cmd, answers = sys.argv[1], sys.argv[2], [a.encode() + b"\n" for a in sys.argv[3:]]
+      pid, fd = pty.fork()
+      if pid == 0:
+          os.execvp("runuser", ["runuser", "-u", user, "--", "sh", "-c", cmd])
+      buf, pos, sent, end = b"", 0, 0, time.time() + 25
+      while time.time() < end:
+          r = select.select([fd], [], [], 0.5)[0]
+          if not r:
+              continue
+          try:
+              data = os.read(fd, 1024)
+          except OSError:
+              break
+          if not data:
+              break
+          buf += data
+          if buf[pos:].rstrip().endswith(b":"):
+              if sent == len(answers):
+                  break
+              os.write(fd, answers[sent])
+              sent += 1
+              pos = len(buf)
+      try:
+          os.kill(pid, 9)
+      except ProcessLookupError:
+          pass
+      print(buf.decode(errors="replace").replace("\r", ""))
+      PY
+      )
+      for i in 1 2 3 4; do echo "attempt $i, wrong password:"; python3 -c "$drv" alice "su dave -c true" wrong-password </dev/null | grep -v '^Password:' | grep .; done
+      echo "attempt 5, Dave-2026:"; python3 -c "$drv" alice "su dave -c 'echo logged in'" Dave-2026 </dev/null | grep -v '^Password:' | grep .
+    description: alice runs su dave five times, and a small Python program types the password at su's prompt. The last try uses dave's real password, Dave-2026. Run "Unlock dave" afterwards.
+  - name: "dave's failure records"
+    node: srv1
+    cmd: faillock --user dave
+    description: The failed logins pam_faillock has recorded for dave, with when, how and whether they still count.
+  - name: "Unlock dave"
+    node: srv1
+    cmd: "faillock --user dave --reset && faillock --user dave"
+    description: Clears dave's records, which lifts a lock, and shows the empty list.

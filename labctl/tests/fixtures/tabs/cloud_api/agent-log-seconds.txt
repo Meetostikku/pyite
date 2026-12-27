@@ -1,0 +1,106 @@
+### vrouter (shell): tail -n 400 /var/log/cloudsync.log; echo '#PYITE#'; ip rule show; echo '#PYITE#'; ip route show table all; ip -6 route show table all
+2026-12-25 23:20:35 agent for node vrouter, state from http://api:5001
+2026-12-25 23:20:37 waiting for http://api:5001: URLError: <urlopen error [Errno 111] Connection refused>
+2026-12-25 23:21:57 generation 1: 10 items
+2026-12-25 23:21:57 apply router base  (the VPC router)
+2026-12-25 23:21:57 apply local route 10.32.0.0/16  (vpc-3c72f19dcc5263d18 local route 10.32.0.0/16)
+2026-12-25 23:21:57 apply port eth1 gateway 10.32.0.1  (subnet-2f336ece744619b9f on web1's port)
+2026-12-25 23:21:57 apply host route 10.32.0.10  (eni-3c40b720502dfc5b7 10.32.0.10)
+2026-12-25 23:21:57 apply port eth2 gateway 10.32.16.1  (subnet-4cdabe4605bef7f81 on web2's port)
+2026-12-25 23:21:57 apply host route 10.32.16.10  (eni-186893a2b6b13807f 10.32.16.10)
+2026-12-25 23:21:57 apply table 102 rt-main  (rtb-0cdad023c95a4fdf3 (rt-main))
+2026-12-25 23:21:57 apply rule iif eth1  (subnet-2f336ece744619b9f (web1) -> rtb-0cdad023c95a4fdf3 (rt-main), no explicit association: the main route table)
+2026-12-25 23:21:57 apply rule iif eth2  (subnet-4cdabe4605bef7f81 (web2) -> rtb-0cdad023c95a4fdf3 (rt-main), no explicit association: the main route table)
+2026-12-25 23:21:57 apply nft table inet vpc  (source/destination check, security groups, peering guard)
+2026-12-25 23:24:11 generation 2: 13 items
+2026-12-25 23:24:11 apply link eth5 igw-667651f570f050daa  (igw-667651f570f050daa attachment)
+2026-12-25 23:24:11 apply table 103 rt-public  (rtb-151803dbbafcec6c3 (rt-public))
+2026-12-25 23:24:11 apply route table 103 0.0.0.0/0  (rtb-151803dbbafcec6c3 (rt-public) route 0.0.0.0/0)
+#PYITE#
+0:	from all lookup local
+10:	from all to 10.32.0.0/16 lookup main
+101:	from all iif eth1 lookup rt-main
+102:	from all iif eth2 lookup rt-main
+901:	from all iif eth1 blackhole
+902:	from all iif eth2 blackhole
+32766:	from all lookup main
+32767:	from all lookup default
+#PYITE#
+default via 10.255.10.1 dev eth5 table rt-public 
+blackhole 10.32.0.0/16 
+10.32.0.10 dev eth1 scope link 
+10.32.16.10 dev eth2 scope link 
+10.250.0.0/24 dev eth7 proto kernel scope link src 10.250.0.21 
+10.255.10.0/31 dev eth5 proto kernel scope link src 10.255.10.0 
+172.20.20.0/24 dev eth0 proto kernel scope link src 172.20.20.53 
+local 10.32.0.1 dev eth1 table local proto kernel scope host src 10.32.0.1 
+local 10.32.16.1 dev eth2 table local proto kernel scope host src 10.32.16.1 
+local 10.250.0.21 dev eth7 table local proto kernel scope host src 10.250.0.21 
+broadcast 10.250.0.255 dev eth7 table local proto kernel scope link src 10.250.0.21 
+local 10.255.10.0 dev eth5 table local proto kernel scope host src 10.255.10.0 
+local 127.0.0.0/8 dev lo table local proto kernel scope host src 127.0.0.1 
+local 127.0.0.1 dev lo table local proto kernel scope host src 127.0.0.1 
+broadcast 127.255.255.255 dev lo table local proto kernel scope link src 127.0.0.1 
+local 172.20.20.53 dev eth0 table local proto kernel scope host src 172.20.20.53 
+broadcast 172.20.20.255 dev eth0 table local proto kernel scope link src 172.20.20.53 
+3fff:172:20:20::/64 dev eth0 proto kernel metric 256 pref medium
+fe80::/64 dev eth0 proto kernel metric 256 pref medium
+fe80::/64 dev eth1 proto kernel metric 256 pref medium
+fe80::/64 dev eth2 proto kernel metric 256 pref medium
+fe80::/64 dev eth7 proto kernel metric 256 pref medium
+fe80::/64 dev eth5 proto kernel metric 256 pref medium
+fe80::/64 dev eth6 proto kernel metric 256 pref medium
+fe80::/64 dev eth8 proto kernel metric 256 pref medium
+fe80::/64 dev eth3 proto kernel metric 256 pref medium
+fe80::/64 dev eth4 proto kernel metric 256 pref medium
+local ::1 dev lo table local proto kernel metric 0 pref medium
+local 3fff:172:20:20::35 dev eth0 table local proto kernel metric 0 pref medium
+local fe80::42:acff:fe14:1435 dev eth0 table local proto kernel metric 0 pref medium
+local fe80::a8c1:abff:fe43:472 dev eth8 table local proto kernel metric 0 pref medium
+local fe80::a8c1:abff:fe6f:3dbc dev eth7 table local proto kernel metric 0 pref medium
+local fe80::a8c1:abff:fe75:f7a1 dev eth2 table local proto kernel metric 0 pref medium
+local fe80::a8c1:abff:fe9c:1086 dev eth6 table local proto kernel metric 0 pref medium
+local fe80::a8c1:abff:fea7:417b dev eth4 table local proto kernel metric 0 pref medium
+local fe80::a8c1:abff:fed5:eeaf dev eth1 table local proto kernel metric 0 pref medium
+local fe80::a8c1:abff:fedd:f9ec dev eth5 table local proto kernel metric 0 pref medium
+local fe80::a8c1:abff:fef9:3fdf dev eth3 table local proto kernel metric 0 pref medium
+multicast ff00::/8 dev eth0 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev eth1 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev eth2 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev eth7 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev eth5 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev eth6 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev eth8 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev eth3 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev eth4 table local proto kernel metric 256 pref medium
+3fff:172:20:20::/64 dev eth0 proto kernel metric 256 pref medium
+fe80::/64 dev eth0 proto kernel metric 256 pref medium
+fe80::/64 dev eth1 proto kernel metric 256 pref medium
+fe80::/64 dev eth2 proto kernel metric 256 pref medium
+fe80::/64 dev eth7 proto kernel metric 256 pref medium
+fe80::/64 dev eth5 proto kernel metric 256 pref medium
+fe80::/64 dev eth6 proto kernel metric 256 pref medium
+fe80::/64 dev eth8 proto kernel metric 256 pref medium
+fe80::/64 dev eth3 proto kernel metric 256 pref medium
+fe80::/64 dev eth4 proto kernel metric 256 pref medium
+local ::1 dev lo table local proto kernel metric 0 pref medium
+local 3fff:172:20:20::35 dev eth0 table local proto kernel metric 0 pref medium
+local fe80::42:acff:fe14:1435 dev eth0 table local proto kernel metric 0 pref medium
+local fe80::a8c1:abff:fe43:472 dev eth8 table local proto kernel metric 0 pref medium
+local fe80::a8c1:abff:fe6f:3dbc dev eth7 table local proto kernel metric 0 pref medium
+local fe80::a8c1:abff:fe75:f7a1 dev eth2 table local proto kernel metric 0 pref medium
+local fe80::a8c1:abff:fe9c:1086 dev eth6 table local proto kernel metric 0 pref medium
+local fe80::a8c1:abff:fea7:417b dev eth4 table local proto kernel metric 0 pref medium
+local fe80::a8c1:abff:fed5:eeaf dev eth1 table local proto kernel metric 0 pref medium
+local fe80::a8c1:abff:fedd:f9ec dev eth5 table local proto kernel metric 0 pref medium
+local fe80::a8c1:abff:fef9:3fdf dev eth3 table local proto kernel metric 0 pref medium
+multicast ff00::/8 dev eth0 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev eth1 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev eth2 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev eth7 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev eth5 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev eth6 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev eth8 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev eth3 table local proto kernel metric 256 pref medium
+multicast ff00::/8 dev eth4 table local proto kernel metric 256 pref medium
+

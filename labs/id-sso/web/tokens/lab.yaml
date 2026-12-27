@@ -1,0 +1,62 @@
+title: "Access tokens for the orders API"
+uid: 01MAK94428DTBWV6Y1YQHX9E30
+duration: 60
+summary: 'Tell the identity provider that app1''s access tokens are meant for the orders API, api1; make api1 accept a request only with a valid access token for it (signature, issuer, audience, expiry); let app1 call api1 on the signed-in person''s behalf; measure what an access token''s lifetime means for an API, keep app1''s token fresh with the refresh token, and give a nightly job its own token with the client credentials grant.'
+objectives:
+  - 'Tell an ID token, an access token and a refresh token apart: who each is for and what checks it'
+  - 'Give an access token an audience with a Keycloak audience mapper'
+  - 'Make Apache an OAuth 2.0 resource server with mod_auth_openidc: signature from the JWKS, issuer, audience, expiry'
+  - 'Pass the signed-in person''s access token from app1 to api1, and say why app1 must not pass its ID token'
+  - 'Measure how long a stolen access token keeps working, and what a shorter lifetime changes'
+  - 'Have an app refresh its access token with the refresh token before it expires, and see the 401 when it does not'
+  - 'Give a job with no person behind it a token of its own with the client credentials grant, and tell its token from a person''s'
+
+checks:
+  - name: "Task 1: app1's access tokens name api1 as an audience"
+    node: ws1
+    via: sh
+    cmd: 'o=$(pyite-sso-walk --user alice --password Alice-2026 --token-out /tmp/chk-at http://sso-web--app1--80.localhost:8081/whoami 2>&1 | grep "access token written"); rm -f /tmp/chk-at; echo "$o" | grep -q "aud .*api1" && echo correct || echo "not yet: alice''s access token from app1 has ${o#*: }"'
+    contains: correct
+    hint: 'A client api1 in the realm (no flows of its own), and on app1''s client a protocol mapper of type oidc-audience-mapper with included.client.audience=api1 and access.token.claim=true.'
+  - name: "Task 2: api1 answers /orders only with a valid access token meant for it"
+    node: ws1
+    via: sh
+    cmd: 'n=$(curl -s -o /dev/null -w "%{http_code}" http://api1/orders); [ "$n" = 401 ] || { echo "not yet: without a token api1 answered $n"; exit 0; }; w=$(curl -s -d grant_type=password -d client_id=admin-cli -d username=alice -d password=Alice-2026 -H "Host: sso-web--idp--8080.localhost:8081" http://idp:8080/realms/harbor/protocol/openid-connect/token | jq -r .access_token); c=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $w" http://api1/orders); case "$c" in 401|403) ;; *) echo "not yet: a token not meant for api1 got $c"; exit 0;; esac; pyite-sso-walk --user alice --password Alice-2026 --token-out /tmp/chk-at http://sso-web--app1--80.localhost:8081/whoami >/dev/null 2>&1; g=$(curl -s -H "Authorization: Bearer $(cat /tmp/chk-at 2>/dev/null)" http://api1/orders); rm -f /tmp/chk-at; echo "$g" | grep -q "mooring lines" && echo correct || echo "not yet: with a good token api1 answered: $(echo $g | head -c 120)"'
+    contains: correct
+    hint: 'In api1.conf: OIDCOAuthVerifyJwksUri (the realm''s certs), and on /orders AuthType oauth20 with a RequireAll of Require claim aud:api1 and Require claim iss:<issuer>. a2enmod auth_openidc, restart apache2.'
+  - name: "Task 3: app1's /orders shows the orders, fetched from api1 with alice's token"
+    node: ws1
+    via: sh
+    cmd: 'o=$(pyite-sso-walk --user alice --password Alice-2026 http://sso-web--app1--80.localhost:8081/orders 2>&1 | tail -1); echo "$o" | grep -q "mooring lines" && echo correct || echo "not yet: $o"'
+    contains: correct
+    hint: 'A <Location /orders> on app1 with ProxyPass http://api1/orders and RequestHeader set Authorization "Bearer %{OIDC_access_token}e"; a2enmod proxy proxy_http headers.'
+  - name: "Task 4: app1 refreshes alice's access token before it runs out, so /orders keeps working"
+    node: ws1
+    via: sh
+    cmd: 't=$(curl -s -d grant_type=password -d client_id=admin-cli -d username=admin -d password=Admin-Lab-2026 http://idp:8080/realms/master/protocol/openid-connect/token | jq -r .access_token); R=http://idp:8080/admin/realms/harbor; old=$(curl -s -H "Authorization: Bearer $t" $R | jq -r .accessTokenLifespan); put() { curl -s -o /dev/null -X PUT -H "Authorization: Bearer $t" -H "Content-Type: application/json" -d "{\"accessTokenLifespan\": $1}" $R; }; put 40; rm -f /tmp/chk-r.json; pyite-sso-walk --user alice --password Alice-2026 --jar /tmp/chk-r.json --token-out /tmp/chk-t1 http://sso-web--app1--80.localhost:8081/orders >/dev/null 2>&1; sleep 15; o=$(pyite-sso-walk --jar /tmp/chk-r.json --token-out /tmp/chk-t2 http://sso-web--app1--80.localhost:8081/orders 2>&1 | grep "^final"); put "${old:-300}"; if [ -s /tmp/chk-t1 ] && [ -s /tmp/chk-t2 ] && ! cmp -s /tmp/chk-t1 /tmp/chk-t2 && echo "$o" | grep -q "mooring lines"; then r=correct; else r="not yet: with 25 s left on a 40 s token, app1 still held the same access token (no refresh)"; fi; rm -f /tmp/chk-r.json /tmp/chk-t1 /tmp/chk-t2; echo "$r"'
+    contains: correct
+    hint: 'In app1.conf, next to the other OIDC lines: OIDCRefreshAccessTokenBeforeExpiry 30, then restart apache2. The check shortens the realm''s token lifetime to 40 s for its own run and puts it back.'
+  - name: "Task 5: batch1, a job with no person behind it, gets its own token with the client credentials grant, and api1 takes it"
+    node: ws1
+    via: sh
+    cmd: 't=$(curl -s -d grant_type=password -d client_id=admin-cli -d username=admin -d password=Admin-Lab-2026 http://idp:8080/realms/master/protocol/openid-connect/token | jq -r .access_token); c=$(curl -s -H "Authorization: Bearer $t" "http://idp:8080/admin/realms/harbor/clients?clientId=batch1" | jq -c ".[0] // {}"); [ "$(echo "$c" | jq -r .serviceAccountsEnabled)" = true ] || { echo "not yet: no client batch1 with a service account"; exit 0; }; [ "$(echo "$c" | jq -r .standardFlowEnabled)$(echo "$c" | jq -r .directAccessGrantsEnabled)" = falsefalse ] || { echo "not yet: batch1 should sign nobody in: no code flow, no password grant"; exit 0; }; s=$(curl -s -H "Authorization: Bearer $t" "http://idp:8080/admin/realms/harbor/clients/$(echo "$c" | jq -r .id)/client-secret" | jq -r .value); b=$(curl -s -u "batch1:$s" -d grant_type=client_credentials -H "Host: sso-web--idp--8080.localhost:8081" http://idp:8080/realms/harbor/protocol/openid-connect/token | jq -r ".access_token // empty"); [ -n "$b" ] || { echo "not yet: Keycloak gave batch1 no token for the client credentials grant"; exit 0; }; curl -s -H "Authorization: Bearer $b" http://api1/orders | grep -q "mooring lines" && echo correct || echo "not yet: api1 refused batch1''s token (does it name api1 in aud?)"'
+    contains: correct
+    hint: 'kcadm.sh create clients -r harbor -s clientId=batch1 -s publicClient=false -s serviceAccountsEnabled=true -s standardFlowEnabled=false -s directAccessGrantsEnabled=false ..., then an oidc-audience-mapper for api1 on it, as on app1 in Task 1.'
+
+views:
+  - runs:
+      note: "After Task 2. Each run signs alice in to app1, takes her access token, calls api1 with it at once and again 70 seconds later. Pin a run at the default lifetime, set the lever to 60 seconds, run again and compare."
+      measured_on: "pyite-sso-walk on ws1 for the token, then two curl calls to api1's /orders with it"
+      levers:
+        - id: lifetime
+          label: access token lifetime (realm harbor)
+          node: idp
+          default: "300"
+          tip: "Keycloak's realm setting Access Token Lifespan (accessTokenLifespan); new tokens get it, tokens already issued keep theirs."
+          choices:
+            - {value: "300", label: "5 minutes (Keycloak's default)", cmd: "kcadm.sh update realms/harbor -s accessTokenLifespan=300"}
+            - {value: "60", label: "1 minute", cmd: "kcadm.sh update realms/harbor -s accessTokenLifespan=60"}
+      run:
+        node: ws1
+        label: "alice's access token, used at once and after 70 seconds"
+        cmd: 'pyite-sso-walk --user alice --password Alice-2026 --token-out /tmp/run-at http://sso-web--app1--80.localhost:8081/whoami 2>&1 | grep "access token written"; t=$(cat /tmp/run-at 2>/dev/null); echo "api1 at once: $(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $t" http://api1/orders)"; sleep 70; echo "api1 after 70 s: $(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $t" http://api1/orders)"; rm -f /tmp/run-at; true'

@@ -1,0 +1,13 @@
+# Cilium 1.20.6 state "native": only the keys this state changes, layered on the base values:
+#   helm upgrade cilium /opt/pyite/charts/cilium-1.20.6.tgz -n kube-system -f /opt/pyite/cilium-values.yaml \
+#     -f /opt/pyite/cilium/native.yaml
+# Helm merges the files left to right (a later file wins). A state that builds on another lists both, in order:
+#   ... -f /opt/pyite/cilium-values.yaml -f /opt/pyite/cilium/maglev.yaml -f /opt/pyite/cilium/native.yaml
+# rollOutCiliumPods (in the base) restarts the agents when the cilium-config ConfigMap changes.
+# No tunnel: pod packets leave the node with their own addresses. Nodes on the same LAN get a route to each
+# other's pod range (autoDirectNodeRoutes); across racks the fabric must know the ranges (BGP to the leaves).
+routingMode: native
+ipv4NativeRoutingCIDR: 10.42.0.0/16
+autoDirectNodeRoutes: true
+bgpControlPlane:
+  enabled: true

@@ -1,0 +1,161 @@
+title: "Two clouds, two tunnels: a VPN between AWS and Azure"
+uid: 01MAKD7K0CHNGVF74PYTSZGVSG
+duration: 60
+summary: Make a VPN connection from the AWS side's transit gateway to Azure's VPN gateway with OpenTofu, build Azure's end by hand from the downloaded configuration (two IPsec tunnels, BGP from AS 65515 with addresses in the range Azure accepts), follow which prefixes each side and the data center learn, add the one route and the security group rules that no BGP session gives you, then silence one tunnel's path and measure how long each cloud keeps sending into it.
+objectives:
+  - Create a VPN connection whose customer gateway is another cloud's VPN gateway, and read what Azure needs from its downloaded configuration
+  - Choose tunnel inside ranges both clouds accept, set them and the pre-shared keys in OpenTofu, and say which end takes which address
+  - Run BGP between AS 64512 and AS 65515 over both tunnels and predict the routes each side and the data center learn
+  - Explain why a VPC's route table and security group still need changes after BGP is up, and make them in OpenTofu
+  - Measure how long traffic between the clouds takes to leave a tunnel whose path goes silent, and what Azure's fixed 180-second hold time would cost
+checks:
+  - name: "Task 1: a VPN connection on the transit gateway to customer gateway 192.0.2.10 (AS 65515), associated with and propagating to tgw-rt"
+    node: ctl
+    via: sh
+    cmd: 'cloud-show vpn'
+    regex: 'available: customer gateway azure 192\.0\.2\.10 AS 65515, on tgw-\S+\n  attachment \S+: associated with tgw-rt; propagates to tgw-rt'
+    timeout: 60
+    hint: "cloud-show vpn lists every VPN connection with its customer gateway and its attachment. Copy vpn-dc.tf's pattern: a customer gateway for Azure's address and AS, a VPN connection on tgw, and the attachment's association and propagation."
+  - name: "Task 1: the code chose both tunnels' inside ranges from the part of 169.254.0.0/16 Azure accepts"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/cloud && tofu state show -no-color aws_vpn_connection.azure 2>/dev/null | grep -E "^ +tunnel[12]_inside_cidr +=" | tr -s " " | sort; vpn-config | grep -cE "inside range +169\.254\.2[12]\.0/30 "'
+    contains: " tunnel1_inside_cidr = \"169.254.21.0/30\"\n tunnel2_inside_cidr = \"169.254.22.0/30\"\n2"
+    timeout: 60
+    hint: "Without tunnel1_inside_cidr and tunnel2_inside_cidr the cloud picks a /30 for each tunnel from anywhere in 169.254.0.0/16. Azure accepts BGP addresses only from 169.254.21.0 to 169.254.22.255: one /30 from each half, as Microsoft's tutorial does."
+  - name: "Task 2: both IPsec tunnels to the AWS side are up on azgw"
+    node: azgw
+    via: sh
+    cmd: |
+      swanctl --list-sas 2>/dev/null | awk "/^  remote '/ {r=\$NF} / INSTALLED,/ {print r}" | sed 's/\[.*//' | sort -u | tr '\n' ' '
+    contains: "203.0.113.21 203.0.113.23"
+    wait: 30
+    timeout: 60
+    hint: "vpn-config on ctl prints the Azure VPN's two tunnels. On azgw, each tunnel needs its own XFRM interface with Azure's inside address, and its own IKEv2 connection from 192.0.2.10 with its own key."
+  - name: "Task 3: BGP over both tunnels: the transit gateway reaches vnet-hub over both, and the data center learns it too"
+    node: hub
+    via: sh
+    cmd: 'ip route show vrf tgw-rt 10.30.0.0/16 | grep -cE "nexthop via 169\.254\.2[12]\.2 "; vtysh -c "show bgp vrf tgw-rt ipv4 unicast 192.168.10.0/24 json" | jq -r ''[.paths[]? | select(.valid)] | length > 0'''
+    contains: "2\ntrue"
+    wait: 60
+    timeout: 60
+    hint: "Each tunnel's inside range is a /30: AWS takes the first address, Azure the second. azgw's neighbors are the AWS addresses, AS 64512; announce vnet-hub's address space, 10.30.0.0/16."
+  - name: "Task 3: lan1 in the data center reaches azvm's web page"
+    node: lan1
+    via: sh
+    cmd: 'curl -s -m 5 http://10.30.1.10/'
+    contains: "hello from azvm"
+    wait: 30
+    timeout: 30
+    hint: "Follow 10.30.0.0/16 from azgw to hub to onprem1 with show ip route on each, and 192.168.10.0/24 the other way. Who announces each to whom?"
+  - name: "Task 4: azvm fetches app1's web page"
+    node: azvm
+    via: sh
+    cmd: 'curl -s -m 5 http://10.20.1.10/'
+    contains: "hello from app1"
+    wait: 20
+    timeout: 30
+    hint: "cloud-show rt and cloud-show sg on ctl show what the VPC itself does with 10.30.0.0/16: where its route table sends it, and whether app1's security group lets it in. BGP doesn't change either."
+  - name: "Task 4: the change is in the code on ctl: a plan shows no changes"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/cloud && timeout 150 tofu plan -detailed-exitcode -input=false -no-color -lock-timeout=30s >/dev/null 2>&1; echo "plan exit $?"; grep -c "10.30.0.0/16" network.tf'
+    regex: '^plan exit 0\n[3-9]$'
+    timeout: 180
+    hint: "Make the route and both security group rules in network.tf and apply them; tofu plan then has nothing to do."
+
+views:
+  - runs:   # Part 5, "One tunnel goes silent": use it after Task 4 (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 215
+      note: "Use it after Task 4. Each run silences tunnel 1's path 5 s in (inet drops every packet between 192.0.2.10 and 203.0.113.21; every link stays up) and gives it back at 205 s. Reset puts back the 30-second hold time."
+      measured_on: "hub's route to 10.30.0.0/16 and azgw's route to 10.20.0.0/16, read once a second, while azvm pings app1 and lan1 pings azvm"
+      levers:
+        - id: hold
+          label: "Hold time hub offers azgw"
+          node: hub
+          default: "30"
+          tip: "Each end offers a hold time when the session opens and both use the smaller (RFC 4271, section 4.2). azgw always offers Azure's 180 s; 30 s is this lab's AWS side"
+          choices:
+            - value: "30"
+              label: "30 s, this lab's AWS side"
+              cmd: "vtysh -c 'configure terminal' -c 'router bgp 64512 vrf tgw-rt' -c 'neighbor 169.254.21.2 timers 10 30' -c 'neighbor 169.254.22.2 timers 10 30' >/dev/null; for n in 169.254.21.2 169.254.22.2; do vtysh -c \"show bgp vrf tgw-rt neighbors $n json\" | grep -qE '\"bgpTimerHoldTimeMsecs\":30000([^0-9]|$)' || vtysh -c \"clear ip bgp vrf tgw-rt $n\" >/dev/null; done; for i in $(seq 45); do ok=0; for n in 169.254.21.2 169.254.22.2; do [ $(vtysh -c \"show bgp vrf tgw-rt neighbors $n json\" | grep -cE '\"bgpState\":\"Established\"|\"bgpTimerHoldTimeMsecs\":30000([^0-9]|$)') = 2 ] && ok=$((ok + 1)); done; [ $ok = 2 ] && [ $(ip route show vrf tgw-rt 10.30.0.0/16 | grep -c nexthop) = 2 ] && break; sleep 1; done; true"
+            - value: "180"
+              label: "180 s, Azure's on both ends"
+              cmd: "vtysh -c 'configure terminal' -c 'router bgp 64512 vrf tgw-rt' -c 'neighbor 169.254.21.2 timers 60 180' -c 'neighbor 169.254.22.2 timers 60 180' >/dev/null; for n in 169.254.21.2 169.254.22.2; do vtysh -c \"show bgp vrf tgw-rt neighbors $n json\" | grep -qE '\"bgpTimerHoldTimeMsecs\":180000([^0-9]|$)' || vtysh -c \"clear ip bgp vrf tgw-rt $n\" >/dev/null; done; for i in $(seq 45); do ok=0; for n in 169.254.21.2 169.254.22.2; do [ $(vtysh -c \"show bgp vrf tgw-rt neighbors $n json\" | grep -cE '\"bgpState\":\"Established\"|\"bgpTimerHoldTimeMsecs\":180000([^0-9]|$)') = 2 ] && ok=$((ok + 1)); done; [ $ok = 2 ] && [ $(ip route show vrf tgw-rt 10.30.0.0/16 | grep -c nexthop) = 2 ] && break; sleep 1; done; true"
+      steps:
+        - id: silence
+          at: 5
+          node: inet
+          label: "tunnel 1's path goes silent"
+          cmd: "nft delete table inet fault 2>/dev/null; nft add table inet fault; nft 'add chain inet fault t1 { type filter hook forward priority -10; policy accept; }'; nft add rule inet fault t1 ip saddr 192.0.2.10 ip daddr 203.0.113.21 drop; nft add rule inet fault t1 ip saddr 203.0.113.21 ip daddr 192.0.2.10 drop"
+        - id: heal
+          at: 205
+          node: inet
+          label: "tunnel 1's path is back"
+          cmd: "nft delete table inet fault"
+      probes:
+        - id: timers
+          label: "the hold time hub and azgw agreed on tunnel 1"
+          node: hub
+          cmd: "vtysh -c 'show bgp vrf tgw-rt neighbors 169.254.21.2 json'"
+          metrics:
+            hold_s: {regex: "\"bgpTimerHoldTimeMsecs\":(\\d+)", scale: 0.001}
+        - id: hub
+          label: "hub's route to 10.30.0.0/16 has left tunnel 1"
+          node: hub
+          cmd: "ip route show vrf tgw-rt 10.30.0.0/16"
+          every: 1
+          ok: {nomatch: "169\\.254\\.21\\.2 "}
+        - id: azgw
+          label: "azgw's route to 10.20.0.0/16 has left tunnel 1"
+          node: azgw
+          cmd: "ip route show 10.20.0.0/16"
+          every: 1
+          ok: {nomatch: "169\\.254\\.21\\.1 "}
+        - id: ping
+          label: "azvm pings app1"
+          node: azvm
+          cmd: "ping -c 1 -W 1 10.20.1.10"
+          at: 4
+          every: 1
+        - id: dcping
+          label: "lan1 pings azvm"
+          node: lan1
+          cmd: "ping -c 1 -W 1 10.30.1.10"
+          at: 4
+          every: 1
+        - id: back
+          label: "both tunnels carry again"
+          node: azgw
+          at: end
+          timeout: 90
+          cmd: "for i in $(seq 80); do ip route show 10.20.0.0/16 | grep -q '169.254.21.1 ' && break; [ $i = 20 ] && { swanctl --list-sas --ike aws1 2>/dev/null | grep -q INSTALLED || swanctl --initiate --child aws1 --timeout 10 >/dev/null 2>&1; vtysh -c 'show bgp neighbors 169.254.21.1 json' | grep -q '\"bgpState\":\"Established\"' || vtysh -c 'clear ip bgp 169.254.21.1' >/dev/null; }; sleep 1; done; ip route show 10.20.0.0/16"
+          ok: {match: "169\\.254\\.21\\.1 "}
+      tiles:
+        - {id: hold, label: "Hold time agreed", probe: timers, metric: hold_s, value: first, unit: s,
+           tip: "The hold time of tunnel 1's session as hub reads it: the smaller of the two ends' offers"}
+        - {id: hub_moved, label: "hub off tunnel 1 after", probe: hub, value: first_ok, since: silence, unit: s, better: lower,
+           tip: "From the moment the path went silent to the first second hub's route to vnet-hub no longer pointed into tunnel 1"}
+        - {id: az_moved, label: "azgw off tunnel 1 after", probe: azgw, value: first_ok, since: silence, unit: s, better: lower,
+           tip: "From the moment the path went silent to the first second azgw's route to vpc-app no longer pointed into tunnel 1"}
+        - {id: lost, label: "azvm's pings lost", probe: ping, value: fail_count, better: lower,
+           tip: "azvm sends one ping a second to app1 and waits 1 s for each answer"}
+        - {id: dclost, label: "lan1's pings lost", probe: dcping, value: fail_count, better: lower,
+           tip: "lan1 sends one ping a second to azvm, through the transit gateway and the tunnels, and waits 1 s for each answer"}
+        - {id: back_s, label: "Tunnel 1 back in use after the path", probe: back, metric: elapsed_ms, value: first, scale: 0.001, unit: s,
+           tip: "After the path came back at 205 s: how long until azgw routed into tunnel 1 again (the run nudges a tunnel or session still down after 20 s)"}
+      chart: {kind: bars, title: "Seconds from the silence to the other tunnel", tiles: [hub_moved, az_moved]}
+      verdict:
+        - if: "hub_moved is missing or az_moved is missing"
+          say: "Tunnel 1 was still in a route at the end of the window."
+          why: ["hub off tunnel 1: {hub_moved}; azgw off tunnel 1: {az_moved}. Is tunnel 2 up with its BGP session Established? Open the probes for the last route each end had."]
+        - if: "pinned.hub_moved > 2 * hub_moved or hub_moved > 2 * pinned.hub_moved"
+          say: "Both ends left tunnel 1 after {hub_moved} and {az_moved} this time, against {pinned.hub_moved} and {pinned.az_moved} in the pinned run."
+          why: ["The hold time agreed was {hold}, against {pinned.hold}: with no BFD between the clouds, BGP's hold time is what notices a silent tunnel. azvm lost {lost} pings and lan1 {dclost} (pinned: {pinned.lost} and {pinned.dclost})."]
+        - if: "lost == 0 and dclost == 0"
+          say: "Both ends left tunnel 1, hub after {hub_moved} and azgw after {az_moved}, and no ping was lost."
+          why: ["Both clouds spread traffic over the two tunnels (ECMP) by a hash of the addresses, and both ping flows were on tunnel 2 in this run. A flow hashed onto tunnel 1 would have been lost until the hold time, {hold}, ran out."]
+        - say: "Both ends left tunnel 1, hub after {hub_moved} and azgw after {az_moved}; azvm lost {lost} pings and lan1 {dclost}."
+          why: ["No keepalive crossed tunnel 1, and each end declared the session dead when the hold time both agreed, {hold}, ran out since the last keepalive it heard. Until then a flow hashed onto tunnel 1 went nowhere."]
+

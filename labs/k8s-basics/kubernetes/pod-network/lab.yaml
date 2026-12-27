@@ -1,0 +1,37 @@
+title: "Pod to pod across nodes: flannel's VXLAN overlay"
+uid: 01MA3N5Z14FYZN95HHTTQSD7TB
+duration: 40
+summary: Spread a Deployment over both racks and follow a pod's packet out of its veth, through cni0 and flannel.1 into a VXLAN packet that crosses the leaf-spine fabric, find the largest packet the 50-byte overhead leaves room for, and see where flannel's masquerade rewrites a pod's address on its way out of the cluster.
+objectives:
+  - Follow pod-to-pod traffic across nodes through cni0, flannel.1 and the VXLAN encapsulation on the wire
+  - Explain why each node owns a pod subnet and how flannel fills the routing, neighbor and forwarding tables for it
+  - Explain the pod MTU of 1450 and compare an overlay with native routing of pod subnets
+  - Find the largest packet that crosses the overlay unfragmented and say which headers make up the 50 bytes
+  - Show that pod-to-pod traffic keeps pod addresses while flannel masquerades traffic leaving the cluster CIDR
+
+checks:
+  - name: "Task 1: web runs on w1 and w2 and cli reaches both pods"
+    node: cp
+    via: sh
+    cmd: "kubectl get pod cli -o jsonpath='cli on {.spec.nodeName}{\"\\n\"}'; kubectl get pods -l app=web -o jsonpath='{range .items[*]}{.spec.nodeName}{\"\\n\"}{end}' | sort | tr '\\n' ' '; echo; for ip in $(kubectl get pods -l app=web -o jsonpath='{.items[*].status.podIP}'); do kubectl exec cli -- wget -qO- -T2 http://$ip/; done"
+    regex: "^cli on cp\\nw1 w2 \\nweb-\\S+\\nweb-\\S+"
+    hint: Deployment web needs 2 replicas, one on w1 and one on w2; pod cli runs on cp.
+  - name: "Task 2: ConfigMap pod-mtu holds the largest DF ping from cli to w2's web pod"
+    node: cp
+    via: sh
+    timeout: 45
+    cmd: "S=$(kubectl get configmap pod-mtu -o jsonpath='{.data.largest}'); [ -n \"$S\" ] || { echo no-configmap; exit 1; }; P=$(crictl inspectp $(crictl pods --name '^cli$' --state ready -q) | jq .info.pid); W2=$(kubectl get pods -l app=web --field-selector spec.nodeName=w2 -o jsonpath='{.items[0].status.podIP}'); M=$(nsenter -t $P -n ip -o link show eth0 | sed -n 's/.* mtu \\([0-9]*\\).*/\\1/p'); a=lost; for _ in 1 2 3; do nsenter -t $P -n ping -c1 -W2 -M do -s $S $W2 >/dev/null 2>&1 && { a=fits; break; }; done; nsenter -t $P -n ping -c1 -W2 -M do -s $((S+1)) $W2 >/dev/null 2>&1 && b=fits || b=refused; [ $((S+28)) -eq \"$M\" ] && m=matches || m=differs; echo \"largest $S $a, next $b, $S+28 $m pod mtu $M\""
+    regex: "largest \\d+ fits, next refused, \\d+\\+28 matches pod mtu \\d+"
+    hint: "From cli's network namespace (nsenter on cp), ping the web pod on w2 with ping -M do -s <size>; record the largest size that is answered with kubectl create configmap pod-mtu --from-literal=largest=<size>."
+  - name: "Task 3: client logged a request from cli with cp's address as the source"
+    node: client
+    via: sh
+    cmd: cat /var/log/whoami.log
+    regex: "^192\\.168\\.1\\.10 - - \\[[^\\]]*\\] \"GET /\\?from=10\\.42\\.0\\.\\d+ HTTP/1\\.\\d\" 200"
+    hint: "Start python3 -m http.server 8081 on client with its standard error appended to /var/log/whoami.log, then fetch http://192.168.20.100:8081/?from=<cli's pod IP> from inside cli."
+
+tests:
+  - name: "cli fetches a page from each web pod"
+    node: cp
+    cmd: for ip in $(kubectl get pods -l app=web -o jsonpath='{.items[*].status.podIP}'); do kubectl exec cli -- wget -qO- -T2 http://$ip/; done
+    description: Two small HTTP requests from cp's pod, one to each rack. Capture on leaf1–spine1 with udp port 8472 to see the VXLAN packets.

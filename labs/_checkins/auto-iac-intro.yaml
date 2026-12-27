@@ -1,0 +1,96 @@
+# Check-in for auto-iac-intro, Ansible and OpenTofu first steps. The first option is the right one; the UI shuffles.
+module: auto-iac-intro
+ask: 8
+pass: 6
+questions:
+  - q: In an Ansible playbook, the reload lives in a handler. On a run where every rendered file already matches the router's, what happens?
+    options:
+      - The template task reports ok, notifies nobody, and the reload never runs
+      - The reload runs anyway, to be safe
+      - The playbook fails because there was nothing to do
+    lab: auto-iac-idempotence
+    why: Handlers run only when a task that notifies them reports a change.
+  - q: OpenTofu manages a DNS record in its state. You delete that record's resource block from the code. What does the plan propose?
+    options:
+      - To destroy the record, because it's in the state but no longer in the code
+      - Nothing, because OpenTofu only creates things
+      - To keep the record and remove it from the state
+    lab: auto-iac-tofu-state
+    why: For objects in the state, removing the block means delete; records it never imported are left alone.
+  - q: You run an Ansible command against r2, but r2 isn't in the inventory yet. What does Ansible do?
+    options:
+      - It warns that no hosts matched and does nothing at all
+      - It reports r2 as unreachable
+      - It connects to r2 by its name anyway
+    lab: auto-iac-inventory
+    why: Ansible can only manage hosts it knows about, which is the danger of an inventory that is out of date.
+  - q: A template uses a misspelled variable name that is set nowhere. What happens when Ansible renders it?
+    options:
+      - The run stops with an "undefined variable" error
+      - The placeholder becomes an empty string and the file is written
+      - Ansible uses the closest variable name it can find
+    lab: auto-iac-templates
+    why: An undefined variable is an error, so a typo stops the run instead of producing a half-written configuration.
+  - q: You run a playbook with --check, a dry run. One task uses the command module and isn't marked check_mode false. What happens to that task?
+    options:
+      - It is skipped, because Ansible can't run a program halfway
+      - It runs and reports changed, as commands always do
+      - It runs, and Ansible undoes its effect afterwards
+    lab: auto-iac-idempotence
+    why: Check mode skips command tasks; check_mode false makes one run anyway, which is right only for tasks that just read.
+  - q: You move the router data into fabric.yml and the tasks into a role, then run --check --diff. One router shows changed. What does that tell you?
+    options:
+      - The refactor renders something different for that router, a bug caught before it touched the network
+      - Nothing; a new role always reports changed on its first run
+      - The role's default variables overrode group_vars for that router
+    lab: auto-iac-roles
+    why: A correct refactor renders identical files, so every task says ok; a changed is a mistake in the refactor.
+  - q: You delete the Ansible task that created something on a router. What happens to that thing on the next run?
+    options:
+      - It stays, because Ansible only does what its tasks say and remembers nothing between runs
+      - Ansible deletes it, because it is no longer in the code
+      - Ansible asks you whether to delete it
+    lab: auto-iac-tofu-basics
+    why: Unlike OpenTofu, Ansible keeps no state, so to remove something you write a task that removes it.
+  - q: The OpenTofu state file is lost, and you run tofu plan. What does it propose for the DNS records OpenTofu had created?
+    options:
+      - To create every one of them again, because without the state they all look new
+      - Nothing, because the records still exist on the Domain Name System (DNS) server
+      - To destroy them, because they are no longer in the state
+    lab: auto-iac-tofu-state
+    why: The state is the link between code and reality; without it, OpenTofu can't tell its own records from new ones.
+  - q: The pipeline saved an OpenTofu plan in its validate stage. Before the apply stage, something else writes the state. What does applying the saved plan do?
+    options:
+      - It refuses, because the saved plan is stale, and the pipeline must plan again
+      - It applies the old plan anyway, exactly as reviewed
+      - It quietly makes a new plan and applies that instead
+    lab: auto-iac-pipeline
+    why: A saved plan records the state it was planned against, so it can never apply something nobody reviewed.
+  - q: A change sets an Open Shortest Path First (OSPF) cost of 1 where 100 was meant. Each router parses the candidate file with vtysh -C. What happens?
+    options:
+      - It passes, because vtysh -C catches unknown commands and bad values, not a valid value that is the wrong one
+      - It fails, because vtysh -C compares the cost with the change request
+      - It fails, because vtysh -C checks that both ends of the link agree
+    lab: auto-iac-pipeline
+    why: vtysh -C checks syntax, not meaning; meaning needs its own check on fabric.yml before rendering.
+  - q: An Ansible run on a quiet night, with nothing changed in the source of truth, reports changed=2 on every router. Why does that matter even if the routers are fine?
+    options:
+      - A real change can no longer be told from the noise, and every handler a changed task notifies runs as well
+      - It doesn't; changed only means the task ran
+      - Ansible stops after a set number of changes
+    lab: auto-iac-primer
+    why: A task that ran and changed nothing reports ok; changed=0 on a quiet run is what makes the recap worth reading.
+  - q: Which job fits OpenTofu better than Ansible?
+    options:
+      - A Domain Name System (DNS) record per router, created and later deleted as one object
+      - The FRR configuration file on a router that already exists
+      - The packages and users on a running server
+    lab: auto-iac-primer
+    why: OpenTofu keeps a state of the objects it owns and plans their life cycle; Ansible makes machines that exist match a description.
+  - q: tofu plan -detailed-exitcode exits with 2. What does that mean?
+    options:
+      - The plan worked and found changes to make
+      - The plan failed with an error
+      - The plan found nothing to change
+    lab: auto-iac-primer
+    why: 0 is no changes, 1 is an error, 2 is a successful plan with changes.

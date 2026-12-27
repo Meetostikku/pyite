@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""ops-probe: the customer's view of a web service (IT operations labs). Interface: itops-components.md §1.
+
+Every `interval` seconds (on the wall clock's grid, so two customers' rounds line up) it sends one HTTP GET to
+each target in parallel, serves the results as Prometheus metrics on /metrics (default :9115) and appends one
+JSON line per target per round to a log. An `any` target is up in a round when any of its members was.
+Standard library only (PyYAML, from the image, just for --config).
+"""
+import argparse
+import concurrent.futures
+import datetime
+import errno
+import http.client
+import http.server
+import json
+import socket
+import sys
+import threading
+import time
+import urllib.parse
+
+DEFAULTS = {"interval": 1.0, "timeout": 0.8, "listen": "0.0.0.0:9115", "log": "/var/log/ops-probe.jsonl",
+            "expect_status": 200, "labels": {}, "targets": {}, "any": {}}
+
+
+def parse_args(argv):
+    p = argparse.ArgumentParser(prog="ops-probe", description=__doc__.split("\n")[0])
+    p.add_argument("--config", help="YAML file with the same settings (flags override it)")
+    p.add_argument("--target", action="append", default=[], metavar="NAME=URL")
+    p.add_argument("--any", action="append", default=[], metavar="NAME=MEMBER,MEMBER")
+    p.add_argument("--interval", type=float)
+    p.add_argument("--timeout", type=float)
+    p.add_argument("--listen")
+    p.add_argument("--log")
+    p.add_argument("--expect-status", type=int, dest="expect_status")
+    p.add_argument("--label", action="append", default=[], metavar="KEY=VALUE")
+    p.add_argument("--check", action="store_true", help="validate the settings and exit")
+    return p.parse_args(argv)
+
+
+def _pairs(items, what):
+    out = {}
+    for it in items:
+        k, sep, v = it.partition("=")
+        if not sep or not k or not v:
+            raise ValueError(f"--{what} {it!r}: expected NAME=VALUE")
+        out[k] = v
+    return out
+
+
+def load_settings(args):
+    s = {k: (dict(v) if isinstance(v, dict) else v) for k, v in DEFAULTS.items()}
+    if args.config:
+        import yaml
+        with open(args.config) as f:
+            c = yaml.safe_load(f) or {}
+        unknown = set(c) - set(DEFAULTS) - {"expect-status"}
+        if unknown:
+            raise ValueError(f"{args.config}: unknown keys {sorted(unknown)}")
+        if "expect-status" in c:
+            c["expect_status"] = c.pop("expect-status")
+        s.update(c)
+    for k in ("interval", "timeout", "listen", "log", "expect_status"):
+        if getattr(args, k) is not None:
+            s[k] = getattr(args, k)
+    s["targets"] = {**(s["targets"] or {}), **_pairs(args.target, "target")}
+    s["any"] = {k: (v if isinstance(v, list) else str(v).split(",")) for k, v in (s["any"] or {}).items()}
+    s["any"].update({k: v.split(",") for k, v in _pairs(args.any, "any").items()})
+    s["labels"] = {**(s["labels"] or {}), **_pairs(args.label, "label")}
+    validate(s)
+    return s
+
+
+def validate(s):
+    if not s["targets"]:
+        raise ValueError("no targets (--target NAME=URL)")
+    for name, url in s["targets"].items():
+        u = urllib.parse.urlsplit(url)
+        if u.scheme not in ("http", "https") or not u.hostname:
+            raise ValueError(f"target {name}: {url!r} is not an http(s) URL")
+    for name, members in s["any"].items():
+        if name in s["targets"]:
+            raise ValueError(f"any {name}: the name is already a target")
+        missing = [m for m in members if m not in s["targets"]]
+        if missing or not members:
+            raise ValueError(f"any {name}: unknown members {missing or '(none)'}")
+    if not (0 < float(s["timeout"]) <= float(s["interval"])):
+        raise ValueError("timeout must be > 0 and not more than the interval")
+    for k in s["labels"]:
+        if not k.replace("_", "a").isalnum() or k[0].isdigit() or k in ("target", "url", "kind"):
+            raise ValueError(f"label {k!r}: not a usable Prometheus label name")
+
+
+def classify(exc):
+    """The log's error word for an exception from one probe."""
+    if isinstance(exc, (socket.timeout, TimeoutError)):
+        return "timeout"
+    if isinstance(exc, ConnectionRefusedError):
+        return "refused"
+    if isinstance(exc, ConnectionResetError) or isinstance(exc, http.client.RemoteDisconnected):
+        return "reset"
+    if isinstance(exc, OSError) and exc.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.EHOSTDOWN):
+        return "unreachable"
+    return f"other: {type(exc).__name__}: {exc}"[:200]
+
+
+def probe(url, timeout, expect):
+    """One GET. Returns (ok, status, seconds, error). Redirects are not followed; nothing is retried."""
+    u = urllib.parse.urlsplit(url)
+    cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+    path = (u.path or "/") + (f"?{u.query}" if u.query else "")
+    t0 = time.monotonic()
+    conn = cls(u.hostname, u.port, timeout=timeout)
+    try:
+        conn.request("GET", path, headers={"User-Agent": "ops-probe", "Connection": "close"})
+        r = conn.getresponse()
+        dt = time.monotonic() - t0
+        r.read(65536)
+        ok = r.status == expect
+        return ok, r.status, dt, None if ok else "status"
+    except Exception as e:  # noqa: BLE001  every failure is a failed probe
+        err = classify(e)
+        dt = timeout if err == "timeout" else time.monotonic() - t0
+        return False, 0, dt, err
+    finally:
+        conn.close()
+
+
+def utc_iso(t):
+    return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + \
+        f"{int(t * 1000) % 1000:03d}Z"
+
+
+class State:
+    def __init__(self, s):
+        self.s = s
+        self.lock = threading.Lock()
+        names = list(s["targets"]) + list(s["any"])
+        self.last = {n: {"ok": None, "status": 0, "dt": 0.0} for n in names}
+        self.probes = dict.fromkeys(names, 0)
+        self.failures = dict.fromkeys(names, 0)
+
+    def record(self, name, ok, status=0, dt=0.0):
+        with self.lock:
+            self.last[name] = {"ok": ok, "status": status, "dt": dt}
+            self.probes[name] += 1
+            self.failures[name] += 0 if ok else 1
+
+    def metrics(self):
+        def lab(name, **extra):
+            d = {**self.s["labels"], "target": name, **extra}
+            return "{" + ",".join(f'{k}="{_esc(v)}"' for k, v in d.items()) + "}"
+        out = []
+        with self.lock:
+            def fam(metric, kind, help_, rows):
+                out.append(f"# HELP {metric} {help_}")
+                out.append(f"# TYPE {metric} {kind}")
+                out.extend(f"{metric}{lab(n, **ex)} {v}" for n, v, ex in rows)
+            names = list(self.last)
+            done = [n for n in names if self.last[n]["ok"] is not None]
+            fam("ops_probe_success", "gauge", "1 if the last probe succeeded, else 0",
+                [(n, int(self.last[n]["ok"]), {}) for n in done])
+            fam("ops_probe_duration_seconds", "gauge", "the last probe's time to the response status line",
+                [(n, f'{self.last[n]["dt"]:.6f}', {}) for n in done if n in self.s["targets"]])
+            fam("ops_probe_http_status", "gauge", "the last HTTP status, 0 when there was no response",
+                [(n, self.last[n]["status"], {}) for n in done if n in self.s["targets"]])
+            fam("ops_probe_probes_total", "counter", "probes sent", [(n, self.probes[n], {}) for n in names])
+            fam("ops_probe_failures_total", "counter", "probes that failed (the loss counter)",
+                [(n, self.failures[n], {}) for n in names])
+            fam("ops_probe_info", "gauge", "what each target is",
+                [(n, 1, {"url": self.s["targets"].get(n, ""), "kind": "http" if n in self.s["targets"] else "any"})
+                 for n in names])
+        return "\n".join(out) + "\n"
+
+
+def _esc(v):
+    return str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def run_round(state, pool, t_round, logf, node):
+    """Probe every target once, record and log the results. Returns the log records (for tests)."""
+    s = state.s
+    futs = {n: pool.submit(probe, u, float(s["timeout"]), int(s["expect_status"])) for n, u in s["targets"].items()}
+    ts = utc_iso(t_round)
+    recs, okmap = [], {}
+    for n, f in futs.items():
+        ok, status, dt, err = f.result()
+        okmap[n] = ok
+        state.record(n, ok, status, dt)
+        recs.append({"ts": ts, "node": node, "target": n, "kind": "http", "url": s["targets"][n], "ok": ok,
+                     "status": status, "ms": round(dt * 1000, 1), "error": err})
+    for n, members in s["any"].items():
+        up = [m for m in members if okmap[m]]
+        state.record(n, bool(up))
+        recs.append({"ts": ts, "node": node, "target": n, "kind": "any", "members": members, "ok": bool(up),
+                     "up": up, "ms": None})
+    if logf:
+        for r in recs:
+            logf.write(json.dumps(r) + "\n")
+        logf.flush()
+    return recs
+
+
+def serve_metrics(state, listen):
+    host, _, port = listen.rpartition(":")
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path.split("?")[0] == "/metrics":
+                body, ctype = state.metrics().encode(), "text/plain; version=0.0.4"
+            elif self.path == "/healthz":
+                body, ctype = b"ok\n", "text/plain"
+            else:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer((host or "0.0.0.0", int(port)), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def main(argv=None):
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    try:
+        s = load_settings(args)
+    except (ValueError, OSError) as e:
+        print(f"ops-probe: {e}", file=sys.stderr)
+        return 2
+    if args.check:
+        print(f"ops-probe: ok, {len(s['targets'])} targets, {len(s['any'])} any-groups")
+        return 0
+    state = State(s)
+    serve_metrics(state, s["listen"])
+    node = socket.gethostname()
+    interval = float(s["interval"])
+    with open(s["log"], "a") as logf, concurrent.futures.ThreadPoolExecutor(len(s["targets"])) as pool:
+        nxt = (time.time() // interval + 1) * interval
+        while True:
+            time.sleep(max(0.0, nxt - time.time()))
+            run_round(state, pool, nxt, logf, node)
+            nxt += interval
+            if nxt < time.time():   # fell behind (a stalled host): skip to the next slot on the grid
+                nxt = (time.time() // interval + 1) * interval
+
+
+if __name__ == "__main__":
+    sys.exit(main())

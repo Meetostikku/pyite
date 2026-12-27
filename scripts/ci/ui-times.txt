@@ -1,0 +1,56 @@
+# UI spec times in s, for scripts/ci/ui-shards.py (Gitea #1767): '<s> <file>', '<s> <file> › <test>',
+# 'once <s> <file>'. Written by scripts/ci/ui-shards.py --write <the shards' junit-ui.xml>.
+13 builder.spec.mjs
+29 capture.spec.mjs
+110 card-stability.spec.mjs › ospf-adjacencies-dr-bdr: cards keep their place through every step
+148 card-stability.spec.mjs › ospf-adjacencies-hellos: cards keep their place through every step
+89 card-stability.spec.mjs › ospf-adjacencies-mtu-exstart: cards keep their place through every step
+63 card-stability.spec.mjs › ospf-adjacencies-p2p: cards keep their place through every step
+92 course.spec.mjs
+10 figures.spec.mjs
+6 help.spec.mjs
+4 home-folds.spec.mjs
+17 home.spec.mjs
+4 image-sets.spec.mjs
+3 impair.spec.mjs
+1 lab-links-series.spec.mjs
+6 lab-links.spec.mjs
+28 lab.spec.mjs
+47 labels.spec.mjs
+9 live-cards.spec.mjs
+2 math.spec.mjs
+1 mermaid.spec.mjs
+18 moving-labels.spec.mjs
+10 offline.spec.mjs
+once 137 scene-overlap.spec.mjs
+5 pdu.spec.mjs
+14 play-replay.spec.mjs
+10 prereqs.spec.mjs
+19 profiles.spec.mjs
+7 quiz.spec.mjs
+18 runs.spec.mjs
+62 scene-overlap.spec.mjs › no labels overlap and no arrow crosses a label on any scene card in the course, at 1920x1080 (part 1/12)
+62 scene-overlap.spec.mjs › no labels overlap and no arrow crosses a label on any scene card in the course, at 1920x1080 (part 10/12)
+68 scene-overlap.spec.mjs › no labels overlap and no arrow crosses a label on any scene card in the course, at 1920x1080 (part 11/12)
+63 scene-overlap.spec.mjs › no labels overlap and no arrow crosses a label on any scene card in the course, at 1920x1080 (part 12/12)
+62 scene-overlap.spec.mjs › no labels overlap and no arrow crosses a label on any scene card in the course, at 1920x1080 (part 2/12)
+59 scene-overlap.spec.mjs › no labels overlap and no arrow crosses a label on any scene card in the course, at 1920x1080 (part 3/12)
+65 scene-overlap.spec.mjs › no labels overlap and no arrow crosses a label on any scene card in the course, at 1920x1080 (part 4/12)
+61 scene-overlap.spec.mjs › no labels overlap and no arrow crosses a label on any scene card in the course, at 1920x1080 (part 5/12)
+67 scene-overlap.spec.mjs › no labels overlap and no arrow crosses a label on any scene card in the course, at 1920x1080 (part 6/12)
+63 scene-overlap.spec.mjs › no labels overlap and no arrow crosses a label on any scene card in the course, at 1920x1080 (part 7/12)
+61 scene-overlap.spec.mjs › no labels overlap and no arrow crosses a label on any scene card in the course, at 1920x1080 (part 8/12)
+55 scene-overlap.spec.mjs › no labels overlap and no arrow crosses a label on any scene card in the course, at 1920x1080 (part 9/12)
+2 scene-overlap.spec.mjs › no labels overlap and no arrow crosses a label on the fixture's scene cards, at 1920x1080
+22 scene.spec.mjs
+15 search.spec.mjs
+36 sharing.spec.mjs
+50 stage-overlap.spec.mjs
+21 stage.spec.mjs
+2 streams.spec.mjs
+2 video-card-render.spec.mjs
+2 video-fixes.spec.mjs
+7 videos.spec.mjs
+50 viewer-video.spec.mjs
+61 viewer.spec.mjs
+8 web.spec.mjs

@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Defense tests for the security module's labs: one-click traffic that a defense should stop, count,
+log or alert on. Each test is called by name from a lab's Tests panel, e.g. `defense-test-security stateful-syn`.
+
+Every test sends a handful of packets on eth1 only, well inside the traffic budget
+(docs/WORKBOOK_ICD.md §8.6), and prints one line saying what it sent or what came back.
+For the lab only: using this traffic on networks you don't own is illegal.
+"""
+import subprocess
+import sys
+
+
+def scapy():
+    from scapy import all as s  # slow to import: only when a test needs it
+    s.conf.verb = 0
+    return s
+
+
+def stateful_syn():
+    """security-firewalls: one SYN to pc1:22 from source port 80, posing as a web server's reply."""
+    import random
+    import time
+    s = scapy()
+    # A random sequence number: only pc1's answer to this SYN counts, not SYN-ACK retransmissions
+    # for an earlier one (they can still leave for about a minute after Task 1).
+    seq = random.randint(1, 2**31)
+    t = s.AsyncSniffer(iface="eth1", filter="tcp and src host 192.168.1.10 and src port 22")
+    t.start()
+    time.sleep(0.5)
+    s.sendp(s.Ether(dst=s.getmacbyip("203.0.113.1")) / s.IP(src="203.0.113.10", dst="192.168.1.10")
+            / s.TCP(sport=80, dport=22, flags="S", seq=seq), iface="eth1")
+    time.sleep(2)
+    a = [x for x in t.stop() if s.TCP in x and (x[s.TCP].flags == "A" or x[s.TCP].ack == seq + 1)]
+    print("REACHED pc1: it answered with flags " + a[0].sprintf("%TCP.flags%") if a else "BLOCKED: no answer")
+
+
+def stateful_synack():
+    """security-firewalls: one SYN-ACK to pc1 for a connection pc1 never opened."""
+    s = scapy()
+    s.sendp(s.Ether(dst=s.getmacbyip("203.0.113.1")) / s.IP(src="203.0.113.10", dst="192.168.1.10")
+            / s.TCP(sport=443, dport=40000, flags="SA", seq=1, ack=1), iface="eth1")
+    print("sent one SYN-ACK nobody asked for")
+
+
+def logging_scan():
+    """security-firewalls: eight SYNs to common ports on pc1, from the Internet."""
+    s = scapy()
+    s.sendp([s.Ether(dst=s.getmacbyip("203.0.113.1")) / s.IP(src="203.0.113.10", dst="192.168.1.10")
+             / s.TCP(sport=40001, dport=p, flags="S") for p in (21, 22, 23, 25, 80, 443, 3389, 8080)],
+            iface="eth1", inter=0.1)
+    print("sent 8 SYNs to 8 ports on pc1")
+
+
+def spoof_check():
+    """security-segmentation: three UDP packets from the camera VLAN with pc1's address as source."""
+    s = scapy()
+    s.sendp(s.Ether(dst=s.getmacbyip("192.168.30.1")) / s.IP(src="192.168.10.10", dst="192.168.20.10")
+            / s.UDP(sport=5353, dport=53) / s.Raw(b"spoofed"), iface="eth1", count=3, inter=0.2)
+    print("sent 3 packets to srv1 with pc1 as the source address")
+
+
+def _syns(src: str, sport: int) -> None:
+    s = scapy()
+    s.send([s.IP(src=src, dst="192.168.20.10") / s.TCP(sport=sport, dport=p, flags="S")
+            for p in (21, 22, 23, 25, 80, 110, 139, 443, 445, 3306, 3389, 8080)], inter=0.02)
+    print("12 SYNs sent")
+
+
+def ids_scan():
+    """security-detection: twelve SYNs from pc2 to common ports on srv1."""
+    _syns("192.168.10.20", 40002)
+
+
+def pentest_scan():
+    """security-troubleshooting: the authorised pentest, twelve SYNs from pc1 to srv1."""
+    _syns("192.168.10.10", 40010)
+
+
+def ids_admin():
+    """security-detection: one request from pc2 for srv1's admin pages."""
+    subprocess.run(["curl", "-s", "-m", "3", "-o", "/dev/null", "-w", "HTTP %{http_code}\n",
+                    "http://192.168.20.10/admin/users"])
+
+
+def ids_crawl():
+    """security-detection: ten admin page requests from pc2 in a second."""
+    for p in "users groups logs config backup audit keys roles tokens export".split():
+        subprocess.run(["curl", "-s", "-m", "2", "-o", "/dev/null", f"http://192.168.20.10/admin/{p}"])
+    print("10 admin pages requested")
+
+
+TESTS = {"stateful-syn": stateful_syn, "stateful-synack": stateful_synack, "logging-scan": logging_scan,
+         "spoof-check": spoof_check, "ids-admin": ids_admin, "ids-scan": ids_scan, "ids-crawl": ids_crawl,
+         "pentest-scan": pentest_scan}
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or sys.argv[1] not in TESTS:
+        sys.exit("usage: defense-test-security <" + "|".join(TESTS) + ">")
+    TESTS[sys.argv[1]]()

@@ -1,0 +1,16 @@
+type: reading
+title: "Gateway API: from Ingress to roles, routes and grants"
+uid: 01MAKD5W0QJSZ5YZJV60WV55K9
+level: expert
+duration: 55
+tags: [kubernetes, gateway-api, ingress, ingress-nginx, httproute, grpcroute, tlsroute, referencegrant, cilium, envoy, traefik, tls, sni, migration, backendtlspolicy, listenerset, conformance, cert-manager, rate-limiting]
+summary: Why Kubernetes moved from one Ingress object to the Gateway API, the three roles it is designed around (infrastructure provider, cluster operator, application developer), its resources (GatewayClass, Gateway, HTTPRoute, GRPCRoute, TLSRoute and ReferenceGrant) and how routes attach across namespaces, what Gateway API v1.4 and v1.5 added (BackendTLSPolicy, client certificate validation, the CORS filter, ListenerSet, certificate selection) and which of it Cilium 1.20's conformance reports support, how a listener's certificate is rotated and renewed by cert-manager, why rate limiting is left to each implementation, why Ingress NGINX was retired in March 2026, and how a migration goes, with Cilium's implementation compared with the Traefik one from the platform lab.
+objectives:
+  - Explain what the Ingress API cannot express (shared entry points across teams, features without annotations, status per object) and how the Gateway API splits it into GatewayClass, Gateway and routes
+  - Name the Gateway API's three roles and say which resources each one writes
+  - Read a Gateway's listeners and a route's parentRefs, matches and backendRefs, and say which listener and rule a request meets
+  - Explain the two namespace handshakes, a listener's allowedRoutes and a ReferenceGrant, and what a route's status says when either is missing
+  - Name what Gateway API v1.4 and v1.5 moved to the Standard channel, and read an implementation's conformance report to say whether a feature such as BackendTLSPolicy, client certificate validation or retries will work with Cilium 1.20
+  - Explain how a listener's certificate is rotated through its Secret, how cert-manager issues and renews it from a Gateway annotation, and why rate limiting needs an implementation's own extension
+  - State when and why Ingress NGINX was retired, and plan a migration with ingress2gateway and a side-by-side Gateway
+  - Compare how Cilium and Traefik implement a Gateway (where the proxy runs, where its address comes from)

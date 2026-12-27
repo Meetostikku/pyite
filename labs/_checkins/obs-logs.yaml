@@ -1,0 +1,110 @@
+# Check-in for obs-logs, logs from a network (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: obs-logs
+ask: 8
+pass: 6
+questions:
+  - q: r1 and r2 both log that their Border Gateway Protocol (BGP) session to each other went down, in the same second. What do the two lines together tell you that one alone doesn't?
+    options:
+      - That the link between them most likely failed, not just one router
+      - That r1 restarted
+      - Nothing more; each line says the same thing
+    lab: syslog-primer
+    why: A log's value is in putting lines side by side, from several devices at the same moment, in one place.
+  - q: A message starts with <189>. What are its facility and severity?
+    options:
+      - Facility 23 (local7) and severity 5 (notice)
+      - Facility 18 and severity 9
+      - Facility 1 and severity 89
+    lab: syslog-reading-formats
+    why: The priority value (PRI) is facility × 8 + severity, so 189 ÷ 8 gives 23 with a remainder of 5.
+  - q: An FRR router sends syslog in the older RFC 3164 format. What does the collector have to guess that an RFC 5424 message would tell it?
+    options:
+      - The year and the time zone, and here even the host, which this router's syslog daemon leaves out
+      - The severity, because RFC 3164 has no priority value
+      - Nothing; both formats carry the same fields
+    lab: syslog-reading-formats
+    why: RFC 3164 has no year, no time zone and only whole seconds, and BusyBox syslogd sends no host name when it forwards.
+  - q: Why does octet counting over the Transmission Control Protocol (TCP) survive a message with a line feed in its text, when newline framing doesn't?
+    options:
+      - The receiver reads the length in front and then exactly that many bytes, so a line feed is just another byte
+      - TCP removes line feeds before sending
+      - Octet counting sends each message in its own TCP segment
+    lab: syslog-pipeline-collect
+    why: With newline framing a line feed ends the message, so the rest arrives as a broken message of its own.
+  - q: The FRR routers send no host name, yet their lines reach Loki labeled host="r1", host="r2". Where does the name come from?
+    options:
+      - The relay looks up the packet's source address in its senders table and writes that name into the RFC 5424 header
+      - The router's FRR hostname is inside each message
+      - Loki asks each router for its name
+    lab: syslog-pipeline-collect
+    why: The relay is the one place that fixes the format, so a router's address must be in its table to be named correctly.
+  - q: The relay forwards to the collector over the User Datagram Protocol (UDP), and the link loses 5% of its packets. Who notices the lost lines?
+    options:
+      - No one, unless you number test lines yourself or read the link's drop counter
+      - The collector, which logs an error for each gap
+      - The relay, which resends each line it isn't answered for
+    lab: syslog-pipeline-transport
+    why: Syslog over UDP has no sequence numbers and no acknowledgement, so a lost datagram leaves no trace.
+  - q: The link to the collector is cut, and the relay is restarted before it comes back. Its forward uses an in-memory queue. What happens to the lines it was holding?
+    options:
+      - They are lost; only a disk-assisted queue with saveOnShutdown keeps them across a restart
+      - They are sent once the link is back, because TCP resends them
+      - The routers send them again
+    lab: syslog-pipeline-transport
+    why: Memory is gone when rsyslog stops; TCP's resends only help on a connection that works.
+  - q: After an outage, the relay's disk-assisted queue delivers every numbered line, and one of them twice. Why?
+    options:
+      - The relay can't know whether the last line before the break arrived, so it sends it again; delivery is at least once
+      - The collector archived the line twice by mistake
+      - TCP duplicates one segment after every outage
+    lab: syslog-pipeline-transport
+    why: A queue that retries never loses a line but can deliver one twice, which matters for counts, not for reading.
+  - q: Why should a BGP peer's address stay in the line, and not become a Loki label?
+    options:
+      - Every new label value makes a new stream with its own index entry and chunks, and peers are many and change
+      - Loki can't store addresses in labels
+      - A label removes the value from the line's text
+    lab: syslog-pipeline-parse
+    why: Labels should be bounded; values that change from line to line are found with a filter or a parser at query time.
+  - q: You want update lines kept 24 hours and session lines 31 days. Why did the lab first add a kind label to them?
+    options:
+      - Retention picks streams by their labels, never by what the lines say, so the two kinds must be in different streams
+      - Loki deletes lines that have no kind label
+      - The compactor reads each line's text to decide its age
+    lab: syslog-pipeline-parse
+    why: Without the label, update and session lines share one stream and so one retention period.
+  - q: A recording rule counts session changes from log lines into Prometheus. Why sum by (host, state) and not by (host, peer, state)?
+    options:
+      - The peer would become a Prometheus label, one series per peer per router, growing as peers come and go
+      - LogQL can't sum by an extracted label
+      - Prometheus refuses labels it didn't scrape
+    lab: syslog-pipeline-metrics
+    why: A metric's labels cost per value as in Loki; the lines keep the peer for whoever needs it.
+  - q: A session flaps three times, the alert counting Downs over 10 minutes fires, and then the session stays up. When does the alert resolve?
+    options:
+      - When the oldest of the three Downs leaves the 10-minute window, at the next evaluation
+      - As soon as the session is Up again
+      - Only when someone silences it in Alertmanager
+    lab: syslog-pipeline-metrics
+    why: The rule counts Down lines in a sliding window; an Up line doesn't lower that count.
+  - q: A ticket says a router's lines are missing from Loki. How do you find where they stop?
+    options:
+      - Walk back hop by hop from Loki toward the router, checking each hop's own evidence, until you find the line
+      - Restart every service on the path and check again
+      - Send the router's logs straight to the collector, past the relay
+    lab: syslog-troubleshooting
+    why: The fault sits between the last hop where you saw the line and the first where you didn't.
+  - q: A Loki alerting rule loads without error and runs every 30 seconds, but never has a value. What is a good next step?
+    options:
+      - Run its expression by hand without the threshold, and compare the labels it asks for with the labels the lines have
+      - Lower the threshold until it fires
+      - Restart Loki so it reloads the rule
+    lab: syslog-troubleshooting
+    why: A valid query that matches no stream returns nothing, so it is never an error, only silence.
+  - q: The security team asks for every line, from any router or program, that mentions one address. Why does OpenSearch answer that faster than Loki?
+    options:
+      - OpenSearch keeps a list of which documents hold each word, while Loki indexes only labels and must read the lines
+      - OpenSearch compresses lines better than Loki
+      - Loki can't search the text of a line at all
+    lab: syslog-opensearch
+    why: The inverted index answers a question about a word from that word's list, at the cost of a bigger index.

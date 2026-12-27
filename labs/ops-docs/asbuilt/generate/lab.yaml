@@ -1,0 +1,50 @@
+title: 'Documents generated from NetBox: the diagram, the IP plan, the device list and the service pages'
+uid: 01MAKD9A82MBD5R1W2SVBE8S4R
+duration: 40
+summary: 'Generate Copperleaf''s documents from NetBox with docs-generate: the diagram as Graphviz DOT rendered to SVG,
+  the IP plan, the device list, the contacts and a page per service with its owner and dependency tree; check the IP plan
+  against the routers'' own addresses; then draw the network from discovery and an overlay of the two,
+  and build a layer-3 view of the OSPF adjacencies and BGP sessions from the routers'' own JSON.'
+objectives:
+- Generate documents from NetBox and say which NetBox objects each one comes from
+- Read a Graphviz DOT file and tell which cables the diagram draws, and why a planned cable is left out
+- Check a generated IP plan against the routers' own addresses
+- Read an overlay of NetBox against discovery
+- Build a layer-3 view from the routers' OSPF and BGP tables, and tell it apart from the cabling
+checks:
+- name: 'Baseline: NetBox holds Copperleaf''s data'
+  node: ctl
+  via: sh
+  cmd: test -s /run/pyite-nb-seeded && echo correct
+  contains: correct
+  baseline: true
+  wait: 90
+  timeout: 20
+- name: 'Task 1: /root/docs/site holds the documents, and network.dot draws every connected cable once'
+  node: ctl
+  via: sh
+  cmd: docs-check generate-site
+  contains: correct
+  timeout: 120
+  hint: docs-generate -o /root/docs/site, from NetBox; then count a cable's line in network.dot.
+- name: 'Task 2: site/ip-plan.md lists NetBox''s addresses, and every router address is in it'
+  node: ctl
+  via: sh
+  cmd: docs-check generate-ipplan
+  contains: correct
+  timeout: 180
+  hint: Generate again after the reconcile's fixes, then compare the plan's rows with ssh core1 ip -j addr show.
+- name: 'Task 3: site/overlay.dot draws NetBox against a fresh discovery, with no difference left'
+  node: ctl
+  via: sh
+  cmd: docs-check generate-overlay
+  contains: correct
+  timeout: 240
+  hint: docs-collect, then docs-generate -o /root/docs/site --discovery /root/docs/discovery.json.
+- name: 'Task 4: site/l3.md lists every OSPF adjacency and BGP session the routers have now, and site/l3.svg exists'
+  node: ctl
+  via: sh
+  cmd: docs-check generate-l3
+  contains: correct
+  timeout: 180
+  hint: Run python3 /root/docs/l3.py, then compare its tables with ssh core1 "vtysh -c 'show ip ospf neighbor'".

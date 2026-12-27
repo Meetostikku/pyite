@@ -1,0 +1,74 @@
+title: "Services on a leaf-spine cluster"
+uid: 01MAKE409MBAFDZM6Y02B03EW9
+level: expert
+tags: [linux, kubernetes, k3s, services, endpointslices, kube-proxy, iptables, nftables, conntrack, traffic-policy, topology, session-affinity, flannel, frr, datacenter]
+summary: Take a Kubernetes Service apart on a three-node k3s cluster in two racks - the EndpointSlice and its ready, serving and terminating conditions, kube-proxy switched from iptables to nftables node by node, internal and external traffic policies and traffic distribution by rack, session affinity, and the conntrack entries that pin a flow to one backend.
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: leaf1 ↔ spine1
+    hosts:
+      - {ip: 10.0.1.0, node: leaf1, iface: eth1}
+      - {ip: 10.0.1.1, node: spine1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: leaf2 ↔ spine1
+    hosts:
+      - {ip: 10.0.2.0, node: leaf2, iface: eth1}
+      - {ip: 10.0.2.1, node: spine1, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: Router loopbacks (BGP router IDs)
+    hosts:
+      - {ip: 10.255.0.1, node: spine1, iface: lo}
+      - {ip: 10.255.0.11, node: leaf1, iface: lo}
+      - {ip: 10.255.0.12, node: leaf2, iface: lo}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Rack 1 server LAN (a bridge in leaf1)
+    hosts:
+      - {ip: 192.168.1.1, node: leaf1, iface: br0}
+      - {ip: 192.168.1.10, node: cp, iface: eth1}
+      - {ip: 192.168.1.11, node: w1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Rack 2 server LAN
+    hosts:
+      - {ip: 192.168.2.1, node: leaf2, iface: eth2}
+      - {ip: 192.168.2.12, node: w2, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: Users' LAN outside the cluster
+    hosts:
+      - {ip: 192.168.20.1, node: leaf2, iface: eth3}
+      - {ip: 192.168.20.100, node: client, iface: eth1}
+  - prefix: 10.42.0.0/16
+    use: other
+    description: Pod network (the cluster CIDR), one /24 per node
+  - prefix: 10.43.0.0/16
+    use: other
+    description: Service network (ClusterIPs)
+
+tests:
+  - name: "Nodes, pods and Services"
+    node: cp
+    cmd: kubectl get nodes -o wide; echo; kubectl get pods -o wide; echo; kubectl get svc
+    description: Which node each pod runs on, the address it got, and every Service's ClusterIP.
+  - name: "cli-w1 fetches Service web eight times"
+    node: cp
+    cmd: for i in 1 2 3 4 5 6 7 8; do kubectl exec cli-w1 -- wget -qO- -T2 http://web/; done
+    description: Eight new TCP connections from the client pod on w1 to the ClusterIP; each line names the web pod that answered and its node.
+  - name: "EndpointSlices of web"
+    node: cp
+    cmd: kubectl get endpointslice -l kubernetes.io/service-name=web -o wide
+    description: The slices the EndpointSlice controller keeps for Service web.
+  - name: "kube-proxy's mode on each node"
+    node: cp
+    cmd: for n in cp w1 w2; do printf '%s ' $n; kubectl get node $n -o jsonpath='{.metadata.annotations.k3s\.io/node-args}' | grep -o 'proxy-mode=[a-z]*' || echo 'iptables (the default)'; done
+    description: The kube-proxy mode each node's k3s was started with.
+steps:   # course order (ADR-0017)
+  - endpointslices
+  - nftables
+  - traffic-policy
+  - affinity-conntrack

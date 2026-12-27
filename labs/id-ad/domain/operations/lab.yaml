@@ -1,0 +1,53 @@
+title: "Backups, roles and a DC that dies"
+uid: 01MAQERGGRT7CQRH6RK3Q886RS
+duration: 90
+summary: 'Take an online backup of the domain from ws1 and restore it, offline, into a folder to prove it works; move the PDC emulator role to dc2 on purpose; then lose dc1 for good, seize the other roles on dc2 and remove the dead DC from the directory; and build dc1 again as a new domain controller, finished as the wiki says.'
+objectives:
+  - 'Take an online backup of an AD domain with samba-tool domain backup online, and test it with backup restore into a folder, never on the LAN'
+  - 'Read the seven FSMO roles with samba-tool fsmo show, and transfer one to another DC while its holder still runs'
+  - 'Seize roles from a DC that is gone, and remove its metadata with samba-tool domain demote --remove-other-dead-server'
+  - 'Explain when a live DC is demoted instead, and why a DC whose roles were seized must never come back'
+  - 'Rebuild a failed DC under its old name: a fresh join, then the post-join steps and the baseline settings'
+
+checks:
+  - name: "Task 1: ws1 holds an online backup of the domain, with its database"
+    node: ws1
+    via: sh
+    cmd: 'f=$(ls -t /root/backups/samba-backup-*.tar.bz2 2>/dev/null | head -1); [ -n "$f" ] || { echo "not yet: /root/backups holds no samba-backup file"; exit 0; }; tar -tjf "$f" 2>/dev/null | grep -q "private/sam.ldb$" && echo correct || echo "not yet: $f holds no private/sam.ldb"'
+    contains: correct
+    hint: 'samba-tool domain backup online --server=dc1.ad.harbor.test --targetdir=/root/backups -U administrator, on ws1. tar -tjf lists what the file holds.'
+  - name: "Task 2: the backup, restored into /root/restore-test, holds alice and its own DC3"
+    node: ws1
+    via: sh
+    cmd: 'd=/root/restore-test/private/sam.ldb; [ -e $d ] || { echo "not yet: there is no $d"; exit 0; }; ldbsearch -H $d -b DC=ad,DC=harbor,DC=test "(sAMAccountName=alice)" dn 2>/dev/null | grep -q "^dn: " || { echo "not yet: the restored database has no alice"; exit 0; }; ldbsearch -H $d -b CN=Configuration,DC=ad,DC=harbor,DC=test "(&(objectClass=server)(cn=DC3))" dn 2>/dev/null | grep -q "^dn: CN=DC3," && echo correct || echo "not yet: the restored database has no server DC3"'
+    contains: correct
+    hint: 'samba-tool domain backup restore --backup-file=... --newservername=DC3 --targetdir=/root/restore-test, on ws1; ldbsearch -H on the restored private/sam.ldb reads it without starting anything.'
+  - name: "Task 3: dc2 holds the PDC emulator role"
+    node: dc2
+    via: sh
+    cmd: 'o=$(samba-tool fsmo show 2>&1); echo "$o" | grep -q "^PdcEmulationMasterRole owner: CN=NTDS Settings,CN=DC2," && echo correct || echo "not yet: $(echo "$o" | grep "^PdcEmulationMasterRole" | cut -d, -f1-2)"'
+    contains: correct
+    hint: 'samba-tool fsmo transfer --role=pdc -U administrator, on dc2: the DC that runs it takes the role.'
+  - name: "Task 4: dc2 holds all seven roles, and the dead dc1 is gone from the directory and from dc2's partners"
+    node: dc2
+    via: sh
+    cmd: 'n=$(samba-tool fsmo show 2>/dev/null | grep -c "owner: CN=NTDS Settings,CN=DC2,"); [ "$n" -ge 7 ] || { echo "not yet: dc2 holds $n of the seven roles"; exit 0; }; S=CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=ad,DC=harbor,DC=test; w2=$(ldbsearch -H /var/lib/samba/private/sam.ldb -b "CN=NTDS Settings,CN=DC2,$S" -s base whenCreated 2>/dev/null | sed -n "s/^whenCreated: //p"); w1=$(ldbsearch -H /var/lib/samba/private/sam.ldb -b "CN=NTDS Settings,CN=DC1,$S" -s base whenCreated 2>/dev/null | sed -n "s/^whenCreated: //p"); if [ -n "$w1" ] && ! [ "$w1" \> "$w2" ]; then echo "not yet: the directory still lists the old dc1 (NTDS Settings made $w1)"; exit 0; fi; [ -n "$w1" ] && { echo correct; exit 0; }; a=$(samba-tool drs showrepl 2>/dev/null | grep -c "ADEL:"); [ "$a" = 0 ] && echo correct || echo "not yet: showrepl on dc2 still lists the deleted dc1 as a partner ($a lines with ADEL:)"'
+    contains: correct
+    hint: 'Stop and disable samba-ad-dc on dc1: it is gone. On dc2: samba-tool fsmo seize --role=all -U administrator, then samba-tool domain demote --remove-other-dead-server=dc1 -U administrator. Full showrepl on dc2 still lists the deleted dc1 (ADEL:)? With an administrator ticket, samba-tool drs kcc dc2.ad.harbor.test --use-kerberos=required.'
+  - name: "Task 5: dc1 is a new DC, finished like dc2: it replicates, has SYSVOL, asks itself first, has the baseline and its DNS records"
+    node: dc1
+    via: sh
+    cmd: 'systemctl is-active -q samba-ad-dc || { echo "not yet: samba-ad-dc is not running on dc1"; exit 0; }; S=CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=ad,DC=harbor,DC=test; w2=$(ldbsearch -H /var/lib/samba/private/sam.ldb -b "CN=NTDS Settings,CN=DC2,$S" -s base whenCreated 2>/dev/null | sed -n "s/^whenCreated: //p"); w1=$(ldbsearch -H /var/lib/samba/private/sam.ldb -b "CN=NTDS Settings,CN=DC1,$S" -s base whenCreated 2>/dev/null | sed -n "s/^whenCreated: //p"); [ -n "$w1" ] && [ -n "$w2" ] && [ "$w1" \> "$w2" ] || { echo "not yet: dc1 is still the DC made before dc2"; exit 0; }; f=$(samba-tool drs showrepl --summary 2>&1); echo "$f" | grep -q "ALL GOOD" || { echo "not yet: showrepl --summary on dc1 says: $(echo "$f" | tail -1)"; exit 0; }; [ -e "/var/lib/samba/sysvol/ad.harbor.test/Policies/{31B2F340-016D-11D2-945F-00C04FB984F9}/GPT.INI" ] || { echo "not yet: dc1 SYSVOL has no Default Domain Policy"; exit 0; }; ns=$(awk "/^nameserver/ {print \$2; exit}" /etc/resolv.conf); [ "$ns" = 10.40.0.11 ] || { echo "not yet: dc1 asks ${ns:-no server} first for DNS"; exit 0; }; c=$(testparm -s 2>/dev/null); echo "$c" | grep -q "ntlm auth = disabled" && echo "$c" | grep -q "kdc supported enctypes = 24" && grep -q "^[[:space:]]*log level = .*auth_json_audit:3" /etc/samba/smb.conf && { host -t SRV _ldap._tcp.Default-First-Site-Name._sites.ad.harbor.test 10.40.0.11 2>/dev/null | grep -q "dc1.ad.harbor.test" && echo correct || echo "not yet: DNS lists no site SRV record for dc1"; } || echo "not yet: dc1 smb.conf lacks the baseline of ad-domain-secure-defaults"'
+    contains: correct
+    hint: 'Wipe dc1 Samba files, point its resolver at dc2, and samba-tool domain join ad.harbor.test DC as for dc2; add the baseline lines; copy idmap.ldb and SYSVOL from dc2, now the PDC emulator; start; sysvolreset; resolver to itself first; samba_dnsupdate --verbose registers its DNS records.'
+
+  - name: "Task 6: dc2 pulls every partition from the new dc1 with no failures, and its DNS lists dc1 for its site"
+    node: dc2
+    via: sh
+    cmd: 'S=CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=ad,DC=harbor,DC=test; w() { ldbsearch -H /var/lib/samba/private/sam.ldb -b "CN=NTDS Settings,CN=$1,$S" -s base whenCreated 2>/dev/null | sed -n "s/^whenCreated: //p"; }; w1=$(w DC1); w2=$(w DC2); [ -n "$w1" ] && [ "$w1" \> "$w2" ] || { echo "not yet: dc2 knows no dc1 built after it"; exit 0; }; for n in _ldap._tcp.Default-First-Site-Name._sites.ad.harbor.test _ldap._tcp.dc._msdcs.ad.harbor.test; do host -t SRV $n 10.40.0.12 2>/dev/null | grep -q "dc1.ad.harbor.test" || { echo "not yet: dc2 DNS has no dc1 record for $n"; exit 0; }; done; r=$(samba-tool drs showrepl 2>/dev/null | sed -n "/INBOUND NEIGHBORS/,/OUTBOUND NEIGHBORS/p"); i=$(echo "$r" | grep -c "DC1 via RPC"); [ "$i" -ge 5 ] || { echo "not yet: dc2 pulls $i of the five partitions from dc1"; exit 0; }; echo "$r" | grep -q "failed" && echo "not yet: an inbound pull on dc2 failed: $(echo "$r" | grep failed | head -1)" || echo correct'
+    contains: correct
+    hint: 'DNS records live in the DomainDnsZones and ForestDnsZones partitions. On dc2, with an administrator ticket, samba-tool drs replicate dc2.ad.harbor.test dc1.ad.harbor.test PARTITION --use-kerberos=required for each of the five; showrepl and /var/log/samba/log.samba on dc2 say which pull fails and why; a pull that fails to bind to the new dc1 worked after systemctl restart samba-ad-dc on dc2.'
+
+views:
+  - timeline: kerberos
+  - timeline: ldap

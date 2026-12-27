@@ -1,0 +1,31 @@
+moto 5.2.7: a subnet's IPv6 CIDR association, as the AWS provider reads it (Gitea #1576). DescribeSubnets
+gets the ipv6-cidr-block-association.* filters, and the association's state is returned as
+{"State": "associated"} (moto nested the whole state dict inside another, so it read back as a string).
+Without both, `aws_subnet.ipv6_cidr_block` waits forever. Applied by images/auto/Dockerfile.
+
+--- a/moto/ec2/models/subnets.py
++++ b/moto/ec2/models/subnets.py
+@@ -131,9 +131,7 @@
+             {
+                 "ipv6CidrBlock": association["ipv6CidrBlock"],
+                 "associationId": association["associationId"],
+-                "ipv6CidrBlockState": {
+-                    "state": association["ipv6CidrBlockState"],
+-                },
++                "ipv6CidrBlockState": association["ipv6CidrBlockState"],
+             }
+             for association in self.ipv6_cidr_block_associations.values()
+             if association["ipv6CidrBlockState"]["State"] == "associated"
+@@ -246,6 +244,12 @@
+             return self.default_for_az
+         elif filter_name == "state":
+             return self.state
++        elif filter_name == "ipv6-cidr-block-association.ipv6-cidr-block":
++            return [a["ipv6CidrBlock"] for a in self.ipv6_cidr_block_associations.values()]
++        elif filter_name == "ipv6-cidr-block-association.association-id":
++            return list(self.ipv6_cidr_block_associations)
++        elif filter_name == "ipv6-cidr-block-association.state":
++            return [a["ipv6CidrBlockState"]["State"] for a in self.ipv6_cidr_block_associations.values()]
+         else:
+             return super().get_filter_value(filter_name, "DescribeSubnets")
+ 

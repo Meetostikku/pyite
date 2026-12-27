@@ -1,0 +1,8 @@
+# Change freezes: while one is on, the pipeline deploys only emergency changes (label chg:emergency on the change
+# request). Times in UTC. Written by lee; a new freeze is a pull request like any other change.
+freezes:
+  - name: "@FREEZE_NAME@"
+    start: "@FREEZE_START@"
+    end: "@FREEZE_END@"
+    reason: "@FREEZE_REASON@"
+    allow: [emergency]

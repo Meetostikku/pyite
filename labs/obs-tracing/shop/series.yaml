@@ -1,0 +1,64 @@
+title: "Tracing a two-part shop, end to end"
+uid: 01MAKG0GGH6HJ37Q7YFDCH5TV2
+level: advanced
+tags: [tracing, opentelemetry, otlp, collector, jaeger, w3c-trace-context, traceparent, spans, netem, sampling, tail-sampling, exemplars, prometheus, burn-rate, frr]
+summary: "Turn on the OpenTelemetry SDK in a shop's web front and back end, send their spans through the OpenTelemetry Collector to Jaeger and read one request as a trace; slow one link with netem and tell network time from server time by comparing the caller's span with the callee's; keep 10% of traces at the head and then the errors and slow ones at the tail; and follow a burn-rate alert to an exemplar's trace and its log lines."
+web:
+  - {node: obs, port: 16686, label: Jaeger}
+  - {node: obs, port: 9090, label: Prometheus}
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: cli1's LAN (a customer)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: cli1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: front's LAN (the shop's web front, port 8080)
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: eth2}
+      - {ip: 192.168.2.10, node: front, iface: eth1}
+  - prefix: 192.168.9.0/24
+    use: lan
+    description: obs's LAN (Collector OTLP/HTTP 4318, Jaeger 16686)
+    hosts:
+      - {ip: 192.168.9.1, node: r1, iface: eth3}
+      - {ip: 192.168.9.10, node: obs, iface: eth1}
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: r1 ↔ r2, the link between the front and the back end
+    hosts:
+      - {ip: 10.0.12.0, node: r1, iface: eth4}
+      - {ip: 10.0.12.1, node: r2, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: back's LAN (the shop's back end, port 8081)
+    hosts:
+      - {ip: 192.168.3.1, node: r2, iface: eth2}
+      - {ip: 192.168.3.10, node: back, iface: eth1}
+  - {prefix: 10.255.0.1/32, use: loopback, description: r1 loopback, hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]}
+  - {prefix: 10.255.0.2/32, use: loopback, description: r2 loopback, hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]}
+tests:
+  - name: "cli1: 20 orders"
+    node: cli1
+    cmd: orders 20
+    description: Twenty orders to the front, one after another, and how long each took.
+  - name: "obs: the last traces"
+    node: obs
+    cmd: trace-table --last 10 --rows 10 --minutes 2
+    description: The shop's traces of the last two minutes in Jaeger, span by span.
+  - name: "obs: what the Collector received and sent"
+    node: obs
+    cmd: |-
+      curl -s http://127.0.0.1:8888/metrics | grep -E '^otelcol_(receiver_accepted|receiver_refused|exporter_sent|exporter_send_failed)_spans' || echo "the Collector isn't running"
+    description: The Collector's own counters of spans in and out.
+  - name: "front and back: the last log lines"
+    node: front
+    cmd: tail -3 /var/log/shop/front.log
+    description: One line per order, with its trace ID.
+steps:   # course order (ADR-0017)
+  - instrument
+  - slow-hop
+  - sampling
+  - exemplars

@@ -1,0 +1,16 @@
+title: "Model-driven operations and telemetry (SR Linux)"
+uid: 01MA3N5YX1PB2SNN9TZTNAH2GG
+track: auto
+after: auto-python
+requires: [bgp-ebgp-fundamentals]   # what a learner should know first, in any area (#1478): shown, never a gate
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-yang-datastores
+  - yang
+  - reading-gnmi-telemetry
+  - gnmi
+  - telemetry
+  - reading-config-as-code
+  - config-as-code
+  - troubleshooting
+aliases: [17-automation]   # the module's key before ADR-0017 (check-ins, links, test-labs)

@@ -1,0 +1,125 @@
+# Check-in for ops-postmortem, Blameless postmortems and problems (docs/CHECKIN_DESIGN.md). The first
+# option is the right one; the UI shuffles. Every question was checked against the lab it names (Dec 23).
+module: ops-postmortem
+ask: 8
+pass: 6
+questions:
+  - q: 'The SRE book asks for blameless postmortems. What is its practical reason, beyond being kind?'
+    options:
+      - 'Where people are shamed for a mistake, they stop bringing problems to light, so the team stops learning'
+      - 'A postmortem that names a person can''t be published'
+      - 'Blame makes the review meeting run longer'
+    lab: pm-primer
+    why: 'You can''t fix people, but you can fix systems and processes, and only people who aren''t afraid tell you how the work really went.'
+  - q: 'sam wrote CHG-1014, and his own draft says the outage was caused by "the engineer who pushed the change". He agrees with it. Why should the review still change that sentence?'
+    options:
+      - 'It ends the search at a person, so the checks, the review and the timing that let the /24 through never get looked at'
+      - 'It should name jo, who approved the change'
+      - 'A postmortem never mentions what anyone did'
+    lab: pm-primer
+    why: 'Blaming yourself is still blame. The timeline records every action; blameless means the situation explains the action, instead of the action being the cause.'
+  - q: 'For CHG-1014, which is the trigger, and which are the causes?'
+    options:
+      - 'Trigger: the change going live on edge1. Causes: the conditions that let a /24 reach edge1 unnoticed'
+      - 'Trigger: the alert on cust1''s probe. Causes: the static route'
+      - 'They are the same thing, because there was only one change'
+    lab: pm-primer
+    why: 'The trigger sets the failure off at one moment; the causes are why that moment was enough. The alert is detection, which came after the failure started.'
+  - q: 'A five-whys chain on CHG-1014 ends at "the person who wrote it typed the wrong length". Every step is true. What is wrong with it?'
+    options:
+      - 'Each why kept one answer and dropped the others, so the conditions, such as checks that probed only from cust2, never came up'
+      - 'It should have stopped after three whys'
+      - 'Nothing, as long as the final answer names no one'
+    lab: pm-primer
+    why: 'A chain gives one line where there was a web, and "why" pushes toward "who". Asking how the change got through finds conditions the team can change.'
+  - q: 'You were CHG-1014''s incident commander and know the timeline best. Should you facilitate the review meeting?'
+    options:
+      - 'No: you need to give your own account, and the facilitator keeps their views out, so someone not active in the incident runs it'
+      - 'Yes: the person who knows most should run the meeting'
+      - 'Yes, if you also make the final decision on each action'
+    lab: pm-primer
+    why: 'The facilitator asks, keeps time and speaks as little as possible, and makes no decisions. Commitment to the actions comes from leadership.'
+  - q: 'Why does the SRE book want the criteria for a postmortem agreed before any incident?'
+    options:
+      - 'So that everyone knows in advance when one is needed'
+      - 'So that the monitoring can write the postmortem when a criterion fires'
+      - 'So that incidents below the criteria never get one'
+    lab: pm-primer
+    why: 'Agreed criteria make the postmortem routine; any stakeholder may still ask for one when no criterion fires.'
+  - q: 'In pm-review-timeline, about 40 seconds passed between cust1''s first failed probe and the page on your phone. Where did they go?'
+    options:
+      - 'The alert rule waits for: 30s before it fires, then Alertmanager holds the new group for group_wait: 10s'
+      - 'Prometheus scrapes the probes only every 40 seconds'
+      - 'ntfy holds every page for 40 seconds before delivering it'
+    lab: pm-review-timeline
+    why: 'Both waits are configured on purpose, so a one-second blip wakes no one; together they cost about 40 seconds of detection. Prometheus scrapes the probes every second.'
+  - q: 'edge1''s log line for the deploy says 09:12:30 with no zone, and edge1 runs on US Central time (UTC-6). What goes in the UTC timeline?'
+    options:
+      - '15:12:30: add six hours to edge1''s local time'
+      - '03:12:30: take six hours away'
+      - '09:12:30: a time with no zone is already UTC'
+    lab: pm-review-timeline
+    why: 'Every record keeps its own clock. A local time six hours behind UTC becomes UTC by adding six hours; a time with an offset or a Z says its own zone.'
+  - q: 'Why can''t CHG-1014''s timeline be built from the incident issue alone?'
+    options:
+      - 'The issue holds what the responders did and when; the merge, the deploy, the probes, the alert and the page are in other records'
+      - 'The issue''s times are in local time'
+      - 'Gitea deletes an issue''s history when it is closed'
+    lab: pm-review-timeline
+    why: 'Each key event has the record that wrote it (Git, edge1''s log in Loki, Prometheus, Alertmanager, the pager), and each timeline row names its source so anyone can check it.'
+  - q: 'pm-lint passes on the postmortem: no "should have", no "human error", no person as the cause. What does that prove?'
+    options:
+      - 'Only that the patterns it looks for are gone; it can''t judge whether the factors are true or the analysis deep enough'
+      - 'That the postmortem is blameless and complete'
+      - 'That the actions will stop the outage happening again'
+    lab: pm-review-write
+    why: 'A lint catches the wording a review tends to slip into, so the review can talk about the system; telling a good postmortem from a bad one is the review''s job.'
+  - q: 'The action "the rollback trigger watches the probes behind both ISPs" is labeled mitigate. Why not prevent?'
+    options:
+      - 'It doesn''t stop a wrong route from being committed; it makes the outage end sooner when one is'
+      - 'Rollback triggers are always process actions'
+      - 'The revert during the incident was a mitigation, so every rollback action is too'
+    lab: pm-reading-actions
+    why: 'The kind comes from the question the action answers: mitigation asks how the damage could be smaller or shorter.'
+  - q: 'After an outage the actions are "restart faster", "add a runbook step for the restart" and "page two people instead of one". What is missing?'
+    options:
+      - 'Prevention: each item makes the next outage shorter or better handled, none makes it less likely'
+      - 'Nothing: three actions are enough for one outage'
+      - 'A "be more careful" item for the person on call'
+    lab: pm-reading-actions
+    why: 'The SRE workbook found its bad example mostly mitigative, which makes a repeat likely, and says changing people is less reliable than changing systems.'
+  - q: 'The pull request for the action "the change checks probe from cust1 too" is merged. What should you see before you close the action?'
+    options:
+      - 'The new check failing when the old, wrong change is applied again'
+      - 'Nothing more: the merged pull request is the evidence'
+      - 'The owner''s comment that it works'
+    lab: pm-review-actions
+    why: 'A merge shows something changed; a check that fails on the old fault shows it checks something. Link both on the issue.'
+  - q: 'A review''s draft has the action "Improve the change checks", with an owner and a due date. What is it still missing?'
+    options:
+      - 'An end you can check: it names an area to work on, not what done looks like, so it can never be closed with proof'
+      - 'A second owner, in case the first is away'
+      - 'Nothing: an owner and a due date make an action'
+    lab: pm-reading-actions
+    why: 'The SRE workbook asks for a verifiable end state. "Improve" has none: any change, or none, could be called done.'
+  - q: 'Three incidents this year had different symptoms but the same cause, which can''t be fixed this week. Which record joins them?'
+    options:
+      - 'A problem record that links the three incidents, made a known error with a workaround once the cause is found'
+      - 'A fourth incident record that lists the other three'
+      - 'Three more postmortem actions, one per incident'
+    lab: pm-reading-actions
+    why: 'An incident ends when the service is back; the cause outlives it. A known error has its cause and workaround written down, so the next incident is shorter.'
+  - q: 'A problem record is a known error. Where should its workaround live?'
+    options:
+      - 'In a runbook, so the on-call engineer finds it in the middle of the next incident'
+      - 'Only in the problem record''s comments'
+      - 'In the change request for the permanent fix'
+    lab: pm-review-problem
+    why: 'A workaround softens the problem until the real fix, which goes through change management as its own change request.'
+  - q: 'A review gives one action to "the network team, sam and jo". Why does the SRE workbook want a single owner?'
+    options:
+      - 'The owner is the one person answerable for the action; the others can still help as collaborators'
+      - 'Gitea can assign an issue to only one person'
+      - 'An action with more than one owner counts as a process action'
+    lab: pm-reading-actions
+    why: 'The workbook asks for a single owner, with collaborators if needed.'

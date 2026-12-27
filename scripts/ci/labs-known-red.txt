@@ -1,0 +1,6 @@
+# Labs the nightly acceptance run (labs.yml) already knows are red. One per line:
+#     <lab id>  #<issue>  <why, in a few words>
+# A failure of a lab listed here is reported ("KNOWN RED") and does not fail the nightly run; a failure of
+# any other lab does ("NEW RED"). When a listed lab passes, the run says "NOW GREEN: remove it from
+# scripts/ci/labs-known-red.txt". Add a line only together with the issue that tracks the failure.
+# Empty on 2026-12-21: the pkg-* reds of 15-21 Dec were fixed by #1184 and #1187.

@@ -1,0 +1,34 @@
+title: "Making the domain"
+uid: 01MAK065KDVBJ4NCHRW9TP3Y0D
+duration: 60
+summary: 'Provision the Harbor office''s Active Directory domain on dc1 with samba-tool, start the domain controller and read what it runs, sign in as the domain''s administrator from ws1 with a Kerberos ticket, and read the domain''s function level and database health.'
+objectives:
+  - 'Provision an AD domain with samba-tool domain provision: realm, NetBIOS name, internal DNS and RFC 2307 attributes'
+  - 'Bind a domain controller to its LAN interface only, and say why a DC with several interfaces must'
+  - 'Start samba-ad-dc and list the services one Samba process runs: LDAP, Kerberos, DNS, SMB and RPC'
+  - 'Get a Kerberos ticket for the domain administrator from another machine, found through DNS'
+  - 'Read the domain and forest function level and run samba-tool dbcheck'
+
+checks:
+  - name: "Task 1: dc1 runs the domain ad.harbor.test, on its LAN address only"
+    node: dc1
+    via: sh
+    cmd: 'systemctl is-active -q samba-ad-dc || { echo "not yet: samba-ad-dc is not running on dc1"; exit 0; }; d=$(samba-tool domain info 10.40.0.11 2>&1 | sed -n "s/^Domain *: *//p"); [ "$d" = ad.harbor.test ] || { echo "not yet: samba-tool domain info 10.40.0.11 says: ${d:-no domain}"; exit 0; }; o=$(ss -ltn | awk "\$4 ~ /:389\$/ {print \$4}" | grep -v -E "^(10\.40\.0\.11|127\.0\.0\.1|\[::1\]):389$"); [ -z "$o" ] && echo correct || echo "not yet: LDAP also listens on $(echo $o)"'
+    contains: correct
+    hint: 'samba-tool domain provision --realm=AD.HARBOR.TEST --domain=HARBOR, with --option for interfaces and bind interfaces only; then unmask, enable and start samba-ad-dc. ss -ltn shows where it listens.'
+  - name: "Task 2: ws1 holds a ticket for administrator@AD.HARBOR.TEST"
+    node: ws1
+    via: sh
+    cmd: 'klist 2>/dev/null | grep -q "Default principal: administrator@AD.HARBOR.TEST" && klist | grep -q "krbtgt/AD.HARBOR.TEST@AD.HARBOR.TEST" && echo correct || echo "not yet: root on ws1 has no TGT for administrator@AD.HARBOR.TEST"'
+    contains: correct
+    hint: 'kinit administrator on ws1. Its krb5.conf has dns_lookup_kdc = true, so it finds dc1 through DNS: host -t SRV _kerberos._udp.ad.harbor.test shows where.'
+  - name: "Task 3: your answers give the forest function level and dbcheck's error count"
+    node: dc1
+    via: sh
+    cmd: 'l=$(cat /root/answers/forest-level 2>/dev/null); e=$(tr -d " \n" < /root/answers/dbcheck-errors 2>/dev/null); echo "$l" | grep -q "2008 R2" || { echo "not yet: /root/answers/forest-level"; exit 0; }; [ "$e" = 0 ] && echo correct || echo "not yet: /root/answers/dbcheck-errors"'
+    contains: correct
+    hint: 'samba-tool domain level show prints the levels; samba-tool dbcheck ends with a line counting the objects checked and the errors.'
+
+views:
+  - timeline: kerberos
+  - timeline: dns

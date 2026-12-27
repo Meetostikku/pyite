@@ -1,0 +1,182 @@
+{
+ "listing": [
+  {
+   "id": "cloud-path",
+   "title": "Cloud path",
+   "render": "hops",
+   "poll": 0,
+   "button": "Trace",
+   "about": "One probe sent by the source, traced on the nodes it and its reply cross (nft monitor trace) with each node's route lookup (ip route get … iif, FRR's route where FRR put it): each hop of the request and of the reply shows only the entry that matched.",
+   "form": [
+    {
+     "id": "src",
+     "label": "Source",
+     "kind": "select",
+     "choices": [
+      {
+       "value": "inet",
+       "label": "inet (203.0.113.10)"
+      },
+      {
+       "value": "web1",
+       "label": "web1 (10.20.1.10)"
+      },
+      {
+       "value": "natgw",
+       "label": "natgw (10.20.1.20)"
+      },
+      {
+       "value": "app1",
+       "label": "app1 (10.20.2.10)"
+      },
+      {
+       "value": "app2",
+       "label": "app2 (10.20.2.11)"
+      },
+      {
+       "value": "batch1",
+       "label": "batch1 (10.20.3.10)"
+      },
+      {
+       "value": "inv1",
+       "label": "inv1 (10.30.1.10)"
+      }
+     ],
+     "default": "inet"
+    },
+    {
+     "id": "dst",
+     "label": "Destination",
+     "kind": "select",
+     "choices": [
+      {
+       "value": "inet",
+       "label": "inet (203.0.113.10)"
+      },
+      {
+       "value": "web1",
+       "label": "web1 (10.20.1.10)"
+      },
+      {
+       "value": "natgw",
+       "label": "natgw (10.20.1.20)"
+      },
+      {
+       "value": "app1",
+       "label": "app1 (10.20.2.10)"
+      },
+      {
+       "value": "app2",
+       "label": "app2 (10.20.2.11)"
+      },
+      {
+       "value": "batch1",
+       "label": "batch1 (10.20.3.10)"
+      },
+      {
+       "value": "inv1",
+       "label": "inv1 (10.30.1.10)"
+      },
+      {
+       "value": "addr",
+       "label": "the address below"
+      }
+     ],
+     "default": "web1"
+    },
+    {
+     "id": "addr",
+     "label": "Address",
+     "kind": "text",
+     "placeholder": "e.g. 203.0.113.10",
+     "size": 14
+    },
+    {
+     "id": "proto",
+     "label": "Protocol",
+     "kind": "select",
+     "choices": [
+      "tcp",
+      "udp",
+      "icmp"
+     ],
+     "default": "tcp"
+    },
+    {
+     "id": "port",
+     "label": "Port",
+     "kind": "text",
+     "default": "80",
+     "size": 5
+    }
+   ],
+   "evidence": true
+  }
+ ],
+ "answers": {
+  "reply_stop": {
+   "hops": [
+    {
+     "kind": "route table",
+     "name": "rt-private",
+     "node": "vrouter",
+     "ok": true,
+     "entry": "10.30.0.0/16 via 10.255.12.1",
+     "decided": false,
+     "detail": "next: vpcb"
+    },
+    {
+     "kind": "route table",
+     "name": "main",
+     "node": "vpcb",
+     "ok": true,
+     "entry": "10.30.1.0/24 dev eth1",
+     "decided": false,
+     "detail": "next: inv1"
+    },
+    {
+     "kind": "destination",
+     "name": "inv1 (10.30.1.10)",
+     "node": "inv1",
+     "ok": true,
+     "entry": "it sent a reply; the source got none (the reply's hops show why)",
+     "decided": false,
+     "detail": ""
+    }
+   ],
+   "reply": [
+    {
+     "kind": "route table",
+     "name": "main",
+     "node": "vpcb",
+     "ok": false,
+     "entry": "no route for 10.20.2.10",
+     "decided": true,
+     "detail": "looked up: main"
+    }
+   ],
+   "notes": [
+    "One probe (TCP 8080) sent by app1; a temporary nftables trace table on each node it and its reply cross, removed right after."
+   ],
+   "source": [
+    "app1: ip route get 10.30.1.10",
+    "vrouter: ip route get 10.30.1.10 from 10.20.2.10 iif eth3",
+    "vpcb: ip route get 10.30.1.10 from 10.20.2.10 iif eth2",
+    "inv1: ip route get 10.20.2.10",
+    "vpcb: ip route get 10.20.2.10 from 10.30.1.10 iif eth1",
+    "nft monitor trace on vrouter, vpcb (table inet pyite_trace_t3, removed after)",
+    "app1: timeout 1 bash -c 'exec 3<>/dev/tcp/10.30.1.10/8080'"
+   ],
+   "flow": {
+    "source": "app1",
+    "src": "10.20.2.10",
+    "destination": "inv1",
+    "dst": "10.30.1.10",
+    "proto": "tcp",
+    "port": "8080",
+    "ip": "IPv4"
+   },
+   "evidence": true
+  }
+ }
+}

@@ -1,0 +1,14 @@
+type: reading
+title: "Cloud networking: the map, and how PYITE builds a cloud"
+uid: 01MAJA191CM3RA698RBZTBDEEM
+level: advanced
+duration: 30
+tags: [cloud, aws, azure, google-cloud, vpc, sdn, control-plane, data-plane, opentofu, moto, reconciler]
+summary: What this area teaches and in which order, how a cloud network splits into an API that stores objects and software on every host that obeys them, how PYITE stands in for both, by hand in Linux and FRR in this module and through OpenTofu and a mock of the AWS API in the later ones, and where that model stops being the real thing.
+objectives:
+  - Say what each module of the Cloud networking area teaches and what it assumes you know
+  - Separate a cloud network into its control plane (an API that stores objects) and its data plane (software on each host that forwards packets)
+  - Name the Linux or FRR piece that stands in for each cloud construct in this module's labs
+  - Describe how the later modules turn an OpenTofu plan into Linux commands on lab nodes, and why a mock API stores state but moves no packets
+  - Name what the labs don't model (permissions, quotas, prices, real distances) and why that matters when you read a lab's results
+  - Translate a construct's name between AWS, Azure and Google Cloud using the comparison tables

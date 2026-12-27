@@ -1,0 +1,18 @@
+title: "Protecting data on disk: RAID and encryption"
+uid: 01MAQE149PM4NA0RP057ZGPEQ5
+level: intermediate
+tags: [linux, storage, raid, mdadm, md, mdstat, raid1, luks, luks2, dm-crypt, cryptsetup, argon2id, keyslot, ext4]
+summary: Build a RAID 1 mirror with mdadm, fail a disk and watch it degrade and rebuild onto a replacement, save the array to mdadm.conf, then encrypt a disk with LUKS2, read its header, rotate its keyslots and back the header up.
+
+tests:
+  - name: "RAID arrays"
+    node: srv1
+    cmd: "cat /proc/mdstat; echo; mdadm --detail /dev/md/office 2>&1 | sed -n '/Raid Level/p;/State :/p;/Devices :/p'"
+    description: The VM kernel's md arrays, and the state and member counts of this lab's array.
+  - name: "Encrypted device"
+    node: srv1
+    cmd: "cryptsetup status officesafe 2>&1; echo; df -hT /srv/office /srv/vault 2>/dev/null"
+    description: Whether the LUKS device is open, its cipher and size, and the two mounted file systems.
+steps:   # course order (ADR-0017)
+  - raid
+  - luks

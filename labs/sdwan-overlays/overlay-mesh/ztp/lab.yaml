@@ -1,0 +1,42 @@
+title: "Zero-touch provisioning: a new branch joins by itself"
+uid: 01MAJ9P86E1JCMJ41Y2J1B26HD
+duration: 35
+summary: Bring a new branch into the overlay with nothing on it but the controller's address and the fingerprint of its certificate authority, a one-time token, and an agent that makes its own key, enrolls, fetches its configuration and joins; then try the same token again and watch the controller refuse it.
+objectives:
+  - Add a site to the intent and issue a one-time enrollment token for it
+  - Explain how the new edge checks it reached the real controller (the CA fingerprint) before it trusts it
+  - Enroll a new edge and show it joined the overlay with a key the controller never saw
+  - Show that a used token is refused and where the refusal is logged
+checks:
+  - name: "Task 1: br4 is in the published intent and has an enrollment token"
+    node: ctl
+    via: sh
+    cmd: "grep -q '^  br4:' /var/lib/sdwan/published.yaml && grep -q '\"site\": \"br4\"' /var/lib/sdwan/tokens.json && echo ready"
+    contains: "ready"
+    hint: "sdwan-ctl render br4 on ctl: is br4 in the intent? Did you publish after adding it, and run sdwan-ctl token br4?"
+  - name: "Task 2: pc4 at the new branch reaches srv at head office"
+    node: pc4
+    via: sh
+    cmd: ping -c3 -W1 10.0.0.10
+    contains: "bytes from 10.0.0.10"
+    wait: 90
+    hint: "sdwan-agent status on br4: did it enroll, and which version does it run? sdwan-ctl log on ctl."
+  - name: "Task 2: br4 made its own WireGuard key"
+    node: br4
+    via: sh
+    cmd: "test -s /etc/wireguard/private.key && wg pubkey < /etc/wireguard/private.key"
+    regex: '^[A-Za-z0-9+/]{43}=\s*$'
+    hint: "ls -l /etc/wireguard on br4: is there a private key? It is made the first time the agent enrolls."
+  - name: "Task 2: the controller has br4's public key, and br4's tunnels made handshakes with it"
+    node: ctl
+    via: sh
+    cmd: "sdwan-ctl status | grep '^br4 '"
+    regex: '^br4\s+[A-Za-z0-9+/]{12}\s+\d+\s+\d+ s ago\s+wg'
+    wait: 90
+    hint: "sdwan-ctl status on ctl: does br4 have a key, a version and a recent call? sdwan-ctl log shows when its key arrived."
+  - name: "Task 3: the controller refused the used token"
+    node: ctl
+    via: sh
+    cmd: sdwan-ctl log
+    regex: "refused enrollment of 'br4' .*token already used"
+    hint: "sdwan-ctl log on ctl: what happened to the second enrollment?"

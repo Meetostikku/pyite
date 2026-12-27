@@ -1,0 +1,150 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "ext1",
+      "position": {
+        "x": 60,
+        "y": 190
+      }
+    },
+    {
+      "id": "inet",
+      "position": {
+        "x": 210,
+        "y": 190
+      }
+    },
+    {
+      "id": "sw-out",
+      "position": {
+        "x": 360,
+        "y": 190
+      }
+    },
+    {
+      "id": "fw-a",
+      "position": {
+        "x": 510,
+        "y": 110
+      }
+    },
+    {
+      "id": "fw-b",
+      "position": {
+        "x": 510,
+        "y": 270
+      }
+    },
+    {
+      "id": "sw-dmz",
+      "position": {
+        "x": 510,
+        "y": 430
+      }
+    },
+    {
+      "id": "web1",
+      "position": {
+        "x": 510,
+        "y": 560
+      }
+    },
+    {
+      "id": "sw-tr",
+      "position": {
+        "x": 660,
+        "y": 190
+      }
+    },
+    {
+      "id": "fw-core",
+      "position": {
+        "x": 810,
+        "y": 190
+      }
+    },
+    {
+      "id": "staff1",
+      "position": {
+        "x": 980,
+        "y": 20
+      }
+    },
+    {
+      "id": "partner1",
+      "position": {
+        "x": 980,
+        "y": 110
+      }
+    },
+    {
+      "id": "app1",
+      "position": {
+        "x": 980,
+        "y": 200
+      }
+    },
+    {
+      "id": "db1",
+      "position": {
+        "x": 980,
+        "y": 290
+      }
+    },
+    {
+      "id": "admin1",
+      "position": {
+        "x": 980,
+        "y": 470
+      }
+    },
+    {
+      "id": "ftp1",
+      "position": {
+        "x": 980,
+        "y": 380
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 1160,
+        "y": 20
+      },
+      "script": "sudo labctl check firewall-troubleshooting",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 1160,
+        "y": 80
+      },
+      "script": "sudo labctl solve firewall-troubleshooting",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 1160,
+        "y": 140
+      },
+      "script": "sudo labctl reset firewall-troubleshooting",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

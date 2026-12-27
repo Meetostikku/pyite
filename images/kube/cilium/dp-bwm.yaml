@@ -1,0 +1,9 @@
+# Cilium 1.20.6 state "dp-bwm": only the keys this state changes, layered on the base values:
+#   helm upgrade cilium /opt/pyite/charts/cilium-1.20.6.tgz -n kube-system -f /opt/pyite/cilium-values.yaml \
+#     -f /opt/pyite/cilium/dp-bwm.yaml
+# Helm merges the files left to right (a later file wins). A state that builds on another lists both, in order:
+#   ... -f /opt/pyite/cilium-values.yaml -f /opt/pyite/cilium/maglev.yaml -f /opt/pyite/cilium/native.yaml -f /opt/pyite/cilium/dp-bwm.yaml
+# rollOutCiliumPods (in the base) restarts the agents when the cilium-config ConfigMap changes.
+# The bandwidth manager: a pod's kubernetes.io/egress-bandwidth annotation becomes an eBPF rate limit.
+bandwidthManager:
+  enabled: true

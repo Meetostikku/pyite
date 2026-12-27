@@ -1,0 +1,14 @@
+title: "Routing fundamentals (FRR)"
+uid: 01MA3N5Z1C13WBC1JGCN7AJKYH
+track: routing
+id_suffix: frr
+labs:   # course order (ADR-0017)
+  - static
+  - bfd
+  - ipv6-nd
+  - route-selection
+  - redistribution
+  - vrf-lite
+  - pbr
+  - troubleshooting
+aliases: [03-routing-frr]   # the module's key before ADR-0017 (check-ins, links, test-labs)

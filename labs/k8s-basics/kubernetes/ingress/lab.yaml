@@ -1,0 +1,74 @@
+title: "Ingress and the Gateway API"
+uid: 01MA3N5Z13SPG2F9EYY9FBN5HY
+duration: 45
+summary: Put one HTTP reverse proxy (Traefik) behind a MetalLB address, route two host names to two Services with an Ingress, split a third host name between them with a Gateway API HTTPRoute, terminate HTTPS on the Gateway with a certificate you make, compare Exact and Prefix path matching and the default IngressClass, and set the same path rules side by side in an Ingress and an HTTPRoute.
+objectives:
+  - Route HTTP requests to Services by host name with an Ingress and an ingress controller
+  - Describe the Gateway API's GatewayClass, Gateway and HTTPRoute roles, split traffic by weight and read the route's status conditions
+  - Terminate TLS on a Gateway HTTPS listener with a certificate from a Secret, and check the served certificate from a client
+  - Explain IngressClass, the default class annotation and the Exact and Prefix path types, and test how the controller really matches paths
+  - Compare Ingress with the Gateway API, and see where one controller implements the two differently
+
+checks:
+  - name: "Task 1: client reaches web as shop.example and api as api.example through 198.51.100.11"
+    node: client
+    via: sh
+    cmd: "curl -s -m3 -H 'Host: shop.example' http://198.51.100.11/; curl -s -m3 -H 'Host: api.example' http://198.51.100.11/"
+    regex: "^web-\\S+\\napi-"
+    hint: Apply /opt/pyite/gateway-api.yaml and /opt/pyite/traefik.yaml, create Deployment and Service api, and Ingress site with rules for shop.example and api.example.
+  - name: "Task 2: HTTPRoute canary reports Accepted=True and ResolvedRefs=True"
+    node: cp
+    via: sh
+    cmd: "kubectl get httproute canary -o jsonpath='{range .status.parents[*].conditions[*]}{.type}={.status} {end}'"
+    regex: "\\A(?=.*\\bAccepted=True\\b)(?=.*\\bResolvedRefs=True\\b)"
+    wait: 30
+    hint: Create GatewayClass traefik and Gateway gw (HTTP on port 80), then HTTPRoute canary with parentRefs gw; its backends web and api must exist.
+  - name: "Task 2: new.example reaches both web and api"
+    node: client
+    via: sh
+    cmd: "for i in $(seq 1 20); do curl -s -m3 -H 'Host: new.example' http://198.51.100.11/; done | cut -d- -f1 | sort -u | tr '\\n' ' '"
+    regex: "^api web $"
+    hint: HTTPRoute canary for new.example with web and api as weighted backends (50 each).
+  - name: "Task 3: client gets web over HTTPS as secure.example, with a certificate for secure.example"
+    node: client
+    via: sh
+    cmd: "curl -sk -m3 --resolve secure.example:443:198.51.100.11 https://secure.example/; timeout 5 openssl s_client -connect 198.51.100.11:443 -servername secure.example </dev/null 2>/dev/null | openssl x509 -noout -subject -ext subjectAltName"
+    regex: "(?s)\\Aweb-\\S+\\n.*subject=\\s*CN\\s*=\\s*secure\\.example\\s*$.*DNS:secure\\.example"
+    wait: 30
+    hint: Add entry point websecure (:443) to Traefik and port 443 to its Service, make a certificate for secure.example, store it as Secret secure-example, and add an HTTPS listener (port 443, hostname secure.example, Terminate) to gw with HTTPRoute secure to web.
+  - name: "Task 4: IngressClass traefik is the default, and Ingress paths got it"
+    node: cp
+    via: sh
+    cmd: "kubectl get ingressclass traefik -o jsonpath='{.metadata.annotations.ingressclass\\.kubernetes\\.io/is-default-class}'; echo; kubectl get ingress paths -o jsonpath='{.spec.ingressClassName}'"
+    regex: "\\Atrue\\ntraefik\\s*\\Z"
+    hint: Annotate IngressClass traefik with ingressclass.kubernetes.io/is-default-class=true before you create Ingress paths without ingressClassName.
+  - name: "Task 4: paths.example matches /api exactly and /shop as a prefix"
+    node: client
+    via: sh
+    cmd: "for p in /api /api/v1 /shop/cart; do curl -s -m3 -H 'Host: paths.example' http://198.51.100.11$p; done"
+    regex: "\\Afiles /api\\n404 page not found\\nfiles /shop/cart\\s*\\Z"
+    wait: 30
+    hint: "Ingress paths for host paths.example: /api with pathType Exact and /shop with pathType Prefix, both to Service files."
+  - name: "Task 5: paths-gw.example matches /api exactly and /shop by path element"
+    node: client
+    via: sh
+    cmd: "for p in /api /shop/cart /shopping; do curl -s -m3 -H 'Host: paths-gw.example' http://198.51.100.11$p; done"
+    regex: "\\Afiles /api\\nfiles /shop/cart\\n404 page not found\\s*\\Z"
+    wait: 30
+    hint: "HTTPRoute paths-gw on gw's http listener for paths-gw.example: an Exact match /api and a PathPrefix match /shop, both to Service files."
+
+tests:
+  - name: "client asks for three host names"
+    node: client
+    cmd: |-
+      for h in shop.example api.example new.example new.example; do printf '%s: ' $h; curl -s -m 3 -H "Host: $h" http://198.51.100.11/; done
+    description: Four HTTP requests to the one ingress address; the Host header picks the Service.
+  - name: "client fetches secure.example over HTTPS"
+    node: client
+    cmd: curl -sk -m 3 --resolve secure.example:443:198.51.100.11 https://secure.example/
+    description: One HTTPS request; Traefik terminates TLS with the secure.example certificate and fetches the page from a web pod over plain HTTP.
+  - name: "client asks paths.example and paths-gw.example for /shopping"
+    node: client
+    cmd: |-
+      for h in paths.example paths-gw.example; do printf '%s: ' $h; curl -s -m 3 -H "Host: $h" http://198.51.100.11/shopping; done
+    description: The same path against the Ingress's Prefix rule and the HTTPRoute's PathPrefix rule.

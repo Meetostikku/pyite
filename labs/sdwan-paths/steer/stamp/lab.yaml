@@ -1,0 +1,33 @@
+title: "STAMP: four timestamps instead of one round trip"
+uid: 01MAKDWNXD5QK8ET0EN3EMVFRA
+duration: 35
+summary: Run the lab's STAMP reflector on head office's edge and the sender on the branch's, read the four timestamps of each test packet, then delay one direction of the private WAN and see STAMP say which direction ping can only add up.
+objectives:
+  - Start a STAMP reflector and send test packets through each tunnel to it
+  - Compute forward delay, return delay and round trip from STAMP's four timestamps, and say why the one-way figures need agreeing clocks
+  - Delay one direction of a link with netem and show that STAMP places the delay where ping can't
+checks:
+  - name: "Task 1: hq runs a STAMP reflector on UDP port 862"
+    node: hq
+    via: sh
+    cmd: ss -uln
+    contains: ":862 "
+    hint: "ss -uln on hq: is anything listening on UDP port 862? nf-stamp reflect -d starts one."
+  - name: "Task 2: br1 has measured both tunnels to hq with STAMP"
+    node: br1
+    via: sh
+    cmd: 'grep "10.201.0.2:" /var/log/nf-stamp.log 2>/dev/null | tail -1; grep "10.202.0.2:" /var/log/nf-stamp.log 2>/dev/null | tail -1'
+    regex: '(?s)10\.201\.0\.2: \d+ sent, [1-9]\d* answered.*10\.202\.0\.2: \d+ sent, [1-9]\d* answered'
+    hint: "Send to hq's end of each tunnel, 10.201.0.2 and 10.202.0.2. Did any answers come back? A run with none means the reflector isn't running."
+  - name: "Task 3: mpls delays what it sends toward hq by 40 ms"
+    node: mpls
+    via: sh
+    cmd: tc qdisc show dev eth1
+    contains: "delay 40ms"
+    hint: "tc qdisc show dev eth1 on mpls: is there a netem qdisc with a 40 ms delay?"
+  - name: "Task 3: STAMP sees the delay on the way to hq, not on the way back"
+    node: br1
+    via: sh
+    cmd: nf-stamp send 10.201.0.2 -c 5 -i 0.2 | tail -3
+    regex: 'forward\s+min (3[5-9]|4\d)\.\d+(.|\n)*return\s+min [0-4]\.'
+    hint: "nf-stamp send 10.201.0.2 on br1: which direction has the 40 ms? If it's the return, the delay is on the wrong interface of mpls."

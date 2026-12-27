@@ -1,0 +1,13 @@
+title: "Network policy in depth"
+uid: 01MAKD9BXSP565ZTN0FV7XQY7N
+track: netpol
+# the home page's Kubernetes group (labs/areas.yaml): three layers of rules - NetworkPolicy, the CNI's own
+# policy (Cilium and Calico), and cluster-wide ClusterNetworkPolicy (docs/CURRICULUM.md, Kubernetes)
+after: k8s-cilium
+requires: [platform-kubernetes-network-policy, k8s-cilium]   # PLAN §4 "Assumes"
+labs:   # course order (ADR-0017)
+  - primer
+  - calico
+  - whisker   # netpol-calico-whisker: Calico from the operator, Whisker and Goldmane flow logs
+  - cilium
+  - troubleshooting

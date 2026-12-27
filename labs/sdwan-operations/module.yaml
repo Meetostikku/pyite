@@ -1,0 +1,15 @@
+title: "Designing and running an SD-WAN"
+uid: 01MAJ9PGBXVQDC7PRBN1R9RPHJ
+track: sdwan
+# the last module of the SD-WAN and SASE area (labs/areas.yaml): the service in MEF 70.2's words, design
+# choices, buying questions; the whole-network lab, two edges at one site (dual-edge) and the final
+# troubleshooting lab follow
+# (docs/CURRICULUM.md, SD-WAN and SASE)
+after: sase-sse
+labs:   # course order (ADR-0017)
+  - reading-mef
+  - reading-design
+  - reading-buying
+  - network
+  - dual-edge
+  - troubleshooting

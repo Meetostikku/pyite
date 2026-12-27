@@ -1,0 +1,222 @@
+title: "When the incident gets bigger"
+uid: 01MAQEQ0Y48TGN33CH5MJTWFBZ
+troubleshooting: drill   # an incident drill: faults sealed, no play steps, process quizzes allowed (#1854, ICD §6.7)
+level: intermediate
+duration: 75
+tags: [operations, itops, incident, incident-response, incident-commander, severity, escalation, residual-risk, exit-criteria, soak, status-page, gatus, pager, ntfy, bgp, frr, gitea]
+summary: "Copperleaf's incident is mitigated: every customer reaches the shop again, through edge2 and isp2 alone. Record the risk that leaves, decide what it does to the severity, then live through isp2 failing on and off: raise the severity, page someone outside the rotation and tell customers the wider scope. Bring back the path you control, write the exit criteria, and close only after the probes have been clean long enough."
+objectives:
+  - State the residual risk of a mitigation in the incident record, and decide the severity from the table and the tracker's rule while customers are fine
+  - Raise the severity when the probes show the impact has grown, and record why
+  - Page a person outside the rotation by name, and see the page acknowledged
+  - Update the status page and the service owner with the wider scope and the higher severity's cadence
+  - Restore the path the team controls through the pipeline, and verify it with the probes
+  - Write exit criteria with a soak, and close only after the probes show they held
+# Memory: as inc-drill (14 nodes: Gitea with its runner and the bots on git, the monitoring stack, the pager, ntfy and
+# Gatus on mon). The lab starts mid-incident: ctl's inc-replay plays the drill's first minutes (CHG-1014 deployed in
+# the window at 45 s, cust1 fails, SEV-2 declared, edge1 drained) before Task 1. Part 2's event starts from Tests on
+# isp2 (configs/isp2.sh); the reference solution starts it after Task 2 with 2 cycles (about 2 minutes), so the soak fits Task 8.
+
+web:
+  - {node: git, port: 3000, label: Gitea}
+  - {node: mon, port: 8080, label: Status page (Gatus)}
+  - {node: mon, port: 2586, label: Pager (ntfy)}
+  - {node: mon, port: 9093, label: Alertmanager}
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: ops LAN through sw1 (ctl, git, mon, the four Copperleaf routers' SSH and deploy, the web servers, the probes' metrics); management only, not routed
+    hosts:
+      - {ip: 192.168.0.10, node: ctl, iface: eth1}
+      - {ip: 192.168.0.11, node: git, iface: eth1}
+      - {ip: 192.168.0.12, node: mon, iface: eth1}
+      - {ip: 192.168.0.1, node: edge1, iface: eth1, name: true}
+      - {ip: 192.168.0.2, node: edge2, iface: eth1, name: true}
+      - {ip: 192.168.0.3, node: core1, iface: eth1, name: true}
+      - {ip: 192.168.0.4, node: core2, iface: eth1, name: true}
+      - {ip: 192.168.0.31, node: web1, iface: eth1}
+      - {ip: 192.168.0.32, node: web2, iface: eth1}
+      - {ip: 192.168.0.41, node: cust1, iface: eth1}
+      - {ip: 192.168.0.42, node: cust2, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: the shop's public space, AS 64500; both edges announce it as one /24 to their ISP (a blackhole route holds it)
+  - prefix: 198.51.100.0/26
+    use: lan
+    description: shop LAN A behind core1 (passive in OSPF)
+    hosts:
+      - {ip: 198.51.100.1, node: core1, iface: eth4}
+      - {ip: 198.51.100.10, node: web1, iface: eth2}
+  - prefix: 198.51.100.64/26
+    use: lan
+    description: shop LAN B behind core2 (passive in OSPF)
+    hosts:
+      - {ip: 198.51.100.65, node: core2, iface: eth4}
+      - {ip: 198.51.100.74, node: web2, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: Copperleaf loopbacks and router IDs, in OSPF; iBGP edge1–edge2 runs between them
+    hosts:
+      - {ip: 10.255.0.1, node: edge1, iface: lo}
+      - {ip: 10.255.0.2, node: edge2, iface: lo}
+      - {ip: 10.255.0.3, node: core1, iface: lo}
+      - {ip: 10.255.0.4, node: core2, iface: lo}
+  - prefix: 10.255.1.0/24
+    use: loopback
+    description: the ISPs' router IDs
+    hosts:
+      - {ip: 10.255.1.1, node: isp1, iface: lo}
+      - {ip: 10.255.1.2, node: isp2, iface: lo}
+  - prefix: 10.0.0.0/31
+    use: p2p
+    description: edge1–core1, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.0, node: edge1, iface: eth3}
+      - {ip: 10.0.0.1, node: core1, iface: eth2}
+  - prefix: 10.0.0.2/31
+    use: p2p
+    description: edge2–core2, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.2, node: edge2, iface: eth3}
+      - {ip: 10.0.0.3, node: core2, iface: eth2}
+  - prefix: 10.0.0.4/31
+    use: p2p
+    description: core1–core2, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.4, node: core1, iface: eth3}
+      - {ip: 10.0.0.5, node: core2, iface: eth3}
+  - prefix: 10.0.0.6/31
+    use: p2p
+    description: edge1–edge2, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.6, node: edge1, iface: eth4}
+      - {ip: 10.0.0.7, node: edge2, iface: eth4}
+  - prefix: 100.64.1.0/31
+    use: p2p
+    description: circuit to isp1, eBGP AS 64500–AS 64511 (isp1's addresses)
+    hosts:
+      - {ip: 100.64.1.0, node: isp1, iface: eth1}
+      - {ip: 100.64.1.1, node: edge1, iface: eth2}
+  - prefix: 100.64.2.0/31
+    use: p2p
+    description: circuit to isp2, eBGP AS 64500–AS 64512 (isp2's addresses)
+    hosts:
+      - {ip: 100.64.2.0, node: isp2, iface: eth1}
+      - {ip: 100.64.2.1, node: edge2, iface: eth2}
+  - prefix: 100.64.0.0/31
+    use: p2p
+    description: isp1–isp2 peering, eBGP AS 64511–AS 64512
+    hosts:
+      - {ip: 100.64.0.0, node: isp1, iface: eth2}
+      - {ip: 100.64.0.1, node: isp2, iface: eth2}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: isp1's customers (cust1), announced by isp1
+    hosts:
+      - {ip: 203.0.113.1, node: isp1, iface: eth3}
+      - {ip: 203.0.113.10, node: cust1, iface: eth2}
+  - prefix: 192.0.2.0/24
+    use: lan
+    description: isp2's customers (cust2), announced by isp2
+    hosts:
+      - {ip: 192.0.2.1, node: isp2, iface: eth3}
+      - {ip: 192.0.2.10, node: cust2, iface: eth2}
+
+checks:
+  - name: "Baseline: the incident's first minutes are in the ticket (the replay finished)"
+    baseline: true
+    node: ctl
+    via: sh
+    cmd: 'test -s /var/lib/pyite/replay.json && echo "replayed: $(cat /var/lib/pyite/replay.json)" || echo "not yet: the replay is still running (tail /var/log/pyite/replay.log)"'
+    contains: "replayed:"
+  - name: "Task 1: the timeline states the residual risk, written while every customer was fine"
+    node: git
+    via: sh
+    cmd: inc-check risk
+    contains: "inc-check: pass"
+    hint: "One timeline entry (inc tl TEXT): which single path every customer depends on now, and what happens if it fails. inc show and /ask sam status show the state."
+  - name: "Task 2: the timeline records the severity decision, made while every customer was fine"
+    node: git
+    via: sh
+    cmd: inc-check keep
+    contains: "inc-check: pass"
+    hint: "ops/tracker's README: the table, then the paragraph under it (Mitigated is not resolved). Say what you decide and why, in the timeline."
+  - name: "Task 3: the incident is SEV-1, raised after both customers' probes failed, with the reason in the timeline"
+    node: git
+    via: sh
+    cmd: inc-check raise
+    contains: "inc-check: pass"
+    hint: "The Tests panel shows what cust1 and cust2 see. inc sev SEV-1 sets the field; inc tl records why."
+  - name: "Task 4: dana was paged for the SEV-1 and acknowledged, your own page is acknowledged, and the timeline says so"
+    node: git
+    via: sh
+    cmd: inc-check paged
+    contains: "inc-check: pass"
+    hint: "ops/tracker's README, Escalating. inc page dana TEXT; the Pages test shows who has acknowledged what."
+  - name: "Task 5: the status page and priya have the wider scope and the next update in 15 minutes"
+    node: git
+    via: sh
+    cmd: inc-check scope
+    contains: "inc-check: pass"
+    hint: "/status investigating or identified: … for customers (no internal names), and an Update for @priya with Impact:, Doing:, Next update:."
+  - name: "Task 6: CHG-1014 is rolled back on main and on edge1, edge1 carries traffic, and cust1 loads the shop again"
+    node: git
+    via: sh
+    cmd: inc-check restored
+    contains: "inc-check: pass"
+    hint: "/ask sam rollback? shows what changed; /sam roll back CHG-1014; /sam restore edge1 if edge1 is still drained afterward."
+  - name: "Task 7: the ticket has exit criteria, one condition per line, with a soak of at least 60 seconds"
+    node: git
+    via: sh
+    cmd: inc-check exit
+    contains: "inc-check: pass"
+    hint: "A comment that starts Exit criteria:, then one line per condition: what the probes must show and for how long, what state the network must be in."
+  - name: "Task 8: the ticket closed only after both probes were clean for the soak, with the record complete"
+    node: git
+    via: sh
+    cmd: inc-check closed
+    contains: "inc-check: pass"
+    hint: "Wait for the soak your exit criteria set; then a resolved entry, a postmortem issue linked, /status resolved: …, and inc close."
+
+tests:
+  - name: "What cust1 sees"
+    node: cust1
+    cmd: tail -n 4 /var/log/ops-probe.jsonl
+    description: The last answers from web1, web2 and the shop as a whole, from isp1's side (one JSON line per target and second).
+  - name: "What cust2 sees"
+    node: cust2
+    cmd: tail -n 4 /var/log/ops-probe.jsonl
+    description: The same from isp2's side.
+  - name: "Pages"
+    node: mon
+    cmd: pyite-pager pages
+    description: Every page the pager has sent, who got it, and whether it is acknowledged.
+  - name: "Alerts firing"
+    node: mon
+    cmd: amtool alert query --alertmanager.url=http://127.0.0.1:9093 2>/dev/null || curl -s --max-time 20 --retry 3 http://127.0.0.1:9093/api/v2/alerts | jq -r '.[] | .labels.alertname + " " + .labels.customer + " " + .status.state'
+    description: The alerts Alertmanager has firing now.
+  - name: "The incident ticket"
+    node: ctl
+    cmd: inc show
+    description: The open incident and every comment on it, oldest first.
+  - name: "Deploys"
+    node: ctl
+    cmd: pr runs 4
+    description: The last four Actions runs on netops/network (the deploy window and every deploy since).
+  - name: "edge1's paths to isp1's customers"
+    node: edge1
+    cmd: vtysh -c "show ip route 203.0.113.10" -c "show bgp ipv4 unicast 203.0.113.0/24"
+    description: The route edge1 forwards on towards cust1, and the BGP paths it knows.
+  - name: "Is edge1 drained?"
+    node: edge1
+    cmd: 'vtysh -c "show running-config" | grep -E "graceful-shutdown|max-metric" || echo "not drained: neither line in the running configuration"'
+    description: Whether edge1 runs BGP graceful shutdown or OSPF max-metric (the two halves of a drain).
+  - name: "Part 2: isp2's trouble begins"
+    node: isp2
+    cmd: isp2-trouble start
+    description: "Starts Part 2. Press it once, after Task 2; what follows lasts about 15 minutes."
+  - name: "BGP on edge2"
+    node: edge2
+    cmd: vtysh -c "show bgp summary"
+    description: edge2's BGP sessions to isp2 and edge1, their state and how long they have been up.

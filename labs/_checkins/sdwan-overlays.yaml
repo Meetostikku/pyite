@@ -1,0 +1,111 @@
+# Check-in for sdwan-overlays (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+# The first three questions came from wan-vpn with their lessons (moved Dec 23).
+module: sdwan-overlays
+ask: 8
+pass: 6
+questions:
+  - q: The private WAN starts losing 3% of its packets. Which traffic should an SD-WAN policy move to another link first?
+    options:
+      - Voice calls
+      - Nightly backups
+      - None. The link is still up, so nothing needs to move
+    lab: wan-reading-sd-wan
+    why: Voice can't resend lost packets in time, while backups run over TCP, which resends them.
+  - q: In the hand-built SD-WAN, why does the steering script average five probes instead of acting on each one?
+    options:
+      - So one late or lost probe doesn't move every call to another path and back
+      - Because ping can only send five packets
+      - Because BGP needs five seconds to converge
+    lab: wan-sd-wan-by-hand
+    why: Moving a call has a cost, so a short window trades a few seconds of reaction for stability.
+  - q: Why doesn't the WireGuard interface go down by itself when the Internet link at head office fails?
+    options:
+      - A WireGuard interface has no link state to lose; it stays up whether or not the far end answers
+      - The router only watches its own cables
+      - BGP keeps the interface up while its session is established
+    lab: wan-sd-wan-by-hand
+    why: Something has to test the path, which is why the lab adds BFD and probes.
+  - q: In a hub-and-spoke overlay, pc1 at branch 1 sends a packet to pc2 at branch 2. Which way does it go?
+    options:
+      - Into br1's tunnel to the hub, out of the hub's tunnel to br2
+      - Straight from br1 to br2 over the Internet, because both branches have public addresses
+      - Over the private WAN only, because the hub forwards nothing
+    lab: wan-overlay-mesh-hub-spoke
+    why: Each branch has tunnels to the hub only, so the hub decrypts the packet and encrypts it again towards the other branch.
+  - q: Eight sites, each on two transports, want a direct tunnel to every other site over each transport. How many tunnels is that?
+    options:
+      - 56, two transports times 8 × 7 / 2 pairs
+      - 16, one per site per transport
+      - 112, one per site to every other site, counted from both ends
+    lab: wan-reading-overlay-scale
+    why: A full mesh needs n(n−1)/2 pairs, and each pair gets a tunnel per transport they share.
+  - q: br3 sits behind a home router doing NAT, br1 has a public address. Which end has to start their WireGuard tunnel?
+    options:
+      - br3, because only it can know br1's address; br1 learns br3's from br3's first packet
+      - br1, because it has the public address
+      - Either one, WireGuard punches through NAT by itself
+    lab: wan-overlay-mesh-full-mesh
+    why: Nothing outside can reach br3 until br3 has sent a packet out through the NAT, and keepalives keep that mapping open.
+  - q: br1 learns br2's LAN with AS path 65102 over a direct tunnel and with 65100 65102 through the hub. Which does it use?
+    options:
+      - The direct one, because its AS path is shorter
+      - The one through the hub, because hubs are preferred
+      - Both, shared equally, because both are eBGP
+    lab: wan-overlay-mesh-full-mesh
+    why: With equal local preference, BGP picks the shorter AS path, so adding the direct tunnel takes traffic off the hub with no other change.
+  - q: Why do the edges in the lab call the controller, rather than the controller connecting to the edges?
+    options:
+      - An edge behind NAT can call out, but nothing can call in to it
+      - Calling out is faster than being called
+      - The controller has no address the edges can reach
+    lab: wan-overlay-mesh-controller
+    why: An outbound HTTPS connection works through NAT and most firewalls, so the same design works for every edge.
+  - q: The controller is switched off. What happens to the traffic between the branches?
+    options:
+      - It keeps flowing: each edge keeps the configuration it last applied
+      - It stops at once, because the tunnels belong to the controller
+      - It stops when the next BGP keepalive fails
+    lab: wan-overlay-mesh-controller
+    why: The controller only builds and changes the configuration; tunnels and BGP run on the edges by themselves.
+  - q: A new edge fetches the controller's CA certificate before it trusts the controller. What stops an attacker's server from handing it a fake one?
+    options:
+      - The edge compares the certificate with a fingerprint it was shipped with
+      - The certificate is sent over HTTPS
+      - The attacker can't know the edge's enrollment token
+    lab: wan-overlay-mesh-ztp
+    why: A fake CA can't have the real CA's fingerprint, so the edge stops before it sends anything secret.
+  - q: Someone copies br4's enrollment token after br4 has joined and tries it on another box. What happens?
+    options:
+      - The controller refuses it, because each token can be used once
+      - The other box joins as br4 and takes over its tunnels
+      - The controller asks br4 to confirm
+    lab: wan-overlay-mesh-ztp
+    why: The token only proves "I'm the box that was meant to be br4" once; after that br4 proves itself with its own device secret.
+  - q: A guest at branch 1 pings a staff PC at branch 2. Why does it fail even though both segments share the same WAN links?
+    options:
+      - The guest segment has its own routing table, which has no route to the staff LAN
+      - The tunnels between the branches are encrypted with different keys
+      - The staff PC's firewall drops the ping
+    lab: wan-overlay-mesh-segments
+    why: Each segment is a VRF with its own tunnels and its own BGP, so a guest packet only ever meets guest routes.
+  - q: Why might a network team send the guest segment through head office while staff traffic goes straight between branches?
+    options:
+      - So guest traffic passes one place where it can be inspected and logged
+      - Because a VRF can't use direct tunnels
+      - Because guest traffic is more important
+    lab: wan-overlay-mesh-segments
+    why: Each segment can have its own topology; hub and spoke trades a longer path for one point of control.
+  - q: A branch user's download from head office starts and then hangs, while small pages load fine. The server's firewall drops all ICMP "destination unreachable". What fixes it for every TCP connection over the overlay?
+    options:
+      - Clamping the MSS in TCP handshakes on the edges to the tunnel's MTU minus 40 bytes
+      - Raising the tunnel interfaces' MTU to 1500
+      - Turning on BFD between the edges
+    lab: wan-overlay-mesh-mtu
+    why: The server never hears that its 1500-byte segments don't fit the tunnel; a lower MSS in the handshake makes it send segments that fit from the start.
+  - q: Users at branch 3 reach head office, but not branch 2. Where do you look first?
+    options:
+      - The route each side uses towards the other, in both directions
+      - The WireGuard keys at head office
+      - The controller's certificate
+    lab: wan-overlay-troubleshooting
+    why: If one site reaches the hub but not another branch, the path between the two branches, often only one direction of it, is where it breaks.

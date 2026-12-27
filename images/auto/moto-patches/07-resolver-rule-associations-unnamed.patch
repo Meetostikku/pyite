@@ -1,0 +1,17 @@
+moto 5.2.7: ListResolverRuleAssociations sorts by name, and an association made by the AWS provider has none
+(name is optional), so the call answered HTTP 500 (Gitea #1583; moto patch family #1518). Applied by
+images/auto/Dockerfile.
+
+--- a/moto/route53resolver/models.py
++++ b/moto/route53resolver/models.py
+@@ -995,8 +995,9 @@
+         self._validate_filters(filters, ResolverRuleAssociation.FILTER_NAMES)
+ 
+         rules = []
++        # An association needs no name (the AWS provider sends none), so sort with "" for it (Gitea #1583).
+         for rule in sorted(
+-            self.resolver_rule_associations.values(), key=lambda x: x.name
++            self.resolver_rule_associations.values(), key=lambda x: x.name or ""
+         ):
+             if self._matches_all_filters(rule, filters):
+                 rules.append(rule)

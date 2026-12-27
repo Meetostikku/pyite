@@ -1,0 +1,94 @@
+title: "Model-driven operations troubleshooting"
+uid: 01MAJ9A70FMY7CWFKCVWQ48YVR
+level: advanced
+duration: 50
+tags: [automation, troubleshooting, gnmi, yang, config-as-code, drift, datastores, replace, update, validation, srl]
+summary: Work three tickets on the team's gNMI automation for r1, a drift report that has said drift every night though nobody touched the router, an address retired in the intent file that still answers, and a link to r2 that is down although the deploy's validation passes, by reading what gnmic, the router and the scripts really say, and fixing each cause where it lives.
+objectives:
+  - Tell real drift from noise by asking which datastore a comparison reads, and compare configuration with configuration
+  - Find why an intent file and the router still disagree after a Set that succeeded, from what each Set operation does to what is already there
+  - Check that a post-change validation reads every piece of state the change depends on, and that it can fail
+  - Confirm every fix with the evidence the person in the ticket would accept
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: automation LAN (ci ↔ r1)
+    hosts:
+      - {ip: 192.168.1.10, node: ci, iface: eth1}
+      - {ip: 192.168.1.1, node: r1, iface: e1-1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 link
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: e1-2}
+      - {ip: 10.0.1.1, node: r2, iface: e1-1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 system0 loopback
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: system0}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 system0 loopback
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: system0}
+  - prefix: 10.255.10.1/32
+    use: loopback
+    description: r1 lo0, managed from the intent file on ci
+    hosts:
+      - {ip: 10.255.10.1, node: r1, iface: lo0}
+
+tests:
+  - name: "The drift report"
+    node: ci
+    cmd: /opt/netops/diff.sh || true
+    description: diff.sh compares r1's lo0 with /opt/netops/intent/r1-lo0.json and ends with NO_DRIFT or DRIFT_DETECTED.
+  - name: "The nightly runs and the change log"
+    node: ci
+    cmd: tail -n 4 /opt/netops/reports/nightly.log; echo; cat /opt/netops/reports/changes.log
+    description: The deploy's last lines, one per night, and the team's change log.
+  - name: "r1's lo0, configuration only"
+    node: ci
+    cmd: gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify get --encoding json_ietf --type config --path /interface[name=lo0]
+    description: What r1's running configuration holds for lo0, read over gNMI.
+  - name: "The post-change validation"
+    node: ci
+    cmd: /opt/netops/validate.sh || true
+    description: validate.sh, the check deploy.sh runs after every push.
+  - name: "r1's interfaces"
+    node: r1
+    cmd: sr_cli "show interface brief"
+    description: Each interface's admin and operational state on r1.
+
+checks:
+  - name: "Ticket 1: the drift report runs and lists no read-only leaves"
+    node: ci
+    via: sh
+    cmd: 'out=$(/opt/netops/diff.sh 2>&1 || true); echo "$out" | grep -qE "^(NO_DRIFT|DRIFT_DETECTED)$" && ! echo "$out" | grep -qE "oper-state|last-change|ifindex" && echo REPORT_OK'
+    contains: "REPORT_OK"
+    hint: "Run diff.sh and read the lines it says differ. Would any of them ever be in an intent file? Which datastore does its Get read?"
+  - name: "Ticket 2: r1's lo0 configuration matches the intent file"
+    node: ci
+    via: sh
+    cmd: '/opt/netops/diff.sh 2>&1 | tail -n 1'
+    contains: "NO_DRIFT"
+    hint: "After ticket 1, the drift report shows the real difference. Run deploy.sh and the report again: what did the Set leave alone, and why?"
+  - name: "Ticket 2: the deploy ran to the end"
+    node: ci
+    via: sh
+    cmd: 'cat /tmp/deploy-report.txt 2>/dev/null || echo NO_REPORT'
+    contains: "DEPLOY_VALIDATED"
+    hint: "Deliver the fix the way the nightly job does: run /opt/netops/deploy.sh."
+  - name: "Ticket 3: r1's ethernet-1/2 is operationally up"
+    node: ci
+    via: sh
+    cmd: 'gnmic -a 192.168.1.1:57400 -u admin -p NokiaSrl1! --skip-verify get --encoding json_ietf --type state --path /interface[name=ethernet-1/2]/oper-state --format json | jq -r ".[0].updates[0].values | to_entries[0].value"'
+    contains: "up"
+    hint: "Start from r2's side of the ticket: which end of the link is down, and is it the admin state or the operational state?"
+  - name: "Ticket 3: the validation reports the r1–r2 link"
+    node: ci
+    via: sh
+    cmd: '/opt/netops/validate.sh 2>&1 | tail -n 1'
+    contains: "ethernet-1/2=up"
+    hint: "Read validate.sh line by line: which state does it read from r1, and would it fail if the link to r2 were down?"

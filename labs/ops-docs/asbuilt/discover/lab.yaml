@@ -1,0 +1,49 @@
+title: 'Asking the network what it is connected to: LLDP, addresses and neighbor tables'
+uid: 01MAKD9A3W9SXQJBP4KQ24ETYH
+duration: 40
+summary: Read core1's LLDP neighbors as JSON, collect discovery from every Copperleaf router and both web servers with the
+  team's collector, follow each discovered link back to what a node said, keep the discovery as a record in netops/docs, then
+  find which sw1 port each ops LAN host is on from sw1's forwarding database and record its MAC address in NetBox.
+objectives:
+- 'Read lldpcli''s JSON: the local port, the neighbor''s system name and its port ID'
+- Run the collector and explain each link it found and how (LLDP or the neighbor table)
+- Name the links discovery can't confirm, and why
+- Keep discovery output as a record in a repository
+- Join a bridge's forwarding database with a neighbor table to place hosts that send no LLDP, and record their MAC addresses in NetBox
+checks:
+- name: 'Baseline: NetBox holds Copperleaf''s data'
+  node: ctl
+  via: sh
+  cmd: test -s /run/pyite-nb-seeded && echo correct
+  contains: correct
+  baseline: true
+  wait: 90
+  timeout: 20
+- name: 'Task 1: /root/docs/core1-lldp.json holds core1''s LLDP neighbors'
+  node: ctl
+  via: sh
+  cmd: docs-check discover-lldp
+  contains: correct
+  timeout: 120
+  hint: 'ssh core1 lldpcli -f json show neighbors, saved to /root/docs/core1-lldp.json: does it name edge1, core2 and sw1?'
+- name: 'Task 2: /root/docs/discovery.json lists every link discovery can find'
+  node: ctl
+  via: sh
+  cmd: docs-check discover-collect
+  contains: correct
+  timeout: 240
+  hint: 'Run docs-collect -o /root/docs/discovery.json and read what it prints to the terminal: did a node fail to answer?'
+- name: 'Task 3: main of netops/docs has discovery/discovery.json'
+  node: ctl
+  via: sh
+  cmd: docs-check discover-publish
+  contains: correct
+  timeout: 120
+  hint: Clone netops/docs, copy the file to discovery/discovery.json, commit and push to main.
+- name: 'Task 4: each ops LAN host''s eth1 in NetBox has the MAC address the host really has'
+  node: ctl
+  via: sh
+  cmd: docs-check discover-macs
+  contains: correct
+  timeout: 120
+  hint: 'Run /root/docs/ops-macs.py, then open one host''s eth1 in NetBox: does it show a MAC address, the one ctl''s ip neigh shows?'

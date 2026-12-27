@@ -1,0 +1,315 @@
+# Node "kinds" that lab files can use. A lab node says `kind: srl` and PYITE fills in
+# the containerlab kind, image and defaults from here. Add your own kinds (Arista cEOS,
+# Juniper cRPD, OpenBGPD, BIRD, GoBGP...) by adding an entry.
+#
+#   run:    argv used by checks and the UI to run a CLI command ({cmd} is substituted)
+#   apply:  argv that reads config from stdin (used by `labctl solve`)
+#   script: argv a solution's <node>.sh is fed to on stdin (default: the node's own sh/bash)
+#   set:    (pulled kinds) the image set it belongs to (sets: above); a built image's set is in builds:
+#   digest: (pulled kinds) the image's multi-architecture index digest; install pulls exactly that build
+#   node:   containerlab node settings applied to every node of this kind
+#   views:  named commands shown as tabs when you click a node in the web UI
+#           (prefix a command with "sh:" to run it in a shell instead of the native CLI)
+#   like:   another kind this one is a variant of: its settings are that kind's, with this entry's on top,
+#           and labctl treats its nodes as that kind (frr-snmp is an frr node with another image)
+#   ldp:    how to tell a node runs LDP (`config` regex on its startup config) and that its sessions
+#           are up (`neighbors` command, JSON; every `state` equals `up`)
+# Image sets (Gitea #1487). An install picks sets with --areas (vm/up.sh, vm/up.ps1 -Areas, scripts/install.sh);
+# the default is every set. install.sh builds and pulls only the chosen sets' images, and the web UI greys a lab
+# that needs a left-out set and says how to add it. An image gets its set from builds: below (a built image) or a
+# kind's `set:` (a pulled image). Disk sizes are each set's own layers, measured Dec 23 (docs/INSTALL.md).
+#   title:    what the set is for (install.sh and the UI show it)
+#   required: every install has it
+#   needs:    sets this one's images start FROM, or its labs also use; choosing it brings them in
+#   aliases:  other words --areas accepts for it (an area id from labs/areas.yaml)
+#   size:     about how much disk its images take, in GB
+sets:
+  networking:
+    title: FRR routers and Linux hosts (every Networking lab)
+    required: true
+    size: 2.0
+  srlinux:
+    title: Nokia SR Linux routers (Mixed lab versions; leave out for FRR only)
+    aliases: [srl]
+    size: 2.3
+  linux:
+    title: Debian and AlmaLinux hosts (the Linux area, and the Linux nodes other areas use)
+    aliases: [infrastructure]
+    size: 1.6
+  automation:
+    title: Automation tools and NetBox (the Automation area)
+    needs: [linux]
+    size: 1.6
+  cybersecurity:
+    title: The web security labs' target application (the Cybersecurity area)
+    aliases: [cyber, security]
+    needs: [linux]
+    size: 0.3
+  telephony:
+    title: SIP phones and servers (the Telephony area)
+    aliases: [voip]
+    size: 0.1
+  containers:
+    title: Docker Engine and Kubernetes (k3s) nodes
+    aliases: [kubernetes, k8s, docker]
+    size: 0.7
+  vmguest:
+    title: Guest-VM nodes, a full AlmaLinux VM in a node (ADR-0019; its build downloads 0.5 GB)
+    aliases: [vm]
+    size: 1.4
+  observability:
+    title: FRR with SNMP and the OpenTelemetry tracing tools (the Observability area)
+    size: 0.4
+  sase:
+    title: Squid, ClamAV, OpenZiti and Pomerium at a point of presence (the SD-WAN and SASE area's SSE labs)
+    aliases: [sse, sdwan]
+    needs: [linux, identity]   # identity: pyite/keycloak, sse-pop-ztna-proxy's identity provider
+    size: 0.5
+  opensearch:
+    # off by default (the user, Dec 24: only learners who choose the OpenSearch lab pull it): --areas or
+    # --add-areas opensearch puts it in
+    title: OpenSearch and its Dashboards (the hands-on OpenSearch log lab)
+    default: off
+    size: 3.4
+  identity:
+    title: Directory, Kerberos and single sign-on servers (the Identity area)
+    needs: [linux]
+    size: 0.9
+
+# The images install.sh builds from images/<name>, tagged pyite/<name>:latest, in this order (an image comes
+# after the pyite/ images its Dockerfile starts FROM), each with its set. A new image goes here, not in install.sh.
+builds:
+  frr: networking
+  frr-snmp: observability
+  host: networking
+  otel: observability
+  docker: containers
+  kube: containers
+  kube-images: containers
+  kube-ovn-images: containers
+  voip: telephony
+  linux: linux
+  auto: automation
+  ident: identity
+  keycloak: identity
+  webapp: cybersecurity
+  sse: sase
+  linux-el: linux
+  netbox: automation
+  netbox-db: automation
+  vmguest: vmguest
+  opensearch: opensearch
+  opensearch-dashboards: opensearch
+
+kinds:
+  srl:
+    description: Nokia SR Linux (free container image, multi-arch)
+    clab_kind: nokia_srlinux
+    image: ghcr.io/nokia/srlinux:25.10.1
+    set: srlinux
+    digest: sha256:bc8112667b5a87bee5039ade65b504ac2ef35511210d0675db6c7b0754e8cc4c   # install pulls this exact build (multi-arch index) and tags it as image
+    type: ixr-d2l
+    run: [sr_cli, "{cmd}"]
+    apply: [sr_cli, -ec]
+    shell: [sr_cli]
+    discard: [enter candidate, discard now]   # typed after a failed apply: an error leaves the shared candidate dirty for the next command
+    views:
+      Config: info flat
+      LLDP: show system lldp neighbor
+      Interfaces: show interface brief
+      Routes: show network-instance default route-table
+      BGP: show network-instance default protocols bgp neighbor
+      IS-IS: show network-instance default protocols isis adjacency
+      ARP/ND: show arpnd arp-entries
+  frr:
+    description: FRRouting 10 with lldpd (built locally from images/frr)
+    clab_kind: linux
+    image: pyite/frr:latest
+    pull: false
+    run: [vtysh, -c, "{cmd}"]
+    apply: [sh, -c, "cat > /tmp/apply.conf && vtysh -f /tmp/apply.conf"]
+    shell: [vtysh]
+    # A node whose startup config matches `config` runs LDP. Before a series applies earlier labs'
+    # solutions at start, it waits until every such node's LDP sessions (`neighbors`, JSON with a
+    # `state` per session) are all OPERATIONAL, so bgpd asks zebra for labels after ldpd has taken its
+    # blocks and VPN label numbers are the same on every start (Q78).
+    ldp:
+      config: '^mpls ldp\b'
+      neighbors: show mpls ldp neighbor json
+      up: OPERATIONAL
+    binds:
+      - "{config}:/etc/frr/frr.conf"
+      - "{repo}/images/frr/daemons:/etc/frr/daemons:ro"
+      - "{repo}/images/frr/pyite-rp-nht.sh:/usr/lib/frr/pyite-rp-nht.sh:ro"
+      - "{repo}/images/frr/pyite-ifindex.sh:/usr/lib/frr/pyite-ifindex.sh:ro"
+    node:                       # defaults merged into every node of this kind
+      # pyite-ifindex.sh: links numbered above 65535 get a low index before FRR starts, or pim6d can't
+      # route IPv6 multicast through them (#555); FRR (the cmd) waits for it
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      # pyite-rp-nht.sh: re-registers a static PIM RP that FRR 10.4 lost at startup (#346); exits at once without one
+      exec: [sh /usr/lib/frr/pyite-ifindex.sh, /usr/lib/frr/pyite-links.sh, sh /usr/lib/frr/pyite-rp-nht.sh]
+    views:
+      Config: show running-config
+      LLDP: "sh:lldpcli show neighbors summary"
+      Interfaces: show interface brief
+      Routes: show ip route
+      BGP: show bgp summary
+      IS-IS: show isis neighbor
+      MPLS: show mpls table
+      Kernel: "sh:ip -br addr; echo; ip route; echo; ip -6 route; echo; ip -f mpls route"
+  # FRR with SNMP (#1456): pyite/frr plus FRR's own AgentX SNMP modules (images/frr-snmp), for the
+  # Observability labs that walk OSPF-MIB and BGP4-MIB. `like: frr` makes it an FRR node everywhere
+  # (vtysh, solutions, daemons, views); only the image differs. Every daemon with a module starts with
+  # `-M snmp`; the router talks AgentX to snmpd once its config says `agentx`.
+  frr-snmp:
+    like: frr
+    description: FRRouting 10 with its AgentX SNMP modules (built locally from images/frr-snmp, FROM pyite/frr)
+    image: pyite/frr-snmp:latest
+    pull: false   # stated here, not only through like:, since install.sh reads images.yaml as written
+  # A host node may set `image: pyite/docker:latest` (Docker Engine, images/docker) or
+  # `image: pyite/kube:latest` (k3s, images/kube, with Helm, the Cilium chart, and the cilium, hubble, pwru,
+  # bpftrace, bpftool and grpcurl tools); both start FROM pyite/host and keep its tools.
+  # A tracing lab's node sets `image: pyite/otel:latest` (pyite/host plus the OpenTelemetry Collector, Jaeger and the
+  # OpenTelemetry Python SDK, images/otel; set observability).
+  # A Linux-module node sets `image: pyite/linux:latest` (Debian 13 with systemd as process 1, images/linux).
+  # An SSE lab's point-of-presence node sets `image: pyite/sse:latest` (pyite/linux plus Squid, c-icap, ClamAV with
+  # only the EICAR test signature, WireGuard's tools, OpenZiti and Pomerium, each installed disabled; images/sse).
+  # The web security labs' target sets `image: pyite/webapp:latest` (pyite/linux plus OWASP Juice Shop, images/webapp).
+  # An Identity-area node (labs/id-*) sets `image: pyite/ident:latest` (pyite/linux plus OpenLDAP, SSSD and the other
+  # identity servers and clients, each installed disabled; images/ident).
+  # A node that needs a Red Hat-family host sets `image: pyite/linux-el:latest` (AlmaLinux 10 with systemd and
+  # firewalld, images/linux-el).
+  host:
+    description: Client/server traffic node (nf-traffic, iperf3, scapy, socat, listeners from NF_LISTEN)
+    clab_kind: linux
+    image: pyite/host:latest
+    pull: false
+    node:
+      exec: [nf-links]
+    run: [bash, -c, "{cmd}"]
+    apply: [bash, -s]
+    shell: [bash]
+    views:
+      Config: ip -br addr; echo; ip route; echo; ip -6 route
+      LLDP: lldpcli show neighbors summary
+      Listeners: ss -lntu
+      Neighbors: ip neigh
+      SRv6: nf-srv6 show
+      Traffic help: nf-traffic help
+  # A full Linux virtual machine (AlmaLinux 9.9) inside the node, for SELinux, a real boot and kernel features a
+  # container on the VM's kernel can't show (ADR-0019). The node runs QEMU: with KVM when the PYITE VM has /dev/kvm
+  # (vm/up.sh turns on nested virtualization on Apple M3 or later with macOS 15 or later), else in software (about
+  # 2 minutes to boot). The CLI is the guest's shell as the learner; checks and solutions run in the guest as root.
+  # The node's shell is QEMU's side: `pyite-vm console` there is the guest's serial console. A node's `config:`
+  # file runs in the guest as root once it is up (pyite-vm init). Env PYITE_VM_MEMORY (MiB) / PYITE_VM_CPUS size it.
+  vm:
+    description: A full AlmaLinux 9.9 virtual machine booted in the node with QEMU, KVM when available (built locally from images/vmguest)
+    clab_kind: linux
+    image: pyite/vmguest:latest
+    pull: false
+    node:
+      cmd: pyite-vm start
+      # containerlab runs these after the deploy and waits for them: the lab starts once the guest is up
+      exec: [pyite-vm wait, pyite-vm init]
+    run: [pyite-vm, root, "{cmd}"]
+    apply: [pyite-vm, root, "bash -s"]
+    script: [pyite-vm, root, "bash -s"]   # a solution's <node>.sh runs in the guest too, not in the node
+    shell: [pyite-vm, ssh]
+    views:
+      Guest: "sh:pyite-vm status"
+      Boot log: "sh:tail -n 40 /var/log/pyite-vm/console.log"
+      SELinux: sestatus
+      Denials: "ausearch --input-logs -m AVC -ts boot -i 2>/dev/null | tail -n 30 || echo 'no denials since boot'"
+  # NetBox and its two services, for the source-of-truth labs (labs/auto-sot). A lab sets each node's env (database,
+  # cache, the lab's test secret key and token pepper) and an init: script that gives it its lab address.
+  netbox:
+    description: NetBox 4.7.7, the source-of-truth web application and REST API (built locally from images/netbox)
+    clab_kind: linux
+    image: pyite/netbox:latest
+    pull: false
+    run: [sh, -c, "{cmd}"]
+    apply: [sh, -s]
+    shell: [sh]
+    views:
+      Status: "curl -s -m 5 -H \"Authorization: Bearer $PYITE_NETBOX_TOKEN\" http://127.0.0.1/api/status/ | python3 -m json.tool"
+      Listening: "busybox netstat -lnt"
+  opensearch:
+    description: OpenSearch 3.10.0, a search engine that stores logs as JSON documents (the official image, built
+      locally from images/opensearch so its start steps run; a 512 MB heap)
+    clab_kind: linux
+    image: pyite/opensearch:latest
+    pull: false
+    run: [sh, -c, "{cmd}"]
+    apply: [sh, -s]
+    shell: [sh]
+    views:
+      Health: "curl -sk -u admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD 'https://127.0.0.1:9200/_cluster/health?pretty'"
+      Indices: "curl -sk -u admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD 'https://127.0.0.1:9200/_cat/indices?v'"
+  opensearch-dashboards:
+    description: OpenSearch Dashboards 3.10.0, OpenSearch's web interface (built locally from images/opensearch-dashboards)
+    clab_kind: linux
+    image: pyite/opensearch-dashboards:latest
+    pull: false
+    run: [sh, -c, "{cmd}"]
+    apply: [sh, -s]
+    shell: [sh]
+    views:
+      Status: "curl -s -m 5 http://127.0.0.1:5601/api/status -o /dev/null -w '%{http_code}\\n'"
+  keycloak:
+    description: Keycloak 26.8.4, the OpenID Connect and SAML identity provider, with the base realm harbor (built locally from images/keycloak)
+    clab_kind: linux
+    image: pyite/keycloak:latest
+    pull: false
+    run: [bash, -c, "{cmd}"]
+    apply: [bash, -s]
+    shell: [bash]
+    views:
+      Realm: "/opt/keycloak/bin/kcadm.sh get realms/harbor --fields realm,enabled,accessTokenLifespan,ssoSessionIdleTimeout 2>&1"
+      Clients: "/opt/keycloak/bin/kcadm.sh get clients -r harbor --fields clientId,protocol,redirectUris 2>&1"
+      Log: "tail -n 40 /tmp/keycloak.log 2>/dev/null || echo 'Keycloak logs to the container log'"
+  netbox-db:
+    description: PostgreSQL 18.7 holding NetBox's database, pre-migrated (built locally from images/netbox-db)
+    clab_kind: linux
+    image: pyite/netbox-db:latest
+    pull: false
+    run: [sh, -c, "{cmd}"]
+    apply: [sh, -s]
+    shell: [sh]
+    views:
+      Tables: psql -U netbox -d netbox -c '\dt+ dcim_device*'
+      Sessions: psql -U netbox -d netbox -c 'select client_addr, state, query_start from pg_stat_activity where datname = current_database()'
+  kube-images:
+    description: The Kubernetes labs' registry node, CNCF Distribution 3 pre-filled with Calico v3.33.1's images (the Tigera operator and Whisker included) and Cilium 1.20.6's (ClusterMesh's API server included), the Gateway API echo server, iperf3, NodeLocal DNSCache, Whereabouts v0.9.4 and the PYITE debug toolbox (pyite.test/toolbox:1, for kubectl debug), one architecture each, so labs pull them by tag (built locally from images/kube-images, #1462)
+    clab_kind: linux
+    image: pyite/kube-images:latest
+    pull: false
+    run: [sh, -c, "{cmd}"]
+    apply: [sh, -s]
+    shell: [sh]
+    views:
+      Catalog: wget -qO- http://127.0.0.1:5000/v2/_catalog
+      Listening: netstat -lnt
+  kube-ovn-images:
+    description: k8sops-ovn-kubernetes's registry node, CNCF Distribution 3 pre-filled with OVN-Kubernetes's ovn-kube-ubuntu image (release-1.4, one architecture) and OVN-Kubernetes v1.4.0's Helm chart as an OCI artifact (charts/ovn-kubernetes:1.4.0), so the lab installs OVN-Kubernetes with no internet and pyite/kube and pyite/kube-images stay unchanged (built locally from images/kube-ovn-images)
+    clab_kind: linux
+    image: pyite/kube-ovn-images:latest
+    pull: false
+    run: [sh, -c, "{cmd}"]
+    apply: [sh, -s]
+    shell: [sh]
+    views:
+      Catalog: wget -qO- http://127.0.0.1:5000/v2/_catalog
+      Listening: netstat -lnt
+  netbox-cache:
+    description: Valkey 9.1.5, NetBox's cache and task queue (official image, multi-arch)
+    clab_kind: linux
+    image: valkey/valkey:9.1-alpine
+    set: automation
+    digest: sha256:032c1b5d24d87497ad29fb4aeaad05205cf04a3659fa2971fb7a0c33644e6fee   # install pulls this exact build (multi-arch index) and tags it as image
+    node:
+      cmd: valkey-server --save "" --appendonly no   # a cache: nothing kept on disk; the lab's init sets a password
+    run: [sh, -c, "{cmd}"]
+    apply: [sh, -s]
+    shell: [sh]
+    views:
+      Info: "valkey-cli -a \"$(cat /run/pyite-valkey-pw 2>/dev/null)\" --no-auth-warning info keyspace"

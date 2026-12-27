@@ -1,0 +1,46 @@
+## cloud-transit-hub-route-evaluation solved
+api (shell): cloudsync export
+r-prod (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-dev (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-shared (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-egress (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-west (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+hub (shell): for v in $(ip -br link show type vrf | awk "{print \$1}"); do echo "== ip -j route show vrf $v"; ip -j route show vrf $v; echo "== vtysh show ip route vrf $v json"; vtysh -c "show ip route vrf $v json"; done
+hub2 (shell): for v in $(ip -br link show type vrf | awk "{print \$1}"); do echo "== ip -j route show vrf $v"; ip -j route show vrf $v; echo "== vtysh show ip route vrf $v json"; vtysh -c "show ip route vrf $v json"; done
+## cloud-transit-hub-segmentation solved
+api (shell): cloudsync export
+r-prod (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-dev (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-shared (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-egress (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-west (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+hub (shell): for v in $(ip -br link show type vrf | awk "{print \$1}"); do echo "== ip -j route show vrf $v"; ip -j route show vrf $v; echo "== vtysh show ip route vrf $v json"; vtysh -c "show ip route vrf $v json"; done
+hub2 (shell): for v in $(ip -br link show type vrf | awk "{print \$1}"); do echo "== ip -j route show vrf $v"; ip -j route show vrf $v; echo "== vtysh show ip route vrf $v json"; vtysh -c "show ip route vrf $v json"; done
+## cloud-transit-hub-hub-vnet-nva start
+api (shell): cloudsync export
+r-prod (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-dev (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-shared (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-egress (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-west (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+hub (shell): for v in $(ip -br link show type vrf | awk "{print \$1}"); do echo "== ip -j route show vrf $v"; ip -j route show vrf $v; echo "== vtysh show ip route vrf $v json"; vtysh -c "show ip route vrf $v json"; done
+hub2 (shell): for v in $(ip -br link show type vrf | awk "{print \$1}"); do echo "== ip -j route show vrf $v"; ip -j route show vrf $v; echo "== vtysh show ip route vrf $v json"; vtysh -c "show ip route vrf $v json"; done
+az-sdn (shell): ip rule; for n in 30 31 32; do echo "== ip -j route show table $n"; ip -j route show table $n; done
+## cloud-transit-hub-centralized-egress solved
+api (shell): cloudsync export
+r-prod (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-dev (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-shared (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-egress (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-west (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+hub (shell): for v in $(ip -br link show type vrf | awk "{print \$1}"); do echo "== ip -j route show vrf $v"; ip -j route show vrf $v; echo "== vtysh show ip route vrf $v json"; vtysh -c "show ip route vrf $v json"; done
+hub2 (shell): for v in $(ip -br link show type vrf | awk "{print \$1}"); do echo "== ip -j route show vrf $v"; ip -j route show vrf $v; echo "== vtysh show ip route vrf $v json"; vtysh -c "show ip route vrf $v json"; done
+## cloud-transit-hub-inter-region-peering solved
+api (shell): cloudsync export
+r-prod (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-dev (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-shared (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-egress (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+r-west (shell): for n in $(seq 100 112); do echo "== ip -j route show table $n"; ip -j route show table $n; done
+hub (shell): for v in $(ip -br link show type vrf | awk "{print \$1}"); do echo "== ip -j route show vrf $v"; ip -j route show vrf $v; echo "== vtysh show ip route vrf $v json"; vtysh -c "show ip route vrf $v json"; done
+hub2 (shell): for v in $(ip -br link show type vrf | awk "{print \$1}"); do echo "== ip -j route show vrf $v"; ip -j route show vrf $v; echo "== vtysh show ip route vrf $v json"; vtysh -c "show ip route vrf $v json"; done

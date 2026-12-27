@@ -1,0 +1,29 @@
+#!/bin/sh
+# pyite-lab-ca: a lab's own certificate authority (CA), made at lab start on the node that runs it, so no key is
+# ever in the image or in the repository. Lab-local and short-lived (30 days): it signs only this lab's servers.
+#   pyite-lab-ca init "NAME"              make the CA in /etc/pyite/ca (ca.key stays there, mode 600) once
+#   pyite-lab-ca issue HOST [NAME ...]    a server key and certificate for HOST, with HOST and each NAME as
+#                                         subjectAltName DNS names: /etc/pyite/ca/HOST.key and HOST.crt
+#   pyite-lab-ca publish DIR              copy the CA's certificate (public, no key) to DIR/ca.crt
+set -eu
+D=/etc/pyite/ca
+case "${1:-}" in
+  init)
+    install -d -m 700 "$D"
+    [ -f "$D/ca.crt" ] && exit 0
+    openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/O=PYITE lab/CN=${2:-PYITE lab CA}" \
+      -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+      -keyout "$D/ca.key" -out "$D/ca.crt" 2>/dev/null
+    chmod 600 "$D/ca.key"; chmod 644 "$D/ca.crt" ;;
+  issue)
+    h=${2:?host name}; shift 2
+    san="DNS:$h"; for n in "$@"; do san="$san,DNS:$n"; done
+    openssl req -newkey rsa:2048 -nodes -subj "/O=PYITE lab/CN=$h" -keyout "$D/$h.key" -out "$D/$h.csr" 2>/dev/null
+    printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' "$san" > "$D/$h.ext"
+    openssl x509 -req -in "$D/$h.csr" -CA "$D/ca.crt" -CAkey "$D/ca.key" -CAcreateserial -days 30 \
+      -extfile "$D/$h.ext" -out "$D/$h.crt" 2>/dev/null
+    rm -f "$D/$h.csr" "$D/$h.ext"; chmod 640 "$D/$h.key"; chmod 644 "$D/$h.crt" ;;
+  publish)
+    install -d -m 755 "${2:?folder}"; install -m 644 "$D/ca.crt" "$2/ca.crt" ;;
+  *) echo "usage: pyite-lab-ca init NAME | issue HOST [NAME ...] | publish DIR" >&2; exit 2 ;;
+esac

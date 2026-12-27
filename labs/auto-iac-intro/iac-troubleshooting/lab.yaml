@@ -1,0 +1,109 @@
+title: "Infrastructure as code troubleshooting"
+uid: 01MABJZ6TBV5KABZ7WS2F6NEGN
+level: intermediate
+duration: 50
+tags: [automation, infrastructure-as-code, ansible, opentofu, troubleshooting, inventory, idempotence, tsig, dns, pipeline, frr]
+summary: Work three tickets from the week the team added r3 to its fabric, a nightly run that can't reach the new router although ssh to it works, a playbook that reports changed and reloads FRR on every router every night, and a router that still has no name in DNS, by reading what Ansible, OpenTofu and the name server really say, and fixing each cause in the project.
+objectives:
+  - Find out which user, address and key Ansible really connects with, and where in the inventory that value comes from
+  - Tell a real change from noise in a run's report with check mode and diff, and make a template idempotent again
+  - Follow a TSIG-signed update from OpenTofu to the name server's log, and tell a rejected signature from a missing record
+  - Deliver every fix through the same validate, apply and verify pipeline the nightly job runs
+
+daemons: [ospfd]
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: management LAN via sw1 (controller, ns1 and every router's eth1); not routed
+    hosts:
+      - {ip: 192.168.0.10, node: controller, iface: eth1}
+      - {ip: 192.168.0.53, node: ns1, iface: eth1}
+      - {ip: 192.168.0.1, node: r1, iface: eth1}
+      - {ip: 192.168.0.2, node: r2, iface: eth1}
+      - {ip: 192.168.0.3, node: r3, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1–r2 fabric link (configured by Ansible from lab 2)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth2}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r2–r3 fabric link (configured by Ansible from lab 2)
+    hosts:
+      - {ip: 10.0.2.0, node: r2, iface: eth3}
+      - {ip: 10.0.2.1, node: r3, iface: eth2}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r1–r3 fabric link (configured by Ansible from lab 2)
+    hosts:
+      - {ip: 10.0.3.0, node: r1, iface: eth3}
+      - {ip: 10.0.3.1, node: r3, iface: eth3}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback and OSPF router ID
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback and OSPF router ID
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback and OSPF router ID
+    hosts:
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+
+tests:
+  - name: "The nightly runs"
+    node: controller
+    cmd: tail -n 6 /root/iac/reports/history.log
+    description: The last lines pipeline.sh wrote, one per run, PIPELINE_OK or the stage that rejected it.
+  - name: "Ansible reaches every router"
+    node: controller
+    cmd: cd /root/iac/ansible && ansible all -m ping -o
+    description: Ansible's ping module logs in over SSH and runs a tiny Python program on each router in the inventory.
+  - name: "A dry run of site.yml"
+    node: controller
+    cmd: cd /root/iac/ansible && ansible-playbook site.yml --check 2>&1 | tail -n 5
+    description: The play in check mode, nothing changed; the recap's changed= count per router.
+  - name: "OSPF neighbors on r2"
+    node: r2
+    cmd: vtysh -c "show ip ospf neighbor"
+    description: r2's OSPF neighbors on its links to r1 and r3.
+  - name: "Names in the lab.example zone"
+    node: controller
+    cmd: dig +noall +answer @192.168.0.53 lab.example AXFR
+    description: Every record in the zone on ns1 (a zone transfer, allowed only from the management LAN).
+  - name: "What ns1 logged"
+    node: ns1
+    cmd: tail -n 8 /var/log/named.log
+    description: The name server's last log lines, updates and refused requests included.
+
+checks:
+  - name: "Ticket 1: Ansible logs in to r3 and runs its ping module"
+    node: controller
+    via: sh
+    cmd: 'cd /root/iac/ansible && ansible r3 -m ansible.builtin.ping -o 2>&1'
+    contains: "r3 | SUCCESS"
+    hint: "Run the ping with -vvv: which user does Ansible log in as? Then ansible-inventory --host r3: where does that come from?"
+  - name: "Ticket 2: a dry run of site.yml after a real one reports changed=0 on r1, r2 and r3"
+    node: controller
+    via: sh
+    cmd: 'cd /root/iac/ansible && ansible-playbook site.yml --check 2>&1 | grep -cE "^r[123] +: ok=[0-9]+ +changed=0 +unreachable=0 +failed=0"'
+    contains: "3"
+    hint: "Run site.yml twice with --check --diff. Which task says changed on the second run, and what does its diff show?"
+  - name: "Ticket 3: ns1 answers r3.lab.example with 10.255.0.3"
+    node: controller
+    via: sh
+    cmd: 'dig +short @192.168.0.53 r3.lab.example'
+    contains: "10.255.0.3"
+    hint: "Run the pipeline and note the stage and OpenTofu's error. Then read ns1's log: what did it say about the request?"
+  - name: "Ticket 3: the last pipeline run ended PIPELINE_OK"
+    node: controller
+    via: sh
+    cmd: 'tail -n 1 /root/iac/reports/history.log'
+    contains: "PIPELINE_OK"
+    hint: "Every fix goes through pipeline.sh, as the nightly job does: what is its last line now?"

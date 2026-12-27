@@ -1,0 +1,15 @@
+type: reading
+title: "SAML 2.0"
+uid: 01MAKC96F1136C5D9WT0X6BGRY
+level: intermediate
+duration: 60
+tags: [identity, sso, saml, saml2, service-provider, identity-provider, metadata, entity-id, authnrequest, assertion, nameid, audience, bindings, http-redirect, http-post, http-artifact, xml-signature, signature-wrapping, encrypted-assertion, idp-initiated, relaystate, key-rollover, single-logout, identity-brokering, keycloak, mod-auth-mellon]
+summary: How SAML 2.0 signs a person in to a web app, on carol's real sign-in to app2 - the service provider and identity provider, metadata and entity IDs, the AuthnRequest and the Response, what an assertion says (issuer, subject and NameID, conditions with the audience and validity window, the authentication statement, attributes), NameID formats, the Redirect, POST and Artifact bindings and why the lab uses Artifact, what a careful SP checks against signature wrapping, encrypted assertions, time windows and replay, IdP-initiated sign-in, signatures and key rollover, single logout, brokering a partner's IdP, and how SAML compares with OpenID Connect.
+objectives:
+  - Read SAML metadata and find an entity ID, a single sign-on address, an assertion consumer service and an artifact resolution service
+  - Follow the Web Browser SSO profile hop by hop, from the AuthnRequest to the service provider's session
+  - Name the parts of an assertion and say which check each one lets the service provider make
+  - Tell the username, persistent and transient NameID formats apart, and say when each fits
+  - Explain how the Redirect, POST and Artifact bindings carry a message, and why the lab's app2 uses Artifact
+  - List what a service provider checks so that a signed but wrapped, replayed, expired or unsolicited assertion is refused, and say when encrypting assertions helps
+  - Explain why a service provider must hold the identity provider's current certificate, what to do when keys rotate, and what single logout and identity brokering do

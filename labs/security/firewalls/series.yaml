@@ -1,0 +1,71 @@
+title: "Firewalls with nftables"
+uid: 01MA3N5Z1FV13C6R87TBCX40TA
+level: intermediate
+tags: [security, firewall, nftables, conntrack, stateful-filtering, zones, dmz, default-deny, nat, dnat, logging, nflog, frr]
+summary: Turn a Linux router into a zone firewall, from a stateless rule set that a crafted packet walks through, to connection tracking, zones with default deny, a published server behind destination NAT, and rate-limited logging of what it drops.
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: inside zone (staff), private addresses
+    hosts:
+      - {ip: 192.168.1.1, node: fw, iface: eth1}
+      - {ip: 192.168.1.10, node: pc1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: DMZ (demilitarized zone), the public web server, private addresses
+    hosts:
+      - {ip: 192.168.2.1, node: fw, iface: eth2}
+      - {ip: 192.168.2.10, node: web, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: outside zone, standing in for the Internet (documentation range, RFC 5737)
+    hosts:
+      - {ip: 203.0.113.1, node: fw, iface: eth3}
+      - {ip: 203.0.113.10, node: inet, iface: eth1}
+
+tests:
+  - name: "pc1 browses inet"
+    node: pc1
+    cmd: curl -s -m 3 http://203.0.113.10/
+    description: pc1 fetches the web page on inet, through fw (and its source NAT).
+  - name: "pc1 reaches web"
+    node: pc1
+    cmd: "curl -s -m 3 http://192.168.2.10/; timeout 3 bash -c 'cat </dev/tcp/192.168.2.10/22' || echo 'tcp/22: no answer'"
+    description: pc1 opens web's page (TCP 80) and its SSH port (TCP 22) in the DMZ.
+  - name: "web tries to open pc1"
+    node: web
+    cmd: "timeout 3 bash -c 'cat </dev/tcp/192.168.1.10/22' || echo 'no answer: blocked'"
+    description: The DMZ server tries to open a connection to pc1 (TCP 22), as a compromised server would.
+  - name: "inet fetches the published page"
+    node: inet
+    cmd: curl -s -m 3 http://203.0.113.1/ || echo 'no answer'
+    description: Someone on the Internet opens fw's public address on TCP 80.
+  - name: "Test your defense: Crafted SYN to pc1"
+    node: inet
+    defense_test: true
+    cmd: /opt/defense-tests/defense-test-security stateful-syn
+    description: "One SYN from the Internet to pc1's port 22 with source port 80, posing as a web server's reply. A stateful fw should drop it."
+  - name: "Test your defense: Crafted SYN-ACK to pc1"
+    node: inet
+    defense_test: true
+    cmd: /opt/defense-tests/defense-test-security stateful-synack
+    description: "One SYN-ACK from the Internet that answers a connection pc1 never opened. fw should count it as invalid and drop it."
+  - name: "Test your defense: Port scan of pc1"
+    node: inet
+    defense_test: true
+    cmd: /opt/defense-tests/defense-test-security logging-scan
+    description: "Eight SYNs from the Internet to common ports on pc1, a small scan. fw should drop them and log a few lines, at the rate limit."
+  - name: "fw: ruleset"
+    node: fw
+    cmd: nft list ruleset
+    description: Every nftables table, chain and rule on fw, with counters.
+  - name: "fw: conntrack table"
+    node: fw
+    cmd: conntrack -L 2>&1
+    description: The connections fw is tracking right now.
+steps:   # course order (ADR-0017)
+  - stateful
+  - zones
+  - nat
+  - logging

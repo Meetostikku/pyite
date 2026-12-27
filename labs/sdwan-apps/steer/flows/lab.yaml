@@ -1,0 +1,24 @@
+title: "Seeing each application's flows: IPFIX from the edge"
+uid: 01MAQEXC51QMGMXA2658FE7T56
+duration: 40
+summary: Export IPFIX flow records from two places on the branch edge, the staff LAN and the broadband, collect them with nfcapd on the classifier, and answer from the records alone which app sent how many bytes and which of them left the branch directly; then see what a flow record can't tell you.
+objectives:
+  - Export IPFIX from an edge's interface with softflowd and collect it with nfcapd, one folder per observation point
+  - Add up flow records by address and port with nfdump to see traffic per application
+  - Tell from two observation points, before and after NAT, which applications left the branch directly and which went through a tunnel
+  - Explain what a standard flow record leaves out (the payload, the TLS server name, the edge's own class) and what that means for reading it
+checks:
+  - name: "Task 1: the collector holds the staff LAN's flows to the SaaS apps and the news site"
+    node: ids
+    via: sh
+    wait: 90
+    cmd: nfdump -R /var/lib/flows/lan -N -q -A dstip,dstport -o 'fmt:%da %dp %fl %byt' 'src ip 10.1.0.10 and proto tcp and dst port 443' 2>&1
+    regex: '(?s)(?=.*192\.0\.2\.10\s+443\s+\d+\s+\d+)(?=.*192\.0\.2\.53\s+443\s+\d+\s+\d+)'
+    hint: "On ids: pgrep -a nfcapd (one for /var/lib/flows/lan on UDP 4739?). On br1: pgrep -a softflowd and softflowctl -c /run/softflowd-eth1.ctl statistics. A record shows up after its connection ends and nfcapd closes its 10-second file: give it a minute."
+  - name: "Task 2: the broadband's records show payroll leaving the branch directly"
+    node: ids
+    via: sh
+    wait: 90
+    cmd: nfdump -R /var/lib/flows/wan -N -q -A dstip,dstport -o 'fmt:%da %dp %fl %pkt %byt' 'src ip 203.0.113.2 and proto tcp and dst port 443 and packets > 5' 2>&1
+    regex: '192\.0\.2\.18\s+443\s+\d+'
+    hint: "On ids: is a second nfcapd writing /var/lib/flows/wan on UDP 4740? On br1: is a second softflowd capturing eth3 and sending to 10.1.9.2:4740? saas-pick status says which exit each app uses right now."

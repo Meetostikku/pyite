@@ -1,0 +1,438 @@
+# Series wan-overlay-mesh (docs/WORKBOOK_ICD.md §2.1): seven labs on one topology.
+title: 'An overlay at scale: hubs, a mesh and a controller'
+uid: 01MAJ9P8299F7WJ2ZRYF7ZPNRT
+level: advanced
+daemons: [bfdd]   # the controller can render BFD for every overlay session (wan-overlay-mesh-mtu)
+tags:
+- sd-wan
+- wireguard
+- overlay
+- hub-and-spoke
+- full-mesh
+- ebgp
+- nat-traversal
+- controller
+- ztp
+- vrf
+- mtu
+- bfd
+- frr
+summary: 'Grow a two-site SD-WAN into six sites: WireGuard tunnels per transport to a hub, then a mesh between branches,
+  then two regions with their own hubs, and hand all of it to a small controller that builds the tunnels from intent,
+  lets a new branch in with zero-touch provisioning and carries a guest segment apart from staff. Last, find what
+  the tunnels hide: a smaller packet size, fixed with MSS clamping, and a path that dies quietly, found in under a
+  second with BFD.'
+ipam:
+- prefix: 10.0.0.0/24
+  use: lan
+  description: hq's LAN
+  hosts:
+  - ip: 10.0.0.1
+    node: hq
+    iface: eth1
+  - ip: 10.0.0.10
+    node: srv
+    iface: eth1
+- prefix: 10.1.0.0/24
+  use: lan
+  description: br1's LAN
+  hosts:
+  - ip: 10.1.0.1
+    node: br1
+    iface: eth1
+  - ip: 10.1.0.10
+    node: pc1
+    iface: eth1
+- prefix: 10.2.0.0/24
+  use: lan
+  description: br2's LAN
+  hosts:
+  - ip: 10.2.0.1
+    node: br2
+    iface: eth1
+  - ip: 10.2.0.10
+    node: pc2
+    iface: eth1
+- prefix: 10.3.0.0/24
+  use: lan
+  description: br3's LAN
+  hosts:
+  - ip: 10.3.0.1
+    node: br3
+    iface: eth1
+  - ip: 10.3.0.10
+    node: pc3
+    iface: eth1
+- prefix: 10.4.0.0/24
+  use: lan
+  description: br4's LAN
+  hosts:
+  - ip: 10.4.0.1
+    node: br4
+    iface: eth1
+  - ip: 10.4.0.10
+    node: pc4
+    iface: eth1
+- prefix: 10.101.0.0/24
+  use: lan
+  description: br1's guest LAN
+  hosts:
+  - ip: 10.101.0.1
+    node: br1
+    iface: eth4
+  - ip: 10.101.0.10
+    node: g1
+    iface: eth1
+- prefix: 10.102.0.0/24
+  use: lan
+  description: br2's guest LAN
+  hosts:
+  - ip: 10.102.0.1
+    node: br2
+    iface: eth4
+  - ip: 10.102.0.10
+    node: g2
+    iface: eth1
+- prefix: 172.16.0.0/30
+  use: p2p
+  description: hq's private line
+  hosts:
+  - ip: 172.16.0.1
+    node: mpls
+    iface: eth1
+  - ip: 172.16.0.2
+    node: hq
+    iface: eth2
+- prefix: 172.16.1.0/30
+  use: p2p
+  description: br1's private line
+  hosts:
+  - ip: 172.16.1.1
+    node: mpls
+    iface: eth2
+  - ip: 172.16.1.2
+    node: br1
+    iface: eth2
+- prefix: 172.16.2.0/30
+  use: p2p
+  description: br2's private line
+  hosts:
+  - ip: 172.16.2.1
+    node: mpls
+    iface: eth3
+  - ip: 172.16.2.2
+    node: br2
+    iface: eth2
+- prefix: 172.16.4.0/30
+  use: p2p
+  description: br4's private line
+  hosts:
+  - ip: 172.16.4.1
+    node: mpls
+    iface: eth4
+  - ip: 172.16.4.2
+    node: br4
+    iface: eth2
+- prefix: 172.16.20.0/30
+  use: p2p
+  description: hub2's private line
+  hosts:
+  - ip: 172.16.20.1
+    node: mpls
+    iface: eth5
+  - ip: 172.16.20.2
+    node: hub2
+    iface: eth2
+- prefix: 198.51.100.0/30
+  use: p2p
+  description: hq's broadband
+  hosts:
+  - ip: 198.51.100.1
+    node: inet
+    iface: eth1
+  - ip: 198.51.100.2
+    node: hq
+    iface: eth3
+- prefix: 198.51.100.4/30
+  use: p2p
+  description: hub2's broadband
+  hosts:
+  - ip: 198.51.100.5
+    node: inet
+    iface: eth6
+  - ip: 198.51.100.6
+    node: hub2
+    iface: eth3
+- prefix: 198.51.100.8/30
+  use: p2p
+  description: the controller's hosting provider
+  hosts:
+  - ip: 198.51.100.9
+    node: inet
+    iface: eth7
+  - ip: 198.51.100.10
+    node: ctl
+    iface: eth1
+- prefix: 203.0.113.0/30
+  use: p2p
+  description: br1's broadband
+  hosts:
+  - ip: 203.0.113.1
+    node: inet
+    iface: eth2
+  - ip: 203.0.113.2
+    node: br1
+    iface: eth3
+- prefix: 203.0.113.4/30
+  use: p2p
+  description: br2's broadband
+  hosts:
+  - ip: 203.0.113.5
+    node: inet
+    iface: eth3
+  - ip: 203.0.113.6
+    node: br2
+    iface: eth3
+- prefix: 203.0.113.8/30
+  use: p2p
+  description: nat3's broadband
+  hosts:
+  - ip: 203.0.113.9
+    node: inet
+    iface: eth4
+  - ip: 203.0.113.10
+    node: nat3
+    iface: eth1
+- prefix: 203.0.113.12/30
+  use: p2p
+  description: br4's broadband
+  hosts:
+  - ip: 203.0.113.13
+    node: inet
+    iface: eth5
+  - ip: 203.0.113.14
+    node: br4
+    iface: eth3
+- prefix: 192.168.3.0/30
+  use: p2p
+  description: br3 behind its home router (private)
+  hosts:
+  - ip: 192.168.3.1
+    node: nat3
+    iface: eth2
+  - ip: 192.168.3.2
+    node: br3
+    iface: eth3
+- prefix: 10.201.0.2/31
+  use: p2p
+  description: tunnel hq–br1 over the private WAN
+  hosts:
+  - ip: 10.201.0.2
+    node: hq
+    iface: wgm-br1
+  - ip: 10.201.0.3
+    node: br1
+    iface: wgm-hq
+- prefix: 10.202.0.2/31
+  use: p2p
+  description: tunnel hq–br1 over the Internet
+  hosts:
+  - ip: 10.202.0.2
+    node: hq
+    iface: wgi-br1
+  - ip: 10.202.0.3
+    node: br1
+    iface: wgi-hq
+- prefix: 10.201.0.4/31
+  use: p2p
+  description: tunnel hq–br2 over the private WAN
+  hosts:
+  - ip: 10.201.0.4
+    node: hq
+    iface: wgm-br2
+  - ip: 10.201.0.5
+    node: br2
+    iface: wgm-hq
+- prefix: 10.202.0.4/31
+  use: p2p
+  description: tunnel hq–br2 over the Internet
+  hosts:
+  - ip: 10.202.0.4
+    node: hq
+    iface: wgi-br2
+  - ip: 10.202.0.5
+    node: br2
+    iface: wgi-hq
+- prefix: 10.202.0.6/31
+  use: p2p
+  description: tunnel hq–br3 over the Internet
+  hosts:
+  - ip: 10.202.0.6
+    node: hq
+    iface: wgi-br3
+  - ip: 10.202.0.7
+    node: br3
+    iface: wgi-hq
+- prefix: 10.201.1.4/31
+  use: p2p
+  description: tunnel br1–br2 over the private WAN
+  hosts:
+  - ip: 10.201.1.4
+    node: br1
+    iface: wgm-br2
+  - ip: 10.201.1.5
+    node: br2
+    iface: wgm-br1
+- prefix: 10.202.1.4/31
+  use: p2p
+  description: tunnel br1–br2 over the Internet
+  hosts:
+  - ip: 10.202.1.4
+    node: br1
+    iface: wgi-br2
+  - ip: 10.202.1.5
+    node: br2
+    iface: wgi-br1
+- prefix: 10.202.1.6/31
+  use: p2p
+  description: tunnel br1–br3 over the Internet
+  hosts:
+  - ip: 10.202.1.6
+    node: br1
+    iface: wgi-br3
+  - ip: 10.202.1.7
+    node: br3
+    iface: wgi-br1
+- prefix: 10.202.2.6/31
+  use: p2p
+  description: tunnel br2–br3 over the Internet
+  hosts:
+  - ip: 10.202.2.6
+    node: br2
+    iface: wgi-br3
+  - ip: 10.202.2.7
+    node: br3
+    iface: wgi-br2
+- prefix: 10.201.0.40/31
+  use: p2p
+  description: tunnel hq–hub2 over the private WAN
+  hosts:
+  - ip: 10.201.0.40
+    node: hq
+    iface: wgm-hub2
+  - ip: 10.201.0.41
+    node: hub2
+    iface: wgm-hq
+- prefix: 10.202.0.40/31
+  use: p2p
+  description: tunnel hq–hub2 over the Internet
+  hosts:
+  - ip: 10.202.0.40
+    node: hq
+    iface: wgi-hub2
+  - ip: 10.202.0.41
+    node: hub2
+    iface: wgi-hq
+- prefix: 10.202.3.40/31
+  use: p2p
+  description: tunnel br3–hub2 over the Internet
+  hosts:
+  - ip: 10.202.3.40
+    node: br3
+    iface: wgi-hub2
+  - ip: 10.202.3.41
+    node: hub2
+    iface: wgi-br3
+- prefix: 10.201.0.8/31
+  use: p2p
+  description: tunnel hq–br4 over the private WAN
+  hosts:
+  - ip: 10.201.0.8
+    node: hq
+    iface: wgm-br4
+  - ip: 10.201.0.9
+    node: br4
+    iface: wgm-hq
+- prefix: 10.202.0.8/31
+  use: p2p
+  description: tunnel hq–br4 over the Internet
+  hosts:
+  - ip: 10.202.0.8
+    node: hq
+    iface: wgi-br4
+  - ip: 10.202.0.9
+    node: br4
+    iface: wgi-hq
+- prefix: 10.201.4.40/31
+  use: p2p
+  description: tunnel br4–hub2 over the private WAN
+  hosts:
+  - ip: 10.201.4.40
+    node: br4
+    iface: wgm-hub2
+  - ip: 10.201.4.41
+    node: hub2
+    iface: wgm-br4
+- prefix: 10.202.4.40/31
+  use: p2p
+  description: tunnel br4–hub2 over the Internet
+  hosts:
+  - ip: 10.202.4.40
+    node: br4
+    iface: wgi-hub2
+  - ip: 10.202.4.41
+    node: hub2
+    iface: wgi-br4
+- prefix: 10.202.3.8/31
+  use: p2p
+  description: tunnel br3–br4 over the Internet
+  hosts:
+  - ip: 10.202.3.8
+    node: br3
+    iface: wgi-br4
+  - ip: 10.202.3.9
+    node: br4
+    iface: wgi-br3
+- prefix: 10.212.0.2/31
+  use: p2p
+  description: guest tunnel hq–br1 over the Internet
+  hosts:
+  - ip: 10.212.0.2
+    node: hq
+    iface: gui-br1
+  - ip: 10.212.0.3
+    node: br1
+    iface: gui-hq
+- prefix: 10.212.0.4/31
+  use: p2p
+  description: guest tunnel hq–br2 over the Internet
+  hosts:
+  - ip: 10.212.0.4
+    node: hq
+    iface: gui-br2
+  - ip: 10.212.0.5
+    node: br2
+    iface: gui-hq
+tests:
+- name: Traceroute pc1 → pc2
+  node: pc1
+  cmd: traceroute -n -w1 -q1 10.2.0.10
+  trace: true
+  description: Which sites a packet from branch 1 to branch 2 passes through.
+- name: Traceroute pc1 → pc3
+  node: pc1
+  cmd: traceroute -n -w1 -q1 10.3.0.10
+  trace: true
+  description: Branch 1 to the small branch behind NAT.
+- name: pc1 pings srv
+  node: pc1
+  cmd: ping -c3 -W1 10.0.0.10
+  description: Branch 1 to head office over the overlay.
+steps:
+- hub-spoke
+- full-mesh
+- regional-hubs
+- controller
+- ztp
+- segments
+- mtu

@@ -1,0 +1,96 @@
+# How the narration voices say PYITE's words (scripts/dev/narrate.py's pronunciation pass).
+# Captions always show the original text; this only changes what the TTS engine is given.
+#
+# say:   whole words or phrases in prose, replaced as written (case-sensitive). Glossary acronyms not
+#        listed here are spelled letter by letter (OSPF → O S P F); list the ones said as a word.
+#        A spelled letter A is written eigh (L S eigh): a lone A before a word is read as the article.
+#        Plurals and possessives (IDs, ID's, IDs', LANs) follow the singular: I D's, lans; don't list them.
+# words: lower-case words inside `code` spans (commands, names), replaced the same way.
+say:
+  IEEE: I triple E
+  LAN: lan
+  CGNAT: C G nat
+  RADIUS: radius        # said as a word, like TACACS and YANG (#1409)
+  TACACS+: tack ax plus
+  TACACS: tack ax
+  YANG: yang
+  ARPANET: arpa net
+  IMP: imp
+  PUP: pup
+  DEC: deck
+  CUBIC: cubic
+  NETCONF: net conf
+  SLAAC: slack
+  CNAME: see name
+  BOOTP: boot pee
+  SYN: sin              # TCP flags and states as engineers say them (#1415); RST stays R S T
+  ACK: ack
+  FIN: fin
+  SACK: sack
+  SYN-ACK: sin ack
+  SYN-SENT: sin sent
+  SYN-RECV: sin receive
+  SYN-RECEIVED: sin received
+  FIN-WAIT-1: fin wait one
+  FIN-WAIT-2: fin wait two
+  TIME-WAIT: time wait
+  CLOSE-WAIT: close wait
+  LAST-ACK: last ack
+  ESTABLISHED: established
+  SRv6: S R v six
+  IS-IS: I S I S
+  eBGP: e B G P
+  End.DT4: end D T four
+  (S,G): S comma G
+  239/8: two thirty-nine slash eight
+  fc00:0:6::/48: F C zero zero, zero, six, slash forty-eight
+  https://www.shop.example/: w w w dot shop dot example
+  MS: M S
+  POINTOPOINT: point-to-point
+  MAC: mac
+  WAN: wan
+  VLAN: vee-lan
+  NSSA: N S S eigh
+  OSPFAllRouters: O S P F all routers
+  LSAck: L S ack
+  ExStart: ex-start
+  Init: in-it
+  ExStart.: ex-start.
+  ExChange: exchange
+  2-Way: two-way
+  HelloInterval: Hello interval
+  RouterDeadInterval: router dead interval
+  Full/DROther: full, D R other
+  Full/DR: full, D R
+  Full/Backup: full, backup
+  DROther: D R other
+  1-Way: one-way
+  FRRouting: F R routing
+  SR Linux: S R Linux
+  Nokia: Nokia
+  vtysh: V T Y shell
+  sr_cli: S R C L I
+  IPv4: I P v four
+  IPv6: I P v six
+  AllSPFRouters: all S P F routers
+  AllDRouters: all D routers
+  Router ID: router I D
+  ID: I D
+  e.g.: for example
+  i.e.: that is
+  Wireshark: wireshark
+  tcpdump: T C P dump
+  lo: L O
+  br0: B R zero
+  system0: system zero
+words:
+  ip: I P
+  vlan: vee-lan
+  ospf: O S P F
+  vtysh: V T Y shell
+  show: show
+  sh: show
+  int: interface
+  eth1: eth 1
+  eth2: eth 2
+  lo: L O

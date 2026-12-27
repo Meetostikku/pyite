@@ -1,0 +1,144 @@
+#!/opt/pyite/venv/bin/python3
+"""docs-collect: ask the running network what it is connected to, and write it down as one file.
+
+    docs-collect [-o discovery.json] [--routers edge1,edge2,core1,core2] [--hosts web1,web2]
+
+Over SSH (as netops, with your key) it runs on each router:
+    lldpcli -f json show neighbors      who lldpd hears on each port: the neighbor's name and port
+    ip -j addr show                     the router's interfaces, their state and IPv4 addresses
+    ip -j neigh show                    the neighbor table: which addresses answer on which interface
+    vtysh -c 'show interface json'      FRR's view of each interface, with its description
+    vtysh -c 'show ip ospf neighbor json'
+and on each host `ip -j addr show`, after one ping to its default gateway (so the router's neighbor table holds the
+host even if it has been quiet). eth0 (the lab's own management network) is left out everywhere.
+
+Then it joins the answers into one list of links, each (device, interface, peer device, peer interface), with how
+it was seen: "lldp" (the neighbor said its name and port), or "neighbor-table" (an interface where lldpd heard
+nobody, but exactly one known device's address answers there: hosts without lldpd, such as web1, are found so).
+The raw answers stay in the file too, so you can check every link against what a node really said.
+"""
+import argparse
+import datetime
+import json
+import subprocess
+import sys
+
+p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+p.add_argument("-o", "--output", default="discovery.json")
+p.add_argument("--routers", default="edge1,edge2,core1,core2")
+p.add_argument("--hosts", default="web1,web2")
+args = p.parse_args()
+routers = [r for r in args.routers.split(",") if r]
+hosts = [h for h in args.hosts.split(",") if h]
+
+
+def ssh(node, cmd):
+    r = subprocess.run(["ssh", "-n", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=accept-new",
+                        "-o", "LogLevel=ERROR", f"netops@{node}", cmd], capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        raise RuntimeError(f"{node}: {cmd}: {r.stderr.strip() or 'exit ' + str(r.returncode)}")
+    return json.loads(r.stdout or "null")
+
+
+def lldp_neighbors(raw):
+    """[(local interface, peer system name, peer port)] from lldpcli's json (one neighbor: a dict; more: a list)."""
+    out = []
+    ifs = ((raw or {}).get("lldp") or {}).get("interface") or []
+    if isinstance(ifs, dict):
+        ifs = [ifs]
+    for entry in ifs:
+        for local, n in entry.items():
+            chassis = n.get("chassis") or {}
+            name = next(iter(chassis), None) if isinstance(chassis, dict) else None
+            if name == "id" or name is None:            # a chassis without a system name: no name to record
+                continue
+            port = n.get("port") or {}
+            pid = port.get("id") or {}
+            peer_port = pid.get("value") if pid.get("type") == "ifname" else port.get("descr") or pid.get("value")
+            out.append((local, name, peer_port))
+    return out
+
+
+raw, errors = {}, []
+for node in hosts:          # hosts first: their ping puts them in the routers' neighbor tables
+    try:
+        ssh(node, "ping -c 1 -W 1 $(ip route show default | awk '{print $3; exit}') >/dev/null 2>&1; echo null")
+        raw[node] = {"kind": "host", "addr": ssh(node, "ip -j addr show")}
+    except Exception as e:
+        errors.append(str(e))
+for node in routers:
+    try:
+        raw[node] = {"kind": "router",
+                     "lldp": ssh(node, "lldpcli -f json show neighbors"),
+                     "addr": ssh(node, "ip -j addr show"),
+                     "neigh": ssh(node, "ip -j neigh show"),
+                     "frr_interfaces": ssh(node, "vtysh -c 'show interface json'"),
+                     "ospf_neighbors": ssh(node, "vtysh -c 'show ip ospf neighbor json'")}
+    except Exception as e:                                # a node that doesn't answer is recorded, not fatal
+        errors.append(str(e))
+
+# ---- each node's interfaces: state, IPv4 addresses, and (routers) FRR's description
+interfaces = {}
+owner = {}                                                # IPv4 address -> (device, interface)
+for node, r in raw.items():
+    interfaces[node] = {}
+    frr = r.get("frr_interfaces") or {}
+    for i in r["addr"]:
+        name = i["ifname"]
+        if name == "eth0" or (name == "lo" and r["kind"] == "host"):
+            continue
+        addrs = sorted(f"{a['local']}/{a['prefixlen']}" for a in i.get("addr_info", [])
+                       if a.get("family") == "inet" and not a["local"].startswith("127."))
+        if name == "lo" and not addrs:
+            continue
+        rec = {"enabled": "UP" in i.get("flags", []), "addresses": addrs}
+        if r["kind"] == "router":
+            rec["description"] = (frr.get(name) or {}).get("description", "")
+        interfaces[node][name] = rec
+        for a in addrs:
+            owner[a.split("/")[0]] = (node, name)
+
+# ---- links
+links = {}
+
+
+def add(a, b, how):
+    key = tuple(sorted([a, b]))
+    links.setdefault(key, set()).add(how)
+
+
+for node, r in raw.items():
+    if r["kind"] != "router":
+        continue
+    heard = set()
+    for local, peer, peer_port in lldp_neighbors(r["lldp"]):
+        if local == "eth0":
+            continue
+        heard.add(local)
+        add((node, local), (peer, peer_port), "lldp")
+    by_if = {}
+    for n in r["neigh"]:
+        if n.get("dev") in (None, "eth0") or "FAILED" in n.get("state", []) or "INCOMPLETE" in n.get("state", []):
+            continue
+        if n.get("dst") in owner:
+            by_if.setdefault(n["dev"], set()).add(owner[n["dst"]])
+    for local, peers in by_if.items():
+        if local not in heard and len({d for d, _ in peers}) == 1:
+            add((node, local), next(iter(peers)), "neighbor-table")
+
+out = {
+    "collected_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "sources": {n: r["kind"] for n, r in raw.items()},
+    "lldp_sources": sorted(n for n, r in raw.items() if r["kind"] == "router"),
+    "errors": errors,
+    "links": [{"a": list(a), "b": list(b), "seen_by": sorted(h)} for (a, b), h in sorted(links.items())],
+    "interfaces": interfaces,
+    "raw": raw,
+}
+with open(args.output, "w") as f:
+    json.dump(out, f, indent=1, sort_keys=False)
+print(f"docs-collect: {len(out['links'])} links from {len(raw)} nodes "
+      f"({', '.join(sorted(raw))}) -> {args.output}")
+for e in errors:
+    print(f"  not collected: {e}", file=sys.stderr)
+sys.exit(1 if errors else 0)

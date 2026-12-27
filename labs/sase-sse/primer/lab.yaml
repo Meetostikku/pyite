@@ -1,0 +1,15 @@
+type: reading
+title: "SASE and SSE: the bundle, the point of presence, and the costs"
+uid: 01MAJ9PG7RR9ECHN2D2J6JXGM3
+level: advanced
+duration: 40
+tags: [sase, sse, swg, casb, ztna, fwaas, dlp, point-of-presence, mef, sd-wan, tls-inspection, split-tunneling, anycast, protective-dns, browser-isolation]
+summary: What SASE and SSE bundle, where each part sits on a user's path, what a point of presence is, how branches and laptops reach one, what split tunneling leaves outside and how a user lands at one PoP and not another, the Mplify 117.1 words for the same picture, and the costs to weigh before sending your traffic through someone else's network.
+objectives:
+  - Say what SSE and SASE bundle (SWG, CASB, ZTNA, firewall as a service, SD-WAN) and which network functions each moves into a provider's points of presence
+  - Place each part on the path from a branch or a laptop to the Internet, a SaaS application or head office
+  - Explain the three ways traffic reaches a point of presence (a tunnel from the branch edge, proxy settings, an agent on the device) and what each catches and misses
+  - Say what split tunneling excludes, why, and what the PoP then can't see, and how a PoP is chosen (configuration, DNS, anycast) and what a far one costs
+  - Explain what protective DNS and remote browser isolation add, and where each stops
+  - Use Mplify 117.1's vendor-neutral words (Actor, SASE Edge, SASE Agent, Actor Access Connection, Security Function, SASE Session) to describe a product
+  - Weigh the costs of the design (decryption by a third party, a shared outage, latency that moves, east-west traffic it never sees, the identity provider, lock-in) and choose fail-open or fail-closed per traffic class

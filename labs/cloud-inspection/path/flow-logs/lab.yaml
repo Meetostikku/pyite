@@ -1,0 +1,100 @@
+title: "Flow logs: who talked to web1, and what refused them"
+uid: 01MAKDH3408JJQ290QWGYW2D7Y
+duration: 50
+summary: Turn on a VPC flow log for web1's network interface with OpenTofu, read its records field by field, find the record of a connection that a security group refused, then add the network ACL the auditors asked for, watch ping break and tell from the flow log that the network ACL, not the security group, dropped the answers, and fix the rule.
+objectives:
+  - Create a flow log on a network interface that delivers to a CloudWatch Logs group, with OpenTofu
+  - Read a default (version 2) flow log record field by field, and match it to the connection it describes
+  - Find the REJECT record of traffic a security group refused
+  - Explain why a stateless network ACL needs a rule for answers, and tell a network ACL drop from a security group drop by the records of both directions
+  - Name what flow logs leave out, and how the lab's records differ from AWS's in timing
+
+checks:
+  - name: "Task 1: the flow log on web1's interface delivers to flow-web: inet's web requests, accepted"
+    node: ctl
+    via: sh
+    cmd: 'flow-logs flow-web'
+    regex: '^2 \d{12} eni-\S+ 203\.0\.113\.10 10\.30\.1\.10 \d+ 80 6 \d+ \d+ \d+ \d+ ACCEPT OK$'
+    wait: 30
+    timeout: 60
+    hint: "flow-logs on ctl prints what the cloud delivered to a log group. No log group or no records? Check that tofu apply made both resources, then fetch web1's page from inet (curl http://198.51.100.10/) and give the records about 10 s."
+  - name: "Task 1: and web1's answers to inet, a record of their own"
+    node: ctl
+    via: sh
+    cmd: 'flow-logs flow-web'
+    regex: '^2 \d{12} eni-\S+ 10\.30\.1\.10 203\.0\.113\.10 80 \d+ 6 \d+ \d+ \d+ \d+ ACCEPT OK$'
+    wait: 30
+    timeout: 60
+    hint: "A flow log record covers one direction of a flow: look for the one whose source is web1's address and port 80."
+  - name: "Task 2: a REJECT record for the SSH attempt from the Internet"
+    node: ctl
+    via: sh
+    cmd: 'flow-logs flow-web'
+    regex: '^2 \d{12} eni-\S+ 203\.0\.113\.10 10\.30\.1\.10 \d+ 22 6 \d+ \d+ \d+ \d+ REJECT OK$'
+    wait: 30
+    timeout: 60
+    hint: "Try SSH from inet (nc -z -w 2 198.51.100.10 22), wait about 10 s and read flow-web again. Which security group rule would let port 22 in?"
+  - name: "Task 3: network ACL nacl-web on web-a: the ping got in (ACCEPT), its answer was refused on the way out (REJECT)"
+    node: ctl
+    via: sh
+    cmd: 'flow-logs flow-web'
+    regex: '^2 \d{12} eni-\S+ 10\.30\.1\.10 203\.0\.113\.10 \d+ \d+ 1 \d+ \d+ \d+ \d+ REJECT OK$'
+    wait: 30
+    timeout: 60
+    hint: "Apply nacl.tf as the change request wrote it, then ping web1 from inet and read flow-web: look for the records with protocol 1, in both directions."
+  - name: "Task 4: inet's ping of web1 is answered"
+    node: inet
+    via: sh
+    cmd: 'ping -c 3 -W 1 198.51.100.10'
+    contains: " 0% packet loss"
+    baseline: true   # before Task 3 there is no network ACL, so the ping works; the record check below is Task 4's own
+    wait: 20
+    timeout: 60
+    hint: "The answer to a ping is an ICMP packet leaving web-a. Which of nacl-web's outbound rules allows it? A network ACL keeps no state."
+  - name: "Task 4: the newest record of ping's answers leaving web1 is ACCEPT"
+    node: ctl
+    via: sh
+    # the log is in time order: the last ICMP record from web1 to inet must be newer than the network ACL's REJECTs
+    cmd: "flow-logs flow-web | awk '$4 == \"10.30.1.10\" && $5 == \"203.0.113.10\" && $8 == 1 {a = $13} END {print a}'"
+    regex: '^ACCEPT\s*$'
+    wait: 30
+    timeout: 60
+    hint: "Ping again from inet after the apply and give the records about 10 s. The older REJECT records stay in the log; this check reads the newest one."
+  - name: "Task 5: a version 5 record of web1's answers to inet: egress, through the internet gateway (traffic-path 8)"
+    node: ctl
+    via: sh
+    cmd: 'flow-logs flow-web-v5'
+    regex: '(?m)^5 eni-\S+ egress 10\.30\.1\.10 203\.0\.113\.10 10\.30\.1\.10 203\.0\.113\.10 \d+ 6 \d+ 8 ACCEPT$'
+    wait: 30
+    timeout: 60
+    hint: "No log group flow-web-v5, or no records? Check that tofu apply made both resources, fetch web1's page from inet and give the records about 10 s."
+  - name: "Task 5: and web1's request to app1: egress through another resource in its VPC, the transit gateway attachment (traffic-path 1)"
+    node: ctl
+    via: sh
+    cmd: 'flow-logs flow-web-v5'
+    regex: '(?m)^5 eni-\S+ egress 10\.30\.1\.10 10\.40\.2\.10 10\.30\.1\.10 10\.40\.2\.10 80 6 \d+ 1 ACCEPT$'
+    wait: 30
+    timeout: 60
+    hint: "Fetch app1's page from web1 (curl http://10.40.2.10/) and give the records about 10 s."
+
+tests:
+  - name: "The flow log's records (ctl)"
+    node: ctl
+    cmd: flow-logs flow-web | tail -n 20
+    description: The last 20 records delivered to the log group flow-web, in the default (version 2) format, oldest first.
+  - name: "The flow logs the cloud has (ctl)"
+    node: ctl
+    cmd: flow-logs
+    description: Every flow log cloudsync knows, with its Name, destination and how many records it has delivered.
+  - name: "inet pings web1"
+    node: inet
+    cmd: ping -c 3 -W 1 198.51.100.10
+    description: Three pings from the Internet to web1's elastic IP address.
+  - name: "inet tries SSH on web1"
+    node: inet
+    cmd: 'nc -z -w 2 198.51.100.10 22 && echo "port 22 answered" || echo "port 22, no answer"'
+    description: A TCP connection attempt to port 22, which security group web doesn't allow.
+  - name: "What cloudsync did on vpc-web's router"
+    node: wrouter
+    cmd: grep -iE "flow|nacl" /var/log/cloudsync.log | tail -n 20
+    description: The node agent's commands for the flow log and the network ACL, each with the API object it comes from.

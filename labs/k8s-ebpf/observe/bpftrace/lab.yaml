@@ -1,0 +1,42 @@
+title: "Count with prepared bpftrace scripts"
+uid: 01MAKD2FQWH9ZKJR5644SAEJVR
+duration: 30
+summary: Run three prepared bpftrace scripts and read their output against traffic you know - drops counted by the kernel's drop reason, TCP retransmits per destination while a link loses packets, and a histogram of how long tcp_sendmsg takes.
+objectives:
+  - Read a bpftrace script - its probe, its filter and its map - before running it
+  - Count drops by reason from the skb:kfree_skb tracepoint and match the count to a known burst
+  - Count TCP retransmits per destination with the tcp:tcp_retransmit_skb tracepoint and compare with nstat
+  - Read a power-of-two latency histogram of a kernel function from a kprobe and its kretprobe
+
+checks:
+  - name: "Baseline: lab reaches n1"
+    node: lab
+    via: sh
+    cmd: ping -c2 -W1 192.168.10.10
+    contains: " 0% packet loss"
+    baseline: true
+    hint: Check eth1's address on lab and n1 with ip -br addr.
+  - name: "Task 1: n1 dropped the 200-datagram burst to UDP 9997, and drops.bt counted it by reason"
+    node: n1
+    via: sh
+    cmd: 'c=$(nft -j list chain inet lab input | jq "[.nftables[] | .rule? | select(.comment == \"udp-9997\") | .expr[] | .counter?.packets // empty] | add // 0"); v=$(bpftool btf dump file /sys/kernel/btf/vmlinux 2>/dev/null | grep -o "SKB_DROP_REASON_NETFILTER_DROP. val=[0-9]*" | grep -o "[0-9]*$"); n=$(grep -E "\[(SKB_DROP_REASON_NETFILTER_DROP|${v:-x})\]:" /root/ebpf/drops.txt 2>/dev/null | grep -oE "[0-9]+$" | sort -n | tail -1); echo "nft=$c traced=${n:-0}"'
+    regex: "^nft=([2-9]\\d{2}|\\d{4,}) traced=([2-9]\\d{2}|\\d{4,})$"
+    hint: "On n1, run bpftrace /root/bt/drops.bt and save its output to /root/ebpf/drops.txt while lab sends 200 UDP datagrams to 192.168.10.10 port 9997 (the Test button does it)."
+  - name: "Task 2: retrans.bt on lab counted retransmits to n1's iperf3, and the loss is removed"
+    node: lab
+    via: sh
+    cmd: 'grep -qE "192\.168\.10\.10, 5201\]: [1-9]" /root/ebpf/retrans.txt 2>/dev/null && echo traced || echo "not traced"; tc qdisc show dev eth1 | grep -q netem && echo "netem left" || echo clean'
+    regex: "^traced\\nclean$"
+    hint: "On lab, add netem loss 10% to eth1, run bpftrace /root/bt/retrans.bt into /root/ebpf/retrans.txt while iperf3 -c 192.168.10.10 -b 20M -t 5 runs, then delete the netem qdisc."
+  - name: "Task 3: /root/ebpf/lat.txt holds tcp_sendmsg's latency histogram"
+    node: n1
+    via: sh
+    cmd: 'echo "header=$(grep -c "^@usecs:$" /root/ebpf/lat.txt 2>/dev/null) rows=$(sed -n "/^@usecs:$/,\$p" /root/ebpf/lat.txt 2>/dev/null | grep -cE "^\[[0-9]+[KM]?(, [0-9]+[KM]?\))?\s+[0-9]+ \|")"'
+    regex: "^header=1 rows=([2-9]|\\d{2,})$"
+    hint: "On n1, run bpftrace /root/bt/sendmsg_lat.bt into /root/ebpf/lat.txt while lab runs iperf3 -c 192.168.10.10 -b 20M -R -t 5 (n1 sends)."
+
+tests:
+  - name: "Burst: 200 UDP datagrams to n1 port 9997"
+    node: lab
+    cmd: "python3 -c 'import socket; s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); [s.sendto(b\"x\" * 100, (\"192.168.10.10\", 9997)) for _ in range(200)]'; echo sent 200"
+    description: The known burst for drops.bt - n1's nftables rule udp-9997 drops every datagram.

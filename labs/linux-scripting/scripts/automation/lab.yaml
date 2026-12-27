@@ -1,0 +1,29 @@
+title: "Automation: a check script, ShellCheck and a systemd timer"
+uid: 01MA3N5Z03JK7746YZ4Y4WF3N4
+duration: 55
+summary: Put the series together in srvcheck, a strict check script with options, functions and logger messages in the journal; let ShellCheck find the bugs in a colleague's clean-up script; and run srvcheck every hour from a systemd service and timer.
+
+objectives:
+  - Write a script fit to run unattended: a shebang, set -euo pipefail, getopts, functions, exit statuses 0, 1 and 2, and messages logged with logger
+  - Read ShellCheck's findings by code (SC2086, SC2044), fix them, and show the fix with a file name that has spaces
+  - Run a script from a Type=oneshot service started by a timer with OnCalendar=, and find its runs with systemctl list-timers and journalctl
+
+checks:
+  - name: "Task 1: srvcheck passes on srv1, fails with exit 1 for an empty DIR, exits 2 on a bad option, logs to the journal, and is ShellCheck-clean"
+    node: srv1
+    via: sh
+    cmd: 's=/usr/local/bin/srvcheck; d=/nope-$$; o=$($s 2>&1); r0=$?; $s -d $d >/dev/null 2>&1; r1=$?; $s -x >/dev/null 2>&1; r2=$?; [ -x $s ] && head -n 1 $s | grep -q "^#!/bin/bash" && grep -q "^set -euo pipefail" $s && shellcheck $s >/dev/null && [ $r0 -eq 0 ] && echo "$o" | grep -q "all checks passed" && [ $r1 -eq 1 ] && [ $r2 -eq 2 ] && journalctl -t srvcheck -p warning -o cat --no-pager 2>/dev/null | grep -q "no backups in $d" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run srvcheck; echo $?, then srvcheck -d /nope; echo $?, then journalctl -t srvcheck -n 5. shellcheck /usr/local/bin/srvcheck must print nothing."
+  - name: "Task 2: rotate-uploads is ShellCheck-clean and moves an old scan whose name has spaces"
+    node: srv1
+    via: sh
+    cmd: 'r=/usr/local/bin/rotate-uploads; s=$(mktemp -d); d=$(mktemp -d); printf x > "$s/old scan 9.pdf"; touch -d "40 days ago" "$s/old scan 9.pdf"; printf y > "$s/new.pdf"; $r "$s" "$d" >/dev/null 2>&1; ok=no; [ -f "$d/old scan 9.pdf" ] && [ ! -e "$s/old scan 9.pdf" ] && [ -f "$s/new.pdf" ] && ok=yes; rm -rf "$s" "$d"; shellcheck $r >/dev/null && [ $ok = yes ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "shellcheck /usr/local/bin/rotate-uploads lists what to fix. Then make a test folder with one old file whose name has spaces, and run rotate-uploads on it."
+  - name: "Task 3: srvcheck.timer is enabled and active, and srvcheck.service has run srvcheck -q and exited 0"
+    node: srv1
+    via: sh
+    cmd: '[ "$(systemctl is-enabled srvcheck.timer 2>/dev/null)" = enabled ] && [ "$(systemctl is-active srvcheck.timer 2>/dev/null)" = active ] && systemctl cat srvcheck.service 2>/dev/null | grep -q "^ExecStart=/usr/local/bin/srvcheck" && [ "$(systemctl show srvcheck.service -p ExecMainExitTimestampMonotonic --value)" != 0 ] && [ "$(systemctl show srvcheck.service -p ExecMainStatus --value)" = 0 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl list-timers srvcheck.timer shows whether the timer is waiting; systemctl status srvcheck.service shows its last run and exit status."

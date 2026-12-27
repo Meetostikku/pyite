@@ -1,0 +1,125 @@
+{
+ "realm": "harbor",
+ "enabled": true,
+ "displayName": "Harbor office",
+ "sslRequired": "none",
+ "bruteForceProtected": true,
+ "registrationAllowed": false,
+ "roles": {
+  "realm": [
+   {
+    "name": "user",
+    "description": "Every Harbor office account"
+   },
+   {
+    "name": "admin",
+    "description": "Administrators of the office's apps"
+   }
+  ]
+ },
+ "groups": [
+  {
+   "name": "staff"
+  },
+  {
+   "name": "ops"
+  },
+  {
+   "name": "helpdesk"
+  },
+  {
+   "name": "contractors"
+  }
+ ],
+ "users": [
+  {
+   "username": "alice",
+   "enabled": true,
+   "email": "alice@harbor.test",
+   "emailVerified": true,
+   "firstName": "Alice",
+   "lastName": "Harbor",
+   "credentials": [
+    {
+     "type": "password",
+     "value": "Alice-2026",
+     "temporary": false
+    }
+   ],
+   "realmRoles": [
+    "user",
+    "default-roles-harbor"
+   ],
+   "groups": [
+    "/staff"
+   ]
+  },
+  {
+   "username": "bob",
+   "enabled": true,
+   "email": "bob@harbor.test",
+   "emailVerified": true,
+   "firstName": "Bob",
+   "lastName": "Harbor",
+   "credentials": [
+    {
+     "type": "password",
+     "value": "Bob-2026",
+     "temporary": false
+    }
+   ],
+   "realmRoles": [
+    "user",
+    "default-roles-harbor",
+    "admin"
+   ],
+   "groups": [
+    "/ops"
+   ]
+  },
+  {
+   "username": "carol",
+   "enabled": true,
+   "email": "carol@harbor.test",
+   "emailVerified": true,
+   "firstName": "Carol",
+   "lastName": "Harbor",
+   "credentials": [
+    {
+     "type": "password",
+     "value": "Carol-2026",
+     "temporary": false
+    }
+   ],
+   "realmRoles": [
+    "user",
+    "default-roles-harbor"
+   ],
+   "groups": [
+    "/helpdesk"
+   ]
+  },
+  {
+   "username": "dave",
+   "enabled": true,
+   "email": "dave@harbor.test",
+   "emailVerified": true,
+   "firstName": "Dave",
+   "lastName": "Harbor",
+   "credentials": [
+    {
+     "type": "password",
+     "value": "Dave-2026",
+     "temporary": false
+    }
+   ],
+   "realmRoles": [
+    "user",
+    "default-roles-harbor"
+   ],
+   "groups": [
+    "/contractors"
+   ]
+  }
+ ]
+}

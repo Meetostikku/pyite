@@ -1,0 +1,19 @@
+#!/bin/sh
+# calicoctl for the k8s-routing labs. Calico 3.33 ships calicoctl inside its quay.io/calico/calico image (one
+# multi-call binary, `calico`, that acts as calicoctl when run under that name), which every Calico node has
+# already pulled from the lab registry node. Rather than add that binary to pyite/kube, this mounts the
+# node's copy of the image read-only (once, under /run/pyite-calico) and runs it as calicoctl on the node
+# itself, so `calicoctl node status` sees calico-node's processes and BIRD's socket. Calico's Kubernetes
+# datastore: the admin kubeconfig on cp; a worker has only the kubelet's, enough for `calicoctl node status`.
+set -eu
+img=quay.io/calico/calico:v3.33.1
+m=/run/pyite-calico
+if [ ! -x "$m/image/usr/bin/calico" ]; then
+  ns="--address /run/k3s/containerd/containerd.sock -n k8s.io"
+  ctr $ns images ls -q 2>/dev/null | grep -qx "$img" || { echo "calicoctl: $img is not on this node yet (is Calico installed?)" >&2; exit 1; }
+  mkdir -p "$m/image" "$m/bin"
+  ctr $ns images mount "$img" "$m/image" >/dev/null
+  ln -sf "$m/image/usr/bin/calico" "$m/bin/calicoctl"
+fi
+kc=/etc/rancher/k3s/k3s.yaml; [ -f "$kc" ] || kc=/var/lib/rancher/k3s/agent/kubelet.kubeconfig
+DATASTORE_TYPE=kubernetes KUBECONFIG=$kc exec "$m/bin/calicoctl" "$@"

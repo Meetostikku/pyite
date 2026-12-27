@@ -1,0 +1,4 @@
+delete / acl acl-filter guest-in type ipv4 entry 20
+set / acl acl-filter guest-in type ipv4 entry 5 description "guests never reach the internal networks"
+set / acl acl-filter guest-in type ipv4 entry 5 match ipv4 destination-ip prefix 192.168.0.0/16
+set / acl acl-filter guest-in type ipv4 entry 5 action drop

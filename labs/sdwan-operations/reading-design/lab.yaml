@@ -1,0 +1,14 @@
+type: reading
+title: "Designing an SD-WAN: migration, sizing, two edges, regions, clouds"
+uid: 01MAJ9PGDSEPRH38KPMF33JTS6
+level: advanced
+duration: 40
+tags: [sd-wan, design, migration, runbook, mpls, hybrid-wan, sizing, capacity-planning, vrrp, redundancy, multi-region, cloud, traffic-engineering, monitoring]
+summary: The design decisions of a real SD-WAN - moving from a carrier MPLS VPN in steps with a cutover runbook per site, sizing each transport with stated assumptions and checking it with measured counters, two edges at one site with VRRP on the LAN side, many regions and their address plan, reaching clouds, how per-flow choice at the edge compares with BGP traffic engineering, and what to watch on day 2.
+objectives:
+  - Plan a migration from a carrier MPLS VPN to an SD-WAN in steps that each can be undone, and cut a site over with pre-checks, verification and a rollback trigger
+  - Size a transport from stated assumptions, including tunnel overhead, and replace the assumptions with counter readings and a planned failure
+  - Design a site with two edges, VRRP on the LAN side and tracking of each edge's own links, and say what copied connection state cannot save
+  - Explain what changes with several regions and with sites in a cloud, including the address plan and the cloud's route tables
+  - Compare BGP traffic engineering at an Internet edge with per-flow path choice by an SD-WAN edge
+  - Choose what to monitor on a running overlay - controller check-ins, per-class probes and path moves, flow records - and what should page someone

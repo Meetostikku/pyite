@@ -1,0 +1,404 @@
+# A whole SD-WAN: six sites, two regions, three transports: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: sdwan-network
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.0.0.10 srv srv-eth1
+        10.0.0.1 hq hq-eth1
+        172.16.0.2 hq-eth2
+        198.51.100.2 hq-eth3
+        192.0.2.2 hq-eth4
+        10.201.0.40 hq-wgm-hub2
+        10.202.0.40 hq-wgi-hub2
+        10.203.0.40 hq-wgl-hub2
+        10.201.0.2 hq-wgm-br1
+        10.202.0.2 hq-wgi-br1
+        10.201.0.4 hq-wgm-br2
+        10.202.0.4 hq-wgi-br2
+        10.203.0.4 hq-wgl-br2
+        10.212.0.2 hq-gui-br1
+        10.212.0.4 hq-gui-br2
+        10.1.0.1 br1 br1-eth1
+        10.101.0.1 br1-eth4
+        172.16.1.2 br1-eth2
+        203.0.113.2 br1-eth3
+        10.201.0.3 br1-wgm-hq
+        10.202.0.3 br1-wgi-hq
+        10.212.0.3 br1-gui-hq
+        10.201.1.4 br1-wgm-br2
+        10.202.1.4 br1-wgi-br2
+        10.1.0.10 pc1 pc1-eth1
+        10.101.0.10 g1 g1-eth1
+        10.2.0.1 br2 br2-eth1
+        10.102.0.1 br2-eth4
+        172.16.2.2 br2-eth2
+        203.0.113.6 br2-eth3
+        192.0.2.10 br2-eth5
+        10.201.0.5 br2-wgm-hq
+        10.202.0.5 br2-wgi-hq
+        10.203.0.5 br2-wgl-hq
+        10.212.0.5 br2-gui-hq
+        10.201.1.5 br2-wgm-br1
+        10.202.1.5 br2-wgi-br1
+        10.2.0.10 pc2 pc2-eth1
+        10.102.0.10 g2 g2-eth1
+        172.16.20.2 hub2 hub2-eth2
+        198.51.100.6 hub2-eth3
+        192.0.2.6 hub2-eth4
+        10.201.0.41 hub2-wgm-hq
+        10.202.0.41 hub2-wgi-hq
+        10.203.0.41 hub2-wgl-hq
+        10.202.3.41 hub2-wgi-br3
+        10.201.4.41 hub2-wgm-br4
+        10.202.4.41 hub2-wgi-br4
+        10.203.4.41 hub2-wgl-br4
+        10.3.0.1 br3 br3-eth1
+        192.168.3.2 br3-eth3
+        10.202.3.40 br3-wgi-hub2
+        10.202.3.8 br3-wgi-br4
+        10.3.0.10 pc3 pc3-eth1
+        203.0.113.10 nat3 nat3-eth1
+        192.168.3.1 nat3-eth2
+        10.4.0.1 br4 br4-eth1
+        172.16.4.2 br4-eth2
+        203.0.113.14 br4-eth3
+        192.0.2.14 br4-eth5
+        10.201.4.40 br4-wgm-hub2
+        10.202.4.40 br4-wgi-hub2
+        10.203.4.40 br4-wgl-hub2
+        10.202.3.9 br4-wgi-br3
+        10.4.0.10 pc4 pc4-eth1
+        172.16.0.1 mpls mpls-eth1
+        172.16.1.1 mpls-eth2
+        172.16.2.1 mpls-eth3
+        172.16.4.1 mpls-eth4
+        172.16.20.1 mpls-eth5
+        198.51.100.1 inet inet-eth1
+        203.0.113.1 inet-eth2
+        203.0.113.5 inet-eth3
+        203.0.113.9 inet-eth4
+        203.0.113.13 inet-eth5
+        198.51.100.5 inet-eth6
+        198.51.100.9 inet-eth7
+        198.51.100.13 inet-eth8
+        192.0.2.1 lte lte-eth1
+        192.0.2.5 lte-eth2
+        192.0.2.9 lte-eth3
+        192.0.2.13 lte-eth4
+        198.51.100.10 ctl ctl-eth1
+        198.51.100.14 saas saas-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    srv:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: srv · head office server
+      binds:
+      - configs/srv.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    hq:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: hq · head office, region A hub
+        pyite-daemons: bgpd staticd bfdd
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/hq.conf:/etc/pyite/start.conf:ro
+      - configs/edge-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    br1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: br1 · branch 1
+        pyite-daemons: bgpd staticd bfdd
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/br1.conf:/etc/pyite/start.conf:ro
+      - configs/edge-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    pc1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: pc1 · branch 1 (a phone and a PC)
+      binds:
+      - configs/pc1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    g1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: g1 · guest at branch 1
+      binds:
+      - configs/g1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    br2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: br2 · branch 2
+        pyite-daemons: bgpd staticd bfdd
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/br2.conf:/etc/pyite/start.conf:ro
+      - configs/edge-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    pc2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: pc2 · branch 2 (also the printer)
+      binds:
+      - configs/pc2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    g2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: g2 · guest at branch 2
+      binds:
+      - configs/g2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    hub2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: hub2 · region B hub
+        pyite-daemons: bgpd staticd bfdd
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/hub2.conf:/etc/pyite/start.conf:ro
+      - configs/edge-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    br3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: br3 · small branch
+        pyite-daemons: bgpd staticd bfdd
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/br3.conf:/etc/pyite/start.conf:ro
+      - configs/edge-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    pc3:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: pc3 · branch 3
+      binds:
+      - configs/pc3.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    nat3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: nat3 · br3's home router
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/nat3.conf:/etc/pyite/start.conf:ro
+      - configs/nat3.sh:/pyite-init.sh:ro
+      exec:
+      - ip route del default dev eth0
+      - sh /pyite-init.sh
+    br4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: br4 · branch 4
+        pyite-daemons: bgpd staticd bfdd
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/br4.conf:/etc/pyite/start.conf:ro
+      - configs/edge-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    pc4:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: pc4 · branch 4
+      binds:
+      - configs/pc4.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    mpls:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: mpls · private WAN
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/mpls.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0
+    inet:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: inet · the Internet
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/inet.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0
+    lte:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: lte · mobile network
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd
+      binds:
+      - configs/lte.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip route del default dev eth0
+    ctl:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: ctl · SD-WAN controller
+      binds:
+      - configs/ctl.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    saas:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: saas · a SaaS app on the Internet
+      binds:
+      - configs/saas.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - hq:eth1
+    - srv:eth1
+  - endpoints:
+    - br1:eth1
+    - pc1:eth1
+  - endpoints:
+    - br1:eth4
+    - g1:eth1
+  - endpoints:
+    - br2:eth1
+    - pc2:eth1
+  - endpoints:
+    - br2:eth4
+    - g2:eth1
+  - endpoints:
+    - br3:eth1
+    - pc3:eth1
+  - endpoints:
+    - br4:eth1
+    - pc4:eth1
+  - endpoints:
+    - mpls:eth1
+    - hq:eth2
+  - endpoints:
+    - mpls:eth2
+    - br1:eth2
+  - endpoints:
+    - mpls:eth3
+    - br2:eth2
+  - endpoints:
+    - mpls:eth4
+    - br4:eth2
+  - endpoints:
+    - mpls:eth5
+    - hub2:eth2
+  - endpoints:
+    - inet:eth1
+    - hq:eth3
+  - endpoints:
+    - inet:eth2
+    - br1:eth3
+  - endpoints:
+    - inet:eth3
+    - br2:eth3
+  - endpoints:
+    - inet:eth4
+    - nat3:eth1
+  - endpoints:
+    - inet:eth5
+    - br4:eth3
+  - endpoints:
+    - inet:eth6
+    - hub2:eth3
+  - endpoints:
+    - inet:eth7
+    - ctl:eth1
+  - endpoints:
+    - inet:eth8
+    - saas:eth1
+  - endpoints:
+    - nat3:eth2
+    - br3:eth3
+  - endpoints:
+    - lte:eth1
+    - hq:eth4
+  - endpoints:
+    - lte:eth2
+    - hub2:eth4
+  - endpoints:
+    - lte:eth3
+    - br2:eth5
+  - endpoints:
+    - lte:eth4
+    - br4:eth5

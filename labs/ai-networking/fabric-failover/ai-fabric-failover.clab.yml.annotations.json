@@ -1,0 +1,87 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "spine1",
+      "position": {
+        "x": 240,
+        "y": 70
+      }
+    },
+    {
+      "id": "spine2",
+      "position": {
+        "x": 460,
+        "y": 70
+      }
+    },
+    {
+      "id": "leaf1",
+      "position": {
+        "x": 240,
+        "y": 210
+      }
+    },
+    {
+      "id": "leaf2",
+      "position": {
+        "x": 460,
+        "y": 210
+      }
+    },
+    {
+      "id": "gpu1",
+      "position": {
+        "x": 240,
+        "y": 350
+      }
+    },
+    {
+      "id": "gpu2",
+      "position": {
+        "x": 460,
+        "y": 350
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 640,
+        "y": 70
+      },
+      "script": "sudo labctl check ai-fabric-failover",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 640,
+        "y": 130
+      },
+      "script": "sudo labctl solve ai-fabric-failover",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 640,
+        "y": 190
+      },
+      "script": "sudo labctl reset ai-fabric-failover",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

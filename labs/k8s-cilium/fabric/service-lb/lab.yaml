@@ -1,0 +1,42 @@
+title: "Services without kube-proxy"
+uid: 01MAKD6Q0G98Z35XG80STZTC6M
+duration: 40
+summary: Run the platform lab's web Service on a cluster with no kube-proxy, read it in Cilium's eBPF maps instead of iptables chains, capture socket load balancing on the fabric (pod address to pod address, never the ClusterIP), reach a NodePort from outside the cluster through the node's translation, and switch backend selection to Maglev.
+objectives:
+  - Read a Service's frontends and backends in cilium-dbg service list and in the eBPF map itself, and compare them with kube-proxy's chains
+  - Explain socket load balancing - the backend picked at connect() - and prove from a capture that no packet carries the ClusterIP
+  - Follow a NodePort request from outside the cluster through the node's destination and source translation (SNAT)
+  - Explain what Maglev consistent hashing changes, and for which traffic
+
+checks:
+  - name: "Baseline: pods a (w1) and b (w2) are running"
+    node: cp
+    via: sh
+    cmd: kubectl get pod a b -o jsonpath='{range .items[*]}{.spec.nodeName} {.status.phase}{"\n"}{end}'
+    regex: '^w1 Running\nw2 Running$'
+    baseline: true
+    hint: This step starts from install solved; read kubectl get pods -o wide on cp.
+  - name: "Task 1: w1's Service map has web on port 80 with two backends"
+    node: cp
+    via: sh
+    cmd: ip=$(kubectl get svc web -o jsonpath='{.spec.clusterIP}'); p=$(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=w1 -o name); kubectl -n kube-system exec $p -c cilium-agent -- cilium-dbg service list | awk -v f="$ip:80/TCP" '$2==f {on=1; print; next} on && $2=="=>" {print; next} {on=0}' | grep -c '=> 10\.42\.'
+    regex: '^2$'
+    hint: kubectl apply -f /root/k8s/web.yaml on cp, wait until both web pods are Ready, then read cilium-dbg service list on w1.
+  - name: "Task 2: the capture on spine1 has VXLAN to web's pod addresses on port 80, and no ClusterIP at all"
+    node: spine1
+    via: sh
+    cmd: tcpdump -nr /root/svc.pcap -T vxlan 2>/dev/null | grep -cE '> 10\.42\.[0-9]+\.[0-9]+\.80:'; tcpdump -nr /root/svc.pcap -T vxlan 2>/dev/null | grep -c '10\.43\.' || true
+    regex: '^[1-9]\d*\n0$'
+    hint: On spine1, tcpdump -ni eth1 -c 60 -w /root/svc.pcap udp port 8472 while pod a runs wget -qO- http://web a few times.
+  - name: "Task 3: client opens web through w1's NodePort 30080"
+    node: client
+    via: sh
+    cmd: curl -s -m 3 http://192.168.1.11:30080/
+    regex: '^web-[a-z0-9]+-[a-z0-9]+'
+    hint: The Service web-np in /root/k8s/web.yaml has nodePort 30080; from client, curl w1's address on that port.
+  - name: "Task 4: w1 picks backends by Maglev"
+    node: cp
+    via: sh
+    cmd: p=$(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=w1 -o name); kubectl -n kube-system exec $p -c cilium-agent -- cilium-dbg status --verbose | grep -iE 'backend selection'
+    regex: 'Maglev'
+    hint: helm upgrade cilium with -f /opt/pyite/cilium-values.yaml -f /opt/pyite/cilium/maglev.yaml, then restart the cilium DaemonSet.

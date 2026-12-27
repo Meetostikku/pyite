@@ -1,0 +1,611 @@
+#!/usr/bin/env python3
+"""pyite-bots: the lab's colleagues (sam, priya, jo, lee) in Gitea (IT operations labs). Interface:
+itops-components.md §5.
+
+Polls the lab's Gitea API every few seconds, turns what changed into events (issue opened or closed, comment,
+pull request opened or updated, label added or removed, a timer), matches each event against the lab's rules
+file in a fixed order, and acts as the rule's bot: comment (from a Jinja2 template that may hold a command's
+output from a lab node over SSH), labels, PR review, close, open an issue, merge. Nothing is random, so a lab's
+checks can rely on what the colleagues do. Python 3 with PyYAML and Jinja2 (Debian's, in pyite/auto).
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+UTC = datetime.timezone.utc
+TRIGGERS = {"issue_opened", "issue_closed", "issue_reopened", "comment", "pr_opened", "pr_updated",
+            "label_added", "label_removed", "timer", "manual"}
+FILTERS = {"repo", "labels", "title_match", "body_match", "user", "match", "kind", "base", "head_match", "label",
+           "after", "target"}
+RULE_KEYS = FILTERS | {"id", "on", "as", "run", "do", "once", "if", "delay"}
+ACTIONS = {"comment", "label_add", "label_remove", "approve", "request_changes", "close", "reopen", "assign",
+           "open_issue", "merge"}
+TOP_KEYS = {"gitea", "reader_token_file", "poll_seconds", "existing", "bots", "repos", "ssh", "rules", "state", "log"}
+
+
+class RulesError(ValueError):
+    pass
+
+
+def now_iso():
+    return datetime.datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def ts_key(s):
+    """A Gitea time string as a sortable UTC timestamp."""
+    if not s:
+        return 0.0
+    return datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+
+
+# ---------------------------------------------------------------- rules file
+
+def _re_search(value, pattern, group=0):
+    """Filter: the first match of pattern (Python regex) in value, or '' (group: a number or a name)."""
+    m = re.search(pattern, "" if value is None else str(value))
+    return (m.group(group) or "") if m else ""
+
+
+def jinja_env():
+    import jinja2
+    env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=False, autoescape=False)
+    env.tests["search"] = lambda value, pattern: re.search(pattern, "" if value is None else str(value)) is not None
+    env.filters["re_search"] = _re_search
+    return env
+
+
+def load_rules(data, read_tokens=True):
+    if not isinstance(data, dict):
+        raise RulesError("the rules file is not a mapping")
+    unknown = set(data) - TOP_KEYS
+    if unknown:
+        raise RulesError(f"unknown keys {sorted(unknown)}")
+    c = {"gitea": str(data.get("gitea", "http://127.0.0.1:3000")).rstrip("/"),
+         "poll_seconds": float(data.get("poll_seconds", 3)), "existing": data.get("existing", "skip"),
+         "state": data.get("state", "/var/lib/pyite-bots/state.json"), "log": data.get("log", "/var/log/pyite-bots.jsonl"),
+         "repos": list(data.get("repos") or []), "ssh": {"user": "root", "key": "/root/.ssh/id_ed25519", "timeout": 15,
+                                                         "max_lines": 40, **(data.get("ssh") or {})}}
+    if c["existing"] not in ("skip", "replay"):
+        raise RulesError("existing: skip or replay")
+    for r in c["repos"]:
+        if not re.match(r"^[^/\s]+/[^/\s]+$", str(r)):
+            raise RulesError(f"repos: {r!r} is not OWNER/NAME")
+    bots = data.get("bots") or {}
+    if not bots:
+        raise RulesError("bots: at least one")
+    c["bots"] = {}
+    for name, b in bots.items():
+        tf = (b or {}).get("token_file")
+        if not tf:
+            raise RulesError(f"bots.{name}.token_file is required")
+        c["bots"][str(name)] = {"token_file": tf, "token": _read(tf) if read_tokens else ""}
+    rtf = data.get("reader_token_file")
+    first = next(iter(c["bots"].values()))
+    c["reader_token"] = (_read(rtf) if read_tokens else "") if rtf else first["token"]
+    env = jinja_env()
+    c["rules"] = []
+    ids = set()
+    for i, r in enumerate(data.get("rules") or [], 1):
+        c["rules"].append(_rule(r, i, c, env, ids))
+    return c
+
+
+def _read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError as e:
+        raise RulesError(f"{path}: {e.strerror}") from None
+
+
+def _rule(r, i, c, env, ids):
+    where = f"rules[{i}]"
+    if not isinstance(r, dict):
+        raise RulesError(f"{where}: not a mapping")
+    if True in r:   # YAML 1.1 (PyYAML) reads the key `on` as the boolean true
+        r = {("on" if k is True else k): v for k, v in r.items()}
+    rid = r.get("id")
+    if not rid or rid in ids:
+        raise RulesError(f"{where}: id missing or used twice")
+    ids.add(rid)
+    where = f"rule {rid}"
+    unknown = set(r) - RULE_KEYS
+    if unknown:
+        raise RulesError(f"{where}: unknown keys {sorted(unknown)}")
+    if r.get("on") not in TRIGGERS:
+        raise RulesError(f"{where}: on must be one of {sorted(TRIGGERS)}")
+    if r.get("as") not in c["bots"]:
+        raise RulesError(f"{where}: as {r.get('as')!r} is not in bots")
+    if r["on"] == "comment" and not r.get("match"):
+        raise RulesError(f"{where}: a comment rule needs match")
+    if r["on"] in ("label_added", "label_removed") and not r.get("label"):
+        raise RulesError(f"{where}: a label rule needs label")
+    if r["on"] == "timer" and not isinstance(r.get("after"), (int, float)):
+        raise RulesError(f"{where}: a timer rule needs after (seconds)")
+    if r.get("repo") and r["repo"] not in c["repos"]:
+        raise RulesError(f"{where}: repo {r['repo']} is not in repos")
+    out = dict(r)
+    for k in ("match", "title_match", "body_match", "head_match"):
+        if r.get(k):
+            try:
+                out[k + "_re"] = re.compile(r[k], re.MULTILINE)
+            except re.error as e:
+                raise RulesError(f"{where}: {k}: {e}") from None
+    if r.get("kind", "any") not in ("issue", "pr", "any"):
+        raise RulesError(f"{where}: kind is issue, pr or any")
+    out["labels"] = list(r.get("labels") or [])
+    out["run"] = {}
+    for name, spec in (r.get("run") or {}).items():
+        if not isinstance(spec, dict) or not spec.get("node") or not spec.get("cmd"):
+            raise RulesError(f"{where}: run.{name} needs node and cmd")
+        try:
+            tpl = env.from_string(str(spec["cmd"]))
+        except Exception as e:  # noqa: BLE001  jinja2's TemplateSyntaxError
+            raise RulesError(f"{where}: run.{name}.cmd: template: {e}") from None
+        out["run"][name] = {"node": str(spec["node"]), "cmd": str(spec["cmd"]), "tpl": tpl}
+    try:
+        out["if_fn"] = env.compile_expression(r["if"]) if r.get("if") else None
+    except Exception as e:  # noqa: BLE001  jinja2's TemplateSyntaxError
+        raise RulesError(f"{where}: if: {e}") from None
+    acts = r.get("do") or []
+    if not acts:
+        raise RulesError(f"{where}: do needs at least one action")
+    out["do"] = []
+    for j, a in enumerate(acts, 1):
+        out["do"].append(_action(a, f"{where}, do[{j}]", env, c))
+    return out
+
+
+def _action(a, where, env, c):
+    if not isinstance(a, dict):
+        raise RulesError(f"{where}: not a mapping")
+    kinds = set(a) & ACTIONS
+    extra = set(a) - ACTIONS - {"if"}
+    if len(kinds) != 1 or extra:
+        raise RulesError(f"{where}: exactly one action of {sorted(ACTIONS)} (and optionally if), got {sorted(a)}")
+    kind = kinds.pop()
+    v = a[kind]
+    out = {"kind": kind, "value": v}
+    try:
+        out["if_fn"] = env.compile_expression(a["if"]) if a.get("if") else None
+        if kind in ("comment", "approve", "request_changes"):
+            out["tpl"] = env.from_string(str(v))
+        elif kind == "open_issue":
+            if not isinstance(v, dict) or not v.get("title") or v.get("repo") not in c["repos"]:
+                raise RulesError(f"{where}: open_issue needs title and a repo from repos")
+            out["tpl_title"] = env.from_string(str(v["title"]))
+            out["tpl"] = env.from_string(str(v.get("body", "")))
+        elif kind in ("label_add", "label_remove", "assign"):
+            if not isinstance(v, list) or not v:
+                raise RulesError(f"{where}: {kind} takes a list")
+    except RulesError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise RulesError(f"{where}: template: {e}") from None
+    return out
+
+
+# ---------------------------------------------------------------- Gitea
+
+class Gitea:
+    def __init__(self, base, timeout=10):
+        self.base, self.timeout = base + "/api/v1", timeout
+
+    def call(self, method, path, token, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(self.base + path, data=data, method=method,
+                                     headers={"Authorization": f"token {token}", "Content-Type": "application/json",
+                                              "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            raw = r.read()
+        return json.loads(raw) if raw.strip() else None
+
+    def pages(self, path, token):
+        out, page = [], 1
+        sep = "&" if "?" in path else "?"
+        while True:
+            got = self.call("GET", f"{path}{sep}limit=50&page={page}", token) or []
+            out += got
+            if len(got) < 50:
+                return out
+            page += 1
+
+
+def _err(e):
+    if isinstance(e, urllib.error.HTTPError):
+        try:
+            body = e.read().decode()[:200]
+        except Exception:  # noqa: BLE001
+            body = ""
+        return f"HTTP {e.code} {body}".strip()
+    return f"{type(e).__name__}: {e}"[:200]
+
+
+# ---------------------------------------------------------------- events
+
+class Bots:
+    def __init__(self, cfg, gitea, runner=None, state=None, logf=None, clock=time.time, sleep=time.sleep):
+        self.cfg, self.g, self.logf, self.clock, self.sleep = cfg, gitea, logf, clock, sleep
+        self.runner = runner or ssh_runner(cfg["ssh"])
+        self.state = state if state is not None else {}
+        self.state.setdefault("issues", {})
+        self.state.setdefault("comment_max", {})
+        self.state.setdefault("once", [])
+        self.state.setdefault("timers", [])
+        self.bot_users = set(cfg["bots"])
+        self.labels_cache = {}
+
+    def log(self, **rec):
+        rec = {"ts": now_iso(), **rec}
+        if self.logf:
+            self.logf.write(json.dumps(rec) + "\n")
+            self.logf.flush()
+        return rec
+
+    # -- collect
+    def snapshot(self):
+        """What Gitea holds now: {key: item} for issues and PRs, and new comments per repo."""
+        tok = self.cfg["reader_token"]
+        items, comments = {}, []
+        for repo in self.cfg["repos"]:
+            for it in self.g.pages(f"/repos/{repo}/issues?state=all&type=issues", tok):
+                items[f"{repo}#{it['number']}"] = self._item(repo, it, False)
+            for it in self.g.pages(f"/repos/{repo}/pulls?state=all", tok):
+                items[f"{repo}#{it['number']}"] = self._item(repo, it, True)
+            for cm in self.g.pages(f"/repos/{repo}/issues/comments", tok):
+                n = int(str(cm.get("issue_url") or cm.get("pull_request_url") or "0").rstrip("/").rsplit("/", 1)[-1])
+                comments.append({"repo": repo, "number": n, "id": cm["id"], "body": cm.get("body") or "",
+                                 "user": (cm.get("user") or {}).get("login"), "created": cm.get("created_at")})
+        return items, comments
+
+    @staticmethod
+    def _item(repo, it, is_pr):
+        d = {"repo": repo, "number": it["number"], "pr": is_pr, "title": it.get("title") or "",
+             "body": it.get("body") or "", "user": (it.get("user") or {}).get("login"),
+             "state": it.get("state"), "labels": sorted(lb["name"] for lb in it.get("labels") or []),
+             "url": it.get("html_url"), "created": it.get("created_at"), "updated": it.get("updated_at")}
+        if is_pr:
+            d["head"] = (it.get("head") or {}).get("ref")
+            d["base"] = (it.get("base") or {}).get("ref")
+            d["sha"] = (it.get("head") or {}).get("sha")
+            if it.get("merged"):
+                d["state"] = "closed"
+        return d
+
+    def diff(self, items, comments, first):
+        """Events since the last cycle, in the fixed order (time, repo, number, comment id)."""
+        evs = []
+        seen = self.state["issues"]
+        for key, it in items.items():
+            old = seen.get(key)
+            t = it["updated"] or it["created"]
+            if old is None:
+                kind = "pr_opened" if it["pr"] else "issue_opened"
+                evs.append((ts_key(it["created"]), 0, kind, it, {}))
+                for lb in it["labels"]:
+                    evs.append((ts_key(it["created"]), 1, "label_added", it, {"label": lb}))
+                continue
+            if it["pr"] and it["sha"] != old.get("sha") and it["state"] == "open":
+                evs.append((ts_key(t), 0, "pr_updated", it, {}))
+            if it["state"] != old["state"]:
+                evs.append((ts_key(t), 0, "issue_closed" if it["state"] == "closed" else "issue_reopened", it, {}))
+            for lb in sorted(set(it["labels"]) - set(old["labels"])):
+                evs.append((ts_key(t), 1, "label_added", it, {"label": lb}))
+            for lb in sorted(set(old["labels"]) - set(it["labels"])):
+                evs.append((ts_key(t), 1, "label_removed", it, {"label": lb}))
+        cmax = self.state["comment_max"]
+        for cm in comments:
+            if cm["id"] <= cmax.get(cm["repo"], 0):
+                continue
+            it = items.get(f"{cm['repo']}#{cm['number']}")
+            if it is not None:
+                evs.append((ts_key(cm["created"]), 2, "comment", it, {"comment": cm}))
+        for repo in self.cfg["repos"]:
+            ids = [cm["id"] for cm in comments if cm["repo"] == repo]
+            if ids:
+                cmax[repo] = max(cmax.get(repo, 0), *ids)
+        self.state["issues"] = {k: {"state": v["state"], "labels": v["labels"], "sha": v.get("sha")} for k, v in items.items()}
+        if first and self.cfg["existing"] == "skip":
+            return []
+        evs.sort(key=lambda e: (e[0], e[3]["repo"], e[3]["number"], e[1], e[4].get("comment", {}).get("id", 0),
+                                e[4].get("label", "")))
+        return [self.event(kind, it, **extra) for _, _, kind, it, extra in evs]
+
+    @staticmethod
+    def event(kind, it, comment=None, label=None):
+        ev = {"kind": kind, "repo": it["repo"], "number": it["number"], "title": it["title"], "body": it["body"],
+              "user": it["user"], "labels": list(it["labels"]), "url": it["url"], "is_pr": it["pr"],
+              "comment": "", "comment_id": None, "label": label, "m": {}}
+        if it["pr"]:
+            ev["pr"] = {"head": it.get("head"), "base": it.get("base"), "sha": it.get("sha")}
+        if comment:
+            ev["comment"], ev["comment_id"], ev["user"] = comment["body"], comment["id"], comment["user"]
+        return ev
+
+    # -- match and act
+    def matches(self, r, ev):
+        if r["on"] != ev["kind"]:
+            return False
+        if r.get("repo") and r["repo"] != ev["repo"]:
+            return False
+        if any(lb not in ev["labels"] for lb in r["labels"]):
+            return False
+        if r.get("user") and r["user"] != ev["user"]:
+            return False
+        if ev["kind"] in ("comment", "issue_opened", "pr_opened") and ev["user"] in self.bot_users:
+            return False
+        if r.get("label") and r["label"] != ev["label"]:
+            return False
+        kind = r.get("kind", "any")
+        if ev["kind"] == "comment" and kind != "any" and (kind == "pr") != ev["is_pr"]:
+            return False
+        if r.get("base") and (ev.get("pr") or {}).get("base") != r["base"]:
+            return False
+        for k, field in (("title_match_re", ev["title"]), ("body_match_re", ev["body"]),
+                         ("head_match_re", (ev.get("pr") or {}).get("head") or "")):
+            if r.get(k) and not r[k].search(field):
+                return False
+        if r.get("match_re"):
+            m = r["match_re"].search(ev["comment"])
+            if not m:
+                return False
+            ev["m"] = {0: m.group(0), **{i: g for i, g in enumerate(m.groups(), 1)}, **m.groupdict()}
+        if r["id"] in self.state["once"]:
+            return False
+        if r.get("if_fn") is not None and not r["if_fn"](event=ev, bot=r["as"], now=now_iso()):
+            return False
+        return True
+
+    def handle(self, ev):
+        """Try every rule in file order; each fires at most once for this event."""
+        fired = []
+        for r in self.cfg["rules"]:
+            e = dict(ev)
+            if self.matches(r, e):   # sets e["m"], the regex groups
+                fired.append(r["id"])
+                self.fire(r, e)
+        return fired
+
+    def fire(self, r, ev):
+        if r.get("delay"):
+            self.sleep(float(r["delay"]))
+        if r.get("once"):
+            self.state["once"].append(r["id"])
+        run = {}
+        for name, spec in r["run"].items():
+            t0 = self.clock()
+            try:   # the command is a template too: {{ event.m.path }}, {{ event.pr.sha }}, {{ run.<earlier>.out }}
+                cmd = spec["tpl"].render(event=ev, run=run, bot=r["as"], now=now_iso())
+            except Exception as e:  # noqa: BLE001  e.g. an undefined name: the rule stops, logged
+                self.log(rule=r["id"], bot=r["as"], trigger=ev["kind"], repo=ev["repo"], number=ev["number"],
+                         action="run", node=spec["node"], ok=False, error=_err(e))
+                return
+            out, rc = self.runner(spec["node"], cmd)
+            run[name] = {"out": out, "rc": rc, "node": spec["node"], "cmd": cmd}
+            self.log(rule=r["id"], bot=r["as"], trigger=ev["kind"], repo=ev["repo"], number=ev["number"], action="run",
+                     node=spec["node"], cmd=cmd, rc=rc, ms=round((self.clock() - t0) * 1000))
+        ctx = {"event": ev, "run": run, "bot": r["as"], "now": now_iso()}
+        tok = self.cfg["bots"][r["as"]]["token"]
+        for a in r["do"]:
+            rec = {"rule": r["id"], "bot": r["as"], "trigger": ev["kind"], "repo": ev["repo"], "number": ev["number"],
+                   "comment_id": ev.get("comment_id"), "action": a["kind"]}
+            try:
+                if a["if_fn"] is not None and not a["if_fn"](**ctx):
+                    continue
+                res = self.act(a, ctx, ev, tok)
+                self.log(**rec, ok=True, error=None, result_id=res)
+            except Exception as e:  # noqa: BLE001  one failed action is logged; the rest still run
+                self.log(**rec, ok=False, error=_err(e), result_id=None)
+
+    def label_ids(self, repo, names, tok):
+        if repo not in self.labels_cache:
+            got = {lb["name"]: lb["id"] for lb in self.g.pages(f"/repos/{repo}/labels", tok)}
+            owner = repo.split("/")[0]
+            try:
+                for lb in self.g.pages(f"/orgs/{owner}/labels", tok):
+                    got.setdefault(lb["name"], lb["id"])
+            except urllib.error.HTTPError:
+                pass   # not an organization
+            self.labels_cache[repo] = got
+        missing = [n for n in names if n not in self.labels_cache[repo]]
+        if missing:
+            self.labels_cache.pop(repo)
+            raise RulesError(f"no label {missing} in {repo}")
+        return [self.labels_cache[repo][n] for n in names]
+
+    def act(self, a, ctx, ev, tok):
+        k, v = a["kind"], a["value"]
+        base = f"/repos/{ev['repo']}/issues/{ev['number']}"
+        if k == "comment":
+            return (self.g.call("POST", f"{base}/comments", tok, {"body": a["tpl"].render(**ctx)}) or {}).get("id")
+        if k in ("label_add", "label_remove"):
+            ids = self.label_ids(ev["repo"], [str(x) for x in v], tok)
+            if k == "label_add":
+                self.g.call("POST", f"{base}/labels", tok, {"labels": ids})
+            else:
+                for i in ids:
+                    self.g.call("DELETE", f"{base}/labels/{i}", tok)
+            return None
+        if k in ("approve", "request_changes"):
+            if not ev["is_pr"]:
+                raise RulesError(f"{k} on #{ev['number']}, which is not a pull request")
+            body = {"event": "APPROVED" if k == "approve" else "REQUEST_CHANGES", "body": a["tpl"].render(**ctx)}
+            if ev.get("pr", {}).get("sha"):
+                body["commit_id"] = ev["pr"]["sha"]
+            return (self.g.call("POST", f"/repos/{ev['repo']}/pulls/{ev['number']}/reviews", tok, body) or {}).get("id")
+        if k in ("close", "reopen"):
+            self.g.call("PATCH", base, tok, {"state": "closed" if k == "close" else "open"})
+            return None
+        if k == "assign":
+            self.g.call("PATCH", base, tok, {"assignees": [str(x) for x in v]})
+            return None
+        if k == "open_issue":
+            body = {"title": a["tpl_title"].render(**ctx), "body": a["tpl"].render(**ctx)}
+            if v.get("labels"):
+                body["labels"] = self.label_ids(v["repo"], [str(x) for x in v["labels"]], tok)
+            return (self.g.call("POST", f"/repos/{v['repo']}/issues", tok, body) or {}).get("number")
+        if k == "merge":
+            if not ev["is_pr"]:
+                raise RulesError(f"merge on #{ev['number']}, which is not a pull request")
+            style = (v or {}).get("style", "merge") if isinstance(v, dict) else "merge"
+            self.g.call("POST", f"/repos/{ev['repo']}/pulls/{ev['number']}/merge", tok, {"Do": style})
+            return None
+        raise RulesError(f"unknown action {k}")
+
+    # -- cycles
+    def timers(self):
+        started = self.state.setdefault("started", self.clock())
+        out = []
+        for r in self.cfg["rules"]:
+            if r["on"] == "timer" and r["id"] not in self.state["timers"] and self.clock() - started >= r["after"]:
+                self.state["timers"].append(r["id"])
+                out.append(r)
+        return out
+
+    def cycle(self):
+        first = "initialized" not in self.state
+        items, comments = self.snapshot()
+        evs = self.diff(items, comments, first)
+        self.state["initialized"] = True
+        fired = []
+        for ev in evs:
+            fired += self.handle(ev)
+        for r in self.timers():
+            ev = self.target_event(r.get("target"), "timer")
+            if r.get("if_fn") is None or r["if_fn"](event=ev, bot=r["as"], now=now_iso()):
+                fired.append(r["id"])
+                self.fire(r, ev)
+        return fired
+
+    def target_event(self, target, kind):
+        if not target:
+            return {"kind": kind, "repo": None, "number": None, "title": "", "body": "", "user": None, "labels": [],
+                    "url": None, "is_pr": False, "comment": "", "comment_id": None, "label": None, "m": {}}
+        repo, number = target["repo"], int(target["number"])
+        it = self.g.call("GET", f"/repos/{repo}/issues/{number}", self.cfg["reader_token"])
+        is_pr = bool(it.get("pull_request"))
+        if is_pr:
+            it = self.g.call("GET", f"/repos/{repo}/pulls/{number}", self.cfg["reader_token"])
+        return self.event(kind, self._item(repo, it, is_pr))
+
+
+def ssh_runner(ssh):
+    known = ssh.get("known_hosts", "/var/lib/pyite-bots/known_hosts")
+
+    def run(node, cmd):
+        if node == "local":
+            argv = ["sh", "-c", cmd]
+        else:
+            argv = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o",
+                    f"UserKnownHostsFile={known}", "-o", "ConnectTimeout=5", "-i", ssh["key"], f"{ssh['user']}@{node}", cmd]
+        try:
+            p = subprocess.run(argv, capture_output=True, text=True, timeout=float(ssh["timeout"]))
+            out, rc = (p.stdout + p.stderr), p.returncode
+        except subprocess.TimeoutExpired as e:
+            out, rc = ((e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")), 124
+        return cut(out, int(ssh["max_lines"])), rc
+    return run
+
+
+def cut(out, max_lines):
+    lines = out.rstrip("\n").split("\n") if out.strip() else []
+    if len(lines) > max_lines:
+        return f"[... {len(lines) - max_lines} lines cut]\n" + "\n".join(lines[-max_lines:])
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- CLI
+
+def read_rules(path, read_tokens=True):
+    import yaml
+    with open(path) as f:
+        return load_rules(yaml.safe_load(f), read_tokens)
+
+
+def load_state(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def save_state(path, state):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f)
+    os.replace(tmp, path)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="pyite-bots", description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("serve", "check", "once", "fire", "log"):
+        s = sub.add_parser(name)
+        s.add_argument("-c", "--config", default="/etc/pyite-bots/rules.yaml")
+        if name == "fire":
+            s.add_argument("rule")
+            s.add_argument("--repo")
+            s.add_argument("--number", type=int)
+        if name == "log":
+            s.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    try:
+        cfg = read_rules(a.config, read_tokens=a.cmd not in ("check", "log"))
+    except (RulesError, OSError) as e:
+        print(f"pyite-bots: {a.config}: {e}", file=sys.stderr)
+        return 2
+    if a.cmd == "check":
+        print(f"pyite-bots: ok, {len(cfg['rules'])} rules, bots {', '.join(cfg['bots'])}, repos {', '.join(cfg['repos'])}")
+        return 0
+    if a.cmd == "log":
+        try:
+            with open(cfg["log"]) as f:
+                for line in f:
+                    if a.json:
+                        sys.stdout.write(line)
+                    else:
+                        r = json.loads(line)
+                        print(f"{r['ts'][:19]} {r['rule']:20} {r['bot']:6} {r['action']:16} "
+                              f"{r.get('repo')}#{r.get('number')} {'ok' if r.get('ok', True) else 'FAILED ' + str(r.get('error'))}")
+        except FileNotFoundError:
+            pass
+        return 0
+    state = load_state(cfg["state"])
+    logf = open(cfg["log"], "a")
+    bots = Bots(cfg, Gitea(cfg["gitea"]), state=state, logf=logf)
+    if a.cmd == "fire":
+        r = next((r for r in cfg["rules"] if r["id"] == a.rule), None)
+        if r is None:
+            print(f"pyite-bots: no rule {a.rule}", file=sys.stderr)
+            return 2
+        target = {"repo": a.repo, "number": a.number} if a.repo and a.number else None
+        bots.fire(r, bots.target_event(target, "manual"))
+        save_state(cfg["state"], state)
+        return 0
+    if a.cmd == "once":
+        print(json.dumps(bots.cycle()))
+        save_state(cfg["state"], state)
+        return 0
+    print(f"pyite-bots: polling {cfg['gitea']} every {cfg['poll_seconds']}s, {len(cfg['rules'])} rules",
+          file=sys.stderr, flush=True)
+    while True:
+        try:
+            bots.cycle()
+            save_state(cfg["state"], state)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            print(f"pyite-bots: poll failed: {_err(e)}", file=sys.stderr, flush=True)
+        time.sleep(cfg["poll_seconds"])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

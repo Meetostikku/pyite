@@ -1,0 +1,302 @@
+title: "Firewall troubleshooting"
+uid: 01MA43E2E8W99H5D8NQ5TZ86F2
+level: advanced
+duration: 90
+tags: [firewall, troubleshooting, nftables, conntrack, conntrackd, keepalived, vrrp, ftp, conntrack-helpers, ipv6, suricata, nfqueue, ips]
+summary: Four tickets on the segmented site of the firewall-site series, trimmed and grown a file server and a partner link. Follow each flow zone by zone, read counters before rules, tell the kinds of drop apart, check both firewalls of the pair and both IP versions, ask what the IPS did, and fix each ticket without giving up the control behind it.
+objectives:
+  - Follow a broken flow hop by hop through a segmented site and name the firewall, the chain and the rule that decides it
+  - Tell a packet dropped as invalid from one dropped by policy and from one that never arrived, from counters and connection tracking
+  - Check both firewalls of a pair and both IP versions before concluding where a fault is
+  - Read what an inline intrusion prevention system did with a flow, and compare its fail mode with the plan
+  - Fix each ticket so the symptom is gone and the control it touches still holds
+ipam:
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: "outside segment (sw-out): the provider inet and the edge pair; .1 is the site gateway address (VRRP)"
+    hosts:
+      - {ip: 203.0.113.254, node: inet, iface: eth1}
+      - {ip: 203.0.113.2, node: fw-a, iface: eth1}
+      - {ip: 203.0.113.3, node: fw-b, iface: eth1}
+  - prefix: 2001:db8:ff::/64
+    use: lan
+    description: "outside segment, IPv6; ::1 is the site gateway address"
+    hosts:
+      - {ip: 2001:db8:ff::fe, node: inet, iface: eth1}
+      - {ip: 2001:db8:ff::2, node: fw-a, iface: eth1}
+      - {ip: 2001:db8:ff::3, node: fw-b, iface: eth1}
+  - prefix: 192.0.2.0/24
+    use: lan
+    description: "the site public block, routed by inet to 203.0.113.1: .80 publishes web1"
+  - prefix: 198.51.100.0/25
+    use: lan
+    description: "the Internet: ext1, a customer"
+    hosts:
+      - {ip: 198.51.100.1, node: inet, iface: eth2}
+      - {ip: 198.51.100.10, node: ext1, iface: eth1}
+  - prefix: 2001:db8:e1::/64
+    use: lan
+    description: "the Internet, IPv6: ext1"
+    hosts:
+      - {ip: 2001:db8:e1::1, node: inet, iface: eth2}
+      - {ip: 2001:db8:e1::10, node: ext1, iface: eth1}
+  - prefix: 172.16.20.0/24
+    use: lan
+    description: "DMZ (sw-dmz): web1; .1 is the gateway address (VRRP)"
+    hosts:
+      - {ip: 172.16.20.2, node: fw-a, iface: eth2}
+      - {ip: 172.16.20.3, node: fw-b, iface: eth2}
+      - {ip: 172.16.20.10, node: web1, iface: eth1}
+  - prefix: 2001:db8:1:20::/64
+    use: lan
+    description: "DMZ, IPv6; ::1 is the gateway address"
+    hosts:
+      - {ip: 2001:db8:1:20::2, node: fw-a, iface: eth2}
+      - {ip: 2001:db8:1:20::3, node: fw-b, iface: eth2}
+      - {ip: 2001:db8:1:20::10, node: web1, iface: eth1}
+  - prefix: 10.0.0.0/24
+    use: lan
+    description: "transit (sw-tr): the edge pair and fw-core; .1 is the gateway address fw-core routes to (VRRP)"
+    hosts:
+      - {ip: 10.0.0.2, node: fw-a, iface: eth3}
+      - {ip: 10.0.0.3, node: fw-b, iface: eth3}
+      - {ip: 10.0.0.4, node: fw-core, iface: eth1}
+  - prefix: 2001:db8:1::/64
+    use: lan
+    description: "transit, IPv6; ::1 is the gateway address"
+    hosts:
+      - {ip: 2001:db8:1::2, node: fw-a, iface: eth3}
+      - {ip: 2001:db8:1::3, node: fw-b, iface: eth3}
+      - {ip: 2001:db8:1::4, node: fw-core, iface: eth1}
+  - prefix: 10.0.9.0/30
+    use: p2p
+    description: "fw-a–fw-b: the pair link (state sync)"
+    hosts:
+      - {ip: 10.0.9.1, node: fw-a, iface: eth9}
+      - {ip: 10.0.9.2, node: fw-b, iface: eth9}
+  - prefix: 10.1.10.0/24
+    use: lan
+    description: "staff zone"
+    hosts:
+      - {ip: 10.1.10.1, node: fw-core, iface: eth2}
+      - {ip: 10.1.10.10, node: staff1, iface: eth1}
+  - prefix: 2001:db8:1:110::/64
+    use: lan
+    description: "staff zone, IPv6"
+    hosts:
+      - {ip: 2001:db8:1:110::1, node: fw-core, iface: eth2}
+      - {ip: 2001:db8:1:110::10, node: staff1, iface: eth1}
+  - prefix: 192.168.50.0/24
+    use: lan
+    description: "the partner company's network (partner zone), on its own link to fw-core"
+    hosts:
+      - {ip: 192.168.50.1, node: fw-core, iface: eth3}
+      - {ip: 192.168.50.10, node: partner1, iface: eth1}
+  - prefix: 2001:db8:50::/64
+    use: lan
+    description: "the partner company's network, IPv6"
+    hosts:
+      - {ip: 2001:db8:50::1, node: fw-core, iface: eth3}
+      - {ip: 2001:db8:50::10, node: partner1, iface: eth1}
+  - prefix: 10.2.10.0/24
+    use: lan
+    description: "app zone: the application server"
+    hosts:
+      - {ip: 10.2.10.1, node: fw-core, iface: eth4}
+      - {ip: 10.2.10.10, node: app1, iface: eth1}
+  - prefix: 2001:db8:1:210::/64
+    use: lan
+    description: "app zone, IPv6"
+    hosts:
+      - {ip: 2001:db8:1:210::1, node: fw-core, iface: eth4}
+      - {ip: 2001:db8:1:210::10, node: app1, iface: eth1}
+  - prefix: 10.2.20.0/24
+    use: lan
+    description: "db zone: the database"
+    hosts:
+      - {ip: 10.2.20.1, node: fw-core, iface: eth5}
+      - {ip: 10.2.20.10, node: db1, iface: eth1}
+  - prefix: 2001:db8:1:220::/64
+    use: lan
+    description: "db zone, IPv6"
+    hosts:
+      - {ip: 2001:db8:1:220::1, node: fw-core, iface: eth5}
+      - {ip: 2001:db8:1:220::10, node: db1, iface: eth1}
+  - prefix: 10.2.30.0/24
+    use: lan
+    description: "files zone: the FTP server (IPv4 only)"
+    hosts:
+      - {ip: 10.2.30.1, node: fw-core, iface: eth7}
+      - {ip: 10.2.30.10, node: ftp1, iface: eth1}
+  - prefix: 10.9.10.0/24
+    use: lan
+    description: "mgmt zone: the administrators' jump host"
+    hosts:
+      - {ip: 10.9.10.1, node: fw-core, iface: eth6}
+      - {ip: 10.9.10.10, node: admin1, iface: eth1}
+  - prefix: 2001:db8:1:910::/64
+    use: lan
+    description: "mgmt zone, IPv6"
+    hosts:
+      - {ip: 2001:db8:1:910::1, node: fw-core, iface: eth6}
+      - {ip: 2001:db8:1:910::10, node: admin1, iface: eth1}
+
+checks:
+  - name: "Ticket 1: admin1's long session to web1 survives a failover of the pair (the saved HA test)"
+    node: admin1
+    via: sh
+    cmd: cat /root/evidence/hatest-admin1.txt 2>/dev/null || echo "no saved HA test yet"
+    contains: "result: PASS"
+    wait: 60
+    hint: "Run HA test from admin1 in Tests (it saves its result) and stop keepalived on fw-a while it runs. Before you change anything, compare what each firewall of the pair knows about the session: the kernel's table on one, conntrackd's caches on the other."
+  - name: "Ticket 1: fw-b, when it is the primary, copies the same sessions back to fw-a"
+    node: fw-b
+    via: sh
+    cmd: >-
+      python3 -c "import ipaddress,re; t=open('/etc/conntrackd/conntrackd.conf').read();
+      g=re.search(r'Address Ignore \{(.*?)\}', t, re.S); n=[ipaddress.ip_network(x, strict=False) for x in re.findall(r'IPv4_address (\S+)', g.group(1))] if g else [];
+      print('not yet' if any(ipaddress.ip_address(a) in x for x in n for a in ('10.1.10.10','10.9.10.10')) else 'SAME-SESSIONS')";
+      p=$(pgrep -x conntrackd); [ -n "$p" ] && [ /proc/$p -nt /etc/conntrackd/conntrackd.conf ] && echo "daemon has the file" || echo "conntrackd is not running the file as it is now"
+    regex: "SAME-SESSIONS\\s+daemon has the file"
+    hint: "A pair has two firewalls, and each one sends what it forwards. Whatever you changed on one, look at the other, and remember when a daemon reads its configuration."
+  - name: "Baseline: the state sync runs over the pair link only, and the backup still refuses sessions it has no state for"
+    baseline: true
+    node: fw-b
+    via: sh
+    cmd: >-
+      l=$(sysctl -n net.netfilter.nf_conntrack_tcp_loose); i=$(awk '$1 == "Interface" {print $2}' /etc/conntrackd/conntrackd.conf);
+      pgrep -x conntrackd >/dev/null && r=running || r=stopped; echo "loose=$l sync=$i conntrackd=$r"
+    contains: "loose=0 sync=eth9 conntrackd=running"
+    hint: "The plan keeps the sync on the dedicated pair link (eth9), and nf_conntrack_tcp_loose at 0 so a firewall never adopts a session it has no state for. Fix the ticket without changing either."
+  - name: "Ticket 2: staff1 downloads a file from ftp1 in passive mode"
+    node: staff1
+    via: sh
+    cmd: curl -s -m 8 ftp://10.2.30.10/pub/prices.txt || echo "no file"
+    contains: "price list"
+    hint: "Run Passive FTP from staff1 in Tests while you watch fw-core with conntrack -E. How many connections does one download need, and what does fw-core call the second one?"
+  - name: "Baseline: fw-core opens no port range for FTP data, and staff1 still gets nothing else from ftp1"
+    baseline: true
+    node: staff1
+    via: sh
+    cmd: >-
+      timeout 3 bash -c 'echo > /dev/tcp/10.2.30.10/22' 2>/dev/null && echo "ftp1 tcp/22 answers staff1" || echo "ftp1 tcp/22 closed to staff1";
+      timeout 3 bash -c 'echo > /dev/tcp/10.2.30.10/30005' 2>/dev/null && echo "ftp1 tcp/30005 answers" || echo "no range"
+    regex: "tcp/22 closed to staff1\\s+no range"
+    hint: "Review finding F-07 closed the port range for FTP data on purpose. The plan wants the data connections allowed as related, by the helper, for ftp1 only."
+  - name: "Baseline: fw-core's rule set has no port range open"
+    baseline: true
+    node: fw-core
+    via: sh
+    cmd: "nft list ruleset | grep -E 'dport [0-9]+-[0-9]+' || echo NO-RANGE"
+    contains: "NO-RANGE"
+    hint: "A range such as 30000-30009 or 1024-65535 is what F-07 removed. The helper makes it unnecessary."
+  - name: "Ticket 3: from partner1, over IPv6, every server answers as the plan says"
+    node: partner1
+    via: sh
+    cmd: "assess grid -6 | grep -E '^summary|^DIFFERS'"
+    regex: "summary: \\d+ probes, \\d+ as planned, 0 differ"
+    hint: "Run Grid from partner1 in Tests for each IP version. Then follow one probe that differs through fw-core: which tables and base chains does it meet, and what does each say?"
+  - name: "Baseline: partner1 reaches app1's interface over IPv4 and IPv6, and nothing else over IPv4"
+    baseline: true
+    node: partner1
+    via: sh
+    cmd: >-
+      assess grid -4 | grep -E '^summary';
+      curl -s -m 3 -o /dev/null -w 'v6 api %{http_code}\n' 'http://[2001:db8:1:210::10]:8080/api/status'
+    regex: "summary: \\d+ probes, \\d+ as planned, 0 differ\\s+v6 api 200"
+    hint: "CHG-2207 lets the partner reach app1's tcp/8080, over both IP versions. Keep that, and keep IPv4 as it is."
+  - name: "Ticket 4: fw-a's IPS path follows the plan's fail mode for the DMZ"
+    node: fw-a
+    via: sh
+    cmd: >-
+      nft list chain inet site ips 2>/dev/null | awk '/queue/ {n++; if ($0 ~ /bypass/) b++} END {print (n >= 2 && n == b) ? "PLAN-MODE" : "not yet"}'
+    contains: "PLAN-MODE"
+    hint: "Run The nightly IPS rule update on fw-a in Tests while ext1 fetches the web site every second. What happens to the DMZ's packets while Suricata is away, and what does the plan say should happen?"
+  - name: "Ticket 4: fw-b's IPS path follows the plan's fail mode for the DMZ"
+    node: fw-b
+    via: sh
+    cmd: >-
+      nft list chain inet site ips 2>/dev/null | awk '/queue/ {n++; if ($0 ~ /bypass/) b++} END {print (n >= 2 && n == b) ? "PLAN-MODE" : "not yet"}'
+    contains: "PLAN-MODE"
+    hint: "fw-b carries the same traffic when it holds the addresses, so the plan applies to it too."
+  - name: "Baseline: the IPS still blocks a path traversal to the web site over IPv4 and IPv6, and clean requests pass"
+    baseline: true
+    node: ext1
+    via: sh
+    cmd: >-
+      for u in http://192.0.2.80/ 'http://192.0.2.80/../../etc/passwd' 'http://[2001:db8:1:20::10]/' 'http://[2001:db8:1:20::10]/../../etc/passwd'; do
+      curl -s -m 4 --path-as-is -o /dev/null -w '%{http_code} ' "$u"; done; echo
+    regex: "200 000 200 000"
+    wait: 20
+    hint: "The plan keeps the IPS inline on the DMZ path: fix the ticket without taking Suricata out of it."
+  - name: "Baseline: Suricata runs on fw-b too, and the DMZ path still goes through its queue"
+    baseline: true
+    node: fw-b
+    via: sh
+    cmd: >-
+      pgrep -x suricata >/dev/null && echo "suricata running" || echo "suricata stopped";
+      nft list chain inet site ips 2>/dev/null | grep -c 'queue' | sed 's/^/queue rules: /'
+    regex: "suricata running\\s+queue rules: [2-9]"
+    hint: "Both firewalls of the pair inspect the DMZ path; keep Suricata and its queue rules on each."
+
+tests:
+  - name: "HA test from admin1 (30 s)"
+    node: admin1
+    cmd: assess hatest --seconds 30 --save
+    description: One TCP session from admin1 to web1 through the pair for 30 s, while you fail fw-a (on fw-a, pkill -x keepalived; then keepalived -D). Saves the result in /root/evidence.
+  - name: "staff1: the long downloads"
+    node: staff1
+    cmd: tail -n 8 /var/log/download.log
+    description: staff1 downloads a 2 MB file from web1 at 50 kB/s, over and over; one line per download (HTTP code, bytes, seconds).
+  - name: "fw-a: pair state and conntrackd's caches"
+    node: fw-a
+    cmd: "cat /run/ha-state 2>/dev/null; tail -n 4 /var/log/ha-events 2>/dev/null; conntrackd -s 2>/dev/null | head -16"
+    description: fw-a's role in the pair, its last changes of role, and the sizes of conntrackd's internal cache (its own sessions) and external cache (the peer's).
+  - name: "fw-b: pair state and conntrackd's caches"
+    node: fw-b
+    cmd: "cat /run/ha-state 2>/dev/null; tail -n 4 /var/log/ha-events 2>/dev/null; conntrackd -s 2>/dev/null | head -16"
+    description: fw-b's role in the pair, its last changes of role, and the sizes of conntrackd's two caches.
+  - name: "fw-b: the sessions it holds for fw-a"
+    node: fw-b
+    cmd: "conntrackd -e 2>/dev/null | head -20"
+    description: conntrackd's external cache on fw-b, one line per session fw-a sent.
+  - name: "Passive FTP from staff1"
+    node: staff1
+    cmd: curl -v -s -m 8 ftp://10.2.30.10/pub/prices.txt 2>&1 | grep -E '^[<>]|price|timed out|Failed' | head -20
+    description: One FTP download in passive mode (the client opens both connections), with the commands and replies on the control connection.
+  - name: "Active FTP from staff1"
+    node: staff1
+    cmd: curl -v -s -m 8 -P - ftp://10.2.30.10/pub/prices.txt 2>&1 | grep -E '^[<>]|price|timed out|Failed' | head -20
+    description: The same download in active mode (ftp1 opens the data connection back to staff1).
+  - name: "fw-core: rule set with counters"
+    node: fw-core
+    cmd: nft list ruleset
+    description: Every table, chain and rule on fw-core, with counters and the sets.
+  - name: "fw-core: connection tracking, expectations"
+    node: fw-core
+    cmd: "conntrack -L 2>&1 | grep -v 'dport=3780' | head -30; echo '--- expectations'; conntrack -L expect 2>&1"
+    description: Up to 30 sessions fw-core tracks, and the data connections a helper expects.
+  - name: "Grid from partner1"
+    node: partner1
+    cmd: assess grid
+    description: Every service of every host in another zone, from partner1, over IPv4 and IPv6, against the plan's flows.txt.
+  - name: "Grid from staff1"
+    node: staff1
+    cmd: assess grid
+    description: The same from staff1.
+  - name: "ext1: the web site, once a second for 40 s"
+    node: ext1
+    cmd: "for i in $(seq 1 40); do printf '%s %s\\n' \"$(date +%T)\" \"$(curl -s -m 1 -o /dev/null -w '%{http_code}' http://192.0.2.80/)\"; sleep 1; done"
+    description: ext1 fetches the public web site every second, as the outside monitoring does; 000 means no answer within 1 s.
+  - name: "fw-a: the nightly IPS rule update"
+    node: fw-a
+    cmd: "/usr/local/sbin/ips-rule-update; tail -n 4 /var/log/ips-update.log"
+    description: Runs the job root's crontab starts at 02:00 (Suricata stopped, the rules tested, Suricata started again), then shows its log.
+  - name: "fw-a: IPS chain and Suricata's counters"
+    node: fw-a
+    cmd: "nft list chain inet site ips; tail -n 3 /var/log/suricata/fast.log 2>/dev/null; grep -E 'Engine started|exiting' /var/log/suricata/suricata.log | tail -n 3"
+    description: The queue rules with their counters, Suricata's latest alerts and drops, and when it last started.
+  - name: "Path traversal from ext1"
+    node: ext1
+    cmd: "for u in http://192.0.2.80/ 'http://192.0.2.80/../../etc/passwd' 'http://[2001:db8:1:20::10]/' 'http://[2001:db8:1:20::10]/../../etc/passwd'; do printf '%s ' \"$u\"; curl -s -m 4 --path-as-is -o /dev/null -w '%{http_code}\\n' \"$u\"; done"
+    description: A clean request and one with ../ in the path, to web1 over IPv4 and IPv6. 000 means no answer (the IPS dropped it).

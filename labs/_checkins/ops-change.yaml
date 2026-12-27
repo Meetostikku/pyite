@@ -1,0 +1,96 @@
+# Check-in for ops-change (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: ops-change
+ask: 8
+pass: 6
+questions:
+  - q: Most changes go fine, so why does a team still put each change on a ticket with a review?
+    options:
+      - Because the SRE book finds most outages follow a change to a live system, so the moment of change is where care pays most
+      - Because the ticket is what an auditor asks for; the network is just as safe with the change made carefully and written down afterward
+      - Because the pipeline's tests catch most mistakes, so the review is mainly there to share knowledge across the team
+    lab: chg-primer
+    why: Google's SRE book puts roughly 70 % of outages down to changes in a live system; the review is aimed where outages start.
+  - q: Draining an edge router before every ISP maintenance is routine, tested and always done the same way. How should the team handle it?
+    options:
+      - As a standard change, approved once as a kind of change, then done with a ticket but without a review each time
+      - As an emergency change, because the ISP sets the date
+      - As a normal change, reviewed by the board every time
+    lab: chg-primer
+    why: SP 800-128 calls these preapproved changes; they are still recorded, but not sent to the board each time.
+  - q: Where does a change request in these labs take its blast radius from?
+    options:
+      - From NetBox, the services whose dependencies include the device being changed
+      - From the router's running configuration, which shows every interface and neighbor the change could touch
+      - From the change request author, who knows the device best and lists the services that depend on it
+    lab: chg-window-request
+    why: The source of truth lists dependencies a person can forget, and a reviewer can check them.
+  - q: Which rollback trigger can a team act on in the middle of a window?
+    options:
+      - Roll back if the customers' probe loss is over 1 % for 30 s, or if a BGP session to an ISP goes down
+      - Roll back if the shop seems slow
+      - Roll back if a customer calls to complain
+    lab: chg-reading-window
+    why: A trigger names a measured value, a threshold and a time, so nobody argues about it under pressure.
+  - q: The pre-check shows edge2's BGP session to isp2 down, and the change only touches core2. What next?
+    options:
+      - No-go; fix the session under its own ticket, then pre-check again
+      - Go ahead, because the change doesn't touch edge2
+      - Go ahead and fix edge2 during the same window to save time
+    lab: chg-window-precheck
+    why: A fault that is already there mixes two problems, and the plan assumed spare capacity the network no longer has.
+  - q: core2 has `max-metric router-lsa administrative` set. What does OSPF do with it?
+    options:
+      - Advertises core2's transit links at cost 65535, so traffic goes around core2 while core2 itself stays reachable
+      - Shuts down every OSPF adjacency of core2
+      - Removes core2's loopback from the routing table
+    lab: chg-reading-window
+    why: RFC 6987 raises only the transit links' cost; stub networks such as the loopback keep theirs.
+  - q: What does `bgp graceful-shutdown` on edge1 ask edge1's eBGP neighbors to do?
+    options:
+      - Prefer other paths, because edge1's routes now carry the GRACEFUL_SHUTDOWN community (65535:0), which the neighbor maps to a low local preference
+      - Tear the session down at once
+      - Stop sending edge1 any routes
+    lab: chg-reading-window
+    why: RFC 8326 keeps the session up while traffic moves away, so nothing is lost when it finally closes.
+  - q: The trigger fires during CHG-1002 and sam has a quick fix in mind. What does the window do?
+    options:
+      - Roll back first, by reverting the change through the pipeline, and bring the fix later as a new change
+      - Try sam's fix, since it is faster than a revert
+      - Wait ten more minutes to see whether the loss goes away
+    lab: chg-window-rollback
+    why: The rollback goes back to the measured pre-check state; a fix under pressure goes somewhere nobody has tested.
+  - q: In the Runs, the same core2 maintenance is measured with and without the drain. What does the drain change for the customers?
+    options:
+      - With the drain, traffic has already moved before core2 stops, so the probes lose next to nothing; without it they lose packets until OSPF notices
+      - Nothing, because OSPF converges just as fast either way
+      - The drain makes the maintenance itself shorter
+    lab: chg-window-drain
+    why: Draining moves traffic while the old path still works; without it, the network learns of the loss only after the dead interval.
+  - q: During a short incident there is no time for a review. What makes the change you make then an emergency change rather than an unrecorded one?
+    options:
+      - It is opened as a change request labeled chg:emergency, and reviewed after the incident
+      - It is typed straight on the router and never mentioned
+      - It waits until the next change window
+    lab: chg-window-standard
+    why: An emergency change skips the review before, not the record; the review happens as soon as practical after.
+  - q: "A change request proposes a window of 18:00-19:00 UTC on a December day. The shop's busy hours are 12:00-14:00 in America/Chicago. Is the window clear of them?"
+    options:
+      - No; in December Chicago is six hours behind UTC, so 18:00 UTC is 12:00 in Chicago, the start of the busy hours
+      - Yes; 18:00 is well after 14:00
+      - Yes; a window written in UTC is clear of local busy hours by definition
+    lab: chg-window-request
+    why: "Convert with the machine (date -u -d 'TZ=\"America/Chicago\" 12:00' prints 18:00 UTC in December); the offset changes with daylight saving time, so never count it from memory."
+  - q: Before a window, the pre-check is clean, but edge2's running configuration has one line that routers/edge2.conf in Git doesn't, and the change will deploy edge2. What do you do?
+    options:
+      - Find out why the line is there and record it in a ticket of its own, then bring edge2 and Git back into agreement before the window
+      - Go ahead; the pre-check is clean, so the extra line is harmless
+      - Copy the line into the change's own pull request so the deploy keeps it
+    lab: chg-window-precheck
+    why: The next deploy decides between the router and its record for you, and an unexplained difference riding along with an unrelated change is how drift turns into an outage.
+  - q: Your change's post-check differs from its pre-check in a way the plan didn't predict, though the probes are clean. What do you do before closing the change request?
+    options:
+      - Explain each difference against the plan, write what you found on the change request, and close it as done only when every difference is accounted for
+      - Close it as done, because the probes are clean and the customers saw nothing
+      - Take the post-check again until it matches the pre-check
+    lab: chg-window-run
+    why: The post-check is the record of what the change did; a difference nobody explained is unfinished work, even when no customer has noticed it yet.

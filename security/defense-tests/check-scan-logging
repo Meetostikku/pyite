@@ -1,0 +1,17 @@
+#!/bin/bash
+# Defense test (cyber-detect-respond triage): traffic the firewall, the IDS and srv1's log should record.
+# Inside the lab only: srv1 (192.168.20.10), about 20 seconds.
+for p in 21 22 23 25 80 443 3306 3389; do
+  nc -z -w1 192.168.20.10 $p 2>/dev/null && echo "scan: port $p open"
+  sleep 0.3
+done
+# shellcheck disable=SC2016  # the quoted command runs on srv1, so it expands there
+for pw in 123456 password deploy deploy123 qwerty letmein welcome1 changeme summer2025 summer2026; do
+  if out=$(sshpass -p "$pw" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+      -o PreferredAuthentications=password -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 \
+      -o ConnectTimeout=3 deploy@192.168.20.10 'echo "logged in as $(id -un) on $(hostname)"' 2>/dev/null); then
+    echo "guess: $pw worked: $out"; break
+  fi
+  echo "guess: $pw failed"
+  sleep 1
+done

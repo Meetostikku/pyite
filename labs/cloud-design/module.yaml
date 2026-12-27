@@ -1,0 +1,13 @@
+title: "Designing a cloud network"
+uid: 01MAJKG10S7S0MRR6ABXG66E9Z
+track: cloud-design
+# the home page's Cloud networking group (labs/areas.yaml): from one VPC to many (accounts, regions, zones, the
+# address plan), the hosts under a VPC as the public papers describe them, then labs written in OpenTofu against a
+# mock of the AWS API (moto) that the cloudsync reconciler turns into Linux (docs/CURRICULUM.md, Cloud networking)
+after: cloud-foundations
+requires: [dc-evpn-vxlan-l2]   # for its last lab only
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-under-the-hood
+  - zones
+  - troubleshooting

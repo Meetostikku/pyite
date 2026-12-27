@@ -1,0 +1,589 @@
+title: "A whole SD-WAN: six sites, two regions, three transports"
+uid: 01MAKE08S5240ZRMSNPCSNJSZ3
+level: advanced
+duration: 75
+tags: [sd-wan, wireguard, overlay, controller, regional-hubs, lte, backup-transport, application-policy, nftables, local-breakout, firewall, vrf, frr]
+summary: A six-site company whose SD-WAN a small controller builds from one intent file - two regions with a hub each, a private WAN, broadband and an LTE backup, a guest segment, voice pinned to the private line, local breakout to a SaaS app and a firewall on every edge's underlay ports - toured layer by layer, with the private line pulled while a call runs.
+objectives:
+  - Read one intent file and say what the controller builds from it at every site
+  - Trace traffic across two regions and say which tunnels and hubs it crosses
+  - Explain how a backup transport is kept out of use until nothing better is left
+  - Follow one voice flow from its class mark to the transport it uses, and watch it move when the private line fails
+  - Show what local breakout changes at a branch, and what the edge's own firewall lets in from the underlay
+  - Say what keeps running when the controller is gone
+  - Roll a policy change out to one canary site, check it there, then the rest, and roll it back
+ipam:
+- prefix: 10.0.0.0/24
+  use: lan
+  description: hq's LAN
+  hosts:
+  - ip: 10.0.0.10
+    node: srv
+    iface: eth1
+  - ip: 10.0.0.1
+    node: hq
+    iface: eth1
+- prefix: 10.1.0.0/24
+  use: lan
+  description: br1's LAN
+  hosts:
+  - ip: 10.1.0.10
+    node: pc1
+    iface: eth1
+  - ip: 10.1.0.1
+    node: br1
+    iface: eth1
+- prefix: 10.101.0.0/24
+  use: lan
+  description: br1's guest LAN
+  hosts:
+  - ip: 10.101.0.10
+    node: g1
+    iface: eth1
+  - ip: 10.101.0.1
+    node: br1
+    iface: eth4
+- prefix: 10.2.0.0/24
+  use: lan
+  description: br2's LAN
+  hosts:
+  - ip: 10.2.0.10
+    node: pc2
+    iface: eth1
+  - ip: 10.2.0.1
+    node: br2
+    iface: eth1
+- prefix: 10.102.0.0/24
+  use: lan
+  description: br2's guest LAN
+  hosts:
+  - ip: 10.102.0.10
+    node: g2
+    iface: eth1
+  - ip: 10.102.0.1
+    node: br2
+    iface: eth4
+- prefix: 10.3.0.0/24
+  use: lan
+  description: br3's LAN
+  hosts:
+  - ip: 10.3.0.10
+    node: pc3
+    iface: eth1
+  - ip: 10.3.0.1
+    node: br3
+    iface: eth1
+- prefix: 10.4.0.0/24
+  use: lan
+  description: br4's LAN
+  hosts:
+  - ip: 10.4.0.10
+    node: pc4
+    iface: eth1
+  - ip: 10.4.0.1
+    node: br4
+    iface: eth1
+- prefix: 172.16.0.0/30
+  use: p2p
+  description: hq's private line
+  hosts:
+  - ip: 172.16.0.1
+    node: mpls
+    iface: eth1
+  - ip: 172.16.0.2
+    node: hq
+    iface: eth2
+- prefix: 172.16.1.0/30
+  use: p2p
+  description: br1's private line
+  hosts:
+  - ip: 172.16.1.1
+    node: mpls
+    iface: eth2
+  - ip: 172.16.1.2
+    node: br1
+    iface: eth2
+- prefix: 172.16.2.0/30
+  use: p2p
+  description: br2's private line
+  hosts:
+  - ip: 172.16.2.1
+    node: mpls
+    iface: eth3
+  - ip: 172.16.2.2
+    node: br2
+    iface: eth2
+- prefix: 172.16.4.0/30
+  use: p2p
+  description: br4's private line
+  hosts:
+  - ip: 172.16.4.1
+    node: mpls
+    iface: eth4
+  - ip: 172.16.4.2
+    node: br4
+    iface: eth2
+- prefix: 172.16.20.0/30
+  use: p2p
+  description: hub2's private line
+  hosts:
+  - ip: 172.16.20.1
+    node: mpls
+    iface: eth5
+  - ip: 172.16.20.2
+    node: hub2
+    iface: eth2
+- prefix: 198.51.100.0/30
+  use: p2p
+  description: hq's broadband
+  hosts:
+  - ip: 198.51.100.1
+    node: inet
+    iface: eth1
+  - ip: 198.51.100.2
+    node: hq
+    iface: eth3
+- prefix: 203.0.113.0/30
+  use: p2p
+  description: br1's broadband
+  hosts:
+  - ip: 203.0.113.1
+    node: inet
+    iface: eth2
+  - ip: 203.0.113.2
+    node: br1
+    iface: eth3
+- prefix: 203.0.113.4/30
+  use: p2p
+  description: br2's broadband
+  hosts:
+  - ip: 203.0.113.5
+    node: inet
+    iface: eth3
+  - ip: 203.0.113.6
+    node: br2
+    iface: eth3
+- prefix: 203.0.113.8/30
+  use: p2p
+  description: nat3's broadband
+  hosts:
+  - ip: 203.0.113.9
+    node: inet
+    iface: eth4
+  - ip: 203.0.113.10
+    node: nat3
+    iface: eth1
+- prefix: 203.0.113.12/30
+  use: p2p
+  description: br4's broadband
+  hosts:
+  - ip: 203.0.113.13
+    node: inet
+    iface: eth5
+  - ip: 203.0.113.14
+    node: br4
+    iface: eth3
+- prefix: 198.51.100.4/30
+  use: p2p
+  description: hub2's broadband
+  hosts:
+  - ip: 198.51.100.5
+    node: inet
+    iface: eth6
+  - ip: 198.51.100.6
+    node: hub2
+    iface: eth3
+- prefix: 198.51.100.8/30
+  use: p2p
+  description: the controller's hosting provider
+  hosts:
+  - ip: 198.51.100.9
+    node: inet
+    iface: eth7
+  - ip: 198.51.100.10
+    node: ctl
+    iface: eth1
+- prefix: 198.51.100.12/30
+  use: p2p
+  description: the SaaS provider
+  hosts:
+  - ip: 198.51.100.13
+    node: inet
+    iface: eth8
+  - ip: 198.51.100.14
+    node: saas
+    iface: eth1
+- prefix: 192.168.3.0/30
+  use: p2p
+  description: br3 behind its home router (private)
+  hosts:
+  - ip: 192.168.3.1
+    node: nat3
+    iface: eth2
+  - ip: 192.168.3.2
+    node: br3
+    iface: eth3
+- prefix: 192.0.2.0/30
+  use: p2p
+  description: hq's LTE line
+  hosts:
+  - ip: 192.0.2.1
+    node: lte
+    iface: eth1
+  - ip: 192.0.2.2
+    node: hq
+    iface: eth4
+- prefix: 192.0.2.4/30
+  use: p2p
+  description: hub2's LTE line
+  hosts:
+  - ip: 192.0.2.5
+    node: lte
+    iface: eth2
+  - ip: 192.0.2.6
+    node: hub2
+    iface: eth4
+- prefix: 192.0.2.8/30
+  use: p2p
+  description: br2's LTE line
+  hosts:
+  - ip: 192.0.2.9
+    node: lte
+    iface: eth3
+  - ip: 192.0.2.10
+    node: br2
+    iface: eth5
+- prefix: 192.0.2.12/30
+  use: p2p
+  description: br4's LTE line
+  hosts:
+  - ip: 192.0.2.13
+    node: lte
+    iface: eth4
+  - ip: 192.0.2.14
+    node: br4
+    iface: eth5
+- prefix: 10.201.0.40/31
+  use: p2p
+  description: tunnel hq–hub2 over the private WAN
+  hosts:
+  - ip: 10.201.0.40
+    node: hq
+    iface: wgm-hub2
+  - ip: 10.201.0.41
+    node: hub2
+    iface: wgm-hq
+- prefix: 10.202.0.40/31
+  use: p2p
+  description: tunnel hq–hub2 over the Internet
+  hosts:
+  - ip: 10.202.0.40
+    node: hq
+    iface: wgi-hub2
+  - ip: 10.202.0.41
+    node: hub2
+    iface: wgi-hq
+- prefix: 10.203.0.40/31
+  use: p2p
+  description: tunnel hq–hub2 over the LTE network
+  hosts:
+  - ip: 10.203.0.40
+    node: hq
+    iface: wgl-hub2
+  - ip: 10.203.0.41
+    node: hub2
+    iface: wgl-hq
+- prefix: 10.201.0.2/31
+  use: p2p
+  description: tunnel hq–br1 over the private WAN
+  hosts:
+  - ip: 10.201.0.2
+    node: hq
+    iface: wgm-br1
+  - ip: 10.201.0.3
+    node: br1
+    iface: wgm-hq
+- prefix: 10.202.0.2/31
+  use: p2p
+  description: tunnel hq–br1 over the Internet
+  hosts:
+  - ip: 10.202.0.2
+    node: hq
+    iface: wgi-br1
+  - ip: 10.202.0.3
+    node: br1
+    iface: wgi-hq
+- prefix: 10.201.0.4/31
+  use: p2p
+  description: tunnel hq–br2 over the private WAN
+  hosts:
+  - ip: 10.201.0.4
+    node: hq
+    iface: wgm-br2
+  - ip: 10.201.0.5
+    node: br2
+    iface: wgm-hq
+- prefix: 10.202.0.4/31
+  use: p2p
+  description: tunnel hq–br2 over the Internet
+  hosts:
+  - ip: 10.202.0.4
+    node: hq
+    iface: wgi-br2
+  - ip: 10.202.0.5
+    node: br2
+    iface: wgi-hq
+- prefix: 10.203.0.4/31
+  use: p2p
+  description: tunnel hq–br2 over the LTE network
+  hosts:
+  - ip: 10.203.0.4
+    node: hq
+    iface: wgl-br2
+  - ip: 10.203.0.5
+    node: br2
+    iface: wgl-hq
+- prefix: 10.212.0.2/31
+  use: p2p
+  description: guest tunnel hq–br1 over the Internet
+  hosts:
+  - ip: 10.212.0.2
+    node: hq
+    iface: gui-br1
+  - ip: 10.212.0.3
+    node: br1
+    iface: gui-hq
+- prefix: 10.212.0.4/31
+  use: p2p
+  description: guest tunnel hq–br2 over the Internet
+  hosts:
+  - ip: 10.212.0.4
+    node: hq
+    iface: gui-br2
+  - ip: 10.212.0.5
+    node: br2
+    iface: gui-hq
+- prefix: 10.202.3.40/31
+  use: p2p
+  description: tunnel br3–hub2 over the Internet
+  hosts:
+  - ip: 10.202.3.40
+    node: br3
+    iface: wgi-hub2
+  - ip: 10.202.3.41
+    node: hub2
+    iface: wgi-br3
+- prefix: 10.201.4.40/31
+  use: p2p
+  description: tunnel br4–hub2 over the private WAN
+  hosts:
+  - ip: 10.201.4.40
+    node: br4
+    iface: wgm-hub2
+  - ip: 10.201.4.41
+    node: hub2
+    iface: wgm-br4
+- prefix: 10.202.4.40/31
+  use: p2p
+  description: tunnel br4–hub2 over the Internet
+  hosts:
+  - ip: 10.202.4.40
+    node: br4
+    iface: wgi-hub2
+  - ip: 10.202.4.41
+    node: hub2
+    iface: wgi-br4
+- prefix: 10.203.4.40/31
+  use: p2p
+  description: tunnel br4–hub2 over the LTE network
+  hosts:
+  - ip: 10.203.4.40
+    node: br4
+    iface: wgl-hub2
+  - ip: 10.203.4.41
+    node: hub2
+    iface: wgl-br4
+- prefix: 10.201.1.4/31
+  use: p2p
+  description: tunnel br1–br2 over the private WAN
+  hosts:
+  - ip: 10.201.1.4
+    node: br1
+    iface: wgm-br2
+  - ip: 10.201.1.5
+    node: br2
+    iface: wgm-br1
+- prefix: 10.202.1.4/31
+  use: p2p
+  description: tunnel br1–br2 over the Internet
+  hosts:
+  - ip: 10.202.1.4
+    node: br1
+    iface: wgi-br2
+  - ip: 10.202.1.5
+    node: br2
+    iface: wgi-br1
+- prefix: 10.202.3.8/31
+  use: p2p
+  description: tunnel br3–br4 over the Internet
+  hosts:
+  - ip: 10.202.3.8
+    node: br3
+    iface: wgi-br4
+  - ip: 10.202.3.9
+    node: br4
+    iface: wgi-br3
+checks:
+  # an informational lab: every check is a baseline, true once the network has converged
+  - name: "Baseline: every edge runs the version the controller assigned it, and calls in"
+    node: ctl
+    via: sh
+    cmd: "sdwan-ctl wait 60"
+    contains: every site runs the version assigned to it
+    baseline: true
+    wait: 90
+  - name: "Baseline: br2's LTE backup tunnel to hq has a handshake"
+    node: ctl
+    via: sh
+    cmd: "sdwan-ctl status"
+    regex: '(?m)^br2 .*wgl-hq'
+    baseline: true
+    wait: 90
+  - name: "Baseline: pc3 in region B reaches pc2 in region A"
+    node: pc3
+    via: sh
+    cmd: "ping -c3 -W2 10.2.0.10"
+    contains: bytes from 10.2.0.10
+    baseline: true
+    wait: 90
+  - name: "Baseline: guests reach guests at the other branch, and no staff address"
+    node: g1
+    via: sh
+    cmd: "ping -c3 -W1 10.102.0.10 >/dev/null && ! ping -c2 -W1 10.2.0.10 >/dev/null && echo isolated"
+    contains: isolated
+    baseline: true
+    wait: 90
+  - name: "Baseline: pc1's call to head office is marked as voice on br1"
+    node: br1
+    via: sh
+    cmd: "conntrack -L -p udp --dport 4000 2>/dev/null"
+    regex: 'dport=4000 .*mark=1 '
+    baseline: true
+    wait: 90
+  - name: "Baseline: pc2 reaches the SaaS app straight out of its broadband"
+    node: pc2
+    via: sh
+    cmd: "curl -s -m3 http://198.51.100.14/"
+    contains: hello from saas
+    baseline: true
+    wait: 90
+  - name: "Baseline: nothing on the Internet reaches branch 2's printer page"
+    node: saas
+    via: sh
+    cmd: "curl -s -m3 -o /dev/null http://203.0.113.6:8080/ && echo reachable || echo blocked"
+    contains: blocked
+    baseline: true
+    wait: 90
+tests:
+  - name: Traceroute pc1 → pc3
+    node: pc1
+    cmd: traceroute -n -w1 -q1 10.3.0.10
+    trace: true
+    description: Branch 1 in region A to branch 3 in region B, through both hubs.
+  - name: Traceroute pc1 → saas
+    node: pc1
+    cmd: traceroute -n -w1 -q1 198.51.100.14
+    trace: true
+    description: Branch 1 to the SaaS app, straight out of its broadband.
+  - name: pc4 pings srv
+    node: pc4
+    cmd: ping -c3 -W2 10.0.0.10
+    description: Region B to head office.
+views:
+  - runs:
+      workload: probes
+      seconds: 40
+      measured_on: "hq's tunnels to the branch (packets sent on each) and the branches' phones"
+      note: "Pulls a branch's lines on the providers' side while the calls run, then puts them back. The BFD lever publishes a new version of the intent (bgp: bfd) and waits until every edge runs it; Reset turns BFD off again."
+      levers:
+        - id: fault
+          label: What fails
+          default: br1
+          tip: "br1 has two transports, so losing its private line leaves broadband. br2 has three: losing the private line and broadband together leaves only the LTE backup."
+          choices:
+            - {value: br1, label: "br1's private line"}
+            - {value: br2, label: "br2's private line and broadband"}
+        - {id: down, label: "Down for", range: [0, 25], step: 5, unit: s, default: 15}
+        - id: bfd
+          label: BFD on the tunnels' BGP sessions
+          node: ctl
+          default: "off"
+          tip: "Off: BGP notices a dead tunnel when its hold time (9 s) runs out. On: BFD's own hellos, every 300 ms, notice it after three are missed."
+          choices:
+            - value: "off"
+              label: "Off (BGP's hold time, 9 s)"
+              cmd: "grep -q '^  bfd: false' /etc/sdwan/intent.yaml || { sed -i 's/^  bfd: .*/  bfd: false/' /etc/sdwan/intent.yaml && sdwan-ctl publish >/dev/null && sdwan-ctl wait 60; }"
+            - value: "on"
+              label: "On (300 ms x 3)"
+              cmd: "grep -q '^  bfd: true' /etc/sdwan/intent.yaml || { sed -i 's/^  bfd: .*/  bfd: true/' /etc/sdwan/intent.yaml && sdwan-ctl publish >/dev/null && sdwan-ctl wait 60 && sleep 5; }"
+      steps:
+        - id: cut
+          at: 5
+          node: mpls
+          cmd: "if [ {down} -gt 0 ]; then p=eth2; [ {fault} = br2 ] && p=eth3; ip link set $p down; sleep {down}; ip link set $p up; fi"
+          label: "the branch's private line goes down"
+        - id: cut_inet
+          at: 5
+          node: inet
+          cmd: "if [ {down} -gt 0 ] && [ {fault} = br2 ]; then ip link set eth3 down; sleep {down}; ip link set eth3 up; fi"
+          label: "and, for br2, its broadband"
+      probes:
+        - id: hq
+          label: hq's tunnels to the branch
+          node: hq
+          cmd: "for t in wgm wgi wgl; do printf '%s ' $t; cat /sys/class/net/$t-{fault}/statistics/tx_packets 2>/dev/null || echo 0; done"
+          every: 1
+          count: 40
+          metrics:
+            mpls: {regex: "wgm (\\d+)"}
+            inet: {regex: "wgi (\\d+)"}
+            lte: {regex: "wgl (\\d+)"}
+        - id: call1
+          label: pc1's phone
+          node: pc1
+          cmd: "cat /run/phone"
+          every: 1
+          count: 40
+          metrics:
+            lost: {regex: "lost (\\d+)"}
+        - id: call2
+          label: pc2's phone
+          node: pc2
+          cmd: "cat /run/phone"
+          every: 1
+          count: 40
+          metrics:
+            lost: {regex: "lost (\\d+)"}
+      tiles:
+        - {id: mpls, label: hq to the branch over the private line, probe: hq, metric: mpls, value: delta}
+        - {id: inet, label: over broadband, probe: hq, metric: inet, value: delta}
+        - {id: lte, label: over LTE, probe: hq, metric: lte, value: delta}
+        - {id: lost1, label: "pc1's call: packets lost", probe: call1, metric: lost, value: delta, better: lower}
+        - {id: lost2, label: "pc2's call: packets lost", probe: call2, metric: lost, value: delta, better: lower}
+        - {id: down, label: Seconds the lines were down, value: lever, lever: down, show: false}
+      chart: {kind: lanes, title: "Which tunnel hq sent the branch's packets on, second by second", probe: hq, metrics: [mpls, inet, lte], labels: [private line, broadband, LTE]}
+      verdict:
+        - if: "down > 0 and lte > 400"
+          say: "With {lever.fault} down for {lever.down}, hq sent {lte} packets to br2 over LTE, the backup, and pc2's call lost {lost2} packets."
+          why:
+            - "LTE routes have local preference 50, so hq used them only once BGP had dropped the sessions over the private line and broadband. BFD was {lever.bfd}."
+            - "Packets sent before that went into tunnels that no longer reached br2. pc1's call, on another branch, lost {lost1}."
+        - if: "down > 0 and inet > 400"
+          say: "With {lever.fault} down for {lever.down}, hq sent {inet} packets to br1 over broadband instead, and pc1's call lost {lost1} packets."
+          why:
+            - "The call's packets went on into the dead private-line tunnel until BGP dropped its session there. BFD was {lever.bfd}."
+            - "When the line came back, the voice class's table had a private-line route again and the call moved back."
+        - if: "down > 0"
+          say: "The lines were down for {lever.down}, but hq sent almost nothing on another tunnel in this run."
+          why: ["Look at the lanes: did the cut start inside the window?"]
+        - say: "Nothing was pulled: hq sent {mpls} packets to the branch over the private line, {inet} over broadband."

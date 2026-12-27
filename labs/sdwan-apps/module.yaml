@@ -1,0 +1,13 @@
+title: "SD-WAN applications: recognizing them, and local breakout"
+uid: 01MAJ9PG1S8JAS725N846QRRK3
+track: apps
+# the third module of the SD-WAN and SASE area (labs/areas.yaml): how an edge tells applications apart
+# (ports, DSCP, address lists, DNS-learned sets, TLS server name) and sends SaaS traffic out of the
+# branch's own broadband. After sdwan-paths, as the plan orders the modules.
+after: sdwan-paths
+requires: [sdwan-paths, ip-services]
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-breakout
+  - steer
+  - troubleshooting

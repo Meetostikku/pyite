@@ -1,0 +1,55 @@
+name: H1 finding
+description: Something wrong, misleading or confusing found while reviewing a lab (docs/H1_REVIEW.md)
+title: "[lab-id] short description"
+labels: ["h1"]
+body:
+  - type: input
+    id: lab
+    attributes:
+      label: Lab id
+      description: As shown on the lab page, e.g. ospf-lsdb-spf-frr. "ui" for a problem not tied to one lab.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `git log -1 --format=%h` in your clone
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: How bad is it?
+      options:
+        - Blocks the lab (no way round it)
+        - Wrong, but I could carry on
+        - Confusing or incomplete
+        - Cosmetic or a typo
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where
+      options:
+        - Workbook text or a lesson
+        - A check (passes too early, or fails a correct solution)
+        - The lab's network (deploy, configs, routers)
+        - The UI (terminals, topology, flows, viewer)
+        - A troubleshooting fault is given away
+        - Install or the VM
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you saw. Paste terminal output as text. For a give-away, say where it leaks, not what the fault is.
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Your system
+      description: e.g. macOS 15 M2 16 GB, VM size M; Windows 11 Home 32 GB; FRR only?

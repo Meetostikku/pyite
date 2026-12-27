@@ -1,0 +1,14 @@
+type: reading
+title: "Route order: which route wins when several sources offer the same prefix"
+uid: 01MAJKD639MQ88F7DQWCHV5CA0
+level: advanced
+duration: 30
+tags: [cloud, aws, azure, google-cloud, transit-gateway, route-table, route-priority, longest-prefix-match, static-route, propagated-route, bgp, as-path, med, direct-connect, vpn]
+summary: The order AWS documents for picking one route when several match a destination, on a transit gateway route table and on a VPC route table, worked through with predict-then-check examples; why the two tables differ; and the orders Azure and Google Cloud publish for their own route tables.
+objectives:
+  - Apply longest prefix match first, and say the one VPC case where a more specific route still loses
+  - Rank routes for the same prefix on a transit gateway route table by source, in AWS's documented order
+  - Break a tie between BGP routes of the same attachment type with AS path length, then MED, and say what AWS does not guarantee
+  - Rank routes for the same prefix on a VPC route table, and on a virtual private gateway, and explain how both differ from the hub's order
+  - Follow one flow through a VPC route table and a hub route table in each direction, and predict where it goes
+  - Compare AWS's order with the route selection orders Azure and Google Cloud publish

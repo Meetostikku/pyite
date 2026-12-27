@@ -1,0 +1,28 @@
+title: "Netmiko: SSH to the routers, JSON back"
+uid: 01MA3R679G366JVRETEGNZVCC3
+duration: 50
+summary: Log in to the FRR routers over SSH with Netmiko, send show commands, ask for JSON instead of screen text, turn it into Python data and compare every BGP session with what routers.json expects.
+objectives:
+  - Open an SSH session to a router from Python with Netmiko's ConnectHandler and run a command on it
+  - Explain why parsing a show command's text breaks, and ask FRR for JSON instead
+  - Turn JSON output into dictionaries with json.loads and pick out each BGP session's state
+  - Compare live state with the intended state and give the script an exit status other tools can use
+checks:
+  - name: "Task 1: version.py logs in to r1 over SSH and prints FRR's version line"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/py/ssh 2>/dev/null && timeout 60 python3 version.py 2>&1 | grep -Eq "^FRRouting 10\.4.* \(r1\) on Linux" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run python3 version.py in /root/py/ssh. A traceback's last line says what went wrong: the login, the address or the command."
+  - name: "Task 2: peers.py prints every BGP session of r1 and r2, read from JSON"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/py/ssh 2>/dev/null && grep -q "json.loads" peers.py && [ "$(timeout 90 python3 peers.py 2>&1 | cut -d" " -f1-4)" = "$(printf "r1 10.0.1.1 r2 Established\nr1 10.0.3.1 srl1 Established\nr2 10.0.1.0 r1 Established\nr2 10.0.2.1 srl1 Established")" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run python3 peers.py: each line should be router, peer address, description and state, one per session."
+  - name: "Task 3: bgp_check.py finds every expected session Established and exits 0"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/py/ssh 2>/dev/null && out=$(timeout 90 python3 bgp_check.py 2>&1); rc=$?; [ $rc -eq 0 ] && echo "$out" | grep -qx "r1: 2 of 2 expected sessions Established" && echo "$out" | grep -qx "r2: 2 of 2 expected sessions Established" && echo "$out" | grep -qx "all expected sessions are Established" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run python3 bgp_check.py; echo $? shows its exit status. Does it skip srl1 and r4, and compare each router's peers with routers.json?"

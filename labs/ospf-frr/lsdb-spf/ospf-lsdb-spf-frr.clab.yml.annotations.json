@@ -1,0 +1,86 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "r1",
+      "position": {
+        "x": 120,
+        "y": 200
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 320,
+        "y": 100
+      }
+    },
+    {
+      "id": "r3",
+      "position": {
+        "x": 320,
+        "y": 300
+      }
+    },
+    {
+      "id": "r4",
+      "position": {
+        "x": 520,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 700,
+        "y": 100
+      },
+      "script": "sudo labctl check ospf-lsdb-spf-frr",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 700,
+        "y": 160
+      },
+      "script": "sudo labctl solve ospf-lsdb-spf-frr",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 700,
+        "y": 220
+      },
+      "script": "sudo labctl reset ospf-lsdb-spf-frr",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 700,
+        "y": 280
+      },
+      "script": "sudo labctl next ospf-lsdb-spf-frr",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

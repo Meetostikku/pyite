@@ -1,0 +1,67 @@
+#!/bin/bash
+# pr: pull requests and pipeline runs of netops/network, through Gitea's API (lab module ops-change)
+#   pr open [TITLE] [CHG#]  push the current branch and open a pull request into main; CHG# (the change
+#                         request's issue number in ops/tracker) goes in its description as Change: ops/tracker#N
+#   pr list               the open pull requests
+#   pr checks N           the checks (commit statuses) and reviews on pull request N
+#   pr merge N [STYLE]    merge N, waiting up to 4 minutes for its approval and checks. STYLE: merge (a merge
+#                         commit, the default), squash, or fast-forward-only (the branch simply moves forward)
+#   pr runs [COUNT]       the last pipeline runs, each with its jobs and their state
+#   pr log JOB            the log of one job (its number from pr runs)
+REPO=netops/network
+API=http://git:3000/api/v1/repos/$REPO
+T=$(cat ~/.config/gitea/token)
+set -o pipefail   # `api ... | jq` fails when api does
+# api METHOD PATH [CURL-ARGS]: Gitea's reply on stdout. When Gitea refuses the call (HTTP 400 or more) or doesn't
+# answer, the reply goes to stderr instead, with the HTTP code, and api returns 1.
+api() {
+  local m=$1 p=$2 f c; shift 2; f=$(mktemp)
+  if c=$(curl -sS --max-time 20 --retry 3 -o "$f" -w '%{http_code}' -H "Authorization: token $T" -H "Content-Type: application/json" -X "$m" "$API$p" "$@") && [ "$c" -lt 400 ]; then
+    cat "$f"; rm -f "$f"; return 0
+  fi
+  echo "pr: $m $p: Gitea answered HTTP ${c:-000}:" >&2; cat "$f" >&2; echo >&2; rm -f "$f"; return 1
+}
+show() { jq -r '"#\(.number) \(.title) (\(.head.label) -> \(.base.ref)) \(.html_url // "")"'; }
+case $1 in
+  open)
+    b=$(git rev-parse --abbrev-ref HEAD)
+    git push -q -u origin "$b" || exit 1
+    title=${2:-$(git log -1 --format=%s)}
+    body=""; [ -n "$3" ] && body="Change: ops/tracker#$3"
+    api POST /pulls -d "$(jq -n --arg t "$title" --arg h "$b" --arg d "$body" '{title: $t, head: $h, base: "main", body: $d}')" | show ;;
+  list)
+    api GET "/pulls?state=open" | jq -r '.[] | "#\(.number) \(.user.login): \(.title) (\(.head.label) -> \(.base.ref))"' ;;
+  checks)
+    sha=$(api GET "/pulls/$2" | jq -r .head.sha) || exit 1
+    echo "pull request #$2, head ${sha:0:10}:"
+    api GET "/commits/$sha/statuses?limit=50" | jq -r 'sort_by(-.id) | unique_by(.context) | .[] | "  check  \(.context): \(.status) (\(.description))"' || exit 1
+    api GET "/pulls/$2/reviews" | jq -r '.[] | "  review \(.user.login): \(.state) on \(.commit_id[0:10])"' ;;
+  merge)
+    style=${3:-merge}
+    [ -n "$2" ] || { echo "pr merge: which pull request? pr list shows the open ones"; exit 1; }
+    for i in $(seq 48); do
+      # Gitea answers 405 until approval and checks allow the merge: read its code here, don't stop on it
+      out=$(curl -sS --max-time 20 --retry 3 -H "Authorization: token $T" -H "Content-Type: application/json" -X POST \
+              "$API/pulls/$2/merge" -d "{\"Do\": \"$style\"}" -w '\n%{http_code}')
+      code=$(tail -n1 <<<"$out")
+      case $code in
+        200) echo "merged #$2 ($style)"; exit 0 ;;
+        401|403|404|422)   # a refusal that waiting does not change
+           echo "pr: POST /pulls/$2/merge: Gitea answered HTTP $code:" >&2; head -n -1 <<<"$out" >&2; exit 1 ;;
+        *) msg=$(head -n -1 <<<"$out" | jq -r '.message // empty' 2>/dev/null)
+           [ "$msg" != "$last" ] && echo "not yet: ${msg:-HTTP $code}" && last=$msg ;;
+      esac
+      sleep 5
+    done
+    echo "gave up after 4 minutes: pr checks $2 shows what is missing"; exit 1 ;;
+  runs)
+    api GET "/actions/runs?limit=${2:-5}" | jq -r '.workflow_runs[] | "\(.id)\t\(.status) \(.conclusion // "")\t\(.event) \(.head_branch // "")\t\(.head_sha[0:10]) \(.display_title)"' |
+    while IFS=$'\t' read -r id state where what; do
+      echo "run $id: $where, $what: $state"
+      api GET "/actions/runs/$id/jobs" | jq -r '.jobs[] | "    job \(.id) \(.name): \(.status) \(.conclusion // "")"' || exit 1
+    done ;;
+  log)
+    api GET "/actions/jobs/$2/logs" | sed -E 's/^[0-9T:.-]+Z //' ;;
+  *)
+    sed -n '3,12p' "$0"; exit 1 ;;
+esac

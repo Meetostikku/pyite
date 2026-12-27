@@ -1,0 +1,92 @@
+title: "Calico Whisker: every verdict in a flow log"
+uid: 01MAQF76DCWVTCT9SVSB8N411F
+id: netpol-calico-whisker
+level: expert
+duration: 45
+tags: [linux, kubernetes, k3s, calico, tigera-operator, whisker, goldmane, flow-logs, globalnetworkpolicy, tiers, staged-policy, observability, security]
+summary: Install Calico v3.33.1 on a two-node k3s cluster with the Tigera operator, the only install that brings Goldmane (Calico's flow aggregator) and Whisker (its web console); deny the dev namespace into shop from a tier of its own and read each allowed and denied connection, with the policy that decided it, in Whisker and from its API; then stage a default deny and see which flows it would block before it blocks anything.
+objectives:
+  - Explain why Whisker and Goldmane need Calico's operator install, and what the operator changes (the calico-system namespace, Typha, configuration the operator owns)
+  - Write an operator Installation with an IP pool and an address autodetection method, and turn on Goldmane and Whisker
+  - Read a flow log entry - action, source, destination, port, reporter and the enforced policies - in Whisker and through its API
+  - Stage a policy and read its pending verdict on live flows before enforcing it
+
+web:
+  - {node: cp, service: calico-system/whisker, port: 8443, label: Whisker, tls: {ca: /root/tigera-ca.crt}}
+
+checks:
+  - name: "Baseline: both k3s nodes are registered"
+    node: cp
+    via: sh
+    cmd: kubectl get nodes --no-headers -o custom-columns=N:.metadata.name | sort | tr '\n' ' '
+    regex: '^cp w1 $'
+    baseline: true
+    hint: k3s logs to /var/log/k3s.log on cp and w1.
+  - name: "Task 1: the operator reports Calico, Goldmane and Whisker available"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      for t in calico goldmane whisker; do
+        printf '%s=%s ' "$t" "$(kubectl get tigerastatus "$t" -o jsonpath='{.status.conditions[?(@.type=="Available")].status}' 2>/dev/null)"
+      done; echo
+    regex: '^calico=True goldmane=True whisker=True $'
+    hint: An Installation named default, and a Goldmane and a Whisker named default, all apiVersion operator.tigera.io/v1. kubectl get tigerastatus shows what the operator is still waiting for.
+  - name: "Task 1: calico-node runs in calico-system on both nodes, its pool is 10.42.0.0/16"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      kubectl get daemonset calico-node -n calico-system -o jsonpath='{.status.numberReady}{"\n"}' 2>/dev/null
+      kubectl get ippools.projectcalico.org -o jsonpath='{range .items[*]}{.spec.cidr}{"\n"}{end}' 2>/dev/null
+    regex: '^2\n10\.42\.0\.0/16$'
+    hint: The Installation's calicoNetwork.ipPools sets the pool; nodeAddressAutodetectionV4 with interface eth1 picks each node's address.
+  - name: "Task 2: dev/probe is refused by api and shop/web still reaches it"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      o=$(kubectl exec -n dev probe -- wget -qO- -T2 http://api.shop:8080/api/items 2>&1) && echo probe=ok || case $o in *'download timed out'*|*'Connection refused'*) echo probe=no ;; *) echo "probe=err:$o" | head -n1 ;; esac
+      kubectl exec -n shop web -- wget -qO- -T2 http://api.shop:8080/api/items 2>/dev/null || echo web=no
+    regex: '^probe=no\nitems$'
+    hint: A Tier security with order 300 and defaultAction Pass, and a GlobalNetworkPolicy security.dev-to-shop in it, selecting projectcalico.org/namespace == 'shop', with one ingress rule, Deny from the namespace dev.
+  - name: "Task 2: Goldmane holds a denied flow from dev/probe to shop/api, decided in tier security"
+    node: cp
+    via: sh
+    timeout: 150
+    cmd: |-
+      kubectl exec -n dev probe -- wget -qO- -T2 http://api.shop:8080/api/items >/dev/null 2>&1 || true
+      for _ in $(seq 1 24); do
+        l=$(whisker-flows | grep -i '^deny dev/probe -> shop/api tcp/8080 ' | grep -i 'enforced=[^ ]*security[^ ]*:deny' | head -n 1)
+        [ -n "$l" ] && break; sleep 5
+      done; echo "${l:-no denied flow yet}" | cut -d' ' -f1-5
+    regex: '(?i)^deny dev/probe -> shop/api tcp/8080$'
+    hint: Flows reach Goldmane some seconds after the connection. Run whisker-flows on cp, or open the Whisker page, and look for the flow from dev/probe.
+  - name: "Task 3: a staged default deny is in shop, and shop/web's allowed flow shows it as pending Deny"
+    node: cp
+    via: sh
+    timeout: 150
+    cmd: |-
+      kubectl get stagedkubernetesnetworkpolicies.projectcalico.org -n shop -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}'
+      kubectl exec -n shop web -- wget -qO- -T2 http://api.shop:8080/api/items >/dev/null 2>&1 || true
+      for _ in $(seq 1 24); do
+        l=$(whisker-flows | grep -i '^allow shop/web -> shop/api tcp/8080 ' | grep -i 'pending=[^ ]*:deny' | head -n 1)
+        [ -n "$l" ] && break; sleep 5
+      done; echo "${l:-no flow with a pending deny yet}" | cut -d' ' -f1-5
+    regex: '(?i)^default-deny-ingress\nallow shop/web -> shop/api tcp/8080$'
+    hint: A StagedKubernetesNetworkPolicy default-deny-ingress in shop, apiVersion projectcalico.org/v3, selecting every pod, with policyTypes [Ingress] and no ingress rules. Then connect from web again.
+
+tests:
+  - name: "The operator's status"
+    node: cp
+    cmd: kubectl get tigerastatus; echo; kubectl get pods -n calico-system -o wide
+    description: What the operator reports for each component, and Calico's pods.
+  - name: "Flows in Goldmane"
+    node: cp
+    cmd: whisker-flows
+    description: Every flow Goldmane holds, one line each - action, source, destination, port, reporter, enforced and pending policies.
+  - name: "Who reaches api"
+    node: cp
+    cmd: |-
+      for p in shop/web dev/probe; do printf '%s: ' $p; kubectl exec -n ${p%/*} ${p#*/} -- wget -qO- -T2 http://api.shop:8080/api/items 2>&1 | head -n 1; done
+    description: One request each from shop/web and dev/probe to shop/api (2 seconds for one that is refused).

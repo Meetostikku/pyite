@@ -1,0 +1,57 @@
+title: "Install Cilium with Helm from a lab registry"
+uid: 01MAKD6Q0D408RX2YVY6KACKW8
+duration: 35
+summary: Install Cilium 1.20.6 with Helm on a k3s cluster that has no network plugin and no kube-proxy, pulling its images from the lab's own registry node, and read what its agent built - kube-proxy replaced, a VXLAN tunnel between the nodes, one endpoint per pod, and identities made from the pods' labels.
+objectives:
+  - Explain why the nodes are NotReady and why the cluster's Services do nothing before Cilium is installed
+  - Install Cilium offline with Helm from a chart and a values file, and say what each value in the file is for
+  - Read cilium-dbg status on a node - kube-proxy replacement, IP address management (IPAM), routing, host routing
+  - Read Cilium's endpoints and security identities, and show that two pods with the same labels share one identity
+  - List the agent's eBPF maps, say which values size them, and read one endpoint's policy map
+  - Read a node's pod range in its CiliumNode (spec.ipam) and the cluster's connectivity health
+
+checks:
+  - name: "Baseline: the three nodes have registered"
+    node: cp
+    via: sh
+    cmd: kubectl get nodes --no-headers | wc -l
+    regex: '^3$'
+    baseline: true
+    hint: k3s takes under a minute to start; read /var/log/k3s.log on cp, w1 and w2.
+  - name: "Baseline: no kube-proxy rules on w1"
+    node: w1
+    via: sh
+    cmd: iptables-save | grep -cE '^-A KUBE-(SERVICES|SVC-|SEP-)' || true
+    regex: '^0$'
+    baseline: true
+    hint: k3s runs with --disable-kube-proxy on every node; read the k3s command line with ps -ef on w1.
+  - name: "Task 1: Cilium runs on all three nodes, the nodes are Ready, Hubble Relay and UI run"
+    node: cp
+    via: sh
+    cmd: kubectl -n kube-system get ds cilium -o jsonpath='{.status.numberReady}'; echo; kubectl get nodes --no-headers | awk '$2=="Ready"' | wc -l; kubectl -n kube-system get deploy hubble-relay hubble-ui -o jsonpath='{.items[*].status.readyReplicas}'
+    regex: '^3\n3\n1 1$'
+    hint: helm install cilium /opt/pyite/charts/cilium-1.20.6.tgz -n kube-system -f /opt/pyite/cilium-values.yaml on cp, then kubectl -n kube-system rollout status ds/cilium.
+  - name: "Task 2: w1's agent replaces kube-proxy on eth1 and tunnels pod traffic in VXLAN"
+    node: cp
+    via: sh
+    cmd: p=$(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=w1 -o name); kubectl -n kube-system exec $p -c cilium-agent -- cilium-dbg status > /tmp/w1-status; grep -E '^KubeProxyReplacement:' /tmp/w1-status; grep -E '^Routing:' /tmp/w1-status
+    regex: 'KubeProxyReplacement:\s+True\s+\[eth1[^\n]*\nRouting:\s+Network: Tunnel \[vxlan\]'
+    hint: Run cilium-dbg status on w1 once the agent there is Running; the values file sets devices and routingMode.
+  - name: "Task 3: pod b is a ready Cilium endpoint with its label, and pod a reaches it across the racks"
+    node: cp
+    via: sh
+    cmd: kubectl get ciliumendpoint b -o jsonpath='{.status.state} {.status.identity.labels}'; echo; kubectl exec a -- ping -c 2 -W 2 $(kubectl get pod b -o jsonpath='{.status.podIP}') | grep -c 'bytes from'
+    regex: '^ready .*k8s:role=server.*\n2$'
+    hint: kubectl apply -f /root/k8s/pods.yaml on cp, wait for both pods to be Running, then ping b's address from a.
+  - name: "Task 4: b's policy map is saved on w2"
+    node: w2
+    via: sh
+    cmd: cat /root/b-policy.txt 2>/dev/null
+    regex: 'POLICY\s+DIRECTION[\s\S]*Allow'
+    hint: On w2, b's endpoint ID from cilium-dbg endpoint list -o json (the endpoint labelled k8s:role=server), then cilium-dbg bpf policy get <ID> | tee /root/b-policy.txt.
+  - name: "Task 5: w1's CiliumNode holds w1's PodCIDR, and w1's agent reaches all three nodes"
+    node: cp
+    via: sh
+    cmd: c=$(kubectl get node w1 -o jsonpath='{.spec.podCIDR}'); kubectl get ciliumnode w1 -o jsonpath='{.spec.ipam.podCIDRs[0]}' | grep -cxF "$c"; p=$(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=w1 -o name); kubectl -n kube-system exec $p -c cilium-agent -- cilium-dbg status | grep -E '^Cluster health:'
+    regex: '^1\nCluster health:\s+3/3 reachable'
+    hint: kubectl get ciliumnode w1 -o yaml on cp; cilium-dbg status on w1, its Cluster health line.

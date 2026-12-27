@@ -1,0 +1,130 @@
+title: "Gateway API troubleshooting"
+uid: 01MAKEKCAMT077DN37TW6GEV4F
+level: expert
+duration: 50
+tags: [kubernetes, k3s, troubleshooting, cilium, envoy, gateway-api, frr, datacenter]
+summary: Work three tickets on a k3s cluster whose shared Gateway runs on Cilium and is announced to an FRR leaf-spine fabric - a site that answers 404 after a change, a new page whose backend team says their service is up, and a secure site browsers warn about - from the status Kubernetes writes on Gateways, listeners and routes, and from what a client sees in the TLS handshake.
+objectives:
+  - Work down from the Gateway to its listeners, routes and backends, and read the condition that stops at each level
+  - Read each status.parents entry's conditions and reason, and follow the reason to its cause
+  - Follow a refused reference to the object that would allow it
+  - Read the certificate a listener presents with openssl s_client, and check it the way a browser does
+  - Fix each ticket where it was caused, and confirm it from client, the side that reported it
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: leaf1 ↔ spine1
+    hosts:
+      - {ip: 10.0.1.0, node: leaf1, iface: eth1}
+      - {ip: 10.0.1.1, node: spine1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: leaf2 ↔ spine1
+    hosts:
+      - {ip: 10.0.2.0, node: leaf2, iface: eth1}
+      - {ip: 10.0.2.1, node: spine1, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: Router loopbacks (BGP router IDs)
+    hosts:
+      - {ip: 10.255.0.1, node: spine1, iface: lo}
+      - {ip: 10.255.0.11, node: leaf1, iface: lo}
+      - {ip: 10.255.0.12, node: leaf2, iface: lo}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Rack 1 server LAN (a bridge in leaf1)
+    hosts:
+      - {ip: 192.168.1.1, node: leaf1, iface: br0}
+      - {ip: 192.168.1.10, node: cp, iface: eth1}
+      - {ip: 192.168.1.11, node: w1, iface: eth1}
+      - {ip: 192.168.1.5, node: reg, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Rack 2 server LAN
+    hosts:
+      - {ip: 192.168.2.1, node: leaf2, iface: eth2}
+      - {ip: 192.168.2.12, node: w2, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: Users' LAN outside the cluster
+    hosts:
+      - {ip: 192.168.20.1, node: leaf2, iface: eth3}
+      - {ip: 192.168.20.100, node: client, iface: eth1}
+  - prefix: 10.42.0.0/16
+    use: other
+    description: Pod network - each node gets a /24 of it from Kubernetes, and Cilium hands out its pods' addresses from it
+  - prefix: 10.43.0.0/16
+    use: other
+    description: Service network (ClusterIPs)
+  - prefix: 198.51.100.16/28
+    use: other
+    description: Gateway addresses (Cilium's LoadBalancer IP pool gateways); the shared Gateway is 198.51.100.20
+checks:
+  - name: "Baseline: https://shop.example/ reaches web"
+    node: client
+    via: sh
+    cmd: "curl -s -m3 --cacert /opt/pyite/lab-ca/ca.crt --resolve shop.example:443:198.51.100.20 https://shop.example/ | grep -o '\"namespace\": \"[a-z]*\"'"
+    regex: '^"namespace": "shop"$'
+    baseline: true
+    wait: 90
+    hint: Cilium, the applications and the Gateway install in the background a few minutes after the nodes register; read /var/log/pyite-setup.log on cp.
+  - name: "Ticket 1: http://blog.example/ answers from the blog team's service"
+    node: client
+    via: sh
+    cmd: "curl -s -m3 -H 'Host: blog.example' http://198.51.100.20/ | grep -o '\"namespace\": \"[a-z]*\"'"
+    regex: '^"namespace": "blog"$'
+    wait: 30
+    hint: Start at the Gateway's listeners and the number of routes each has attached, then read route blog's status, one entry per parent.
+  - name: "Ticket 1: route blog is attached to listener blog, and Gateway shared's listeners are unchanged"
+    node: cp
+    via: sh
+    cmd: "echo listeners: $(kubectl -n infra get gateway shared -o jsonpath='{.spec.listeners[*].name}'); kubectl -n infra get gateway shared -o jsonpath='{range .status.listeners[?(@.name==\"blog\")]}blog attachedRoutes={.attachedRoutes}{end}'"
+    regex: '\Alisteners: http shop blog shop-https vault-tls grpc blog-https\nblog attachedRoutes=1\s*\Z'
+    wait: 30
+    hint: The task changes nothing on Gateway shared, so its listeners keep their names; fix the route that should attach to listener blog.
+  - name: "Ticket 2: https://shop.example/pay answers from checkout in payments"
+    node: client
+    via: sh
+    cmd: "curl -s -m3 --cacert /opt/pyite/lab-ca/ca.crt --resolve shop.example:443:198.51.100.20 https://shop.example/pay | grep -o '\"namespace\": \"[a-z]*\"'"
+    regex: '^"namespace": "payments"$'
+    wait: 30
+    hint: Is route shop attached? Then read its ResolvedRefs condition, its reason and message, and every object that could allow or block that reference.
+  - name: "Ticket 2: the only access into payments is from HTTPRoutes in shop to Services"
+    node: cp
+    via: sh
+    cmd: "kubectl -n payments get referencegrant -o jsonpath='{range .items[*]}{range .spec.from[*]}from={.group}/{.kind}/{.namespace} {end}{range .spec.to[*]}to={.group}/{.kind}/{.name} {end}{\"\\n\"}{end}' | sort -u"
+    regex: '\Afrom=gateway\.networking\.k8s\.io/HTTPRoute/shop to=/Service/(checkout)? \n?\Z'
+    wait: 30
+    hint: Allow no more than the ticket needs - HTTPRoutes from namespace shop, to Services (or only Service checkout) - in one place.
+  - name: "Ticket 3: blog.example on port 443 presents a certificate for blog.example that verifies"
+    node: client
+    via: sh
+    cmd: "openssl s_client -connect 198.51.100.20:443 -servername blog.example -verify_hostname blog.example -CAfile /opt/pyite/lab-ca/ca.crt </dev/null 2>/dev/null | grep -E '^subject=|Verify return code'"
+    regex: '(?s)subject=.*CN ?= ?blog\.example.*Verify return code: 0 \(ok\)'
+    wait: 30
+    hint: Read the certificate the client gets for blog.example (names, dates, issuer), then follow the listener that serves it to where it gets its certificate.
+  - name: "Ticket 3: listener blog-https's Secret holds a certificate for blog.example, listener names and ports unchanged"
+    node: cp
+    via: sh
+    cmd: "n=$(kubectl -n infra get gateway shared -o jsonpath='{.spec.listeners[?(@.name==\"blog-https\")].tls.certificateRefs[0].name}'); kubectl -n infra get secret \"$n\" -o jsonpath='{.data.tls\\.crt}' | base64 -d | openssl x509 -noout -ext subjectAltName; echo \"listeners: $(kubectl -n infra get gateway shared -o jsonpath='{range .spec.listeners[*]}{.name}:{.port} {end}')\""
+    regex: '(?s)DNS:blog\.example\s+listeners: http:80 shop:80 blog:80 shop-https:443 vault-tls:8443 grpc:80 blog-https:443 ?\s*\Z'
+    wait: 30
+    hint: Keep listener names and ports as they are; give the listener for blog.example on 443 a certificate issued for blog.example.
+tests:
+  - name: "Gateway, listeners and routes"
+    node: cp
+    cmd: "kubectl get gateway,httproute,grpcroute,tlsroute,referencegrant -A; echo; kubectl -n infra get gateway shared -o jsonpath='{range .status.listeners[*]}{.name}: {.attachedRoutes} routes{\"\\n\"}{end}'"
+    description: Every Gateway API object, and how many routes each listener has attached.
+  - name: "Route conditions"
+    node: cp
+    cmd: "kubectl get httproute -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}:{range .status.parents[*]} [{.parentRef.sectionName}] {range .conditions[*]}{.type}={.status}({.reason}) {end}{end}{\"\\n\"}{end}'"
+    description: For each route and each listener it names, the conditions the controller wrote.
+  - name: "What client gets"
+    node: client
+    cmd: "for h in hello blog; do curl -s -m3 -o /dev/null -w \"$h.example http %{http_code}\\n\" -H \"Host: $h.example\" http://198.51.100.20/; done; for p in / /pay; do curl -s -m3 -o /dev/null -w \"shop.example$p https %{http_code}\\n\" --cacert /opt/pyite/lab-ca/ca.crt --resolve shop.example:443:198.51.100.20 https://shop.example$p; done"
+    description: The HTTP status each user-facing name and path answers with, from outside the cluster.
+  - name: "BGP on leaf2"
+    node: leaf2
+    cmd: show ip route 198.51.100.20/32
+    description: The Gateway's address as the users' leaf sees it.

@@ -1,0 +1,50 @@
+title: "A site-to-site VPN with two tunnels"
+uid: 01MAJYBAA853BEQBHDVBYMBN74
+duration: 60
+summary: Make the customer gateway and a VPN connection on the transit gateway with OpenTofu against the lab's cloud API, bring up both of its IPsec tunnels and a BGP session over each from the data center's router, see the hub spread traffic over both tunnels, and clamp TCP's segment size to fit the tunnels.
+objectives:
+  - Create a customer gateway and a VPN connection on a transit gateway with OpenTofu, and associate and propagate its attachment
+  - Read the VPN's downloaded configuration and build both IPsec tunnels on the customer side
+  - Run an eBGP session over each tunnel and see a transit gateway use both tunnels at once (ECMP)
+  - Explain why TCP's maximum segment size is clamped on tunnel interfaces, and set it
+checks:
+  - name: "Task 1: a VPN connection on the transit gateway to customer gateway 198.51.100.10 (AS 65010), associated with and propagating to tgw-rt"
+    node: ctl
+    via: sh
+    cmd: 'cloud-show vpn'
+    regex: 'available: customer gateway \S+ 198\.51\.100\.10 AS 65010, on tgw-\S+\n  attachment \S+: associated with tgw-rt; propagates to tgw-rt'
+    timeout: 60
+    hint: "cloud-show vpn shows what the API holds. A VPN connection on a transit gateway gets an attachment of its own: associate it with tgw-rt and propagate it there, as transit.tf does for the VPC."
+  - name: "Task 2: both IPsec tunnels are up on onprem1"
+    node: onprem1
+    via: sh
+    # the cloud addresses that have an installed child SA, once each: both ends may start IKE, so a tunnel can hold
+    # two IKE SAs for a while, and counting SAs would miss it
+    cmd: |
+      swanctl --list-sas 2>/dev/null | awk "/^  remote '/ {r=\$NF} / INSTALLED,/ {print r}" | sed 's/\[.*//' | sort -u | tr '\n' ' '
+    contains: "203.0.113.11 203.0.113.13"
+    wait: 30
+    timeout: 60
+    hint: "vpn-config on ctl prints what each tunnel needs. Each tunnel is its own IKE connection, from 198.51.100.10 to a different cloud address, with its own key and its own XFRM interface."
+  - name: "Task 3: a BGP session over each tunnel, and the hub's route to the data center uses both"
+    node: hub
+    via: sh
+    cmd: 'vtysh -c "show bgp vrf tgw-rt summary" | grep -cE "^169\.254\.10\.(2|6) .* [0-9]+ +[0-9]+ +N/A"; ip route show vrf tgw-rt 192.168.10.0/24 | grep -c "nexthop via 169.254.10"'
+    contains: "2\n2"
+    wait: 40
+    timeout: 60
+    hint: "Each tunnel's inside range is a /30: the cloud has the first address, you the second. Your BGP neighbors are the cloud's addresses, AS 64512; announce the data center LAN, 192.168.10.0/24."
+  - name: "Task 4: TCP's maximum segment size is clamped on both tunnel interfaces"
+    node: onprem1
+    via: sh
+    cmd: 'nft list ruleset 2>/dev/null | grep -cE "oifname \"tunnel[12]\" .*tcp option maxseg size set 1398"'
+    regex: "^2$"
+    timeout: 30
+    hint: "One nftables rule per tunnel interface, on forwarded TCP SYNs leaving by it: tcp flags syn tcp option maxseg size set followed by the value the cloud's documentation gives."
+  - name: "Task 4: lan1 fetches app1's web page through the VPN"
+    node: lan1
+    via: sh
+    cmd: 'curl -s -m 5 http://10.20.1.10/'
+    contains: "hello from app1"
+    timeout: 30
+    hint: "lan1 reaches app1 only through the tunnels: are both up on onprem1 (swanctl --list-sas), with a BGP session in each? Then try curl -v from lan1."

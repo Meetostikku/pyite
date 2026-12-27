@@ -1,0 +1,15 @@
+type: reading
+title: "Alerting on what users feel: SLIs, SLOs and error budgets"
+uid: 01MAJM3RAV0DHV28K632ZEMAGK
+level: advanced
+duration: 30
+tags: [slo, sli, sla, error-budget, alerting, symptoms, paging, alert-fatigue, runbook, blackbox, prometheus, observability]
+summary: "What a Service Level Indicator, a Service Level Objective and a Service Level Agreement each are, why an SLI counts good events over valid events, how an SLO turns into an error budget you can spend, why a page should come from a symptom users feel and not from every cause, which alerts are pages and which are tickets, how too many pages wear people out, and what a runbook gives the person who gets the page."
+objectives:
+  - Tell an SLI, an SLO and an SLA apart, and say what happens when each is missed
+  - Write an SLI as good events over valid events, and say which events don't count
+  - Work out an error budget in minutes and in failed probes, and what one incident costs
+  - Explain why a page should come from a symptom users feel, and give a cause that shouldn't page
+  - Decide whether an alert is a page, a ticket or neither
+  - Say what a runbook holds and how an alert links to it
+  - Tell measuring a path (delay, delay variation, loss) from measuring a service, and say what a blackbox ICMP ping mesh and TWAMP or STAMP each measure and miss

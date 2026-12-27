@@ -1,0 +1,100 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "pc1",
+      "position": {
+        "x": 60,
+        "y": 90
+      }
+    },
+    {
+      "id": "pc2",
+      "position": {
+        "x": 60,
+        "y": 250
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 230,
+        "y": 170
+      }
+    },
+    {
+      "id": "sw2",
+      "position": {
+        "x": 420,
+        "y": 170
+      }
+    },
+    {
+      "id": "pc3",
+      "position": {
+        "x": 590,
+        "y": 90
+      }
+    },
+    {
+      "id": "pc4",
+      "position": {
+        "x": 590,
+        "y": 250
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 770,
+        "y": 90
+      },
+      "script": "sudo labctl check switching-mac",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 770,
+        "y": 150
+      },
+      "script": "sudo labctl solve switching-mac",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 770,
+        "y": 210
+      },
+      "script": "sudo labctl reset switching-mac",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 770,
+        "y": 270
+      },
+      "script": "sudo labctl next switching-mac",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

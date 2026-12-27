@@ -1,0 +1,15 @@
+type: reading
+title: "Building hosts the same way every time: cloud-init and kickstart"
+uid: 01MAJ9GYJKN1ZR6XVG2ZXXKGKA
+level: intermediate
+duration: 40
+tags: [linux, provisioning, cloud-init, cloud-config, user-data, metadata, nocloud, kickstart, anaconda, preseed, autoinstall, golden-image, ansible]
+summary: How a new Linux server or virtual machine gets from a blank image to a configured host without hand work, using cloud-init's datasources, boot stages and #cloud-config files on cloud images, and kickstart, preseed or autoinstall answer files on installers, and where Ansible takes over.
+objectives:
+  - Explain why reproducible hosts beat hand-built ones, and compare a golden image with configuring a host at first boot
+  - Describe how cloud-init finds its data, from a cloud metadata service or a NoCloud seed, and what meta-data and user-data each hold
+  - Place cloud-init's work in its boot stages and predict in which stage a given module runs
+  - Write and check a #cloud-config file that creates a user with an SSH key, writes a file, installs packages and runs commands
+  - Explain why cloud-init configures an instance once, and what the instance-id has to do with it
+  - Read a kickstart file's commands and sections, tell how the installer finds it, and say what preseed and autoinstall do on Debian and Ubuntu
+  - Keep secrets out of user-data, and find out from status and logs why a first boot went wrong

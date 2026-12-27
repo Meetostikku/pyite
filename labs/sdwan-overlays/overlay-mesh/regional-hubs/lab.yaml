@@ -1,0 +1,29 @@
+title: "Regional hubs: two regions, joined at their hubs"
+uid: 01MAJ9P84VTPX2BVDVPTNP58G3
+duration: 35
+summary: Bring up a second region with its own hub, join the two hubs over both transports, move the small branch into the new region, and trace a packet from one region to the other through both hubs, with fewer tunnels than a full mesh.
+objectives:
+  - Join two regional hubs over every transport and carry routes between regions with eBGP
+  - Move a site from one region to another and remove the tunnels it no longer needs
+  - Compare the tunnel count and the path of regional hubs with full mesh and hub and spoke
+checks:
+  - name: "Task 1: hq has BGP sessions with hub2 over both transports"
+    node: hq
+    wait: 60
+    cmd: show bgp summary json
+    jq: '.ipv4Unicast.peers["10.201.0.41"].state == "Established" and .ipv4Unicast.peers["10.202.0.41"].state == "Established"'
+    equals: "true"
+    hint: "wg show wgm-hub2 and wgi-hub2 on hq: has each had a handshake? show bgp summary on hub2."
+  - name: "Task 2: br3 has one tunnel left, to hub2"
+    node: br3
+    via: sh
+    cmd: wg show interfaces
+    regex: '^wgi-hub2\s*$'
+    hint: "wg show interfaces on br3: which tunnels are still there?"
+  - name: "Task 2: pc1's traffic to pc3 crosses hq, then hub2"
+    node: pc1
+    via: sh
+    cmd: traceroute -n -w1 -q1 10.3.0.10
+    regex: '10\.20[12]\.0\.2 (.|\n)*10\.20[12]\.0\.41 (.|\n)*10\.3\.0\.10 '
+    wait: 20
+    hint: "show ip bgp 10.3.0.0/24 on br1 and on hq: which AS paths do they have, and is the session hub2–br3 Established?"

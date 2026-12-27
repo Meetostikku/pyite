@@ -1,0 +1,67 @@
+title: "Banning repeated failed logins with fail2ban"
+uid: 01MAQE2CQZJXE1JBRFDEFTZGHH
+duration: 45
+summary: Turn on fail2ban's sshd jail on srv1, reading sshd's journal and banning with nftables, run the assessor's test of failed logins from ws1 and watch the ban, lift it, and keep the administrators' jump host from ever being banned.
+objectives:
+  - Explain how a filter, a jail and an action work together, and what findtime, maxretry and bantime mean
+  - Enable the sshd jail in jail.local with the systemd backend and the nftables ban action, without editing jail.conf
+  - Cause a ban from ws1 and read it in fail2ban-client status and in the nftables ruleset
+  - Lift a ban with fail2ban-client and keep the administrators' address out of every ban with ignoreip
+
+checks:
+  - name: "Task 1: fail2ban runs now and at boot, and its sshd jail reads the journal with the office's numbers and the nftables-multiport action"
+    node: srv1
+    via: sh
+    cmd: >-
+      systemctl is-enabled fail2ban 2>/dev/null | grep -qx enabled && systemctl is-active -q fail2ban
+      && fail2ban-client status sshd 2>/dev/null | grep -q 'Journal matches:.*ssh.service'
+      && [ "$(fail2ban-client get sshd maxretry 2>/dev/null)" = 3 ] && [ "$(fail2ban-client get sshd findtime 2>/dev/null)" = 600 ]
+      && [ "$(fail2ban-client get sshd bantime 2>/dev/null)" = 1800 ]
+      && fail2ban-client get sshd actions 2>/dev/null | grep -q 'nftables-multiport'
+      && ! dpkg --verify fail2ban 2>/dev/null | grep -q 'jail.conf$'
+      && echo correct || echo "not yet: $(fail2ban-client status sshd 2>&1 | head -1)"
+    contains: correct
+    hint: "fail2ban-client status sshd says whether the jail runs; fail2ban-client get sshd maxretry (and findtime, bantime, actions) shows what it uses. Is the service enabled as well as started?"
+  - name: "Task 2: srv1's sshd jail found ws1's failed logins and banned 192.168.1.20"
+    node: srv1
+    via: sh
+    cmd: >-
+      l=/var/log/fail2ban.log; grep -q '\[sshd\] Found 192.168.1.20 ' $l 2>/dev/null
+      && grep -q '\[sshd\] Ban 192.168.1.20$' $l && echo correct || echo "not yet"
+    contains: correct
+    hint: "grep -E 'Found|Ban' /var/log/fail2ban.log on srv1. Is the jail running, and how many failures from one address does it need within findtime?"
+  - name: "Task 3: ws1's ban is lifted: 192.168.1.20 is out of the jail and out of the nftables set"
+    node: srv1
+    via: sh
+    cmd: >-
+      l=/var/log/fail2ban.log; last=$(grep -E '\[sshd\] (Ban|Unban) 192.168.1.20$' $l 2>/dev/null | tail -n 1);
+      case "$last" in *Unban*) ;; *) echo "not yet: ${last:-no ban yet}"; exit 0;; esac;
+      fail2ban-client get sshd banip 2>/dev/null | grep -qw 192.168.1.20 && { echo "not yet: still banned"; exit 0; };
+      nft list set inet f2b-table addr-set-sshd 2>/dev/null | grep -q 192.168.1.20 && { echo "not yet: still in the set"; exit 0; };
+      echo correct
+    contains: correct
+    hint: "fail2ban-client status sshd lists the banned addresses, and nft list set inet f2b-table addr-set-sshd shows what the kernel refuses."
+  - name: "Task 4: the sshd jail ignores the jump host 192.168.1.30, set in a .local file"
+    node: srv1
+    via: sh
+    cmd: >-
+      fail2ban-client get sshd ignoreip 2>/dev/null | grep -qw '192.168.1.30'
+      && grep -hsE '^[[:space:]]*ignoreip[[:space:]]*=.*192\.168\.1\.30' /etc/fail2ban/jail.local /etc/fail2ban/jail.d/*.local | grep -q .
+      && ! dpkg --verify fail2ban 2>/dev/null | grep -q 'jail.conf$'
+      && echo correct || echo "not yet: $(fail2ban-client get sshd ignoreip 2>&1 | tr '\n' ' ')"
+    contains: correct
+    hint: "fail2ban-client get sshd ignoreip shows what the running jail ignores. Has fail2ban read its files again since you changed them?"
+
+tests:
+  - name: "srv1's sshd jail"
+    node: srv1
+    cmd: fail2ban-client status sshd; fail2ban-client get sshd banip --with-time
+    description: The jail's counters, and each banned address with when its ban ends.
+  - name: "fail2ban's table in srv1's firewall"
+    node: srv1
+    cmd: nft list table inet f2b-table
+    description: The set of banned addresses and the rule that rejects them; the table appears at the first ban.
+  - name: "Can ws1 open srv1's SSH port?"
+    node: ws1
+    cmd: "timeout 5 bash -c '</dev/tcp/192.168.1.10/22' && echo open || echo closed"
+    description: Opens one TCP connection to srv1 port 22 and closes it, without logging in.

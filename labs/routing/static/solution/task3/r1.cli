@@ -1,0 +1,6 @@
+set / network-instance default static-routes route 10.255.0.4/32 admin-state enable
+set / network-instance default static-routes route 10.255.0.4/32 next-hop-group to-r2
+set / network-instance default next-hop-groups group to-r4-lo admin-state enable
+set / network-instance default next-hop-groups group to-r4-lo nexthop 1 ip-address 10.255.0.4 resolve true
+set / network-instance default static-routes route 10.44.0.0/24 admin-state enable
+set / network-instance default static-routes route 10.44.0.0/24 next-hop-group to-r4-lo

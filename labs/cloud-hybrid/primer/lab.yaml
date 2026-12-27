@@ -1,0 +1,13 @@
+type: reading
+title: "VPN and private circuits: reaching the cloud from your data center"
+uid: 01MAJKCPNTDCMCAMJY44YNWVKA
+level: advanced
+duration: 30
+tags: [cloud, aws, azure, google-cloud, hybrid, site-to-site-vpn, ipsec, direct-connect, expressroute, cloud-interconnect, vlan, bgp, transit-gateway, opentofu, moto]
+summary: Two ways from a data center into a cloud, an encrypted VPN over the Internet and a private circuit, and how AWS builds each (Site-to-Site VPN with two tunnels on a virtual private gateway or a transit gateway; Direct Connect with one VLAN virtual interface per BGP session and a Direct Connect gateway), how Azure ExpressRoute and Google Cloud Interconnect solve the same problem, and what this module's labs build through OpenTofu and a mock AWS API, and where that API stops.
+objectives:
+  - Choose between a site-to-site VPN and a private circuit for a given need, and say what each one costs you in setup time, control and path
+  - Explain why an AWS Site-to-Site VPN connection has two tunnels, and how a virtual private gateway and a transit gateway use them differently
+  - Name the three Direct Connect virtual interface types, what each one reaches, and what a Direct Connect gateway adds
+  - Compare Azure ExpressRoute's two peerings and two sessions, and Google Cloud's VLAN attachments and Cloud Router, with Direct Connect
+  - Say which parts of this module's labs your OpenTofu creates through the mock API, which parts the lab builds, and which parts you configure in FRR yourself

@@ -1,0 +1,87 @@
+# Two clusters, one pod network: Cilium ClusterMesh: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: k8sops-clustermesh
+prefix: nf
+topology:
+  groups:
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+    host-mgmt:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+        pyite-mgmt: default
+      exec:
+      - nf-links
+    kube-images:
+      kind: linux
+      image: pyite/kube-images:latest
+      labels:
+        nf-kind: kube-images
+      exec:
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+  nodes:
+    fabric:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: fabric · rack 1 and rack 2
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/fabric.conf:/etc/pyite/start.conf:ro
+      exec:
+      - ip link add br0 type bridge stp_state 0
+      - ip link set eth1 master br0
+      - ip link set eth3 master br0
+      - ip link set br0 up
+    east:
+      group: host-mgmt
+      image: pyite/kube:latest
+      labels:
+        graph-level: 2
+        pyite-label: east · cluster east (ID 1)
+      binds:
+      - configs/east.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    west:
+      group: host-mgmt
+      image: pyite/kube:latest
+      labels:
+        graph-level: 2
+        pyite-label: west · cluster west (ID 2)
+      binds:
+      - configs/west.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    reg:
+      group: kube-images
+      labels:
+        graph-level: 2
+        pyite-label: reg · lab registry
+      exec:
+      - ip addr add 192.168.1.5/24 dev eth1
+      - ip route add 192.168.0.0/16 via 192.168.1.1
+  links:
+  - endpoints:
+    - fabric:eth1
+    - east:eth1
+  - endpoints:
+    - fabric:eth2
+    - west:eth1
+  - endpoints:
+    - fabric:eth3
+    - reg:eth1

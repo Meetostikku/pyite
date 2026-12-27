@@ -1,0 +1,107 @@
+title: "On call for the shop: route, escalate, measure a shift"
+uid: 01MAKG3AM5Q53XTGFVGZAT4KN1
+level: intermediate
+tags: [itops, operations, on-call, paging, alertmanager, routing, time-intervals, rotation, escalation, acknowledgment, handover, alert-fatigue, inhibition, ntfy, gitea, prometheus, frr]
+summary: Copperleaf's alerts all page you, day and night. Route them to people by severity, critical to whoever holds the pager in a five-minute rotation, warnings to a Gitea ticket and info to a log, and prove each route with a test file; make an unacknowledged page climb to jo and then lee, acknowledge with a note and hand over in writing; then play a compressed shift of real faults, count the pages, tune and play it again.
+# Memory: TODO, measured with docker stats (13 nodes: six FRR routers, git on pyite/auto with Gitea, mon with
+# Prometheus, Alertmanager, the pager and ntfy, web1 and web2, cust1 and cust2, sw1). No ctl: you work on mon (your
+# terminal) and in Gitea's and ntfy's web pages. No NetBox, Grafana, Loki or Gatus: on-call needs none of them.
+
+web:
+  - {node: mon, port: 2586, label: ntfy (pages)}
+  - {node: git, port: 3000, label: Gitea}
+  - {node: mon, port: 9093, label: Alertmanager}
+  - {node: mon, port: 9090, label: Prometheus}
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: "Copperleaf's ops LAN through sw1, management only, never routed"
+    hosts:
+      - {ip: 192.168.0.1, node: edge1, iface: eth1, name: true}
+      - {ip: 192.168.0.2, node: edge2, iface: eth1, name: true}
+      - {ip: 192.168.0.3, node: core1, iface: eth1, name: true}
+      - {ip: 192.168.0.4, node: core2, iface: eth1, name: true}
+      - {ip: 192.168.0.11, node: git, iface: eth1}
+      - {ip: 192.168.0.12, node: mon, iface: eth1}
+      - {ip: 192.168.0.31, node: web1, iface: eth1, name: true}
+      - {ip: 192.168.0.32, node: web2, iface: eth1, name: true}
+      - {ip: 192.168.0.41, node: cust1, iface: eth1, name: true}
+      - {ip: 192.168.0.42, node: cust2, iface: eth1, name: true}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: "Copperleaf's address block (documentation range, RFC 5737), announced to both ISPs; two shop LANs"
+    hosts:
+      - {ip: 198.51.100.1, node: core1, iface: eth4}
+      - {ip: 198.51.100.10, node: web1, iface: eth2}
+      - {ip: 198.51.100.65, node: core2, iface: eth4}
+      - {ip: 198.51.100.74, node: web2, iface: eth2}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: "isp1's customer LAN (cust1)"
+    hosts:
+      - {ip: 203.0.113.1, node: isp1, iface: eth3}
+      - {ip: 203.0.113.10, node: cust1, iface: eth2}
+  - prefix: 192.0.2.0/24
+    use: lan
+    description: "isp2's customer LAN (cust2)"
+    hosts:
+      - {ip: 192.0.2.1, node: isp2, iface: eth3}
+      - {ip: 192.0.2.10, node: cust2, iface: eth2}
+  - prefix: 100.64.0.0/22
+    use: p2p
+    description: "the ISP links (edge1–isp1 100.64.1.0/31, edge2–isp2 100.64.2.0/31, isp1–isp2 100.64.0.0/31)"
+    hosts:
+      - {ip: 100.64.1.1, node: edge1, iface: eth2}
+      - {ip: 100.64.1.0, node: isp1, iface: eth1}
+      - {ip: 100.64.2.1, node: edge2, iface: eth2}
+      - {ip: 100.64.2.0, node: isp2, iface: eth1}
+      - {ip: 100.64.0.0, node: isp1, iface: eth2}
+      - {ip: 100.64.0.1, node: isp2, iface: eth2}
+  - prefix: 10.0.0.0/29
+    use: p2p
+    description: "Copperleaf's internal links, OSPF area 0 (edge1–core1 .0/31, edge2–core2 .2/31, core1–core2 .4/31, edge1–edge2 .6/31)"
+    hosts:
+      - {ip: 10.0.0.0, node: edge1, iface: eth3}
+      - {ip: 10.0.0.1, node: core1, iface: eth2}
+      - {ip: 10.0.0.2, node: edge2, iface: eth3}
+      - {ip: 10.0.0.3, node: core2, iface: eth2}
+      - {ip: 10.0.0.4, node: core1, iface: eth3}
+      - {ip: 10.0.0.5, node: core2, iface: eth3}
+      - {ip: 10.0.0.6, node: edge1, iface: eth4}
+      - {ip: 10.0.0.7, node: edge2, iface: eth4}
+  - prefix: 10.255.0.0/23
+    use: loopback
+    description: "loopbacks and router IDs (Copperleaf 10.255.0.x, the ISPs 10.255.1.x)"
+    hosts:
+      - {ip: 10.255.0.1, node: edge1, iface: lo}
+      - {ip: 10.255.0.2, node: edge2, iface: lo}
+      - {ip: 10.255.0.3, node: core1, iface: lo}
+      - {ip: 10.255.0.4, node: core2, iface: lo}
+      - {ip: 10.255.1.1, node: isp1, iface: lo}
+      - {ip: 10.255.1.2, node: isp2, iface: lo}
+
+tests:
+  - name: "Who is on call now"
+    node: mon
+    cmd: oncall-clock show
+    description: "The lab's compressed clock: whose five-minute shift it is, and whether it is the lab's night (quiet hours)."
+  - name: "The pages"
+    node: mon
+    cmd: pyite-pager pages
+    description: "Every page the pager has sent, who got it, whether it escalated and who acknowledged it."
+  - name: "What Alertmanager has firing"
+    node: mon
+    cmd: amtool alert query
+    description: "The alerts Alertmanager holds now, with their labels."
+  - name: "What each customer sees now"
+    node: mon
+    cmd: "wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=ops_probe_success' | jq -r '.data.result[] | \"\\(.metric.customer) \\(.metric.target) \\(.value[1])\"' | sort"
+    description: "The last probe result from cust1 and cust2 for web1, web2 and the shop (1 = answered)."
+# Next lab redeploys and applies the earlier labs' solutions: they open Gitea issues and pages, and on top of a
+# learner's own they would shift the issue numbers and page ids the workbooks name (as cicd-pipe, Gitea #1052)
+next: redeploy
+steps:   # course order (ADR-0017)
+  - route
+  - escalate
+  - fatigue

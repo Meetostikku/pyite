@@ -1,0 +1,13 @@
+type: reading
+title: "Reading a syslog message: RFC 5424, RFC 3164 and the transports"
+uid: 01MAJJX6FNQKMXYZHZGZWTE5PE
+level: intermediate
+duration: 25
+tags: [syslog, rfc5424, rfc3164, pri, facility, severity, structured-data, udp, tcp, tls, octet-counting, rsyslog]
+summary: "A syslog message field by field in RFC 5424 (PRI, VERSION, TIMESTAMP with its offset, HOSTNAME, APP-NAME, PROCID, MSGID, STRUCTURED-DATA), the older RFC 3164 format and why a collector has to guess at it, and the three ways a message travels, UDP, TCP with its two framings, and TLS: what each loses, and when to use it."
+objectives:
+  - Decode a PRI value into its facility and severity, and back
+  - Read each field of an RFC 5424 message, and say which are optional
+  - Explain what an RFC 3164 message leaves out, and what a collector must guess
+  - Tell octet counting from newline framing, and say when each breaks
+  - Choose a transport for a log feed, and say what it loses

@@ -1,0 +1,228 @@
+# SD-WAN application steering troubleshooting: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: apps-troubleshooting
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.1.0.10 pc1 pc1-eth1
+        10.1.1.20 ph1 ph1-eth1
+        10.1.0.1 br1 br1-eth1
+        10.1.1.1 br1-eth5
+        10.1.9.1 br1-eth4
+        172.16.1.2 br1-eth2
+        203.0.113.2 br1-eth3
+        10.201.0.3 br1-wgm
+        10.202.0.3 br1-wgi
+        10.1.9.2 ids ids-eth1
+        10.0.0.1 hq hq-eth1
+        172.16.0.2 hq-eth2
+        198.51.100.2 hq-eth3
+        10.201.0.2 hq-wgm
+        10.202.0.2 hq-wgi
+        10.0.0.10 srv srv-eth1
+        172.16.0.1 mpls mpls-eth1
+        172.16.1.1 mpls-eth2
+        198.51.100.1 inet inet-eth1
+        203.0.113.1 inet-eth2
+        192.0.2.9 inet-eth3
+        192.0.2.17 inet-eth4
+        192.0.2.25 inet-eth5
+        192.0.2.54 inet-eth6
+        192.0.2.10 video video-eth1
+        192.0.2.18 payroll payroll-eth1
+        192.0.2.26 docs docs-eth1
+        192.0.2.53 web web-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    pc1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: pc1 · staff laptop
+      binds:
+      - configs/pc1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    ph1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: ph1 · IP phone
+      binds:
+      - configs/ph1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    br1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: br1 · branch edge
+        pyite-daemons: bgpd staticd
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/br1.conf:/etc/pyite/start.conf:ro
+      - configs/edge-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    ids:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: ids · classifier (Suricata)
+      binds:
+      - configs/ids.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    hq:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: hq · head office
+        pyite-daemons: bgpd staticd
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/hq.conf:/etc/pyite/start.conf:ro
+      - configs/edge-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    srv:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: srv · head office server
+      binds:
+      - configs/srv.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    mpls:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: mpls · private WAN
+        pyite-daemons: bgpd staticd
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/mpls.conf:/etc/pyite/start.conf:ro
+      - configs/mpls-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    inet:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: inet · the Internet
+        pyite-daemons: bgpd staticd
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/inet.conf:/etc/pyite/start.conf:ro
+      - configs/inet-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    video:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: video · SaaS video.example
+      binds:
+      - configs/site.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    payroll:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: payroll · SaaS payroll.example
+      binds:
+      - configs/site.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    docs:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: docs · SaaS docs.example
+      binds:
+      - configs/site.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    web:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: web · DNS, news.example
+      binds:
+      - configs/site.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - pc1:eth1
+    - br1:eth1
+  - endpoints:
+    - ph1:eth1
+    - br1:eth5
+  - endpoints:
+    - br1:eth2
+    - mpls:eth2
+  - endpoints:
+    - br1:eth3
+    - inet:eth2
+  - endpoints:
+    - ids:eth1
+    - br1:eth4
+  - endpoints:
+    - srv:eth1
+    - hq:eth1
+  - endpoints:
+    - hq:eth2
+    - mpls:eth1
+  - endpoints:
+    - hq:eth3
+    - inet:eth1
+  - endpoints:
+    - video:eth1
+    - inet:eth3
+  - endpoints:
+    - payroll:eth1
+    - inet:eth4
+  - endpoints:
+    - docs:eth1
+    - inet:eth5
+  - endpoints:
+    - web:eth1
+    - inet:eth6

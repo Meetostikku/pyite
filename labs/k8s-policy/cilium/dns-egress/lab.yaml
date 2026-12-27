@@ -1,0 +1,64 @@
+title: "Egress by DNS name with Cilium"
+uid: 01MAKFTEYB5QAS4TGZQRSAEP81
+duration: 60
+summary: Let the shop's frontend reach a package repository outside the cluster by its name with toFQDNs, watch Cilium's DNS proxy learn the name's address from the answers it relays, and narrow the names shop's pods may look up so that any other name is refused by the proxy itself; read the proxy's verdicts in Hubble, see a lookup around CoreDNS dropped, tell two names on one address apart with an HTTP host rule, and open the status page's egress to the API server with the kube-apiserver entity.
+objectives:
+  - Explain why toFQDNs needs the pod's DNS traffic to go through Cilium's DNS proxy
+  - Allow egress to a name outside the cluster, and see a second name in the same subnet stay closed
+  - Read what the proxy learned with cilium-dbg fqdn cache list, and its TTL
+  - Narrow DNS lookups with matchPattern, * and **., and recognize a lookup the proxy refused
+  - Read the proxy's DNS verdicts in Hubble, and explain why a lookup around CoreDNS is dropped
+  - Tell two names on one address apart with an HTTP host rule on a toFQDNs egress
+  - Open a pod's egress to the API server with the kube-apiserver entity
+
+checks:
+  - name: "Baseline: web still reaches api with GET"
+    node: cp
+    via: sh
+    timeout: 30
+    cmd: kubectl exec -n shop web -- wget -qO- -T2 http://api.shop:8080/api/items
+    regex: '^items$'
+    baseline: true
+    hint: This step starts from netpol-cilium-l7 solved. Run the Tests entry Who reaches whom.
+  - name: "Task 1: web opens repo.example by name, mirror.example stays closed, and w1's proxy learned repo's address"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      kubectl exec -n shop web -- wget -qO- -T2 http://repo.example/
+      printf '%s\n' "shop/web http://mirror.example/ web>mirror" | sh /usr/local/bin/netpol-matrix
+      a=$(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=w1 -o name)
+      kubectl -n kube-system exec $a -c cilium-agent -- cilium-dbg fqdn cache list | grep -c 'repo\.example.*192\.168\.20\.100'
+    regex: '^repo\nweb>mirror=no\n[1-9][0-9]*$'
+    hint: A CiliumNetworkPolicy web-to-repo on app=web, egress toFQDNs matchName repo.example on 80/TCP. The cache is in the agent on web's node, w1.
+  - name: "Task 2: a name outside the patterns is refused by the proxy; repo.example and api still work"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      kubectl exec -n shop web -- nslookup other.test 2>&1 | grep -c -i refused
+      kubectl exec -n shop web -- wget -qO- -T2 http://repo.example/
+      kubectl exec -n shop web -- wget -qO- -T2 http://api.shop:8080/api/items
+    regex: '^[1-9][0-9]*\nrepo\nitems$'
+    hint: shop's allow-dns gets dns rules with matchPattern "*.example" and "**.cluster.local" (any depth of the cluster's own names), in place of "*".
+  - name: "Task 3: web gets repo.example; files.example, on the same address, gets 403 from Envoy, seen in Hubble"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      kubectl exec -n shop web -- wget -qO- -T2 http://repo.example/
+      kubectl exec -n shop web -- wget -qO- -T2 http://files.example/ 2>&1 | grep -o '403 Forbidden' || echo none
+      a=$(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=w1 -o name)
+      kubectl -n kube-system exec $a -c cilium-agent -- hubble observe --pod shop/web --protocol http --verdict DROPPED --last 20 2>/dev/null | grep -c 'files\.example'
+    regex: '^repo\n403 Forbidden\n[1-9][0-9]*$'
+    hint: web-to-repo's port 80 rule gets rules.http with method GET and host "repo.example".
+  - name: "Task 4: shop/monitor gets an answer from the API server; web doesn't, and monitor can't reach cp's kubelet"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      o=$(kubectl exec -n shop monitor -- wget -qO- -T2 http://kubernetes.default.svc:443/ 2>&1); case $o in *'400 Bad Request'*) echo '400 Bad Request' ;; *'download timed out'*) echo none ;; *) echo "err:$o" | head -n1 ;; esac
+      o=$(kubectl exec -n shop web -- wget -qO- -T2 http://kubernetes.default.svc:443/ 2>&1); case $o in *'400 Bad Request'*) echo '400 Bad Request' ;; *'download timed out'*) echo none ;; *) echo "err:$o" | head -n1 ;; esac
+      o=$(kubectl exec -n shop monitor -- wget -qO- -T2 http://192.168.1.10:10250/ 2>&1); case $o in *'400 Bad Request'*) echo '400 Bad Request' ;; *'download timed out'*) echo none ;; *) echo "err:$o" | head -n1 ;; esac
+    regex: '^400 Bad Request\nnone\nnone$'
+    hint: A CiliumNetworkPolicy on app=monitor in shop, egress toEntities kube-apiserver on the API server's port after the Service's rewrite (6443).

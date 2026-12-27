@@ -1,0 +1,58 @@
+title: Link the chain to the root
+uid: 01MA4K2CRVAE5QDT0HXJGMSCJB
+duration: 30
+summary: Sign the lab. zone on tld with split keys and publish ns1's DS in it, add tld's DS to the root and sign the root offline with ldns, give the resolver and the laptop the root's key, and follow the chain from the root down with delv.
+objectives:
+  - Make the DS record for a child's key and publish it in the parent zone
+  - Explain the difference between a combined key and a key-signing and zone-signing pair, and where each signs
+  - Sign a zone offline with ldns-signzone and reload it on NSD
+  - Install a trust anchor in Unbound and in delv, checked against a second source
+  - Follow a validation from the root down with delv +vtrace and read the AD bit at client
+
+checks:
+  - name: "Baseline: a lookup with checking disabled (+cd) still gets web's address"
+    baseline: true
+    node: client
+    via: sh
+    cmd: dig +cd +short www.pyite.lab @192.168.1.53
+    contains: 10.0.0.80
+    hint: Ask ns1 directly (dig www.pyite.lab @10.0.0.4). Is it answering?
+  - name: "Task 1: tld signs lab. with a key-signing key and a zone-signing key"
+    node: client
+    via: sh
+    cmd: dig +norec +noall +answer lab DNSKEY @10.0.0.3 | awk '{print $5, $6, $7}' | sort -u | tr '\n' ';'
+    regex: '^256 3 13;257 3 13;'
+    hint: dig lab DNSKEY @10.0.0.3. Which keys does the tld policy ask for?
+  - name: "Task 1: the DS for pyite.lab at tld matches ns1's key"
+    node: tld
+    via: sh
+    cmd: |
+      want=$(dig +noall +answer pyite.lab DNSKEY @10.0.0.4 | dnssec-dsfromkey -2 -f - pyite.lab 2>/dev/null | awk '{print $4, $5, $6, $7}' | tr a-f A-F)
+      have=$(dig +norec +short pyite.lab DS @127.0.0.1 | awk '{d=""; for (i=4; i<=NF; i++) d=d $i; print $1, $2, $3, d}' | tr a-f A-F)
+      echo "ns1's key: $want"; echo "tld's DS:  $have"
+      [ -n "$have" ] && [ "$want" = "$have" ] && echo DS-MATCHES
+    contains: DS-MATCHES
+    hint: Compare dig pyite.lab DS @10.0.0.3 with the DS you make from dig pyite.lab DNSKEY @10.0.0.4. Did the serial go up before rndc reload lab?
+  - name: "Task 2: the root holds a signed DS for lab. that matches tld's key-signing key"
+    node: root
+    via: sh
+    cmd: |
+      want=$(dig +noall +answer lab DNSKEY @10.0.0.3 | dnssec-dsfromkey -2 -f - lab 2>/dev/null | awk '{print $4, $5, $6, $7}' | tr a-f A-F)
+      have=$(dig +norec +noall +answer +dnssec lab DS @10.0.0.2 | awk '$4 == "DS" {d=""; for (i=8; i<=NF; i++) d=d $i; print $5, $6, $7, d}' | tr a-f A-F)
+      sig=$(dig +norec +noall +answer +dnssec lab DS @10.0.0.2 | awk '$4 == "RRSIG" && $5 == "DS" {print "signed"}')
+      echo "tld's KSK: $want"; echo "root's DS: $have ($sig)"
+      [ -n "$have" ] && [ "$want" = "$have" ] && [ "$sig" = signed ] && echo DS-MATCHES
+    contains: DS-MATCHES
+    hint: Is the DS line in /etc/nsd/root.zone, and did you sign again (root-sign) so that the signed file has it?
+  - name: "Task 3: client gets www.pyite.lab with the ad (authenticated data) flag"
+    node: client
+    via: sh
+    cmd: dig www.pyite.lab @192.168.1.53
+    regex: 'flags: qr rd ra ad;'
+    hint: Does Unbound have a trust anchor (unbound-control list_auth_zones does not show it; grep trust-anchor /etc/unbound/local.d/*.conf)? Read /var/log/unbound.log on resolver.
+  - name: "Task 3: delv on client says www.pyite.lab is fully validated"
+    node: client
+    via: sh
+    cmd: timeout 20 delv @192.168.1.53 -a /etc/delv/root.anchor www.pyite.lab A 2>&1
+    contains: "; fully validated"
+    hint: Is /etc/delv/root.anchor on client, in the trust-anchors form the workbook shows?

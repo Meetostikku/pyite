@@ -1,0 +1,60 @@
+title: "Groups and sudo from the directory"
+uid: 01MAJ9XZE8DMWQ3SFJ0WWJ7GG6
+duration: 80
+summary: Add the sudo schema to slapd, write the ops and helpdesk sudo rules once in the directory, let SSSD bring them to both servers, then take a contractor out of ops and make both servers forget his rights at once. Last, keep groups the other way, by DN, with memberOf from the dynlist overlay and renames followed by refint.
+objectives:
+  - Add a schema to a running slapd through cn=config, and index the attributes clients will search
+  - Write sudoRole entries and say what sudoUser, sudoHost, sudoRunAsUser and sudoCommand each match
+  - Turn on SSSD's sudo responder, and explain when it fetches rules and how sudo -l shows them
+  - Remove a member from a group and clear SSSD's cache, so the change takes effect on every server now, not hours later
+  - Keep groupOfNames groups by DN, nested, read a person's memberOf from the dynlist overlay, and let refint follow a rename
+
+checks:
+  - name: "Task 1: slapd knows the sudoRole object class"
+    node: ldap1
+    via: sh
+    cmd: 'ldapsearch -Q -LLL -Y EXTERNAL -H ldapi:/// -b cn=schema,cn=config "(cn=*sudo*)" olcObjectClasses 2>/dev/null | tr -d "\n " | grep -q "NAME''sudoRole''" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "ldapsearch -Y EXTERNAL -H ldapi:/// -b cn=schema,cn=config dn lists the schemas slapd has."
+  - name: "Task 2: the two sudo rules are in ou=sudoers"
+    node: ws1
+    via: sh
+    cmd: 'S="-x -ZZ -H ldap://ldap1.harbor.test -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026"; r=$(ldapsearch -LLL $S -b ou=sudoers,dc=harbor,dc=test "(objectClass=sudoRole)" sudoUser sudoHost sudoCommand 2>/dev/null); echo "$r" | grep -q "sudoUser: %ops" && echo "$r" | grep -q "sudoUser: %helpdesk" && echo "$r" | grep -q "sudoCommand: /usr/bin/systemctl restart nginx" && echo correct || echo "not yet: the rules are not in ou=sudoers"'
+    contains: correct
+    hint: "A group in sudoUser starts with %. ldapsearch ... -b ou=sudoers,dc=harbor,dc=test shows what you added."
+  - name: "Task 3: on srv1 bob and dave (ops this week) may run everything; carol may restart nginx"
+    node: srv1
+    via: sh
+    cmd: 'sudo -l -U bob 2>/dev/null | grep -q "(ALL) ALL" && { sudo -l -U dave 2>/dev/null | grep -q "(ALL) ALL" || ! ldapsearch -LLL -x -ZZ -H ldap://ldap1.harbor.test -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026 -b cn=ops,ou=groups,dc=harbor,dc=test -s base memberUid 2>/dev/null | grep -q "memberUid: dave"; } && sudo -l -U carol 2>/dev/null | grep -q "/usr/bin/systemctl restart nginx" || { echo "not yet: srv1"; exit 0; }; echo correct'
+    contains: correct
+    hint: "sudo -l -U bob lists what sudo found for bob. SSSD fetches all rules a few seconds after it starts, then on a timer: journalctl -u sssd and /var/log/sssd/sssd_sudo.log."
+  - name: "Task 3: on srv2 bob and dave may run everything, and carol nothing"
+    node: srv2
+    via: sh
+    cmd: 'sudo -l -U bob 2>/dev/null | grep -q "(ALL) ALL" || { echo "not yet: bob on srv2"; exit 0; }; { sudo -l -U dave 2>/dev/null | grep -q "(ALL) ALL" || ! ldapsearch -LLL -x -ZZ -H ldap://ldap1.harbor.test -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026 -b cn=ops,ou=groups,dc=harbor,dc=test -s base memberUid 2>/dev/null | grep -q "memberUid: dave"; } || { echo "not yet: dave on srv2"; exit 0; }; sudo -l -U carol 2>&1 | grep -q "not allowed" && echo correct || echo "not yet: carol on srv2"'
+    contains: correct
+    hint: "sudoHost names the servers a rule is for."
+  - name: "Task 4: dave has left ops: neither server lets him use sudo"
+    node: srv1
+    via: sh
+    cmd: 'sudo -l -U bob 2>/dev/null | grep -q "(ALL) ALL" || { echo "not yet: srv1 has no sudo rules from the directory"; exit 0; }; ldapsearch -LLL -x -ZZ -H ldap://ldap1.harbor.test -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026 -b cn=ops,ou=groups,dc=harbor,dc=test -s base memberUid 2>/dev/null | grep -q "memberUid: dave" && { echo "not yet: dave is still in ops in the directory"; exit 0; }; id -nG dave | grep -qw ops && { echo "not yet: srv1 still puts dave in ops"; exit 0; }; sudo -l -U dave 2>&1 | grep -q "not allowed" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "id dave shows the groups srv1 believes he is in, from SSSD's cache. sss_cache marks cached entries out of date."
+  - name: "Task 4: srv2 has forgotten dave's ops membership too"
+    node: srv2
+    via: sh
+    cmd: 'sudo -l -U bob 2>/dev/null | grep -q "(ALL) ALL" || { echo "not yet: srv2 has no sudo rules from the directory"; exit 0; }; id -nG dave | grep -qw ops && echo "not yet: srv2 still puts dave in ops" || echo correct'
+    contains: correct
+    hint: "Each server has its own cache."
+  - name: "Task 5: alice's memberOf names wiki-admins through the nested group"
+    node: ws1
+    via: sh
+    cmd: 'ldapsearch -LLL -o ldif-wrap=no -x -ZZ -H ldap://ldap1.harbor.test -D uid=alice,ou=people,dc=harbor,dc=test -w Alice-2026 -b uid=alice,ou=people,dc=harbor,dc=test -s base memberOf 2>/dev/null | grep -qi "^memberOf: cn=wiki-admins,ou=groups,dc=harbor,dc=test" && echo correct || echo "not yet: alice has no memberOf naming wiki-admins"'
+    contains: correct
+    hint: "The * at the end of olcDynListAttrSet follows groups inside groups; dynlist needs the dyngroup schema loaded first."
+  - name: "Task 5: after the rename, wiki-admins names cn=wiki-writers"
+    node: ws1
+    via: sh
+    cmd: 'r=$(ldapsearch -LLL -o ldif-wrap=no -x -ZZ -H ldap://ldap1.harbor.test -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026 -b cn=wiki-admins,ou=groups,dc=harbor,dc=test -s base member 2>/dev/null); echo "$r" | grep -qi "^member: cn=wiki-writers,ou=groups,dc=harbor,dc=test" && ! echo "$r" | grep -qi "cn=wiki-editors" && echo correct || echo "not yet: wiki-admins does not name cn=wiki-writers"'
+    contains: correct
+    hint: "ldapmodrdn renames an entry; refint, with olcRefintAttribute: member, fixes the member values that named it."

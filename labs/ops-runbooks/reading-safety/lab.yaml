@@ -1,0 +1,16 @@
+type: reading
+title: "Keeping runbooks true, and automation safe"
+uid: 01MAQEC9B4EGQ5J283589SPHQB
+level: intermediate
+duration: 60
+tags: [itops, operations, runbook, playbook, wheel-of-misfortune, runbook-testing, runbook_url, alerting, do-nothing-script, checklist, read-do, do-confirm, least-privilege, ssh, idempotency, partial-failure, concurrency, rundeck, stackstorm, awx, gitea-actions, sre]
+summary: How a runbook stays true after it is written and how its automation stays safe; testing runbooks on a schedule with a literal follower and practicing them with the SRE book's Wheel of Misfortune; linking each alert to its runbook with a runbook_url annotation; do-nothing scripts as a gradual path to automation; read-do and do-confirm checklists; the runner's credentials and least privilege; a run that stops halfway, rollback and idempotent reruns; two runs at once and a concurrency lock; and the open-source runbook engines Rundeck, StackStorm and AWX.
+objectives:
+  - Say why a runbook goes stale without anyone touching it, and name three ways to test one before it is needed
+  - Run a Wheel of Misfortune in your head, with the game master, the primary and the secondary, from a real ticket
+  - Link an alert to its runbook with an annotation, and say what the SRE Workbook asks of each alert's playbook entry
+  - Turn a runbook into a do-nothing script and say what that gains before any step is automated
+  - Choose between a read-do and a do-confirm checklist for a task, and give the reason
+  - Name what the drain workflow's runner can reach, and narrow it with least privilege
+  - Say what a run that stops halfway leaves behind, and how rollback, idempotent steps and a lock keep a rerun or a second run safe
+  - Compare Rundeck, StackStorm and AWX with the Gitea Actions workflow this module builds

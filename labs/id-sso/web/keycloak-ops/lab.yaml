@@ -1,0 +1,54 @@
+title: "Running the identity provider"
+uid: 01MAQFBG7B742E9R761WB1J6HV
+duration: 60
+summary: 'Run Keycloak the way an office must once people depend on it: record every sign-in and every admin change, lock an account after five wrong passwords and ask for longer passwords, back the realm''s settings up and restore a deleted client from the backup, ask for HTTPS on requests from outside the office, and say which of Keycloak''s addresses belong on the network at all.'
+objectives:
+  - 'Turn on Keycloak''s login and admin events with a retention time, and read who signed in, who failed and who changed what'
+  - 'Set brute-force detection and a password policy, watch an account lock after wrong passwords, and unlock it'
+  - 'Back a realm''s clients, groups and roles up with a partial export, and restore a deleted client with a partial import'
+  - 'Say what Keycloak''s Require SSL setting does in each mode, and why none is for development only'
+  - 'Say which of Keycloak''s paths and ports a reverse proxy should expose, and what hostname and hostname-backchannel-dynamic set'
+
+checks:
+  - name: "Task 1: Keycloak records sign-ins and admin changes in realm harbor, and alice's sign-in is in its events"
+    node: ws1
+    via: sh
+    cmd: 't=$(curl -s -d grant_type=password -d client_id=admin-cli -d username=admin -d password=Admin-Lab-2026 http://idp:8080/realms/master/protocol/openid-connect/token | jq -r .access_token); A="Authorization: Bearer $t"; c=$(curl -s -H "$A" http://idp:8080/admin/realms/harbor/events/config); [ "$(echo "$c" | jq -r .eventsEnabled)" = true ] || { echo "not yet: login events are off"; exit 0; }; [ "$(echo "$c" | jq -r .adminEventsEnabled)" = true ] || { echo "not yet: admin events are off"; exit 0; }; [ "$(echo "$c" | jq -r ".eventsExpiration // 0")" -gt 0 ] || { echo "not yet: no expiration set for events"; exit 0; }; pyite-sso-walk --user alice --password Alice-2026 --totp-file /root/alice.totp http://sso-web--app1--80.localhost:8081/whoami >/dev/null 2>&1; uid=$(curl -s -H "$A" "http://idp:8080/admin/realms/harbor/users?username=alice&exact=true" | jq -r ".[0].id"); n=$(curl -s -H "$A" "http://idp:8080/admin/realms/harbor/events?type=LOGIN&user=$uid&max=5" | jq length); [ "${n:-0}" -gt 0 ] && echo correct || echo "not yet: no LOGIN event for alice in the realm''s events"'
+    contains: correct
+    hint: 'kcadm.sh update events/config -r harbor -s eventsEnabled=true -s eventsExpiration=<seconds> -s adminEventsEnabled=true -s adminEventsDetailsEnabled=true on idp; then sign alice in once.'
+  - name: "Task 2: an account locks after 5 wrong passwords, passwords need 12 characters, and bob's lockout from your test is cleared"
+    node: idp
+    via: sh
+    cmd: 'r=$(kcadm.sh get realms/harbor --fields bruteForceProtected,failureFactor,passwordPolicy 2>/dev/null | tr -d " \n"); echo "$r" | grep -q "\"bruteForceProtected\":true" || { echo "not yet: brute-force detection is off"; exit 0; }; echo "$r" | grep -q "\"failureFactor\":5[,}]" || { echo "not yet: failureFactor is not 5: $r"; exit 0; }; echo "$r" | grep -q "length(12)" || { echo "not yet: the password policy has no length(12)"; exit 0; }; id=$(kcadm.sh get users -r harbor -q username=bob -q exact=true --fields id --format csv --noquotes); kcadm.sh get events -r harbor -q user=$id -q type=LOGIN_ERROR --fields error 2>/dev/null | grep -q user_temporarily_disabled || { echo "not yet: no sign-in of bob was refused for a locked account (run the five wrong passwords, then the right one)"; exit 0; }; kcadm.sh get attack-detection/brute-force/users/$id -r harbor 2>/dev/null | tr -d " \n" | grep -q "\"disabled\":false" && echo correct || echo "not yet: bob is still locked"'
+    contains: correct
+    hint: 'kcadm.sh update realms/harbor -s failureFactor=5 -s ''passwordPolicy=length(12) and notUsername'' on idp; five pyite-sso-walk runs as bob with a wrong password, one with the right one; then kcadm.sh delete attack-detection/brute-force/users/<bob''s id> -r harbor.'
+  - name: "Task 3: /root/harbor-backup.json on idp holds the realm's clients, and batch1, deleted after the backup, is back"
+    node: idp
+    via: sh
+    cmd: 'f=/root/harbor-backup.json; [ -s $f ] || { echo "not yet: no $f"; exit 0; }; grep -q "\"clientId\" : \"app1\"" $f && grep -q "\"clientId\" : \"batch1\"" $f || { echo "not yet: $f has no client app1 or batch1"; exit 0; }; kcadm.sh get clients -r harbor -q clientId=batch1 --fields clientId 2>/dev/null | grep -q batch1 || { echo "not yet: there is no client batch1 in the realm"; exit 0; }; kcadm.sh get admin-events -r harbor -q operationTypes=DELETE -q resourceTypes=CLIENT --fields resourcePath 2>/dev/null | grep -q "clients/" && echo correct || echo "not yet: the admin events show no client deleted since the events were turned on"'
+    contains: correct
+    hint: 'kcadm.sh create "partial-export?exportClients=true&exportGroupsAndRoles=true" -r harbor -o > /root/harbor-backup.json; delete batch1 (kcadm.sh delete clients/<id> -r harbor); kcadm.sh create partialImport -r harbor -s ifResourceExists=SKIP -f /root/harbor-backup.json.'
+  - name: "Task 4: realm harbor asks for HTTPS on requests from outside private addresses (Require SSL: external)"
+    node: idp
+    via: sh
+    cmd: 'kcadm.sh get realms/harbor --fields sslRequired 2>/dev/null | tr -d " \n" | grep -q "\"sslRequired\":\"external\"" && echo correct || echo "not yet: sslRequired is $(kcadm.sh get realms/harbor --fields sslRequired 2>/dev/null | tr -d " \n")"'
+    contains: correct
+    hint: 'kcadm.sh update realms/harbor -s sslRequired=external on idp.'
+
+views:
+  - runs:
+      note: "After Task 4. Each run signs alice in to app1 from ws1 and prints where the walk ended. Pin the run with external, set the lever to all, run again and compare. Reset puts external back, which Task 4's check needs."
+      measured_on: "pyite-sso-walk on ws1, alice to app1's /whoami, plain HTTP"
+      levers:
+        - id: ssl
+          label: realm harbor's Require SSL
+          node: idp
+          default: external
+          tip: "Keycloak's sslRequired: none never asks for HTTPS, external asks for it unless the request comes from a private address, all asks for it always."
+          choices:
+            - {value: external, label: "external requests", cmd: "kcadm.sh update realms/harbor -s sslRequired=external"}
+            - {value: all, label: "all requests", cmd: "kcadm.sh update realms/harbor -s sslRequired=all"}
+      run:
+        node: ws1
+        label: "alice signs in to app1 over plain HTTP"
+        cmd: 'pyite-sso-walk --user alice --password Alice-2026 --totp-file /root/alice.totp http://sso-web--app1--80.localhost:8081/whoami 2>&1 | grep -E "^ *(2|3) ->|<- |page:|^final" | sed -n "2,6p" | cut -c1-150 | iconv -c -f utf-8 -t utf-8; true'

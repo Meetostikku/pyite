@@ -1,0 +1,313 @@
+title: "Change troubleshooting"
+uid: 01MAKHS7B4S6CTBNB51P8TFW88
+level: intermediate
+duration: 75
+tags: [operations, itops, change-management, troubleshooting, drain, ospf, rollback, change-gate, gitea, gitea-actions, pipeline, bgp, frr]
+summary: Work three tickets on Copperleaf Outfitters' network that come from changes, a drain that doesn't move the traffic it should before tonight's window, an approved change the pipeline's gate refuses, and a rollback after which isp2's customers still see errors, by comparing what each change request says with what the routers, Git and the pipeline really hold, and fixing each one the team's way.
+objectives:
+  - Compare what a change request plans with what the routers and the pre-check snapshot report, and make the network match the plan
+  - Follow a refusal by the pipeline's change gate back to what the gate read, and fix it through a reviewed change of its own
+  - Tell from the routers, Git and the probes whether a rolled-back change is really gone, and finish the job through the pipeline
+  - Close each ticket with the evidence its reporter would accept
+daemons: [bgpd, ospfd, staticd]
+# Memory: as chg-window (the same nodes and images).
+
+web:
+  - {node: git, port: 3000, label: Gitea}
+  - {node: netbox, port: 80, label: NetBox}
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: ops LAN through sw1 (ctl, git, the NetBox nodes, the routers' SSH and deploy API, the web servers, the customers' probe metrics); management only, not routed
+    hosts:
+      - {ip: 192.168.0.10, node: ctl, iface: eth1}
+      - {ip: 192.168.0.11, node: git, iface: eth1}
+      - {ip: 192.168.0.20, node: netbox, iface: eth1}
+      - {ip: 192.168.0.21, node: pg, iface: eth1}
+      - {ip: 192.168.0.22, node: valkey, iface: eth1}
+      - {ip: 192.168.0.1, node: edge1, iface: eth1, name: true}
+      - {ip: 192.168.0.2, node: edge2, iface: eth1, name: true}
+      - {ip: 192.168.0.3, node: core1, iface: eth1, name: true}
+      - {ip: 192.168.0.4, node: core2, iface: eth1, name: true}
+      - {ip: 192.168.0.31, node: web1, iface: eth1, name: true}
+      - {ip: 192.168.0.32, node: web2, iface: eth1, name: true}
+      - {ip: 192.168.0.41, node: cust1, iface: eth1, name: true}
+      - {ip: 192.168.0.42, node: cust2, iface: eth1, name: true}
+  - prefix: 198.51.100.0/26
+    use: lan
+    description: shop LAN Harbor Street (core1, web1)
+    hosts:
+      - {ip: 198.51.100.1, node: core1, iface: eth4}
+      - {ip: 198.51.100.10, node: web1, iface: eth2}
+  - prefix: 198.51.100.64/26
+    use: lan
+    description: shop LAN Millbrook (core2, web2)
+    hosts:
+      - {ip: 198.51.100.65, node: core2, iface: eth4}
+      - {ip: 198.51.100.74, node: web2, iface: eth2}
+  - prefix: 10.0.0.0/31
+    use: p2p
+    description: edge1–core1, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.0, node: edge1, iface: eth3}
+      - {ip: 10.0.0.1, node: core1, iface: eth2}
+  - prefix: 10.0.0.2/31
+    use: p2p
+    description: edge2–core2, OSPF area 0 (a second pair, edge2 eth5 – core2 eth5, is cabled and has no address)
+    hosts:
+      - {ip: 10.0.0.2, node: edge2, iface: eth3}
+      - {ip: 10.0.0.3, node: core2, iface: eth2}
+  - prefix: 10.0.0.4/31
+    use: p2p
+    description: core1–core2, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.4, node: core1, iface: eth3}
+      - {ip: 10.0.0.5, node: core2, iface: eth3}
+  - prefix: 10.0.0.6/31
+    use: p2p
+    description: edge1–edge2, OSPF area 0 (cost 100) and the path of their iBGP session
+    hosts:
+      - {ip: 10.0.0.6, node: edge1, iface: eth4}
+      - {ip: 10.0.0.7, node: edge2, iface: eth4}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: Copperleaf's router loopbacks and router IDs (edge1 .1, edge2 .2, core1 .3, core2 .4), in OSPF
+    hosts:
+      - {ip: 10.255.0.1, node: edge1, iface: lo}
+      - {ip: 10.255.0.2, node: edge2, iface: lo}
+      - {ip: 10.255.0.3, node: core1, iface: lo}
+      - {ip: 10.255.0.4, node: core2, iface: lo}
+  - prefix: 100.64.1.0/31
+    use: p2p
+    description: edge1–isp1 circuit, eBGP AS 64500–AS 64511
+    hosts:
+      - {ip: 100.64.1.0, node: isp1, iface: eth1}
+      - {ip: 100.64.1.1, node: edge1, iface: eth2}
+  - prefix: 100.64.2.0/31
+    use: p2p
+    description: edge2–isp2 circuit, eBGP AS 64500–AS 64512
+    hosts:
+      - {ip: 100.64.2.0, node: isp2, iface: eth1}
+      - {ip: 100.64.2.1, node: edge2, iface: eth2}
+  - prefix: 100.64.0.0/31
+    use: p2p
+    description: isp1–isp2 peering (the providers', not Copperleaf's)
+    hosts:
+      - {ip: 100.64.0.0, node: isp1, iface: eth2}
+      - {ip: 100.64.0.1, node: isp2, iface: eth2}
+  - prefix: 10.255.1.0/24
+    use: loopback
+    description: the providers' loopbacks (isp1 .1, isp2 .2)
+    hosts:
+      - {ip: 10.255.1.1, node: isp1, iface: lo}
+      - {ip: 10.255.1.2, node: isp2, iface: lo}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: isp1's customers (cust1)
+    hosts:
+      - {ip: 203.0.113.1, node: isp1, iface: eth3}
+      - {ip: 203.0.113.10, node: cust1, iface: eth2}
+  - prefix: 192.0.2.0/24
+    use: lan
+    description: isp2's customers (cust2)
+    hosts:
+      - {ip: 192.0.2.1, node: isp2, iface: eth3}
+      - {ip: 192.0.2.10, node: cust2, iface: eth2}
+
+tests:
+  - name: "The tickets"
+    node: ctl
+    cmd: 'curl -sS -H "Authorization: token $(cat ~/.config/gitea/token)" "http://git:3000/api/v1/repos/ops/tracker/issues?type=issues&labels=ticket&state=all&limit=50" | jq -r ''.[] | "#\(.number) [\(.state)] \(.user.login): \(.title)"'''
+    description: The tickets in ops/tracker (label ticket), open and closed, with who wrote each.
+  - name: "Change requests"
+    node: ctl
+    cmd: chg list all
+    description: The change requests in ops/tracker, open and closed, with their labels.
+  - name: "What the customers see"
+    node: ctl
+    cmd: chg-watch --once
+    description: Each customer's loss of the shop over the last 30 seconds, from probe-history's record.
+  - name: "Snapshot of the network now"
+    node: ctl
+    cmd: chg-check show
+    description: OSPF adjacencies, BGP sessions, routes and drains on the four routers, and the probes' loss, as the pre-check sees them.
+  - name: "Pipeline runs"
+    node: ctl
+    cmd: pr runs 4
+    description: The last four pipeline runs on netops/network, each with its jobs and their state.
+  - name: "Open pull requests"
+    node: ctl
+    cmd: pr list
+    description: The pull requests open on netops/network.
+  - name: "main's history"
+    node: ctl
+    cmd: 'cd /root/network && git fetch -q && git log --graph --format="%h %an %ad %s" --date=format:"%m-%d %H:%M" -10 origin/main'
+    description: The last ten commits on main, with author, time (UTC) and subject, drawn as a graph.
+  - name: "Traceroute from cust2 to web1"
+    node: cust2
+    cmd: traceroute -n -q1 -w1 -m8 198.51.100.10
+    trace: true
+    description: The routers a packet from cust2 crosses to web1 (198.51.100.10), one probe per hop.
+  - name: "Traceroute from web1 to cust2"
+    node: web1
+    cmd: traceroute -n -q1 -w1 -m8 192.0.2.10
+    trace: true
+    description: The way back, from web1 to cust2 (192.0.2.10).
+  - name: "BGP route on edge2 to isp2's customers"
+    node: edge2
+    cmd: vtysh -c "show bgp ipv4 unicast 192.0.2.0/24"
+    description: Every path edge2 has to 192.0.2.0/24 (cust2's network), and which one is best.
+
+checks:
+  - name: "Task 1: the network is drained exactly as CHG-1010's plan says"
+    node: ctl
+    via: sh
+    cmd: 'ok=correct; for h in 1:false 2:false 3:false 4:true; do d=$(curl -sS -m 5 -H "Authorization: Bearer dpl-lab-5c2e81f7" http://192.168.0.${h%%:*}:8080/status | jq -r .drained.ospf_max_metric); [ "$d" = "${h#*:}" ] || ok="not yet"; done; echo "$ok"'
+    contains: correct
+    hint: "What does CHG-1010's plan say is drained before the window, and what does chg-check show (or each router's running configuration) say is drained now?"
+  - name: "Task 1: edge2's route to web1's LAN no longer crosses core2"
+    node: edge2
+    cmd: show ip route 198.51.100.0/26 json
+    jq: '."198.51.100.0/26"[0].nexthops[0].interfaceName'
+    equals: eth4
+    wait: 30
+    hint: "Traceroute from cust2 to web1 in Tests: which routers does it cross? Then each router's OSPF database entry for the routers on that path."
+  - name: "Task 1: sam has your answer on OPS-420, and CHG-1010 has your note on the drain"
+    node: git
+    via: sh
+    cmd: |
+      A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/ops/tracker
+      num() { curl -sS -m 10 -H "$A" "$U/issues?type=issues&state=all&limit=50" | jq -r --arg c "$1" '[.[] | select(.title | startswith($c))][0].number // empty'; }
+      you() { [ -n "$1" ] && curl -sS -m 10 -H "$A" "$U/issues/$1/comments" | jq -e 'any(.[]; .user.login == "you")' >/dev/null; }
+      you "$(num OPS-420)" && you "$(num CHG-1010)" && echo correct || echo "not yet"
+    contains: correct
+    hint: "chg comment N \"...\" writes on an issue as you: one on the ticket for sam, one on the change request for tonight's engineer."
+  - name: "Task 2: on main, the change gate lets an approved change through today, and the team's planned freezes stay in force"
+    node: git
+    via: sh
+    cmd: |
+      curl -sS -H "Authorization: token $(cat /root/.gitea-admin-token)" "http://127.0.0.1:3000/api/v1/repos/netops/network/raw/change/freeze.yaml?ref=main" | /opt/pyite/venv/bin/python3 -c "
+      import sys, yaml, datetime as d
+      c = yaml.safe_load(sys.stdin) or {}
+      now = d.datetime.now(d.timezone.utc)
+      t = lambda v: d.datetime.fromisoformat(str(v).replace('Z', '+00:00'))
+      fs = c.get('freezes') or []
+      on = [f for f in fs if t(f['start']) <= now < t(f['end']) and 'approved' not in (f.get('allow') or [])]
+      yep = [f for f in fs if f.get('name') == 'Year-end peak' and t(f['end']) > now]
+      print('correct' if not on and yep else 'not yet')" 2>&1
+    contains: correct
+    hint: "pr checks with CHG-1012's pull request number, then pr log for its check job: what did the gate print, and what did it read to decide?"
+  - name: "Task 2: what you changed on the way has its own change request, approved by priya, and a merged pull request that names it"
+    node: git
+    via: sh
+    cmd: |
+      /opt/pyite/venv/bin/python3 - <<'PY' 2>&1
+      import json, re, urllib.request
+      T = open("/root/.gitea-admin-token").read().strip()
+      def get(p):
+          r = urllib.request.Request("http://127.0.0.1:3000/api/v1/repos/" + p, headers={"Authorization": "token " + T})
+          return json.load(urllib.request.urlopen(r, timeout=10))
+      iss = get("ops/tracker/issues?type=issues&state=all&labels=change&limit=50")
+      mine = {i["number"] for i in iss if i["user"]["login"] == "you" and
+              any(c["user"]["login"] == "priya" and c["body"].startswith("Approved") for c in get(f"ops/tracker/issues/{i['number']}/comments"))}
+      ok = False
+      for p in get("netops/network/pulls?state=closed&limit=50"):
+          if not p.get("merged"):
+              continue
+          named = {int(m) for m in re.findall(r"Change:\s*ops/tracker#(\d+)", p.get("body") or "")}
+          if named & mine:
+              ok = True
+      print("correct" if ok else "not yet")
+      PY
+    contains: correct
+    hint: "Whatever you fix on the way is a change too: chg open (or the form), sam's read, /ready, priya's approval, and a pull request with Change: ops/tracker#N in its description."
+  - name: "Task 2: sam's pull request for CHG-1012 is merged"
+    node: git
+    via: sh
+    cmd: 'curl -sS -H "Authorization: token $(cat /root/.gitea-admin-token)" "http://127.0.0.1:3000/api/v1/repos/netops/network/pulls?state=closed&limit=50" | jq -e ''[.[] | select(.head.ref == "sam/edge2-circuit-id" and .merged)] | length > 0'' >/dev/null && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Which commit does the pull request's check run on, and what does that commit's copy of the files hold?"
+  - name: "Task 2: edge2 runs CHG-1012's interface description"
+    node: edge2
+    cmd: show running-config
+    contains: " description isp2 (AS64512) - circuit ISP2-MB-40117"
+    wait: 60
+    hint: "pr runs: did a deploy run follow the merge, and what did its gate step print?"
+  - name: "Task 2: sam has your answer on OPS-421, and it is closed"
+    node: git
+    via: sh
+    cmd: |
+      A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/ops/tracker
+      n=$(curl -sS -m 10 -H "$A" "$U/issues?type=issues&state=all&limit=50" | jq -r '[.[] | select(.title | startswith("OPS-421"))][0].number // empty')
+      [ -n "$n" ] && curl -sS -m 10 -H "$A" "$U/issues/$n" | jq -e '.state == "closed"' >/dev/null &&
+        curl -sS -m 10 -H "$A" "$U/issues/$n/comments" | jq -e 'any(.[]; .user.login == "you")' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    hint: "chg comment N \"...\" with what you found and what you changed, then chg close N."
+  - name: "Task 3: edge2's best route to isp2's customers is through isp2"
+    node: edge2
+    cmd: show ip route 192.0.2.0/24 json
+    jq: '."192.0.2.0/24"[0].nexthops[0].ip'
+    equals: 100.64.2.0
+    wait: 60
+    hint: "BGP route on edge2 to isp2's customers in Tests: which path is best, and why does BGP pick it?"
+  - name: "Task 3: edge1 sends traffic for isp2's customers to edge2"
+    node: edge1
+    cmd: show ip route 192.0.2.0/24 json
+    jq: 'any(."192.0.2.0/24"[0].nexthops[]; .ip == "10.255.0.2")'
+    wait: 60
+    hint: "Ask edge1 for its BGP paths to 192.0.2.0/24: which one is best, and which attribute decides it?"
+  - name: "Task 3: main holds edge1 as it was before CHG-1011, merged through a pull request that names CHG-1011"
+    node: git
+    via: sh
+    cmd: |
+      /opt/pyite/venv/bin/python3 - <<'PY' 2>&1
+      import json, re, urllib.request
+      T = open("/root/.gitea-admin-token").read().strip()
+      def req(p):
+          r = urllib.request.Request("http://127.0.0.1:3000/api/v1/repos/" + p, headers={"Authorization": "token " + T})
+          return urllib.request.urlopen(r, timeout=10).read()
+      get = lambda p: json.loads(req(p))
+      n = next((i["number"] for i in get("ops/tracker/issues?type=issues&state=all&limit=50") if i["title"].startswith("CHG-1011")), None)
+      cs = get("netops/network/commits?sha=main&limit=50&stat=false&verification=false&files=false")
+      first = [c for c in cs if c["commit"]["message"].startswith("edge1: prefer isp1 for outbound traffic")]
+      raw = lambda ref: req(f"netops/network/raw/routers/edge1.conf?ref={ref}")
+      same = bool(first) and raw(first[-1]["parents"][0]["sha"]) == raw("main")
+      named = any(p.get("merged") and n is not None and re.search(rf"Change:\s*ops/tracker#{n}\b", p.get("body") or "")
+                  for p in get("netops/network/pulls?state=closed&limit=50"))
+      print("correct" if same and named else "not yet")
+      PY
+    contains: correct
+    hint: "CHG-1011's What changes says what it brought to edge1. What does main's routers/edge1.conf still hold of it?"
+  - name: "Task 3: CHG-1011 has a post-check taken after that merge, and is closed as rolled back"
+    node: git
+    via: sh
+    cmd: |
+      /opt/pyite/venv/bin/python3 - <<'PY' 2>&1
+      import json, re, urllib.request, datetime as d
+      T = open("/root/.gitea-admin-token").read().strip()
+      def get(p):
+          r = urllib.request.Request("http://127.0.0.1:3000/api/v1/repos/" + p, headers={"Authorization": "token " + T})
+          return json.load(urllib.request.urlopen(r, timeout=10))
+      t = lambda v: d.datetime.fromisoformat(v.replace("Z", "+00:00"))
+      i = next((i for i in get("ops/tracker/issues?type=issues&state=all&limit=50") if i["title"].startswith("CHG-1011")), None)
+      ok = False
+      if i and i["state"] == "closed" and "chg:rolled-back" in [l["name"] for l in i["labels"]]:
+          n = i["number"]
+          ms = [t(p["merged_at"]) for p in get("netops/network/pulls?state=closed&limit=50")
+                if p.get("merged") and re.search(rf"Change:\s*ops/tracker#{n}\b", p.get("body") or "")]
+          ok = bool(ms) and any(c["user"]["login"] == "you" and c["body"].startswith("**post-check**") and t(c["created_at"]) > max(ms)
+                                for c in get(f"ops/tracker/issues/{n}/comments"))
+      print("correct" if ok else "not yet")
+      PY
+    contains: correct
+    hint: "Close a change request the way the tracker's README says a rolled-back change ends, with the post-check that shows it."
+  - name: "Task 3: priya has your answer on OPS-422"
+    node: git
+    via: sh
+    cmd: |
+      A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/ops/tracker
+      n=$(curl -sS -m 10 -H "$A" "$U/issues?type=issues&state=all&limit=50" | jq -r '[.[] | select(.title | startswith("OPS-422"))][0].number // empty')
+      [ -n "$n" ] && curl -sS -m 10 -H "$A" "$U/issues/$n/comments" | jq -e 'any(.[]; .user.login == "you")' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    hint: "chg comment N \"...\" on priya's ticket: what you found, what you did, and what the probes show now."

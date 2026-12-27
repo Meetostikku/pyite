@@ -1,0 +1,146 @@
+title: "Postmortem troubleshooting"
+uid: 01MAKG1CV6HP3ZGV5K53H481Y2
+level: intermediate
+duration: 50
+tags: [itops, operations, postmortem, troubleshooting, timeline, actions, tracker, gitea, prometheus, frr]
+summary: "Work three tickets about a postmortem the team already reviewed: its impact is shorter than what customers saw, the same outage happened again although the review opened an action for it, and the action tracker shows no open actions although the review opened three. Read the records, find where each went wrong, and fix it where the team keeps it."
+objectives:
+  - Check each claim of a reviewed postmortem against the record it names, and fix the postmortem where the team keeps it
+  - Follow an action from the tracker to the change that did its work, and see its end for yourself with a rehearsal
+  - Tell a report's zero from a real zero by counting a second way, and fix the report where the team keeps it
+# Memory as in pm-review (measured Dec 23 2026): about 0.95 GiB in all, mon about 430 MiB, git about 180 MiB.
+
+web:
+  - {node: git, port: 3000, label: Gitea}
+  - {node: mon, port: 9090, label: Prometheus}
+  - {node: mon, port: 9093, label: Alertmanager}
+  - {node: mon, port: 2586, label: ntfy (pages)}
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: "Copperleaf's ops LAN through sw1, management only, never routed"
+    hosts:
+      - {ip: 192.168.0.1, node: edge1, iface: eth1, name: true}
+      - {ip: 192.168.0.2, node: edge2, iface: eth1, name: true}
+      - {ip: 192.168.0.3, node: core1, iface: eth1, name: true}
+      - {ip: 192.168.0.4, node: core2, iface: eth1, name: true}
+      - {ip: 192.168.0.10, node: ctl, iface: eth1}
+      - {ip: 192.168.0.11, node: git, iface: eth1}
+      - {ip: 192.168.0.12, node: mon, iface: eth1}
+      - {ip: 192.168.0.31, node: web1, iface: eth1, name: true}
+      - {ip: 192.168.0.32, node: web2, iface: eth1, name: true}
+      - {ip: 192.168.0.41, node: cust1, iface: eth1, name: true}
+      - {ip: 192.168.0.42, node: cust2, iface: eth1, name: true}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: "Copperleaf's address block (documentation range, RFC 5737), announced to both ISPs; two shop LANs"
+    hosts:
+      - {ip: 198.51.100.1, node: core1, iface: eth4}
+      - {ip: 198.51.100.10, node: web1, iface: eth2}
+      - {ip: 198.51.100.65, node: core2, iface: eth4}
+      - {ip: 198.51.100.74, node: web2, iface: eth2}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: "isp1's customer LAN (cust1); CHG-1014's route covers all of it"
+    hosts:
+      - {ip: 203.0.113.1, node: isp1, iface: eth3}
+      - {ip: 203.0.113.10, node: cust1, iface: eth2}
+  - prefix: 192.0.2.0/24
+    use: lan
+    description: "isp2's customer LAN (cust2)"
+    hosts:
+      - {ip: 192.0.2.1, node: isp2, iface: eth3}
+      - {ip: 192.0.2.10, node: cust2, iface: eth2}
+  - prefix: 100.64.0.0/22
+    use: p2p
+    description: "the ISP links (edge1–isp1 100.64.1.0/31, edge2–isp2 100.64.2.0/31, isp1–isp2 100.64.0.0/31)"
+    hosts:
+      - {ip: 100.64.1.1, node: edge1, iface: eth2}
+      - {ip: 100.64.1.0, node: isp1, iface: eth1}
+      - {ip: 100.64.2.1, node: edge2, iface: eth2}
+      - {ip: 100.64.2.0, node: isp2, iface: eth1}
+      - {ip: 100.64.0.0, node: isp1, iface: eth2}
+      - {ip: 100.64.0.1, node: isp2, iface: eth2}
+  - prefix: 10.0.0.0/29
+    use: p2p
+    description: "Copperleaf's internal links, OSPF area 0 (edge1–core1 .0/31, edge2–core2 .2/31, core1–core2 .4/31, edge1–edge2 .6/31)"
+    hosts:
+      - {ip: 10.0.0.0, node: edge1, iface: eth3}
+      - {ip: 10.0.0.1, node: core1, iface: eth2}
+      - {ip: 10.0.0.2, node: edge2, iface: eth3}
+      - {ip: 10.0.0.3, node: core2, iface: eth2}
+      - {ip: 10.0.0.4, node: core1, iface: eth3}
+      - {ip: 10.0.0.5, node: core2, iface: eth3}
+      - {ip: 10.0.0.6, node: edge1, iface: eth4}
+      - {ip: 10.0.0.7, node: edge2, iface: eth4}
+  - prefix: 10.255.0.0/23
+    use: loopback
+    description: "loopbacks and router IDs (Copperleaf 10.255.0.x, the ISPs 10.255.1.x)"
+    hosts:
+      - {ip: 10.255.0.1, node: edge1, iface: lo}
+      - {ip: 10.255.0.2, node: edge2, iface: lo}
+      - {ip: 10.255.0.3, node: core1, iface: lo}
+      - {ip: 10.255.0.4, node: core2, iface: lo}
+      - {ip: 10.255.1.1, node: isp1, iface: lo}
+      - {ip: 10.255.1.2, node: isp2, iface: lo}
+
+tests:
+  - name: "The replay: how far it got"
+    node: git
+    cmd: pm-replay status; tail -n 6 /var/log/pm-replay.log
+    description: "pm-replay runs CHG-1014's deploy and the incident once, at start (about four minutes); this shows where it is."
+  - name: "What each customer sees now"
+    node: mon
+    cmd: "wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=ops_probe_success' | jq -r '.data.result[] | \"\\(.metric.customer) \\(.metric.target) \\(.value[1])\"' | sort"
+    description: "The last probe result from cust1 and cust2 for web1, web2 and the shop (1 = answered)."
+  - name: "The pages"
+    node: mon
+    cmd: pyite-pager pages
+    description: "Every page the pager has sent, who got it and who acknowledged it."
+  - name: "edge1's last deploys"
+    node: mon
+    cmd: tail -n 8 /var/log/routers/edge1.log
+    description: "edge1's deploy API's syslog lines, as mon received them (edge1's local time)."
+  - name: "The action tracker"
+    node: ctl
+    cmd: 'cd /root/ops && git pull -q && tools/action-tracker.py'
+    description: What Monday's ops meeting sees, the open actions as tools/action-tracker.py lists them from tracker.yaml.
+
+checks:
+  - name: "Ticket 1: the postmortem's impact is what priya's customers behind isp1 lived through"
+    node: mon
+    via: sh
+    cmd: >-
+      pm-check impact
+    contains: correct
+    wait: 90
+    hint: "Read each impact row's Source, then read the record of what cust1 saw yourself, from just before the deploy. Do the row, its source and Summary and Impact all agree with it?"
+  - name: "Ticket 2: the change checks on main cover the customers CHG-1019 cut off"
+    node: mon
+    via: sh
+    cmd: >-
+      pm-check checks precheck,postcheck
+    contains: correct
+    hint: "lee's deploy output on #10 lists the probes each check used. Follow the postmortem's actions to where their work lives, and compare that file's history with the actions' own."
+  - name: "Ticket 2: CHG-1019, rehearsed against main's checks, is stopped and rolled back"
+    node: ctl
+    via: sh
+    cmd: >-
+      pm-rehearsed
+    contains: correct
+    hint: "On ctl, netops-deploy edge1 --ref <CHG-1019's merge commit> --rehearse --ticket CHG-1019 judges that commit with the checks on main and puts main back at the end; /var/log/deploy.log keeps every run."
+  - name: "Ticket 2: the postmortem's action for this is closed by the change that did its work"
+    node: mon
+    via: sh
+    cmd: >-
+      pm-check followed
+    contains: correct
+    hint: "An action stays open while its change is open; once the pull request is merged, close the action with a comment that names it as netops/network#<n>."
+  - name: "Ticket 3: the action tracker lists every open action"
+    node: mon
+    via: sh
+    cmd: >-
+      pm-check tracker
+    contains: correct
+    hint: "Count the open issues a second way, without the report, and compare. Then read what the report asks Gitea for, where that is configured, and that file's history."

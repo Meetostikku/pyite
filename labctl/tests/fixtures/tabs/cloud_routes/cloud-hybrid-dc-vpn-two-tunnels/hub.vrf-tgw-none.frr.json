@@ -1,0 +1,2 @@
+{"0.0.0.0/0":[{"prefix":"0.0.0.0/0","prefixLen":0,"protocol":"kernel","vrfId":2,"vrfName":"tgw-none","selected":true,"destSelected":true,"distance":0,"metric":0,"installed":true,"table":199,"internalStatus":16,"internalFlags":8,"internalNextHopNum":1,"internalNextHopActiveNum":1,"nexthopGroupId":30,"installedNexthopGroupId":30,"receivedNexthopGroupId":30,"uptime":"00:01:27","nexthops":[{"flags":3,"fib":true,"unreachable":true,"blackhole":true,"active":true,"weight":1}]}]
+}

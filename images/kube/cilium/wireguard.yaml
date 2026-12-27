@@ -1,0 +1,10 @@
+# Cilium 1.20.6 state "wireguard": only the keys this state changes, layered on the base values:
+#   helm upgrade cilium /opt/pyite/charts/cilium-1.20.6.tgz -n kube-system -f /opt/pyite/cilium-values.yaml \
+#     -f /opt/pyite/cilium/wireguard.yaml
+# Helm merges the files left to right (a later file wins). A state that builds on another lists both, in order:
+#   ... -f /opt/pyite/cilium-values.yaml -f /opt/pyite/cilium/maglev.yaml -f /opt/pyite/cilium/native.yaml -f /opt/pyite/cilium/wireguard.yaml
+# rollOutCiliumPods (in the base) restarts the agents when the cilium-config ConfigMap changes.
+# Pod traffic between nodes encrypted with WireGuard (one cilium_wg0 interface per node).
+encryption:
+  enabled: true
+  type: wireguard

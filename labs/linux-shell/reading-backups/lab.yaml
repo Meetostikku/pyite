@@ -1,0 +1,15 @@
+type: reading
+title: "Backups that restore: tar, rsync and disk images"
+uid: 01MAJ9GYJKW14JH4RGG4E943Y8
+level: intermediate
+duration: 40
+tags: [linux, backup, restore, tar, rsync, dd, ddrescue, cpio, zgrep, incremental, snapshots, 3-2-1]
+summary: Why a Linux server needs backups that RAID and snapshots can't replace, what to copy and what to leave out, full, incremental and differential backups with GNU tar, rsync mirrors and hard-link snapshots, disk images with dd and ddrescue, and how to test, keep, encrypt and schedule backups so they really restore.
+objectives:
+  - Explain which failures RAID and snapshots don't cover, and apply the 3-2-1 rule to a small server
+  - Decide what to back up on a Linux server and what to leave out, including why a live database is dumped, not copied
+  - Work out which full, incremental or differential backups a restore on a given day needs
+  - Read a tar or rsync backup command option by option, and say which owners, permissions, ACLs and extended attributes it keeps
+  - Explain how rsync's delta algorithm, its trailing-slash rule, --delete and --link-dest behave, and predict the result of a run before it happens
+  - Choose between tar, rsync, dd and ddrescue for a job, and search compressed backups with zcat and zgrep
+  - Plan restore tests, retention, encryption, off-site copies and a schedule, and recognize the signs of a backup that will fail

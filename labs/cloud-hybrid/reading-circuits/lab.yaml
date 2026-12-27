@@ -1,0 +1,15 @@
+type: reading
+title: "Private circuits on the wire: VLANs, BGP settings and route priority"
+uid: 01MAJKCPPHT10ZP6Y5G8Z47FX0
+level: advanced
+duration: 50
+tags: [cloud, aws, azure, google-cloud, hybrid, direct-connect, expressroute, cloud-interconnect, vlan, 802.1q, bgp, md5, bfd, communities, local-preference, route-priority, prefix-limit, transit-gateway, allowed-prefixes, resiliency, macsec, private-ip-vpn]
+summary: What a private circuit's virtual interface is on the wire (one 802.1Q tag and one BGP session each, on one physical port), the BGP settings the providers fix or turn on for you (MD5 on Direct Connect, BFD on both AWS and Azure), how AWS's 7224:7100/7200/7300 communities steer traffic coming back to you, which route wins when a prefix arrives over both a circuit and a VPN on a virtual private gateway and on a transit gateway, the route limits that drop a session and the allowed prefixes that decide what the cloud announces back, and the resiliency models and encryption options (MACsec, IPsec over the circuit) of Direct Connect, ExpressRoute and Cloud Interconnect.
+objectives:
+  - Describe a Direct Connect virtual interface as an 802.1Q-tagged frame and a BGP session, and say what a customer router needs for one (a VLAN subinterface, an address, an ASN, an MD5 key)
+  - Say which BGP settings AWS and Azure fix or enable on their side (MD5, BFD), and which of the module's timers are lab choices rather than provider facts
+  - Use the local-preference communities 7224:7100, 7200 and 7300 to make one circuit primary and another backup for traffic coming back from AWS
+  - Predict which route a virtual private gateway and a transit gateway use when the same prefix arrives over Direct Connect and over a VPN, including the case of a static VPN route
+  - Name the documented route limits on private and transit VIFs and on VPN connections, and what happens to a BGP session that exceeds them
+  - Explain why a new VPC range reaches the data center over a VPN at once but over a transit VIF only once it is in the Direct Connect gateway's allowed prefixes
+  - Compare AWS's resiliency models with ExpressRoute's and Cloud Interconnect's, and choose between MACsec and IPsec over the circuit for encryption

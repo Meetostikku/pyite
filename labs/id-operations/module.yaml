@@ -1,0 +1,13 @@
+title: "Identity operations: lifecycle, audit, access that ends"
+uid: 01MAKD0FFJZ6JJSJC7VK498ZKX
+track: iam
+# the home page's Identity group (labs/areas.yaml): running identity across a whole office - the
+# joiner-mover-leaver process, one audit trail, service accounts with the least they need, and access that
+# really ends when a person leaves (docs/CURRICULUM.md, Identity; plan: Identity PLAN §4.6)
+after: id-aaa
+requires: [linux-logs]
+lab_sequence: yes
+labs:   # course order (ADR-0017)
+  - primer
+  - ops
+  - troubleshooting

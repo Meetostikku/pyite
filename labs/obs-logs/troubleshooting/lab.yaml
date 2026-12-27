@@ -1,0 +1,114 @@
+title: "Logs troubleshooting: the silent router, the session that never came back and the alert that never fired"
+uid: 01MAJX7AE1QPH1X1046C262D6P
+level: advanced
+duration: 60
+tags: [syslog, troubleshooting, rsyslog, relay, loki, promtail, logql, alertmanager, frr, sr-linux, bgp]
+summary: "Work three tickets on a site's log path: a router whose lines stopped reaching Loki, an SR Linux session that Loki shows going down but never coming back up, and a flapping alert that never fires. Follow each from the router through the relay and the collector to the query, and fix it where it broke."
+objectives:
+  - Follow a router's log line hop by hop (the router, the relay's listener, its archive, the forward, Loki) and say where it stopped
+  - Tell a line never sent from one sent but filtered and one stored but not matched
+  - Read a sender's filter (SR Linux's subsystem priority) against the severities its messages really use
+  - Test a Loki rule's query by hand before trusting the rule
+web:
+  - {node: logs, port: 3000, label: Grafana}
+  - {node: logs, port: 9090, label: Prometheus}
+  - {node: logs, port: 9093, label: Alertmanager}
+ipam:
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: r1 ↔ r2 (eBGP AS65001 ↔ AS65002)
+    hosts:
+      - {ip: 10.0.12.0, node: r1, iface: eth1}
+      - {ip: 10.0.12.1, node: r2, iface: eth1}
+  - prefix: 10.0.23.0/31
+    use: p2p
+    description: r2 ↔ r3 (eBGP AS65002 ↔ AS65003)
+    hosts:
+      - {ip: 10.0.23.0, node: r2, iface: eth2}
+      - {ip: 10.0.23.1, node: r3, iface: eth1}
+  - prefix: 10.0.34.0/31
+    use: p2p
+    description: r3 ↔ srl1 (eBGP AS65003 ↔ AS65004)
+    hosts:
+      - {ip: 10.0.34.0, node: r3, iface: eth2}
+      - {ip: 10.0.34.1, node: srl1, iface: e1-1}
+  - prefix: 192.168.11.0/24
+    use: lan
+    description: r1's log LAN to relay (syslog, UDP 514)
+    hosts:
+      - {ip: 192.168.11.1, node: relay, iface: eth1}
+      - {ip: 192.168.11.2, node: r1, iface: eth3}
+  - prefix: 192.168.12.0/24
+    use: lan
+    description: r2's log LAN to relay
+    hosts:
+      - {ip: 192.168.12.1, node: relay, iface: eth2}
+      - {ip: 192.168.12.2, node: r2, iface: eth3}
+  - prefix: 192.168.13.0/24
+    use: lan
+    description: r3's log LAN to relay
+    hosts:
+      - {ip: 192.168.13.1, node: relay, iface: eth3}
+      - {ip: 192.168.13.2, node: r3, iface: eth3}
+  - prefix: 192.168.14.0/24
+    use: lan
+    description: srl1's log LAN to relay
+    hosts:
+      - {ip: 192.168.14.1, node: relay, iface: eth4}
+      - {ip: 192.168.14.2, node: srl1, iface: e1-2}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: relay ↔ logs, the collector's LAN (UDP or TCP 514, TLS 6514)
+    hosts:
+      - {ip: 192.168.20.1, node: relay, iface: eth5}
+      - {ip: 192.168.20.10, node: logs, iface: eth1}
+  - {prefix: 10.255.0.1/32, use: loopback, description: r1 loopback, hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]}
+  - {prefix: 10.255.0.2/32, use: loopback, description: r2 loopback, hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]}
+  - {prefix: 10.255.0.3/32, use: loopback, description: r3 loopback, hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]}
+  - {prefix: 10.255.0.4/32, use: loopback, description: srl1 system0, hosts: [{ip: 10.255.0.4, node: srl1, iface: system0}]}
+checks:
+  - name: "Task 1: Loki holds new lines from r3"
+    node: logs
+    via: sh
+    wait: 60
+    cmd: |
+      lq '{host="r3"}' --since=5m --limit=500 2>/dev/null | wc -l
+    regex: '^[1-9][0-9]*'
+    hint: "Go hop by hop. On r3: does FRR log (show running-config | include log), and where does its syslog daemon send (tr '\\0' ' ' < /proc/$(pidof syslogd)/cmdline)? On relay: ss -lnu, ls -l /var/log/senders/. Then make r3 log something new: clear bgp 10.0.23.0."
+  - name: "Task 2: Loki holds srl1's line for its session to r3 coming back up"
+    node: logs
+    via: sh
+    wait: 90
+    cmd: |
+      lq '{host="srl1"} |= "10.0.34.0" |= "ESTABLISHED"' --since=10m --limit=200 2>/dev/null | wc -l
+    regex: '^[1-9][0-9]*'
+    hint: "Go hop by hop, backwards from Loki: lq '{host=\"srl1\"}' --since=1h, then relay's /var/log/senders/srl1.log, then srl1's own settings (info from running / system logging remote-server 192.168.14.1). Compare the lines that do arrive with the one that doesn't. Then restart the session from r3."
+  - name: "Task 3: Alertmanager holds BGPSessionFlapping after a session flaps three times"
+    node: logs
+    via: sh
+    wait: 90
+    cmd: |
+      amtool --alertmanager.url=http://127.0.0.1:9093 alert query alertname=BGPSessionFlapping 2>&1
+    contains: BGPSessionFlapping
+    hint: "Run the alert's expr yourself in Grafana's Explore or with lq (without the >= 3): does it return anything? Compare each part with the labels that the lines really have (logcli series '{app=\"bgpd\"}')."
+
+tests:
+  - name: "relay: newest line from each sender"
+    node: relay
+    cmd: |-
+      for f in /var/log/senders/*.log; do echo "== $f"; tail -n 1 "$f"; done 2>/dev/null
+    description: The last line relay received from each router, as it rewrote it.
+  - name: "logs: lines in Loki per host, last 15 minutes"
+    node: logs
+    cmd: |-
+      for h in r1 r2 r3 srl1; do printf '%-5s ' $h; lq "{host=\"$h\"}" --since=15m --limit=5000 2>/dev/null | wc -l; done
+    description: How many lines Loki holds from each router.
+  - name: "logs: BGP lines, last 10 minutes"
+    node: logs
+    cmd: |-
+      lq '{app=~"bgpd|sr_bgp_mgr"}' --since=10m --limit=20
+    description: The newest BGP lines from every router, with their labels.
+  - name: "r2: BGP sessions"
+    node: r2
+    cmd: vtysh -c 'show bgp summary'
+    description: r2's two eBGP sessions.

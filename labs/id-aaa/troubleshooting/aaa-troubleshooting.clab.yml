@@ -1,0 +1,181 @@
+# AAA troubleshooting: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: aaa-troubleshooting
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.60.0.10 ldap1 ldap1-eth1
+        10.60.0.11 radius1 radius1-eth1
+        10.60.0.12 radius2 radius2-eth1
+        10.60.0.13 tacacs1 tacacs1-eth1
+        10.60.0.20 noc1 noc1-eth1
+        10.60.0.30 dev1 dev1-e1-1
+        10.60.0.1 r1 r1-eth2
+        10.60.1.1 r1-eth1
+        10.60.10.1 r1-eth1-10
+        10.60.30.1 r1-eth1-30
+        10.60.1.2 sw1 sw1-br0
+        10.60.10.10 pc1 pc1-eth1
+        10.60.30.10 pc1-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    srl:
+      kind: nokia_srlinux
+      image: ghcr.io/nokia/srlinux:25.10.1
+      type: ixr-d2l
+      labels:
+        nf-kind: srl
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    ldap1:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 1
+        pyite-label: ldap1 · office directory
+      binds:
+      - configs/ldap1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    radius1:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 1
+        pyite-label: radius1 · RADIUS (FreeRADIUS)
+      binds:
+      - configs/radius.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    radius2:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 1
+        pyite-label: radius2 · RADIUS, second site
+      binds:
+      - configs/radius.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    tacacs1:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 1
+        pyite-label: tacacs1 · TACACS+ (tac_plus-ng)
+      binds:
+      - configs/tacacs1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    noc1:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 1
+        pyite-label: noc1 · network team's workstation
+      binds:
+      - configs/noc1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    dev1:
+      group: srl
+      labels:
+        graph-level: 2
+        pyite-label: dev1 · SR Linux (TACACS+)
+      startup-config: configs/dev1.cli
+    sw2:
+      group: host
+      labels:
+        graph-level: 2
+        pyite-label: sw2 · server room switch
+      binds:
+      - configs/sw2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    r1:
+      group: frr
+      labels:
+        graph-level: 3
+        pyite-label: r1 · office router
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/r1.conf:/etc/pyite/start.conf:ro
+      - configs/r1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    sw1:
+      group: host
+      labels:
+        graph-level: 4
+        pyite-label: sw1 · desk switch (802.1X)
+      binds:
+      - configs/sw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    pc1:
+      group: host
+      labels:
+        graph-level: 5
+        pyite-label: pc1 · desk laptop
+      binds:
+      - configs/pc1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - r1:eth2
+    - sw2:eth1
+  - endpoints:
+    - ldap1:eth1
+    - sw2:eth2
+  - endpoints:
+    - radius1:eth1
+    - sw2:eth3
+  - endpoints:
+    - radius2:eth1
+    - sw2:eth4
+  - endpoints:
+    - tacacs1:eth1
+    - sw2:eth5
+  - endpoints:
+    - noc1:eth1
+    - sw2:eth6
+  - endpoints:
+    - dev1:e1-1
+    - sw2:eth7
+  - endpoints:
+    - r1:eth1
+    - sw1:eth1
+  - endpoints:
+    - pc1:eth1
+    - sw1:eth2

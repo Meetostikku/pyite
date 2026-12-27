@@ -1,0 +1,103 @@
+# Check-in for id-kerberos (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: id-kerberos
+ask: 8
+pass: 6
+questions:
+  - q: alice types her password once at kinit. What does she show srv1 when she signs in with SSH afterwards?
+    options:
+      - A service ticket for srv1 that the KDC made, with an authenticator locked with its session key
+      - Her password, encrypted with srv1's public key
+      - Her ticket-granting ticket, which srv1 checks with the KDC
+    lab: krb-primer
+    why: The TGT is only ever shown to the KDC; the TGS exchange turns it into a ticket for srv1, which srv1 opens with its own key.
+  - q: Who holds a copy of srv1's long-term key?
+    options:
+      - The KDC and srv1 only (in its keytab); clients never see it
+      - The KDC, srv1 and every client that signs in to it
+      - Only srv1; the KDC keeps a hash it can't use
+    lab: krb-primer
+    why: The KDC locks each service ticket with the service's key, and only the service can open it; that is why the keytab must be protected like a password.
+  - q: kinit with a wrong password says "Preauthentication failed". Who found the mistake?
+    options:
+      - The KDC, which could not unlock the encrypted timestamp with alice's key
+      - kinit on the workstation, which compared the password with a stored hash
+      - srv1, the first time alice used the ticket
+    lab: krb-tickets-realm
+    why: With pre-authentication the client proves it knows the key before the KDC answers, so the KDC itself rejects a wrong password (RFC 4120 §3.1.3).
+  - q: Why does the realm make every principal pre-authenticate?
+    options:
+      - Without it, anyone can ask the KDC for a reply locked with a user's password key and guess the password offline
+      - Pre-authentication makes tickets last longer
+      - It lets the KDC skip checking the clock
+    lab: krb-reading-trust
+    why: The encrypted timestamp means the KDC only answers a client that already knows the key.
+  - q: A keytab on srv1 holds host/srv1.harbor.test with kvno 2, but the KDC now issues tickets with kvno 3. What happens to new logins?
+    options:
+      - They fail, because srv1 has no key to open tickets made with key version 3
+      - They work, because the kvno is only for logging
+      - They work until the TGT expires, then fail
+    lab: krb-tickets-keys
+    why: The service must hold the key the KDC used; k5srvutil change adds the new key and keeps the old one until old tickets expire.
+  - q: A workstation's clock runs ten minutes ahead. What does kinit report?
+    options:
+      - Clock skew too great, because the default limit is 300 seconds
+      - Nothing; Kerberos only compares dates, not minutes
+      - Password incorrect
+    lab: krb-tickets-time-dns
+    why: Messages carry timestamps, and each side rejects times outside clockskew (krb5.conf(5), default 300 s).
+  - q: alice runs ssh files.harbor.test, a CNAME for srv1. With name canonicalization on, which ticket does her client ask for?
+    options:
+      - host/srv1.harbor.test, the name DNS resolves the alias to
+      - host/files.harbor.test, exactly the name she typed
+      - A ticket for the IP address of srv1
+    lab: krb-tickets-time-dns
+    why: MIT turns the typed name into a service principal through DNS when dns_canonicalize_hostname is on (krb5.conf(5)).
+  - q: The intranet answers 401 with "WWW-Authenticate Negotiate". What should the browser do next?
+    options:
+      - Ask the KDC for a ticket for HTTP/web1.harbor.test and send it in an Authorization Negotiate header
+      - Send alice's password in the Authorization header
+      - Give up; 401 means the account is locked
+    lab: krb-tickets-web
+    why: SPNEGO over HTTP carries a Kerberos AP-REQ in the Negotiate header (RFC 4559).
+  - q: Why must the web server's keytab be readable by the www-data group and no wider?
+    options:
+      - Anyone who can read it can open every ticket for the intranet and act as the intranet to users
+      - Apache refuses keytabs it can't write
+      - kinit needs to read it on every client
+    lab: krb-tickets-web
+    why: A keytab holds the service's long-term key, the same as a password for that service.
+  - q: After three wrong passwords, kinit for bob says "Client's credentials have been revoked", even with the right one. What is going on?
+    options:
+      - His policy's lockout locked the principal; it unlocks after lockoutduration, or at once with modprinc -unlock
+      - His password expired and must be changed with kpasswd
+      - The KDC is down and kinit fell back to a cached error
+    lab: krb-tickets-realm
+    why: A policy with maxfailure counts failed pre-authentications and locks the principal (MIT, account lockout).
+  - q: kdc1, the primary, is down. Which of these still works if kdc2 holds a copy of the database?
+    options:
+      - kinit and new service tickets, because kdc2 runs krb5kdc from its copy
+      - Changing a password with kpasswd
+      - Adding a principal with kadmin
+    lab: krb-tickets-replica
+    why: A replica serves AS and TGS requests only; kadmind, and with it every change, runs on the primary (MIT, installing KDCs).
+  - q: alice signs in to srv1 with ssh -K and a forwardable TGT. What can she do on srv1 that she couldn't without -K?
+    options:
+      - Get service tickets from there, such as one for the intranet, without typing her password
+      - Sign in to srv1 without a ticket
+      - Read srv1's keytab
+    lab: krb-tickets-web
+    why: ssh -K forwards a copy of her TGT to srv1 (ssh(1), RFC 4120 §2.6), and curl there uses it.
+  - q: srv1's krb5.conf has an auth_to_local RULE for */admin principals and then DEFAULT. Why the DEFAULT line?
+    options:
+      - Once auth_to_local is set, only the listed rules apply, so DEFAULT keeps alice@HARBOR.TEST mapped to alice
+      - DEFAULT turns on pre-authentication for the mapped principals
+      - Without it the RULE line is ignored
+    lab: krb-tickets-ssh
+    why: krb5.conf(5) applies the default method only if no auth_to_local values exist; once a RULE is listed, DEFAULT must be listed too.
+  - q: The realm's permitted_enctypes lists only AES types. A client asks for a ticket with an RC4 session key. What happens?
+    options:
+      - The request fails; RC4 is no longer one of the types the library will use
+      - The KDC issues it anyway, since RC4 keys are still in the database
+      - It works, but klist marks it DEPRECATED
+    lab: krb-tickets-keys
+    why: permitted_enctypes lists the types allowed for session keys and ticket encryption, and since 1.18 is also the default for what clients request (krb5.conf(5)).

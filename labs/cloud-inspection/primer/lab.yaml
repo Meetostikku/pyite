@@ -1,0 +1,18 @@
+type: reading
+title: "Inspection and visibility: firewalls as route targets, flow logs and mirrors"
+uid: 01MAJMN3PJHNQK5M9F2SCVMPR5
+level: advanced
+duration: 50
+tags: [cloud, aws, azure, google-cloud, vpc, firewall, inspection, flow-logs, traffic-mirroring, vxlan, geneve, gateway-load-balancer, appliance-mode, suricata, network-firewall, azure-firewall, cloud-ngfw, reachability-analyzer, network-watcher, opentofu, moto]
+summary: Why a firewall in a cloud is a line in a route table rather than a box on a cable, why both directions of a flow must pass the same stateful appliance and how AWS, Azure and Google Cloud keep them together, what a VPC flow log record says and what it leaves out, how traffic mirroring copies packets to a sensor inside VXLAN, how ingress routing and a gateway load balancer put appliances in front of a subnet with Geneve, how PYITE's labs build each of these in Linux, how the managed firewalls of AWS, Azure and Google Cloud order their rules, and which tools answer from the configuration what a path would do.
+objectives:
+  - Explain why traffic reaches a cloud firewall only because a route table names it as the next hop, and name the route each cloud uses
+  - Explain why a stateful appliance drops a flow whose two directions take different appliances, and how transit gateway appliance mode prevents it
+  - Read a default (version 2) VPC flow log record field by field, and tell a security group drop from a network ACL drop
+  - Name the traffic VPC flow logs never record, and say why a record can arrive minutes after the packet
+  - Describe how traffic mirroring copies packets to a sensor inside VXLAN on UDP port 4789, and what a filter decides
+  - Follow a packet through ingress routing and a gateway load balancer with Geneve on UDP port 6081, and say what the appliance sees
+  - Name the Linux piece that stands in for each construct in this module's labs, and where the model differs from the real service
+  - Explain how AWS Network Firewall evaluates stateless and then stateful rule groups, the difference between action order and strict order, and its distributed, centralized and combined deployment models
+  - Say in which order Azure Firewall and Google Cloud NGFW evaluate their rules, and what each does with traffic no rule matches
+  - Choose between Reachability Analyzer, Network Access Analyzer, Transit Gateway Flow Logs, Azure Network Watcher and Google Connectivity Tests for a question, and say what a configuration analysis can't see

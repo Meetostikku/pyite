@@ -1,0 +1,115 @@
+title: "QoS over the overlay: marks the provider can't see, and a queue of your own"
+uid: 01MAQFM6ZSCET61WMACA3GQWWG
+duration: 45
+summary: Capture a voice packet inside and outside its WireGuard tunnel and see the EF mark stop at the tunnel, give the private WAN's tunnel an outer mark of its own, then put voice and a bulk transfer on a 2 Mbit/s broadband line and find the queue that hurts the calls in the provider's router, and move it onto the edge with cake, where the marks still count.
+objectives:
+  - Show with a capture which DSCP a provider sees on a WireGuard tunnel's packets, and name RFC 2983's uniform and pipe models
+  - Re-mark a tunnel's outer header with nftables, and explain why that marks a whole tunnel rather than a class
+  - Explain where a queue forms and why shaping the edge a little below the line's rate moves it where marks are readable
+  - Recognize self-induced congestion when a failure herds every class onto one path, and say what a policy can do about it
+checks:
+  - name: "Task 1: the private WAN loses nothing again"
+    node: mpls
+    via: sh
+    cmd: 'echo "netem qdiscs: $(tc qdisc show | grep -c netem)"'
+    contains: "netem qdiscs: 0"
+    hint: "tc qdisc show dev eth1 on mpls: the last lab's 5% loss is still there. tc qdisc del dev eth1 root."
+  - name: "Task 1: the Internet loses nothing again"
+    node: inet
+    via: sh
+    cmd: 'echo "netem qdiscs: $(tc qdisc show | grep -c netem)"'
+    contains: "netem qdiscs: 0"
+    hint: "tc qdisc show dev eth1 on inet, then tc qdisc del dev eth1 root."
+  - name: "Task 1: br1 no longer copies voice"
+    node: br1
+    via: sh
+    cmd: 'echo "copy rules: $(nft list chain ip sdwan copies | grep -c " dup to ")"'
+    contains: "copy rules: 0"
+    wait: 30
+    hint: "Remove duplicate: true under voice in /etc/sdwan/intent.yaml on ctl, then sdwan-ctl publish."
+  - name: "Task 2: the private WAN's provider sees EF on br1's tunnel packets"
+    node: mpls
+    via: sh
+    # what mpls receives from br1 for hq's private-WAN address: the tunnel's outer headers
+    cmd: timeout 4 tcpdump -nvi eth2 -c 6 'udp and dst host 172.16.0.2' 2>/dev/null
+    contains: "tos 0xb8"
+    hint: "nft list table ip qos on br1: is there a rule in an output chain that sets ip dscp ef on packets to 172.16.0.2?"
+  - name: "Task 3: the private WAN's line to hq is down"
+    node: mpls
+    via: sh
+    cmd: ip -br link show eth1
+    regex: 'eth1\S*\s+DOWN'
+    hint: "ip link set eth1 down on mpls."
+  - name: "Task 3: the Internet's line toward hq runs at 2 Mbit/s"
+    node: inet
+    via: sh
+    cmd: tc qdisc show dev eth1
+    regex: 'tbf .*rate 2Mbit'
+    hint: "tc qdisc replace dev eth1 root tbf rate 2mbit burst 16kbit latency 300ms on inet."
+  - name: "Task 3: voice and bulk share the Internet, and the voice stream beside the transfer is recorded"
+    node: pc1
+    via: sh
+    cmd: tail -4 /tmp/voice-fifo.log 2>/dev/null
+    regex: 'receiver'
+    wait: 60
+    hint: "Did ip link set eth1 down on mpls come first? Then start the bulk transfer, and the voice stream with > /tmp/voice-fifo.log, while it runs."
+  - name: "Task 4: br1 shapes its Internet tunnel with cake, below the line's rate"
+    node: br1
+    via: sh
+    cmd: tc qdisc show dev wgi-hq
+    regex: 'cake .*bandwidth 1[0-9]{3}Kbit diffserv4'
+    hint: "tc qdisc replace dev wgi-hq root cake bandwidth 1800kbit diffserv4 on br1: on the tunnel, not on eth3."
+  - name: "Task 4: beside the same transfer, the voice stream lost almost nothing"
+    node: pc1
+    via: sh
+    cmd: tail -4 /tmp/voice-edge.log 2>/dev/null
+    regex: '\d+/\d+ \(0(\.\d+)?%\)\s+receiver'
+    wait: 60
+    hint: "Run the bulk transfer and the voice stream again, the stream with > /tmp/voice-edge.log. Is cake on wgi-hq (tc -s qdisc show dev wgi-hq)?"
+views:
+  - runs:   # Explore: where the queue is, and what it does to voice (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 20
+      measured_on: "pc1: a 10 s voice-like UDP stream to srv (64 kbit/s, 160-byte datagrams), with or without a bulk transfer beside it; srv's iperf3 reports the stream's jitter and loss"
+      note: "Use after Task 4, with the private WAN's line to hq still down and inet's line at 2 Mbit/s. The shaper lever replaces br1's qdiscs; Reset puts back Task 4's cake on wgi-hq."
+      levers:
+        - id: shaper
+          label: "br1's shaper"
+          node: br1
+          default: tunnel
+          tip: "Where br1 queues what it sends to the Internet: nowhere (the provider's FIFO fills), on the tunnel interface (inner headers), or on eth3 (outer headers)"
+          choices:
+            - {value: none, label: "None", cmd: "tc qdisc del dev wgi-hq root 2>/dev/null; tc qdisc del dev eth3 root 2>/dev/null; true"}
+            - {value: tunnel, label: "cake on wgi-hq", cmd: "tc qdisc del dev eth3 root 2>/dev/null; tc qdisc replace dev wgi-hq root cake bandwidth 1800kbit diffserv4"}
+            - {value: port, label: "cake on eth3", cmd: "tc qdisc del dev wgi-hq root 2>/dev/null; tc qdisc replace dev eth3 root cake bandwidth 1800kbit diffserv4"}
+        - id: bulk
+          label: "Bulk transfer beside it"
+          default: "on"
+          choices:
+            - {value: "on", label: "On"}
+            - {value: "off", label: "Off"}
+      steps:
+        - {id: load, at: 0, node: pc1, cmd: "if [ {bulk} = on ]; then iperf3 -c 10.0.0.10 -p 5201 -b 10M -t 18 >/dev/null 2>&1 & fi; true", label: "pc1 starts the bulk transfer (when on)"}
+      probes:
+        - id: voice
+          label: "pc1's voice stream"
+          node: pc1
+          cmd: "iperf3 -c 10.0.0.10 -p 4100 -u -b 64k -l 160 -t 10"
+          at: 5
+          timeout: 20
+          metrics:
+            jitter: {regex: "([\\d.]+) ms\\s+\\d+/\\d+ \\([\\d.e+-]+%\\)\\s+receiver"}
+            loss: {regex: "[\\d.]+ ms\\s+\\d+/\\d+ \\(([\\d.e+-]+)%\\)\\s+receiver"}
+      tiles:
+        - {id: jitter, label: "Voice's jitter at srv", probe: voice, metric: jitter, value: last, unit: ms, better: lower,
+           tip: "iperf3's receiver jitter (RFC 3550's running estimate)"}
+        - {id: loss, label: "Voice lost", probe: voice, metric: loss, value: last, unit: "%", better: lower}
+      chart: {kind: bars, title: "Voice beside the transfer", tiles: [jitter, loss]}
+      verdict:
+        - if: "loss < 1 and jitter < 5"
+          say: "Voice came through with {loss} lost and {jitter} of jitter ({lever.shaper}, bulk {lever.bulk})."
+          why: ["Either nothing filled the provider's queue, or br1 kept the queue on its own side, where it could put voice first. Pin this run and compare with the shaper off."]
+        - if: "loss >= 1 or jitter >= 5"
+          say: "Voice suffered: {loss} lost, {jitter} of jitter ({lever.shaper}, bulk {lever.bulk})."
+          why: ["The queue that held voice back was one that couldn't tell it from bulk: the provider's FIFO, or cake on eth3, where the whole tunnel is one flow marked 0."]
+        - say: "Voice: {loss} lost, {jitter} of jitter."

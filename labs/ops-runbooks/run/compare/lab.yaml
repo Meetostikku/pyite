@@ -1,0 +1,73 @@
+title: "By hand or by the workflow: one drain, measured both ways"
+uid: 01MAKDY6X1ZWET8NJ8FANEW303
+duration: 50
+summary: Drain edge2 and restore it twice, once by hand following the runbook and once with the edge-drain workflow, each as a run in the Runs tab that measures from the systems' own records what was typed, what failed, what the customers lost and how long edge2 was drained; pin one run against the other, then repeat the bad day, a typo, against both ways and see where each one stops it.
+objectives:
+  - Measure an operations task from system records (command logs, customer probes, the router's own state), never from a stopwatch
+  - Compare a runbook followed by hand with the same runbook as a workflow, tile by tile, against a pinned run
+  - Explain why a typo by hand reaches the router, and where the workflow's inputs job stops the same kind of mistake
+  - Say what the workflow doesn't make better, and when following the runbook by hand is still the right choice
+checks:
+  - name: "Task 1: after runbooks/edge-drain.md reached main, ctl's command log holds a drain of edge2 by hand (bgp graceful-shutdown) and, after it, the restore (no bgp graceful-shutdown)"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/network; c=$(curl -sS --max-time 20 --retry 3 -H "$A" "$U/commits?sha=main&path=runbooks/edge-drain.md&limit=50&stat=false" | jq -r ''last.commit.committer.date // empty''); m=$(date -d "$c" +%s 2>/dev/null); h=$([ -n "$m" ] && ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5 root@192.168.0.10 cat /var/log/pyite/commands.jsonl 2>/dev/null | jq -nrR --argjson m "$m" ''[inputs | fromjson? | select(.by == "you" and .rc == 0 and .t > $m and ((.cmd // "") | test("^\\s*ssh\\s+(\\S+@)?edge2\\s")))] as $c | ([$c[] | select(.cmd | test("(^|\\n)\\s*bgp graceful-shutdown"))] | first | .t) as $d | [$c[] | select($d != null and .t > $d and (.cmd | test("(^|\\n)\\s*no bgp graceful-shutdown")))] | first | .t // empty''); [ -n "$h" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "The log records what you type in a bash on ctl: tail /var/log/pyite/commands.jsonl there. Type the runbook's ssh edge2 commands in that bash, not inside an interactive vtysh session (that isn't bash, so nothing is logged)."
+  - name: "Task 2: after the restore by hand, the edge-drain workflow drained edge2 for real, then restored it, both runs successful"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/network; c=$(curl -sS --max-time 20 --retry 3 -H "$A" "$U/commits?sha=main&path=runbooks/edge-drain.md&limit=50&stat=false" | jq -r ''last.commit.committer.date // empty''); m=$(date -d "$c" +%s 2>/dev/null); h=$([ -n "$m" ] && ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5 root@192.168.0.10 cat /var/log/pyite/commands.jsonl 2>/dev/null | jq -nrR --argjson m "$m" ''[inputs | fromjson? | select(.by == "you" and .rc == 0 and .t > $m and ((.cmd // "") | test("^\\s*ssh\\s+(\\S+@)?edge2\\s")))] as $c | ([$c[] | select(.cmd | test("(^|\\n)\\s*bgp graceful-shutdown"))] | first | .t) as $d | [$c[] | select($d != null and .t > $d and (.cmd | test("(^|\\n)\\s*no bgp graceful-shutdown")))] | first | .t // empty''); [ -n "$h" ] && curl -sS --max-time 20 --retry 3 -H "$A" "$U/actions/runs?event=workflow_dispatch&limit=50" | jq -e --argjson h "$h" ''[.workflow_runs[] | select(.conclusion == "success" and (.display_title | test("^(drain|restore) edge2,.*dry run false$"))) | {a: (.display_title | split(" ")[0]), t: (.created_at | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601)} | select(.t > $h)] as $w | ([$w[] | select(.a == "drain")] | map(.t) | min) as $d | $d != null and any($w[]; .a == "restore" and .t > $d)'' >/dev/null 2>&1 && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Start edge-drain with edge2, drain, dry_run unticked and the change ticket; once it has ended, restore the same way. pr runs 4 on ctl shows both."
+  - name: "Task 3: your notes in ~/compare.md on ctl compare both ways, by hand and the workflow, with numbers from the tiles"
+    node: ctl
+    via: sh
+    cmd: 'f=/root/compare.md; [ -s $f ] && grep -qi "hand" $f && grep -qi "workflow" $f && grep -qE "(^|[^[:alnum:]_.-])[0-9]+([^[:alnum:]_]|$)" $f && echo correct || echo "not yet"'
+    contains: correct
+    hint: "In /root/compare.md (nano ~/compare.md): a few lines on the run by hand and a few on the workflow run, each with what its tiles counted (commands typed, commands that failed, probes lost), and where each one stopped the typo."
+views:
+  - runs:
+      workload: method
+      seconds: 900
+      settle: 10
+      prompt: "Do the task now: drain edge2, then restore it, the way the Method lever says."
+      measured_on: "ctl's command log, the workflow's command log on git, cust1's and cust2's probes of the shop, edge2's running configuration"
+      levers:
+        - id: method
+          label: Method
+          default: hand
+          tip: "Only labels the run: you do the task yourself, in a terminal on ctl or with the workflow"
+          choices:
+            - {value: hand, label: Runbook by hand}
+            - {value: workflow, label: Workflow}
+      logs:
+        - {id: you, label: "Typed on ctl", node: ctl, path: /var/log/pyite/commands.jsonl, by: you}
+        - {id: workflow, label: "Run by the workflow", node: git, path: /var/log/pyite/workflow-commands.jsonl, by: workflow}
+      customers:
+        - {id: cust1, label: "cust1 (isp1)", node: cust1, path: /var/log/ops-probe.jsonl, target: shop}
+        - {id: cust2, label: "cust2 (isp2)", node: cust2, path: /var/log/ops-probe.jsonl, target: shop}
+      drained: {node: edge2, cmd: "vtysh -c 'show running-config bgpd' | grep -c '^ bgp graceful-shutdown$'", match: "^[1-9]"}
+      tiles:
+        - {id: typed, label: Commands typed, value: typed, log: you, better: lower, tip: "Commands you typed in a bash on ctl during the run"}
+        - {id: failed, label: Commands that failed, value: failed, better: lower, tip: "Typed on ctl or run by the workflow, with an exit code other than 0"}
+        - {id: lost, label: Probes lost, value: loss_probes, better: lower, tip: "cust1's and cust2's probes of the shop (web1 or web2 answering) that failed"}
+        - {id: lost_s, label: Seconds with loss, value: loss_seconds, unit: s, better: lower, tip: "Seconds in which either customer lost a probe"}
+        - {id: drained_s, label: Time drained, value: drained_seconds, unit: s, tip: "How long edge2 ran with bgp graceful-shutdown, from its running configuration polled every second"}
+        - {id: ran, label: Commands the workflow ran, value: typed, log: workflow, show: false}
+        - {id: done, label: Task done, value: finished, show: false}
+      chart: {kind: bars, title: "This run against the pinned one", tiles: [typed, failed, lost]}
+      verdict:
+        - if: "done == 0"
+          say: "The task wasn't finished: edge2 was never seen drained and then restored in this run."
+        - if: "lost > 0"
+          say: "Customers lost {lost} probes over {lost_s} with {lever.method}: the drain didn't move them off edge2 before it changed."
+        - if: "failed > 0 and ran == 0"
+          say: "{failed} of the {typed} commands typed on ctl failed: by hand, each one went straight to a router, which refused it."
+        - if: "failed > 0"
+          say: "{failed} commands failed with {lever.method}; read them in the results, with their exit codes."
+        - if: "pinned.typed is present and typed < pinned.typed and lost == 0"
+          say: "{typed} commands typed with {lever.method}, against {pinned.typed} in the pinned run; the workflow ran {ran} on edge2 itself. No customer lost a probe."
+        - if: "pinned.typed is present and typed > pinned.typed and lost == 0"
+          say: "{typed} commands typed with {lever.method}, against {pinned.typed} in the pinned run. No customer lost a probe either way."
+        - say: "No customer lost a probe; {typed} commands were typed on ctl, {ran} were run by the workflow, and edge2 was drained for {drained_s}."

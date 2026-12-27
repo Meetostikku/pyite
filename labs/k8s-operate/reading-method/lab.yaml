@@ -1,0 +1,13 @@
+type: reading
+title: "A triage method for cluster networks"
+uid: 01MAKCXNP0SH3JN8737PG3KFAQ
+level: expert
+duration: 40
+tags: [kubernetes, troubleshooting, triage, dns, coredns, networkpolicy, endpointslices, kube-proxy, flannel, calico, cilium, hubble, mtu, vxlan, conntrack]
+summary: One order of questions for "the app can't reach X" in a Kubernetes cluster - name resolution, policy, the Service and its EndpointSlice, the node's routes, encapsulation and the MTU, and connection tracking - with the command that answers each question on flannel with kube-proxy, on Calico and on Cilium, what a good and a bad answer look like, and the labs where each check is taught.
+objectives:
+  - Put the six questions of the triage order in sequence and say why each comes before the next
+  - Tell from the shape of a failure (an error at once, a hang, only large transfers failing) which questions to ask first
+  - Name the command that answers each question on flannel with kube-proxy, on Calico and on Cilium, and read a good and a bad answer
+  - Prove each answer with evidence from the node, the pod or the fabric, never from the configuration alone
+  - Find the lab of this area that teaches each check in depth

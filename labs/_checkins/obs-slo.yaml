@@ -1,0 +1,96 @@
+# Check-in for obs-slo, SLIs, SLOs and burn rates (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: obs-slo
+ask: 8
+pass: 6
+questions:
+  - q: A contract says web1 is available 99.5 % of each month or the customer gets a refund. The team's own target is 99.9 %. Which is the Service Level Agreement (SLA)?
+    options:
+      - The 99.5 % in the contract, because missing it has a consequence written down
+      - The 99.9 % target, because it is the stricter one
+      - Neither; an SLA is the measurement, not a target
+    lab: slo-primer
+    why: An SLA is a promise with a consequence such as a refund; the team's tighter internal target is the Service Level Objective (SLO), with room to react before anyone is owed anything.
+  - q: Prometheus can't scrape one probe host for a minute, so it gets no probe_success samples from it. How do those missing probes count in the Service Level Indicator (SLI)?
+    options:
+      - Neither as good nor as bad, because they were never sent and aren't valid events
+      - As bad events, because nothing succeeded
+      - As good events, because no failure was recorded
+    lab: slo-primer
+    why: An SLI is good events over valid events, and a probe that was never sent is left out of both sides of the ratio.
+  - q: A link between two routers goes down at night and BGP (Border Gateway Protocol) reroutes in a second. Users notice nothing. Should someone be paged?
+    options:
+      - No; it's a cause users didn't feel, so it belongs on a dashboard or in a ticket
+      - Yes; every link down is an emergency
+      - Yes, but only if the link stays down for more than an hour
+    lab: slo-primer
+    why: Pages are for symptoms users feel; a network built with a second path is doing its job when a link fails and nobody notices.
+  - q: web1's SLO is 99.9 % over 30 days, and its error ratio has been a steady 1 %. What is the burn rate, and how long would the budget last?
+    options:
+      - A burn rate of 10, so the budget lasts 3 days
+      - A burn rate of 1, so the budget lasts 30 days
+      - A burn rate of 100, so the budget lasts 7.2 hours
+    lab: slo-reading-burn-rate
+    why: Burn rate is the error ratio divided by the budget (1 % ÷ 0.1 %), and the time left is the period divided by the burn rate.
+  - q: Why does the Site Reliability Engineering (SRE) workbook advise against a short-window error-rate rule with for 1h?
+    options:
+      - A total outage and a small error rate both alert after the same hour, and a fault that dips below the line restarts the timer
+      - Prometheus can't evaluate a for duration longer than ten minutes
+      - It pages too often on short blips
+    lab: slo-reading-burn-rate
+    why: By the time for 1h fires, a total outage has spent more than the whole budget, and faults that come and go may never alert at all.
+  - q: In a multiwindow, multi-burn-rate rule, what does the short window add?
+    options:
+      - It checks that the budget is still being spent now, so the alert stops soon after the fault does
+      - It makes the rule fire on smaller faults
+      - It replaces the long window once the alert has fired
+    lab: slo-reading-burn-rate
+    why: The long window says enough budget was spent to matter; the short one, a twelfth of its length, says it is still happening.
+  - q: Path B gets 60 ms of delay. Site B's latency SLI falls to 0, but its availability SLI stays at 1. Why?
+    options:
+      - Every probe still got its page, just too late to count as good under the 100 ms line
+      - The availability SLI updates only once an hour
+      - The delay makes probes fail, but availability ignores failed probes
+    lab: slo-web-sli
+    why: Both SLIs count the same valid events, every HTTP probe, and differ only in what counts as good.
+  - q: Why does each site have its own probe host, instead of one probe on the monitoring server?
+    options:
+      - A probe measures the path from where it stands, and one on the monitoring server would see neither site's path
+      - The monitoring server can't run blackbox_exporter
+      - Two probes give the SLI twice the precision with the same path
+    lab: slo-web-sli
+    why: Where the probe stands decides what it sees, so it has to stand where the users are.
+  - q: Why does the lab's SLO use 99 % rather than the workbook's 99.9 %?
+    options:
+      - At 99.9 %, one failed probe in the fast page's 60-probe window is already over its threshold, so a single lost packet would page
+      - Sloth can't generate rules for 99.9 %
+      - 99.9 % would need a 30-day period, which Sloth doesn't allow
+    lab: slo-web-budget
+    why: With few events, one failure is a large share of a window; that is the workbook's low-traffic problem.
+  - q: Path B drops everything for 3 seconds. One window goes over its threshold for a moment. Why does nothing page?
+    options:
+      - Each alert needs both windows of a pair above the threshold, and the blip's long windows hardly moved
+      - Sloth's alerts wait in pending for a for duration first
+      - Alertmanager drops alerts that last less than 10 seconds
+    lab: slo-web-burn
+    why: The 15-second window jumped, but its 3-minute partner stayed far under 6 %, so no pair held together.
+  - q: A light, steady loss on path B gives the SLO an error ratio of about 3.6 % against its 99 % target. What does the on-call engineer get?
+    options:
+      - A ticket and no page, because a burn rate of about 3.6 is over the ticket's thresholds and under the page's
+      - A page within seconds, as for a total loss
+      - Nothing, because the loss is on one site only
+    lab: slo-web-burn
+    why: The page needs a burn rate of 6 or 14.4; a slow leak like this should be fixed this week, not wake anyone up.
+  - q: One pulled cable raises LinkDown, BGPPeerDown and the SLO's page. With inhibition on, what reaches the pager?
+    options:
+      - One page, for LinkDown, with the other two suppressed while it fires
+      - Three pages, one for each alert
+      - Only the SLO's page, because symptoms always win
+    lab: slo-web-alert-design
+    why: The inhibition rule mutes the alerts that LinkDown explains when they share the same service label.
+  - q: An Alertmanager silence's comment says it is for one router's maintenance. What decides which alerts it actually mutes?
+    options:
+      - Its matchers; every alert whose labels fit all of them is muted, whatever the comment says
+      - Its comment, which Alertmanager reads to pick the router
+      - The receiver the alerts would go to
+    lab: slo-troubleshooting
+    why: A silence is a set of matchers with a start and an end, so read the matchers, not the comment.

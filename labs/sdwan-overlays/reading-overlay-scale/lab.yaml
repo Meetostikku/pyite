@@ -1,0 +1,16 @@
+type: reading
+title: "From two sites to many: overlay topologies and routes"
+uid: 01MAJ9P886S0GF001QE8P8FBKA
+level: intermediate
+duration: 35
+tags: [sd-wan, overlay, full-mesh, hub-and-spoke, regional-hubs, tunnels, bgp, route-reflector, mef, nat, segments, mtu, mss]
+summary: How an overlay grows from two sites to fifty, the standard words for its parts (MEF 70.2), how many tunnels a full mesh, hub and spoke or regional hubs needs, which ports may pair (transport colors), where an edge learns its routes from, how segments stay apart, what the tunnels cost in MTU, and two edges at one site.
+objectives:
+  - Use the MEF 70.2 words for an SD-WAN's parts (SD-WAN Edge, Underlay Connectivity Service, Tunnel Virtual Connection, Virtual Topology)
+  - Count the tunnels a full mesh, hub and spoke and regional hubs need for n sites over k transports
+  - Explain what each topology costs and buys (path length, tunnel count, the hub as a choke point)
+  - Explain the two ways an edge learns routes over the overlay (BGP between edges or through a route reflector, as RFC 10090 describes, against routes pushed by a controller)
+  - Decide which ports may pair (transport colors, restrict) and which address a tunnel aims at behind NAT
+  - Compare a tunnel set per segment with a segment label inside one tunnel (RFC 10090 Route Targets), in tunnels and bytes
+  - Work out a WireGuard tunnel's MTU and the TCP MSS to clamp, and recognize a path MTU black hole
+  - Count the tunnels of a site with two edges and explain what a cross-link between them buys

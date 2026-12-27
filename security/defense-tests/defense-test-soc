@@ -1,0 +1,8 @@
+#!/bin/sh
+# defense-test-soc NAME: run one of cyber-detect-respond's one-click defense tests (the Tests panel's red
+# buttons). Each sends traffic the lab's defenses should log, block or refuse, inside the lab only.
+d=$(dirname "$(readlink -f "$0")")
+case "$1" in
+  scan-logging|ssh-logging|c2-block|account-lock) exec "$d/check-$1" ;;
+  *) echo "usage: defense-test-soc scan-logging|ssh-logging|c2-block|account-lock" >&2; exit 2 ;;
+esac

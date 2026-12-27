@@ -1,0 +1,36 @@
+title: "Flow records: who talked to whom"
+uid: 01MAQDZ3PF6TB2R4QPCVRQ0F4X
+duration: 35
+summary: "Make the sensor turn the mirrored traffic into IPFIX flow records and send them to the log server, read who talked to whom, how much and for how long, then find pc2's scan of srv1 from the flow records alone with a small detector."
+objectives:
+  - Say what a flow record holds (the five-tuple, start and end, packets, bytes, TCP flags) and how it differs from a packet capture and a log line
+  - Run an IPFIX collector (pmacct's nfacctd) that writes one CSV line per flow, and say why it needs the exporter's template
+  - Export flows from a sensor port with pmacctd's nfprobe plugin, and choose inactive and active timeouts
+  - Read a scan's shape in flow records and detect it with a script over the stored records
+
+checks:
+  - name: "Task 1: the log server listens for IPFIX on UDP 4739"
+    node: log
+    cmd: "ss -lunp 2>/dev/null | grep ':4739 '"
+    regex: "192\\.168\\.40\\.10:4739[\\s\\S]*nfacctd"
+    hint: "On log, run ss -lunp and look at /var/log/nfacctd.log and /etc/pmacct/nfacctd.conf. Is nfacctd running?"
+  - name: "Task 2: flow records of pc1's health checks arrive on log"
+    node: log
+    wait: 60
+    cmd: "grep -sc '^192\\.168\\.10\\.10,192\\.168\\.20\\.10,[0-9]*,80,' /var/log/flows/flows.csv | sed 's/^/pc1_web_flows=/'"
+    regex: "pc1_web_flows=[1-9]\\d*$"
+    hint: "On ids, look at /var/log/pmacctd.log and pgrep -a pmacctd; on log, run tcpdump -ni eth1 udp port 4739 to see whether records arrive at all."
+  - name: "Task 3: flowscan on log names pc2's scan of srv1"
+    node: log
+    defense_test: "Test your defense: pc2 scans srv1"
+    pause: 20
+    wait: 60
+    cmd: "flowscan 2>&1"
+    regex: "192\\.168\\.10\\.20 -> 192\\.168\\.20\\.10: \\d+ ports"
+    hint: "Run Test your defense: pc2 scans srv1, wait half a minute, and grep pc2's lines in /var/log/flows/flows.csv. Then check which columns your script reads: the header line names them."
+
+tests:
+  - name: "pc2 pings srv1 for 20 seconds"
+    node: pc2
+    cmd: ping -c 20 -i 1 192.168.20.10 | tail -2
+    description: "Twenty echo requests, one a second: one long-lived ICMP flow each way, to read a flow's start and end."

@@ -1,0 +1,102 @@
+title: "Steering by name: sets filled from DNS answers"
+uid: 01MAKDV7SFAPCK52ENCPBQRM89
+duration: 45
+summary: Let the branch's resolver fill an nftables set with the addresses it hands out for the SaaS names, put new flows to those addresses in their own class, then watch an element expire while the resolver still answers from its cache, and close that gap.
+objectives:
+  - Fill an nftables set with a timeout from the answers a resolver on the edge gets for a list of names (dnsmasq's nftset= form)
+  - Classify new flows by a set lookup and keep the decision for the flow's life
+  - Explain why a set element can expire while the resolver still answers from its cache, and keep the set's timeout longer than the cache's
+  - Refresh a set's elements from the packet path, so that an address in use never expires
+views:
+  - runs:   # Part 5, "Explore": the generic workload (labctl/pyite/probes.py)
+      workload: probes
+      seconds: 90
+      measured_on: "br1's set saas_v4 and the newest conntrack entry for pc1's video connections, every 3 seconds; pc1 opens the video app every few seconds"
+      note: "For Part 5, after Task 4. The first lever puts 192.0.2.10 back with a timeout of its own; the second restarts dnsmasq with or without the 60-second cap, which empties its cache. Reset puts back the finished design: 600 s (the set's 10 minutes) and the cap."
+      levers:
+        - id: cachecap
+          label: "dnsmasq's cache cap"
+          node: br1
+          default: "on"
+          tip: "max-cache-ttl=60 in /etc/dnsmasq-br1.conf, or no cap (the names' own 300 s); dnsmasq is restarted either way"
+          choices:
+            - {value: "on", label: "On: 60 s", cmd: "grep -q '^max-cache-ttl=60' /etc/dnsmasq-br1.conf || echo 'max-cache-ttl=60' >> /etc/dnsmasq-br1.conf; pkill -x dnsmasq; for i in $(seq 50); do pgrep -x dnsmasq >/dev/null || break; sleep 0.2; done; dnsmasq --conf-file=/etc/dnsmasq-br1.conf"}
+            - {value: "off", label: "Off: the TTL, 300 s", cmd: "sed -i '/^max-cache-ttl=/d' /etc/dnsmasq-br1.conf; pkill -x dnsmasq; for i in $(seq 50); do pgrep -x dnsmasq >/dev/null || break; sleep 0.2; done; dnsmasq --conf-file=/etc/dnsmasq-br1.conf"}
+        - id: etimeout
+          label: "192.0.2.10's timeout in the set"
+          node: br1
+          range: [10, 600]
+          step: 10
+          unit: s
+          default: 600
+          tip: "the element for video.example is put back with this timeout of its own; the set's default stays 10 minutes"
+          cmd: "nft delete element inet steer saas_v4 '{ 192.0.2.10 }' 2>/dev/null; nft add element inet steer saas_v4 '{ 192.0.2.10 timeout {v}s }'"
+      probes:
+        - id: inset
+          label: "192.0.2.10 in saas_v4"
+          node: br1
+          cmd: "nft list set inet steer saas_v4"
+          every: 3
+          count: 30
+          ok: {match: "192\\.0\\.2\\.10 "}
+        - id: newest
+          label: "the newest video connection's class"
+          node: br1
+          cmd: "conntrack -L -p tcp -d 192.0.2.10 --dport 443 2>/dev/null | sort -k3 -n | tail -1"
+          every: 3
+          count: 30
+          metrics:
+            saas: {count: "mark=32 "}
+      tiles:
+        - {id: left_at, label: "Left the set after", probe: inset, value: first_fail, unit: s,
+           tip: "seconds from the run's start to the first look that didn't find 192.0.2.10 in saas_v4"}
+        - {id: in_set, label: "Time in the set", probe: inset, value: ok_share, unit: "%", better: higher,
+           tip: "the share of the 3-second looks that found 192.0.2.10 in saas_v4"}
+        - {id: marked, label: "Video flows in the SaaS class", probe: newest, metric: saas, value: avg, scale: 100, unit: "%", better: higher,
+           tip: "the share of looks whose newest video connection had ct mark 0x20 (mark=32)"}
+      chart: {kind: series, title: "The newest video connection: SaaS (1) or default (0)", probe: newest, metrics: [saas], labels: ["mark=32"]}
+      verdict:
+        - if: "left_at is missing"
+          say: "192.0.2.10 stayed in saas_v4 for the whole run, and {marked} of the looks found the newest video connection in the SaaS class."
+          why: ["Its timeout ({lever.etimeout}) was longer than the run, or something refreshed it while the video app was in use."]
+        - if: "marked < 90"
+          say: "192.0.2.10 left the set after {left_at}; only {marked} of the newest video connections were SaaS."
+          why: ["dnsmasq kept answering from its cache (cap {lever.cachecap}), so no upstream reply put the address back until that answer ran out.",
+                "Until then the video app's new connections went the default way, through head office, and nothing logged an error."]
+        - say: "192.0.2.10 left the set after {left_at} and came back: {marked} of the newest video connections were SaaS."
+          why: ["The next upstream reply after it expired put the address back; the gap lasted until dnsmasq's cached answer ran out."]
+checks:
+  - name: "Task 1: the set saas_v4 holds the video app's address, learned from DNS"
+    node: br1
+    via: sh
+    wait: 30
+    cmd: nft list set inet steer saas_v4 2>&1; tail -20 /var/log/dns-sets.log 2>&1
+    regex: '(?s)timeout 10m.*elements = \{[^}]*192\.0\.2\.10.*nftset add 4 inet steer saas_v4 192\.0\.2\.10 video\.example'
+    hint: "cat /etc/dns-sets.conf and dns-sets status on br1: is the helper running, and does its line name the set? grep video.example /var/log/dnsmasq.log: were the answers 'reply' or 'cached'?"
+  - name: "Task 2: pc1's connections to the video app are in the SaaS class (ct mark 0x20)"
+    node: br1
+    via: sh
+    wait: 30
+    cmd: conntrack -L -p tcp -d 192.0.2.10 --dport 443 2>/dev/null
+    contains: "mark=32 "
+    hint: "nft list chain inet steer classify on br1: is there a rule for ip daddr @saas_v4 on new flows from eth1? Only flows that start after the rule get the mark."
+  - name: "Task 2: mark 0x20 is routed into wgi"
+    node: br1
+    via: sh
+    cmd: ip route get 192.0.2.10 from 10.1.0.10 iif eth1 mark 0x20
+    contains: "dev wgi table 200"
+    hint: "ip rule show and ip route show table 200 on br1."
+  - name: "Task 3: the branch's resolver keeps answers for at most 60 seconds"
+    node: br1
+    via: sh
+    wait: 30
+    cmd: grep '^max-cache-ttl=' /etc/dnsmasq-br1.conf; kill -HUP $(pidof dnsmasq); sleep 0.3; for i in 1 2; do python3 -c "import socket,struct;q=bytes.fromhex('12340100000100000000000005766964656f076578616d706c650000010001');s=socket.socket(2,2);s.settimeout(2);s.sendto(q,('10.1.0.1',53));r=s.recv(512);print('ttl',struct.unpack('!I',r[len(q)+6:len(q)+10])[0])"; sleep 1; done
+    regex: '(?s)^max-cache-ttl=60\n.*ttl \d+\nttl ([0-9]|[1-5][0-9]|60)\n'
+    hint: "The check empties br1's cache and asks dnsmasq for video.example twice: the second answer comes from the cache and carries the time left in it. Is max-cache-ttl in /etc/dnsmasq-br1.conf, and was dnsmasq restarted after it was added? (It doesn't re-read its configuration on SIGHUP.)"
+  - name: "Task 4: traffic to the video app keeps its element fresh"
+    node: br1
+    via: sh
+    wait: 30
+    cmd: nft list set inet steer saas_v4 2>&1; nft list chain inet steer classify 2>&1
+    regex: '(?s)192\.0\.2\.10 expires 9m5\ds.*iifname "eth1" ip daddr @saas_v4 update @saas_v4 \{ ip daddr \}'
+    hint: "nft list chain inet steer classify on br1: is there a rule that updates @saas_v4 from packets to addresses already in it? The element's expiry should stay close to 10 minutes while pc1 uses the video app."

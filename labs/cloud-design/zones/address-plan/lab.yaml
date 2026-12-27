@@ -1,0 +1,47 @@
+title: "The address plan as code: ranges that can't overlap"
+uid: 01MAKDCH5KMP08MMMX0GM9EKG9
+duration: 60
+summary: Write Halden Outfitters' address plan as an OpenTofu module that cuts one /12 into regions, environments and zones and refuses any overlap before anything is applied, test it with tofu test, build the production VPC from it with a private and a public subnet in each of two availability zones, and record the inherited VPCs' routable ranges in the plan.
+objectives:
+  - Cut a cloud block into region, VPC and subnet ranges with cidrsubnet, and say how many addresses each subnet leaves after AWS's five reserved ones
+  - Make OpenTofu refuse an overlapping plan with a precondition, and tell it apart from a check block, which only warns
+  - Test a module with tofu test, including a run that expects the module to refuse its input
+  - Build a VPC whose subnets each live in one availability zone, from the module's outputs, and show traffic crossing between the zones
+  - Explain why ranges chosen before a plan existed can't join it, and where their replacement ranges come from
+checks:
+  - name: "Task 1: the plan gives us-east-1 prod 10.32.0.0/16 and us-west-2 dev 10.42.0.0/16"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/cloud && tofu output -no-color -json address_plan 2>/dev/null | jq -r ''"\(.["us-east-1-prod"]) \(.["us-west-2-dev"])"'''
+    regex: '^10\.32\.0\.0/16 10\.42\.0\.0/16$'
+    timeout: 60
+    hint: "tofu output address_plan on ctl prints the module's VPC ranges once plan.tf calls the module and you have run tofu init and tofu apply. Region i takes the i-th /13 of 10.32.0.0/12, environment j the j-th /16 of its region."
+  - name: "Task 2: tofu test passes both runs, one of them expecting the overlap to be refused"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/cloud && grep -l expect_failures tests/*.tftest.hcl >/dev/null 2>&1 && timeout 120 tofu test -no-color 2>&1 | tail -3'
+    regex: '[2-9] passed, 0 failed'
+    timeout: 150
+    hint: "Test files end in .tftest.hcl and live in /root/cloud/tests. A run with command = plan and a module block tests the module alone; expect_failures = [output.vpcs] makes a refused plan count as a pass."
+  - name: "Task 3: vpc-prod 10.32.0.0/16 has a private and a public subnet in us-east-1a and in us-east-1b"
+    node: ctl
+    via: sh
+    cmd: 'cloud-show vpcs | sed -n "/^vpc-prod /,/^[^ ]/p" | grep -E "^  subnet" | awk "{print \$3, \$5}" | sort | tr "\n" " "'
+    contains: "10.32.0.0/20 us-east-1a, 10.32.16.0/20 us-east-1b, 10.32.240.0/24 us-east-1a, 10.32.241.0/24 us-east-1b,"
+    timeout: 60
+    hint: "cloud-show vpcs lists each subnet of vpc-prod with its zone. Each subnet takes its range from module.plan.subnets and names one availability_zone."
+  - name: "Task 3: web1 in zone a reaches web2 in zone b"
+    node: web1
+    via: sh
+    cmd: 'ping -c 2 -W 1 10.32.16.10 >/dev/null && echo reached || echo "no answer"'
+    contains: "reached"
+    wait: 30
+    timeout: 60
+    hint: "web1 gets its address only once its network interface exists in the API: is it in cloud-show vpcs, tagged pyite:node = web1? Does the security group let ICMP in from the VPC's range?"
+  - name: "Task 4: the inherited VPCs' routable ranges are in the plan"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/cloud && tofu output -no-color -json address_plan 2>/dev/null | jq -r ''"\(.["vpc-x-routable"]) \(.["vpc-y-routable"])"'''
+    regex: '^10\.39\.1\.0/24 10\.39\.2\.0/24$'
+    timeout: 60
+    hint: "The module's extra input takes ranges given out by hand and checks them with the rest. Give each inherited VPC a /24 from us-east-1's last spare /16, 10.39.0.0/16."

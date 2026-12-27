@@ -1,0 +1,527 @@
+title: "SD-WAN troubleshooting: four tickets, one per layer"
+uid: 01MAKE08SJ696KYR37758HW969
+level: advanced
+duration: 75
+tags: [troubleshooting, sd-wan, wireguard, overlay, controller, lte, application-policy, nftables, firewall, local-breakout, frr]
+summary: Work four tickets on the whole company network from sdwan-network, one per layer - an LTE backup that never came up, a replaced branch edge that reaches nothing, calls that wander off the private line, and a printer that answers from the Internet - with the controller's view, the agents' logs, the class counters and the edges' own firewalls as evidence.
+objectives:
+  - Place a symptom in one layer (underlay, overlay, policy, security) before changing anything
+  - Compare an edge's underlay with the operator's hand-off, and find why a transport never carried a tunnel
+  - Read the controller's key registry and log next to what each end of a tunnel reports
+  - Prove which transport a flow uses from its mark and the class counters, and compare it with the classes the controller rendered
+  - Compare an edge's firewall with what the controller rendered, and close a hole without breaking breakout
+ipam:
+- prefix: 10.0.0.0/24
+  use: lan
+  description: hq's LAN
+  hosts:
+  - ip: 10.0.0.10
+    node: srv
+    iface: eth1
+  - ip: 10.0.0.1
+    node: hq
+    iface: eth1
+- prefix: 10.1.0.0/24
+  use: lan
+  description: br1's LAN
+  hosts:
+  - ip: 10.1.0.10
+    node: pc1
+    iface: eth1
+  - ip: 10.1.0.1
+    node: br1
+    iface: eth1
+- prefix: 10.101.0.0/24
+  use: lan
+  description: br1's guest LAN
+  hosts:
+  - ip: 10.101.0.10
+    node: g1
+    iface: eth1
+  - ip: 10.101.0.1
+    node: br1
+    iface: eth4
+- prefix: 10.2.0.0/24
+  use: lan
+  description: br2's LAN
+  hosts:
+  - ip: 10.2.0.10
+    node: pc2
+    iface: eth1
+  - ip: 10.2.0.1
+    node: br2
+    iface: eth1
+- prefix: 10.102.0.0/24
+  use: lan
+  description: br2's guest LAN
+  hosts:
+  - ip: 10.102.0.10
+    node: g2
+    iface: eth1
+  - ip: 10.102.0.1
+    node: br2
+    iface: eth4
+- prefix: 10.3.0.0/24
+  use: lan
+  description: br3's LAN
+  hosts:
+  - ip: 10.3.0.10
+    node: pc3
+    iface: eth1
+  - ip: 10.3.0.1
+    node: br3
+    iface: eth1
+- prefix: 10.4.0.0/24
+  use: lan
+  description: br4's LAN
+  hosts:
+  - ip: 10.4.0.10
+    node: pc4
+    iface: eth1
+  - ip: 10.4.0.1
+    node: br4
+    iface: eth1
+- prefix: 172.16.0.0/30
+  use: p2p
+  description: hq's private line
+  hosts:
+  - ip: 172.16.0.1
+    node: mpls
+    iface: eth1
+  - ip: 172.16.0.2
+    node: hq
+    iface: eth2
+- prefix: 172.16.1.0/30
+  use: p2p
+  description: br1's private line
+  hosts:
+  - ip: 172.16.1.1
+    node: mpls
+    iface: eth2
+  - ip: 172.16.1.2
+    node: br1
+    iface: eth2
+- prefix: 172.16.2.0/30
+  use: p2p
+  description: br2's private line
+  hosts:
+  - ip: 172.16.2.1
+    node: mpls
+    iface: eth3
+  - ip: 172.16.2.2
+    node: br2
+    iface: eth2
+- prefix: 172.16.4.0/30
+  use: p2p
+  description: br4's private line
+  hosts:
+  - ip: 172.16.4.1
+    node: mpls
+    iface: eth4
+  - ip: 172.16.4.2
+    node: br4
+    iface: eth2
+- prefix: 172.16.20.0/30
+  use: p2p
+  description: hub2's private line
+  hosts:
+  - ip: 172.16.20.1
+    node: mpls
+    iface: eth5
+  - ip: 172.16.20.2
+    node: hub2
+    iface: eth2
+- prefix: 198.51.100.0/30
+  use: p2p
+  description: hq's broadband
+  hosts:
+  - ip: 198.51.100.1
+    node: inet
+    iface: eth1
+  - ip: 198.51.100.2
+    node: hq
+    iface: eth3
+- prefix: 203.0.113.0/30
+  use: p2p
+  description: br1's broadband
+  hosts:
+  - ip: 203.0.113.1
+    node: inet
+    iface: eth2
+  - ip: 203.0.113.2
+    node: br1
+    iface: eth3
+- prefix: 203.0.113.4/30
+  use: p2p
+  description: br2's broadband
+  hosts:
+  - ip: 203.0.113.5
+    node: inet
+    iface: eth3
+  - ip: 203.0.113.6
+    node: br2
+    iface: eth3
+- prefix: 203.0.113.8/30
+  use: p2p
+  description: nat3's broadband
+  hosts:
+  - ip: 203.0.113.9
+    node: inet
+    iface: eth4
+  - ip: 203.0.113.10
+    node: nat3
+    iface: eth1
+- prefix: 203.0.113.12/30
+  use: p2p
+  description: br4's broadband
+  hosts:
+  - ip: 203.0.113.13
+    node: inet
+    iface: eth5
+  - ip: 203.0.113.14
+    node: br4
+    iface: eth3
+- prefix: 198.51.100.4/30
+  use: p2p
+  description: hub2's broadband
+  hosts:
+  - ip: 198.51.100.5
+    node: inet
+    iface: eth6
+  - ip: 198.51.100.6
+    node: hub2
+    iface: eth3
+- prefix: 198.51.100.8/30
+  use: p2p
+  description: the controller's hosting provider
+  hosts:
+  - ip: 198.51.100.9
+    node: inet
+    iface: eth7
+  - ip: 198.51.100.10
+    node: ctl
+    iface: eth1
+- prefix: 198.51.100.12/30
+  use: p2p
+  description: the SaaS provider
+  hosts:
+  - ip: 198.51.100.13
+    node: inet
+    iface: eth8
+  - ip: 198.51.100.14
+    node: saas
+    iface: eth1
+- prefix: 192.168.3.0/30
+  use: p2p
+  description: br3 behind its home router (private)
+  hosts:
+  - ip: 192.168.3.1
+    node: nat3
+    iface: eth2
+  - ip: 192.168.3.2
+    node: br3
+    iface: eth3
+- prefix: 192.0.2.0/30
+  use: p2p
+  description: hq's LTE line
+  hosts:
+  - ip: 192.0.2.1
+    node: lte
+    iface: eth1
+  - ip: 192.0.2.2
+    node: hq
+    iface: eth4
+- prefix: 192.0.2.4/30
+  use: p2p
+  description: hub2's LTE line
+  hosts:
+  - ip: 192.0.2.5
+    node: lte
+    iface: eth2
+  - ip: 192.0.2.6
+    node: hub2
+    iface: eth4
+- prefix: 192.0.2.8/30
+  use: p2p
+  description: br2's LTE line
+  hosts:
+  - ip: 192.0.2.9
+    node: lte
+    iface: eth3
+  - ip: 192.0.2.10
+    node: br2
+    iface: eth5
+- prefix: 192.0.2.12/30
+  use: p2p
+  description: br4's LTE line
+  hosts:
+  - ip: 192.0.2.13
+    node: lte
+    iface: eth4
+  - ip: 192.0.2.14
+    node: br4
+    iface: eth5
+- prefix: 10.201.0.40/31
+  use: p2p
+  description: tunnel hq–hub2 over the private WAN
+  hosts:
+  - ip: 10.201.0.40
+    node: hq
+    iface: wgm-hub2
+  - ip: 10.201.0.41
+    node: hub2
+    iface: wgm-hq
+- prefix: 10.202.0.40/31
+  use: p2p
+  description: tunnel hq–hub2 over the Internet
+  hosts:
+  - ip: 10.202.0.40
+    node: hq
+    iface: wgi-hub2
+  - ip: 10.202.0.41
+    node: hub2
+    iface: wgi-hq
+- prefix: 10.203.0.40/31
+  use: p2p
+  description: tunnel hq–hub2 over the LTE network
+  hosts:
+  - ip: 10.203.0.40
+    node: hq
+    iface: wgl-hub2
+  - ip: 10.203.0.41
+    node: hub2
+    iface: wgl-hq
+- prefix: 10.201.0.2/31
+  use: p2p
+  description: tunnel hq–br1 over the private WAN
+  hosts:
+  - ip: 10.201.0.2
+    node: hq
+    iface: wgm-br1
+  - ip: 10.201.0.3
+    node: br1
+    iface: wgm-hq
+- prefix: 10.202.0.2/31
+  use: p2p
+  description: tunnel hq–br1 over the Internet
+  hosts:
+  - ip: 10.202.0.2
+    node: hq
+    iface: wgi-br1
+  - ip: 10.202.0.3
+    node: br1
+    iface: wgi-hq
+- prefix: 10.201.0.4/31
+  use: p2p
+  description: tunnel hq–br2 over the private WAN
+  hosts:
+  - ip: 10.201.0.4
+    node: hq
+    iface: wgm-br2
+  - ip: 10.201.0.5
+    node: br2
+    iface: wgm-hq
+- prefix: 10.202.0.4/31
+  use: p2p
+  description: tunnel hq–br2 over the Internet
+  hosts:
+  - ip: 10.202.0.4
+    node: hq
+    iface: wgi-br2
+  - ip: 10.202.0.5
+    node: br2
+    iface: wgi-hq
+- prefix: 10.203.0.4/31
+  use: p2p
+  description: tunnel hq–br2 over the LTE network
+  hosts:
+  - ip: 10.203.0.4
+    node: hq
+    iface: wgl-br2
+  - ip: 10.203.0.5
+    node: br2
+    iface: wgl-hq
+- prefix: 10.212.0.2/31
+  use: p2p
+  description: guest tunnel hq–br1 over the Internet
+  hosts:
+  - ip: 10.212.0.2
+    node: hq
+    iface: gui-br1
+  - ip: 10.212.0.3
+    node: br1
+    iface: gui-hq
+- prefix: 10.212.0.4/31
+  use: p2p
+  description: guest tunnel hq–br2 over the Internet
+  hosts:
+  - ip: 10.212.0.4
+    node: hq
+    iface: gui-br2
+  - ip: 10.212.0.5
+    node: br2
+    iface: gui-hq
+- prefix: 10.202.3.40/31
+  use: p2p
+  description: tunnel br3–hub2 over the Internet
+  hosts:
+  - ip: 10.202.3.40
+    node: br3
+    iface: wgi-hub2
+  - ip: 10.202.3.41
+    node: hub2
+    iface: wgi-br3
+- prefix: 10.201.4.40/31
+  use: p2p
+  description: tunnel br4–hub2 over the private WAN
+  hosts:
+  - ip: 10.201.4.40
+    node: br4
+    iface: wgm-hub2
+  - ip: 10.201.4.41
+    node: hub2
+    iface: wgm-br4
+- prefix: 10.202.4.40/31
+  use: p2p
+  description: tunnel br4–hub2 over the Internet
+  hosts:
+  - ip: 10.202.4.40
+    node: br4
+    iface: wgi-hub2
+  - ip: 10.202.4.41
+    node: hub2
+    iface: wgi-br4
+- prefix: 10.203.4.40/31
+  use: p2p
+  description: tunnel br4–hub2 over the LTE network
+  hosts:
+  - ip: 10.203.4.40
+    node: br4
+    iface: wgl-hub2
+  - ip: 10.203.4.41
+    node: hub2
+    iface: wgl-br4
+- prefix: 10.201.1.4/31
+  use: p2p
+  description: tunnel br1–br2 over the private WAN
+  hosts:
+  - ip: 10.201.1.4
+    node: br1
+    iface: wgm-br2
+  - ip: 10.201.1.5
+    node: br2
+    iface: wgm-br1
+- prefix: 10.202.1.4/31
+  use: p2p
+  description: tunnel br1–br2 over the Internet
+  hosts:
+  - ip: 10.202.1.4
+    node: br1
+    iface: wgi-br2
+  - ip: 10.202.1.5
+    node: br2
+    iface: wgi-br1
+- prefix: 10.202.3.8/31
+  use: p2p
+  description: tunnel br3–br4 over the Internet
+  hosts:
+  - ip: 10.202.3.8
+    node: br3
+    iface: wgi-br4
+  - ip: 10.202.3.9
+    node: br4
+    iface: wgi-br3
+checks:
+  - name: "Ticket 1: br2's LTE backup tunnel to hq has a handshake"
+    node: ctl
+    via: sh
+    wait: 90
+    cmd: "sdwan-ctl status"
+    regex: '(?m)^br2 .*wgl-hq'
+    hint: Work up from the bottom on br2's LTE port. Can br2 reach the operator's side of that line? Compare what is configured with the hand-off in the scenario.
+  - name: "Ticket 2: pc4 at the replaced branch reaches srv"
+    node: pc4
+    via: sh
+    wait: 90
+    cmd: "ping -c3 -W2 10.0.0.10"
+    contains: bytes from 10.0.0.10
+    hint: Ask both sides about the tunnels. wg show on br4 and on hub2, then what the controller holds for br4 (sdwan-ctl status, sdwan-ctl log, sdwan-ctl keys).
+  - name: "Ticket 2: the controller has br4's new box registered, and nothing held for it"
+    node: ctl
+    via: sh
+    wait: 30
+    # br4's new box: the public key of the private key in configs/edge-init.sh (wg pubkey)
+    cmd: "sdwan-ctl keys | grep '^br4 '"
+    regex: '^br4\s+2ip9LzeP/2jzJlwSqXSRrMwo3KDWcWN/fiaG6IJw1lg=\s+-\s*$'
+    hint: Compare the key sdwan-ctl keys lists for br4 with the one wg show prints on br4 itself. Which of the controller's own commands changes what it registered?
+  - name: "Ticket 3: pc1's call is in the voice class on br1, as the controller rendered it, and on the private line"
+    node: br1
+    via: sh
+    wait: 90
+    cmd: |-
+      m=$(conntrack -L -p udp --dport 4000 2>/dev/null | grep -o 'mark=[0-9]*' | head -1 | cut -d= -f2)
+      n() { nft list counter inet sdwan_policy voice_mpls 2>/dev/null | grep -o 'packets [0-9]*' | cut -d' ' -f2; }
+      a=$(n); sleep 2; b=$(n)
+      live=$(nft list table inet sdwan_policy | grep -c 'ct mark set')
+      file=$(grep -c 'ct mark set' /run/sdwan/sdwan_policy.nft)
+      python3 -c '
+      import json, re, sys
+      mark, a, b, live, file = sys.argv[1:]
+      classes = json.load(open("/run/sdwan/policy.json"))["classes"]
+      def catches(c):          # would this class match a UDP packet to port 4000?
+          m = re.search(r"udp dport (\d+)(?:-(\d+))?", c["match"])
+          if "udp" not in c["match"]:
+              return False
+          return not m or int(m.group(1)) <= 4000 <= int(m.group(2) or m.group(1))
+      first = next((c for c in classes if catches(c)), None)
+      mine = next((c for c in classes if str(c["mark"]) == mark), None)
+      print("first class for udp 4000:", first and first["name"], first and first["transport"])
+      print("the call is in class:", mine and mine["name"])
+      print("voice_mpls grew:", int(b or 0) > int(a or 0))
+      print("live rules as loaded:", live == file)
+      ' "${m:-0}" "$a" "$b" "$live" "$file"
+    regex: '(?s)first class for udp 4000: voice mpls\nthe call is in class: voice\nvoice_mpls grew: True\nlive rules as loaded: True'
+    hint: Find the call's connection on br1 and read its mark. Then compare it with what the controller says each class matches, in order (sdwan-ctl render br1).
+  - name: "Ticket 4: nothing on the Internet reaches branch 2's printer page"
+    node: saas
+    via: sh
+    wait: 90
+    cmd: "curl -s -m3 -o /dev/null http://203.0.113.6:8080/ && echo reachable || echo blocked"
+    contains: blocked
+    hint: A connection from outside that reaches a LAN host needs two things on the edge. List the whole ruleset on br2 and compare it with the tables the agent loaded (/run/sdwan/*.nft).
+  - name: "Ticket 4: br2 runs only the controller's tables, as loaded, and the office still reaches the printer"
+    node: br2
+    via: sh
+    wait: 30
+    cmd: |-
+      # the controller's three tables, and the container's own ip nat table (there before the agent, in a capture on Dec 25); no
+      # port forward to a LAN address anywhere
+      other=$(nft list tables | grep -v -E '^table (inet sdwan_policy|inet sdwan_fw|ip sdwan_nat|ip nat)$' | tr '\n' ' ')
+      nft list ruleset | grep -q 'dnat to 10\.' && other="$other(a dnat rule)"
+      live=$(nft list table inet sdwan_fw | grep -c -E 'accept|drop')
+      file=$(grep -c -E 'accept|drop' /run/sdwan/sdwan_fw.nft)
+      echo "other tables: ${other:-none}"
+      [ "$live" = "$file" ] && echo "sdwan_fw as loaded" || echo "sdwan_fw differs: $live rules live, $file loaded"
+      python3 -c 'import urllib.request; urllib.request.urlopen("http://10.2.0.10:8080/", timeout=3); print("printer answers")' 2>/dev/null || echo "printer silent"
+    regex: '(?s)other tables: none\nsdwan_fw as loaded\nprinter answers'
+    hint: Compare nft list ruleset on br2 with the files the agent loaded in /run/sdwan/. The printer's page is for people in the office.
+  - name: "Baseline: pc2 still reaches the SaaS app straight out of its broadband"
+    node: pc2
+    via: sh
+    cmd: "curl -s -m3 http://198.51.100.14/"
+    contains: hello from saas
+    baseline: true
+    wait: 90
+tests:
+  - name: pc1 pings srv
+    node: pc1
+    cmd: ping -c3 -W2 10.0.0.10
+    description: Staff at branch 1 reach the head office server.
+  - name: pc4 pings srv
+    node: pc4
+    cmd: ping -c3 -W2 10.0.0.10
+    description: The replaced branch reaches head office.
+  - name: pc3 pings pc2
+    node: pc3
+    cmd: ping -c3 -W2 10.2.0.10
+    description: Region B reaches region A.

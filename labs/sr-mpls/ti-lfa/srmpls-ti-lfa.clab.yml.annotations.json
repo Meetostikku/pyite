@@ -1,0 +1,114 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "h1",
+      "position": {
+        "x": 60,
+        "y": 120
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 200,
+        "y": 120
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 380,
+        "y": 120
+      }
+    },
+    {
+      "id": "r3",
+      "position": {
+        "x": 560,
+        "y": 120
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 700,
+        "y": 120
+      }
+    },
+    {
+      "id": "r6",
+      "position": {
+        "x": 200,
+        "y": 290
+      }
+    },
+    {
+      "id": "r5",
+      "position": {
+        "x": 380,
+        "y": 290
+      }
+    },
+    {
+      "id": "r4",
+      "position": {
+        "x": 560,
+        "y": 290
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 880,
+        "y": 120
+      },
+      "script": "sudo labctl check srmpls-ti-lfa",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 880,
+        "y": 180
+      },
+      "script": "sudo labctl solve srmpls-ti-lfa",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 880,
+        "y": 240
+      },
+      "script": "sudo labctl reset srmpls-ti-lfa",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 880,
+        "y": 300
+      },
+      "script": "sudo labctl next srmpls-ti-lfa",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+moto 5.2.7: CreateHostedZone with a VPC makes a private zone, as in AWS (Gitea #1518). moto read the VPC
+only with HostedZoneConfig.PrivateZone, which the AWS provider does not send. Applied by images/auto/Dockerfile.
+
+--- a/moto/route53/responses.py
++++ b/moto/route53/responses.py
+@@ -22,6 +22,10 @@
+         vpcregion = None
+         comment = self._get_param("HostedZoneConfig.Comment")
+         private_zone = self._get_bool_param("HostedZoneConfig.PrivateZone", False)
++        # A VPC given at creation makes the zone private, as in AWS (CreateHostedZone: "VPC (Private hosted zones
++        # only)"); the AWS provider sends the VPC without HostedZoneConfig.PrivateZone.
++        if self._get_param("VPC.VPCId"):
++            private_zone = True
+         # It is possible to create a Private Hosted Zone without
+         # associating VPC at the time of creation.
+         if private_zone:

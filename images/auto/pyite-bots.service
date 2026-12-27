@@ -1,0 +1,16 @@
+# pyite-bots, the colleagues of the IT operations labs (images/auto/Dockerfile, docs/ITOPS_COMPONENTS.md).
+# Disabled: a lab writes /etc/pyite-bots/rules.yaml (after Gitea, its users and their tokens exist) and runs
+# `systemctl start pyite-bots`. Without that file it doesn't start.
+[Unit]
+Description=pyite-bots (the lab's colleagues in Gitea)
+After=network.target gitea.service
+ConditionPathExists=/etc/pyite-bots/rules.yaml
+
+[Service]
+Type=simple
+ExecStart=/opt/pyite/venv/bin/python3 /usr/local/bin/pyite-bots serve -c /etc/pyite-bots/rules.yaml
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

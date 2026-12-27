@@ -1,0 +1,79 @@
+title: "Top talkers by AS: a collector that knows BGP"
+uid: 01MAKH4QEW4KDAR9GT8KTKQ2KH
+duration: 45
+summary: "Start pmacct's nfacctd next to nfcapd, give it core's BGP routes, and add the site's traffic up by AS, by prefix and by port; then prefer isp2 for one prefix on edge and find, from the flow records alone, whose traffic moved."
+objectives:
+  - Peer a flow collector with a route reflector, and say why it needs the routes of the router that exported the flows
+  - Map an exporter to a BGP peer with bgp_agent_map, and repeat records from one collector to another without losing the exporter's address
+  - Rank traffic by destination AS, by the neighbor AS it leaves through, by prefix and by port
+  - Find which customer's traffic moved to another provider after a routing policy change, and check it against the routers
+checks:
+  - name: "Task 1: core has a BGP session to nfacctd on the collector"
+    node: core
+    via: sh
+    wait: 30
+    cmd: |
+      vtysh -c 'show bgp neighbor 192.168.50.10 json' | grep -o '"bgpState":"[A-Za-z]*"'
+    regex: 'Established'
+    hint: "On collector: pgrep -a nfacctd, and tail /var/log/nfacctd.log. On core: show bgp summary. nfacctd only waits for a session; core must be configured to open it."
+  - name: "Task 2: nfacctd adds up each customer's transfer under its destination AS"
+    node: collector
+    via: sh
+    wait: 90
+    cmd: |
+      flowtop src_ip,dst_as dst_port=5201 2>/dev/null | awk '($1 == "192.168.11.10" && $2 == "65101" || $1 == "192.168.12.10" && $2 == "65102") && $NF > 5000000 {n++} END {print n+0, "of 2"}'
+    regex: '^2 of 2'
+    hint: "Is nfcapd repeating to nfacctd (pgrep -a nfcapd: -R and -A)? Does nfacctd know the templates (on edge: softflowctl send-template, for each exporter)? Then run both iperf3 transfers again and give the records a minute."
+  - name: "Task 3: customer A's transfer to srv1 left through AS 65102"
+    node: collector
+    via: sh
+    wait: 90
+    cmd: |
+      flowtop src_ip,peer_dst_as dst_ip=203.0.113.10 dst_port=5201 2>/dev/null | awk '$1 == "192.168.11.10" && $2 == "65102" && $NF > 5000000 {n++} END {print n+0}'
+    regex: '^[1-9]'
+    hint: "On edge: show ip bgp 203.0.113.0/24. Is the path through isp2 the best one now? Then send cli1's transfer again; the record shows the exit only for traffic sent after the change."
+views:
+  - runs:   # Part 3's lever: which provider edge prefers for 203.0.113.0/24 (WORKBOOK_ICD §8.11)
+      workload: probes
+      note: "Use these after Task 2: nfacctd must be running and receiving records."
+      seconds: 90
+      measured_on: "cli1's 8-second iperf3 transfer to srv1, added up by nfacctd by the neighbor AS it left through"
+      levers:
+        - id: exit
+          label: "edge's exit for 203.0.113.0/24"
+          node: edge
+          default: isp1
+          tip: "isp2 sets local preference 200 on isp2's route to 203.0.113.0/24, on edge"
+          choices:
+            - value: isp1
+              label: "isp1 (shortest AS path)"
+              cmd: {edge: ["configure terminal", "router bgp 65000", "address-family ipv4 unicast", "no neighbor 10.0.2.1 route-map FROM-ISP2 in", "end"]}
+            - value: isp2
+              label: "isp2 (local preference 200)"
+              cmd: {edge: ["configure terminal", "ip prefix-list SRV1 seq 5 permit 203.0.113.0/24", "route-map FROM-ISP2 permit 10", "match ip address prefix-list SRV1", "set local-preference 200", "exit", "route-map FROM-ISP2 permit 20", "exit", "router bgp 65000", "address-family ipv4 unicast", "neighbor 10.0.2.1 route-map FROM-ISP2 in", "end"]}
+      steps:
+        - {id: mark, at: 0, node: collector, cmd: "grep -vc BYTES /var/lib/pmacct/talkers.csv > /tmp/run-start", label: "count nfacctd's records so far"}
+        - {id: send, at: 3, node: cli1, cmd: "iperf3 -c 203.0.113.10 -b 20M -t 8", label: "cli1 sends to srv1 for 8 s"}
+      probes:
+        - id: exits
+          label: "nfacctd: this run's bytes to srv1, by neighbor AS"
+          node: collector
+          at: end
+          cmd: "flowtop peer_dst_as dst_ip=203.0.113.10 dst_port=5201 --skip $(cat /tmp/run-start)"
+          metrics:
+            isp1: {regex: "(?m)^65101 +\\d+ +(\\d+)"}
+            isp2: {regex: "(?m)^65102 +\\d+ +(\\d+)"}
+      tiles:
+        - {id: via_isp1, label: "Left through AS 65101", probe: exits, metric: isp1, value: first, scale: 0.000001, unit: MB}
+        - {id: via_isp2, label: "Left through AS 65102", probe: exits, metric: isp2, value: first, scale: 0.000001, unit: MB}
+      chart: {kind: bars, title: "This run's bytes to srv1, by the AS they left through", tiles: [via_isp1, via_isp2]}
+      verdict:
+        - if: "via_isp1 is missing and via_isp2 is missing"
+          say: "nfacctd had no record of this run's transfer yet."
+          why: ["Give it longer, or check Task 2: nfcapd's -R, and the templates on nfacctd."]
+        - if: "via_isp2 is present and via_isp1 is missing"
+          say: "All of cli1's transfer, {via_isp2}, left through AS 65102: edge preferred isp2 ({lever.exit})."
+          why: ["The destination AS is still 65101; only the path, 65102 65101, changed."]
+        - if: "via_isp1 is present and via_isp2 is missing"
+          say: "All of cli1's transfer, {via_isp1}, left through AS 65101, isp1 ({lever.exit})."
+        - say: "The transfer split: {via_isp1} through AS 65101 and {via_isp2} through AS 65102. Did the lever change during the run?"

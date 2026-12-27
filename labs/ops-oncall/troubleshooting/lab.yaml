@@ -1,0 +1,137 @@
+title: "On-call troubleshooting"
+uid: 01MAKH41GV1BBX58QEZMQ9SQ1A
+level: intermediate
+duration: 60
+tags: [itops, operations, on-call, paging, alertmanager, routing, time-intervals, time-zones, rotation, escalation, troubleshooting, ntfy, prometheus, frr]
+summary: "Work three tickets about Copperleaf's paging, from jo, from you and from sam: jo is paged hours before her shift although she is on call only on it, jo got a page on your shift and you got nothing, and sam, who has left the on-call team, still gets the shop's pages. Follow each alert from Alertmanager to the phone with amtool and the pager's log, find which program decided, fix it in your copy and prove the fix before it goes in."
+objectives:
+  - "Read when a route is active from its time interval, its location and the office's time zone, and tell an interval's clock from the server's"
+  - "Follow an alert through Alertmanager's routing tree with amtool config routes test, and explain which route took it and why the others never saw it"
+  - "Follow one unacknowledged page through pyite-pager's log, send by send and step by step, and tell what Alertmanager decided from what the pager decided"
+  - "Fix routing in a working copy, test it before it goes in, and confirm with the person's own evidence"
+# Memory as oncall-shift (13 nodes, the same topology). No lab clock: this lab's rotation is in real clock time,
+# the America/Denver office's (time zones only mean something on a real clock).
+
+web:
+  - {node: mon, port: 2586, label: ntfy (pages)}
+  - {node: git, port: 3000, label: Gitea}
+  - {node: mon, port: 9093, label: Alertmanager}
+  - {node: mon, port: 9090, label: Prometheus}
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: "Copperleaf's ops LAN through sw1, management only, never routed"
+    hosts:
+      - {ip: 192.168.0.1, node: edge1, iface: eth1, name: true}
+      - {ip: 192.168.0.2, node: edge2, iface: eth1, name: true}
+      - {ip: 192.168.0.3, node: core1, iface: eth1, name: true}
+      - {ip: 192.168.0.4, node: core2, iface: eth1, name: true}
+      - {ip: 192.168.0.11, node: git, iface: eth1}
+      - {ip: 192.168.0.12, node: mon, iface: eth1}
+      - {ip: 192.168.0.31, node: web1, iface: eth1, name: true}
+      - {ip: 192.168.0.32, node: web2, iface: eth1, name: true}
+      - {ip: 192.168.0.41, node: cust1, iface: eth1, name: true}
+      - {ip: 192.168.0.42, node: cust2, iface: eth1, name: true}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: "Copperleaf's address block (documentation range, RFC 5737), announced to both ISPs; two shop LANs"
+    hosts:
+      - {ip: 198.51.100.1, node: core1, iface: eth4}
+      - {ip: 198.51.100.10, node: web1, iface: eth2}
+      - {ip: 198.51.100.65, node: core2, iface: eth4}
+      - {ip: 198.51.100.74, node: web2, iface: eth2}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: "isp1's customer LAN (cust1)"
+    hosts:
+      - {ip: 203.0.113.1, node: isp1, iface: eth3}
+      - {ip: 203.0.113.10, node: cust1, iface: eth2}
+  - prefix: 192.0.2.0/24
+    use: lan
+    description: "isp2's customer LAN (cust2)"
+    hosts:
+      - {ip: 192.0.2.1, node: isp2, iface: eth3}
+      - {ip: 192.0.2.10, node: cust2, iface: eth2}
+  - prefix: 100.64.0.0/22
+    use: p2p
+    description: "the ISP links (edge1–isp1 100.64.1.0/31, edge2–isp2 100.64.2.0/31, isp1–isp2 100.64.0.0/31)"
+    hosts:
+      - {ip: 100.64.1.1, node: edge1, iface: eth2}
+      - {ip: 100.64.1.0, node: isp1, iface: eth1}
+      - {ip: 100.64.2.1, node: edge2, iface: eth2}
+      - {ip: 100.64.2.0, node: isp2, iface: eth1}
+      - {ip: 100.64.0.0, node: isp1, iface: eth2}
+      - {ip: 100.64.0.1, node: isp2, iface: eth2}
+  - prefix: 10.0.0.0/29
+    use: p2p
+    description: "Copperleaf's internal links, OSPF area 0 (edge1–core1 .0/31, edge2–core2 .2/31, core1–core2 .4/31, edge1–edge2 .6/31)"
+    hosts:
+      - {ip: 10.0.0.0, node: edge1, iface: eth3}
+      - {ip: 10.0.0.1, node: core1, iface: eth2}
+      - {ip: 10.0.0.2, node: edge2, iface: eth3}
+      - {ip: 10.0.0.3, node: core2, iface: eth2}
+      - {ip: 10.0.0.4, node: core1, iface: eth3}
+      - {ip: 10.0.0.5, node: core2, iface: eth3}
+      - {ip: 10.0.0.6, node: edge1, iface: eth4}
+      - {ip: 10.0.0.7, node: edge2, iface: eth4}
+  - prefix: 10.255.0.0/23
+    use: loopback
+    description: "loopbacks and router IDs (Copperleaf 10.255.0.x, the ISPs 10.255.1.x)"
+    hosts:
+      - {ip: 10.255.0.1, node: edge1, iface: lo}
+      - {ip: 10.255.0.2, node: edge2, iface: lo}
+      - {ip: 10.255.0.3, node: core1, iface: lo}
+      - {ip: 10.255.0.4, node: core2, iface: lo}
+      - {ip: 10.255.1.1, node: isp1, iface: lo}
+      - {ip: 10.255.1.2, node: isp2, iface: lo}
+
+tests:
+  - name: "The time in Denver and in UTC"
+    node: mon
+    cmd: 'echo "Denver: $(TZ=America/Denver date "+%a %Y-%m-%d %H:%M %Z")"; echo "UTC:    $(date -u "+%a %Y-%m-%d %H:%M %Z")"'
+    description: "The same instant on the office's clock and on UTC, the clock the pager's log is written in."
+  - name: "jo's shift this week"
+    node: mon
+    cmd: 'jq -r "\"jo: every day, \(.shift) Denver time (set when the lab first booted, \(.set))\"" /var/lib/oncall/jo-shift.json'
+    description: "jo's working hours at the office. The lab sets them when it first boots, a few hours after that moment, so the first ticket's mistake shows at once."
+  - name: "The routing tree in use"
+    node: mon
+    cmd: amtool config routes show --config.file=/etc/alertmanager/alertmanager.yml
+    description: "Alertmanager's routes as it loaded them, in order, with their matchers, continue and receivers."
+  - name: "Where a critical shop alert goes"
+    node: mon
+    cmd: 'for a in ShopDownFromCustomer WebDown; do printf "%-22s " $a; amtool config routes test --config.file=/etc/alertmanager/alertmanager.yml alertname=$a severity=critical service=shop customer=cust1; done'
+    description: "The receivers amtool finds for a ShopDownFromCustomer and a WebDown alert, in the order of the tree."
+  - name: "The pages"
+    node: mon
+    cmd: pyite-pager pages
+    description: "Every page the pager has made, who got it, and which ones are duplicates of an open page (dup of)."
+  - name: "Who each page was sent to, step by step"
+    node: mon
+    cmd: 'jq -c "select(.event == \"send\") | {ts, page, to, step, kind}" /var/log/pyite-pager.jsonl'
+    description: "Every send in the pager's log: the page, the person, the step (0 is the primary, 1 and up the escalation steps) and whether it was the page or its resolved message."
+  - name: "What Alertmanager has firing"
+    node: mon
+    cmd: amtool alert query
+    description: "The alerts Alertmanager holds now, with their labels."
+
+checks:
+  - name: "Task 1: jo is paged on her shift at the Denver office, and never outside it"
+    node: mon
+    via: sh
+    cmd: oncall-tshoot-check ticket1
+    contains: correct
+    hint: "Find the route that pages jo on her shift (Tests: jo's shift this week) and the time interval it names, and read that interval entry by entry. Then put the time of jo's page side by side in Denver and in UTC (Tests: The time in Denver and in UTC)."
+  - name: "Task 2: a WebDown alert reaches the same people as any other critical alert for the shop"
+    node: mon
+    via: sh
+    cmd: oncall-tshoot-check ticket2
+    contains: correct
+    hint: "amtool config routes test with WebDown's labels, then with ShopDownFromCustomer's: where do they part? amtool config routes show lists the routes in the order Alertmanager tries them."
+  - name: "Task 3: a page nobody acknowledges reaches the people on the rotation, and nobody else"
+    node: mon
+    via: sh
+    cmd: oncall-tshoot-check ticket3
+    contains: correct
+    hint: "Fire one test alert and leave it unacknowledged for a minute or two, then read the pager's sends step by step (Tests: Who each page was sent to, step by step). Does Alertmanager name sam anywhere? If not, which program decided who came next?"

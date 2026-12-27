@@ -1,0 +1,19 @@
+moto 5.2.7: an elastic IP allocated without Address takes the first free address in 198.51.100.128/25
+(TEST-NET-2), not a random 127.x loopback address no lab node can route (Gitea #1672). A NAT gateway's public
+address is its elastic IP's, so it gets one too. Applied by images/auto/Dockerfile.
+
+--- a/moto/ec2/models/elastic_ip_addresses.py	2026-12-24 10:09:50
++++ b/moto/ec2/models/elastic_ip_addresses.py	2026-12-24 10:09:50
+@@ -151,7 +151,11 @@
+         if address:
+             ea = ElasticAddress(self, domain=domain, address=address, tags=tags)
+         else:
+-            ea = ElasticAddress(self, domain=domain, tags=tags)
++            # The first free address in 198.51.100.128/25 (TEST-NET-2, RFC 5737), in order, not a random 127.x
++            # loopback address that no lab node can route (Gitea #1672). The lower half is for labs that set Address.
++            used = {a.public_ip for a in self.addresses}
++            free = [f"198.51.100.{n}" for n in range(128, 255) if f"198.51.100.{n}" not in used]
++            ea = ElasticAddress(self, domain=domain, address=free[0] if free else None, tags=tags)
+         self.addresses.append(ea)
+         return ea
+ 

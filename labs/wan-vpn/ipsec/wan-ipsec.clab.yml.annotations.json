@@ -1,0 +1,107 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "pc1",
+      "position": {
+        "x": 60,
+        "y": 120
+      }
+    },
+    {
+      "id": "hq",
+      "position": {
+        "x": 220,
+        "y": 120
+      }
+    },
+    {
+      "id": "isp",
+      "position": {
+        "x": 400,
+        "y": 200
+      }
+    },
+    {
+      "id": "branch",
+      "position": {
+        "x": 580,
+        "y": 120
+      }
+    },
+    {
+      "id": "pc2",
+      "position": {
+        "x": 740,
+        "y": 120
+      }
+    },
+    {
+      "id": "nat",
+      "position": {
+        "x": 400,
+        "y": 360
+      }
+    },
+    {
+      "id": "home",
+      "position": {
+        "x": 580,
+        "y": 360
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 920,
+        "y": 120
+      },
+      "script": "sudo labctl check wan-ipsec",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 920,
+        "y": 180
+      },
+      "script": "sudo labctl solve wan-ipsec",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 920,
+        "y": 240
+      },
+      "script": "sudo labctl reset wan-ipsec",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 920,
+        "y": 300
+      },
+      "script": "sudo labctl next wan-ipsec",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

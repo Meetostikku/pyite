@@ -1,0 +1,41 @@
+title: "The same change on FRR and SR Linux, through their collections"
+uid: 01MA611HFDHCXA5KCYKRXDVW08
+duration: 60
+summary: Reach FRR over SSH with frr.frr and SR Linux over JSON-RPC with nokia.srlinux, apply one peering standard from the same data to both, idempotently, and prove it with post-checks that read each router's BGP state, comparing the method with auto-iac's template push.
+objectives:
+  - Explain the network_cli and httpapi connections and why a network module runs on the control node
+  - Read facts from FRR and state from SR Linux with each vendor's collection
+  - Apply the same change, from one set of variables, through two different collections, and show that a second run changes nothing
+  - Write post-checks that read operational state from both routers and assert it matches the data
+  - Compare resource modules with rendering a whole configuration from a template
+checks:
+  - name: "Task 1: facts.yml reports what r1 and srl1 run, each through its own collection"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ans 2>/dev/null && out=$(timeout 120 ansible-playbook facts.yml 2>&1) && echo "$out" | grep -q "r1 runs FRRouting 10\.4" && echo "$out" | grep -q "srl1 runs SR Linux v25\.10" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run ansible-playbook facts.yml in /root/ans. A failure names the connection: check group_vars/frr/ and group_vars/srl/."
+  - name: "Task 2: r1's session to srl1 has the description srl1 and a limit of 100 prefixes"
+    node: r1
+    cmd: 'show bgp neighbors 10.0.1.1 json'
+    jq: '.["10.0.1.1"] | (.nbrDesc == "srl1") and (.addressFamilyInfo.ipv4Unicast.prefixAllowedMax == 100) and (.bgpState == "Established")'
+    equals: "true"
+    hint: "show bgp neighbors 10.0.1.1 on r1 prints the description and the maximum prefixes, if any."
+  - name: "Task 2: srl1's session to r1 has the description r1 and a limit of 100 prefixes"
+    node: srl1
+    cmd: 'info from state network-instance default protocols bgp neighbor 10.0.1.0 | as json'
+    jq: '(.description == "r1") and ([.["afi-safi"][] | select(.["afi-safi-name"] | endswith("ipv4-unicast")) | .["ipv4-unicast"]["prefix-limit-accepted"]["max-received-routes"]] == [100]) and (.["session-state"] == "established")'
+    equals: "true"
+    hint: "info network-instance default protocols bgp neighbor 10.0.1.0 on srl1 shows what is configured."
+  - name: "Task 2: a second run of network.yml changes nothing on either router"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ans 2>/dev/null && [ -f network.yml ] && out=$(timeout 180 ansible-playbook network.yml 2>&1) && echo "$out" | grep -Eq "^r1 +: ok=[0-9]+ +changed=0 +unreachable=0 +failed=0" && echo "$out" | grep -Eq "^srl1 +: ok=[0-9]+ +changed=0 +unreachable=0 +failed=0" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run ansible-playbook network.yml twice. Which task reports changed the second time?"
+  - name: "Task 3: verify_network.yml's asserts pass on both routers"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ans 2>/dev/null && grep -q "ansible.builtin.assert" verify_network.yml && out=$(timeout 180 ansible-playbook verify_network.yml 2>&1) && echo "$out" | grep -Eq "^r1 +: .*failed=0" && echo "$out" | grep -Eq "^srl1 +: .*failed=0" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run ansible-playbook verify_network.yml and read the assert's message for the router that fails."

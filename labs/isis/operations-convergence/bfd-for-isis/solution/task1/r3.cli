@@ -1,0 +1,12 @@
+set / bfd subinterface ethernet-1/1.0 admin-state enable
+set / bfd subinterface ethernet-1/1.0 desired-minimum-transmit-interval 300000
+set / bfd subinterface ethernet-1/1.0 required-minimum-receive 300000
+set / bfd subinterface ethernet-1/1.0 detection-multiplier 3
+set / bfd subinterface ethernet-1/2.0 admin-state enable
+set / bfd subinterface ethernet-1/2.0 desired-minimum-transmit-interval 300000
+set / bfd subinterface ethernet-1/2.0 required-minimum-receive 300000
+set / bfd subinterface ethernet-1/2.0 detection-multiplier 3
+set / network-instance default protocols isis instance core interface ethernet-1/1.0 ipv4-unicast enable-bfd true
+set / network-instance default protocols isis instance core interface ethernet-1/1.0 ipv4-unicast include-bfd-tlv true
+set / network-instance default protocols isis instance core interface ethernet-1/2.0 ipv4-unicast enable-bfd true
+set / network-instance default protocols isis instance core interface ethernet-1/2.0 ipv4-unicast include-bfd-tlv true

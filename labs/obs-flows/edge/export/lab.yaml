@@ -1,0 +1,34 @@
+title: "Export flows from the edge router and collect them"
+uid: 01MAK7STX4XB96VV6KXV9GH43Q
+duration: 40
+summary: "Start a collector (nfcapd) and an exporter (softflowd on edge's link to isp1, sending IPFIX), watch the templates arrive before the records, read the records with nfdump, and compare one iperf3 transfer's bytes in its record with what iperf3 says it sent."
+objectives:
+  - Start a flow collector that writes what it receives to files, and say what its rotation interval does
+  - Start a software exporter on one interface, sending IPFIX to the collector, and read its flow cache's statistics
+  - Read flow records with nfdump, filtered by address and port, and add records up by fields
+  - Compare a transfer's bytes and packets in its flow record with the sender's own count, and say why they differ
+checks:
+  - name: "Task 1: nfcapd listens on UDP 4739 on the collector"
+    node: collector
+    via: sh
+    wait: 30
+    cmd: |
+      pgrep -x nfcapd >/dev/null && ss -lun | grep -c ':4739 '
+    regex: '^[1-9]'
+    hint: "pgrep -a nfcapd shows whether it runs, with its options; ss -lun shows the UDP ports something listens on. -p sets the port, -w the folder, -D runs it in the background."
+  - name: "Task 2: softflowd captures on edge's eth3"
+    node: edge
+    via: sh
+    wait: 60
+    cmd: |
+      softflowctl -c /run/softflowd-eth3.ctl statistics 2>&1 | grep 'received by libpcap'
+    regex: 'received by libpcap: [1-9]'
+    hint: "pgrep -a softflowd: is it running, with -i eth3 and -c /run/softflowd-eth3.ctl? The BGP session to isp1 crosses eth3 every 3 seconds, so there are always packets to see."
+  - name: "Task 3: the collector holds cli1's transfer to srv1, about 25 MB"
+    node: collector
+    via: sh
+    wait: 90
+    cmd: |
+      nfdump -R /var/lib/flows -N -q -A srcip,dstip,dstport -o 'fmt:%byt' 'src ip 192.168.11.10 and dst ip 203.0.113.10 and dst port 5201' 2>/dev/null
+    regex: '^ *(2[4-9]|[3-9][0-9])[0-9]{6} *$'
+    hint: "Did the transfer cross eth3 (on edge: show ip route 203.0.113.10)? Do records arrive (nfdump -R /var/lib/flows -N -q | tail)? A finished connection's record is sent tcp.fin seconds after its FIN, then nfcapd writes it at the next 10-second file."

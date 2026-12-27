@@ -1,0 +1,98 @@
+title: "State changes to pages: on-change gNMI against a scraped FRR router"
+uid: 01MAKGKF3WRQ03NFD9EZG2VW7G
+duration: 50
+summary: "Subscribe on change to srl1's link and BGP session state, turn a link-down event into an Alertmanager page with gnmic's event-trigger processor, page on frr_exporter's BGP peer state with a Prometheus rule, time a link pull to each page in Runs while you move r1's scrape interval, and see what a 2-second flap leaves in each pipeline."
+objectives:
+  - Subscribe on change to an interface's oper-state and a BGP neighbor's session-state, and read each event's router timestamp
+  - Send an alert straight from gnmic to Alertmanager with an event-trigger processor and an http action, and resolve it again
+  - Write a Prometheus alert rule on frr_exporter's peer state, and say which intervals add up before it pages
+  - Measure the time from a link pull to each page, and say what a scraped router can't see that an on-change stream can
+checks:
+  - name: "Task 1: gnmic wrote srl1's link going down, on change"
+    node: collector
+    via: sh
+    wait: 20
+    cmd: |
+      grep -c '"down"' /var/log/tel-events.json 2>/dev/null || echo 0
+    regex: '^[1-9][0-9]*'
+    hint: "gnmic-ctl start events: any error? Is stream-mode on-change, and the output a file at /var/log/tel-events.json? Then on r1: ip link set eth1 down; sleep 2; ip link set eth1 up."
+  - name: "Task 2: the pager got LinkDownGNMI, and its resolution"
+    node: collector
+    via: sh
+    wait: 30
+    cmd: |
+      a=$(grep -c 'firing LinkDownGNMI' /var/log/pages.log); b=$(grep -c 'resolved LinkDownGNMI' /var/log/pages.log); echo "firing=$a resolved=$b"
+    regex: 'firing=[1-9][0-9]* resolved=[1-9][0-9]*'
+    hint: "svc start alertmanager: does it run? Does /var/log/gnmic-events.log say both processors were added to the output? curl -s 127.0.0.1:9093/api/v2/alerts | jq . shows what Alertmanager holds. Pull r1's eth1 again after a change."
+  - name: "Task 3: the pager got BgpPeerDownFRR from Prometheus"
+    node: collector
+    via: sh
+    wait: 60
+    cmd: |
+      grep -c 'firing BgpPeerDownFRR' /var/log/pages.log
+    regex: '^[1-9][0-9]*'
+    hint: "prom 'ALERTS' shows the rule's alerts, pending or firing. Is /etc/prometheus/rules.d/frr.yml loaded (curl -s 127.0.0.1:9090/api/v1/rules | jq '.data.groups[].name')? Did you pull the link after prom-reload? r1's session takes about 35 s to come back after each pull."
+  - name: "Task 4: the pager got LinkFlapFRR from node_exporter's carrier counter"
+    node: collector
+    via: sh
+    wait: 60
+    cmd: |
+      grep -c 'firing LinkFlapFRR' /var/log/pages.log
+    regex: '^[1-9][0-9]*'
+    hint: "Is the rule LinkFlapFRR in /etc/prometheus/rules.d/flap.yml, on node_network_carrier_changes_total with increase(...[1m]) > 0? prom-reload, then flap r1's eth1 again: down, 2 s, up. node_exporter is scraped every 15 s, so the rule sees the change at the next scrape."
+views:
+  - runs:   # Part 3: a link pull to two pages, against r1's scrape interval (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 75
+      measured_on: "collector's pager log, read every half second, from the moment r1's eth1 goes down"
+      note: "Each run sets r1's frr_exporter scrape and the rule group's interval, pulls r1's eth1 at 5 s and puts it back at 25 s. r1's BGP session with srl1 is back about 35 s later, before the run ends. Tasks 2 and 3 must be done."
+      levers:
+        - id: scrape
+          label: "frr_exporter scrape and rule interval"
+          node: collector
+          default: "5s"
+          tip: "scrape_interval of the job r1-frr and interval: of the rule group frr, both set to this"
+          choices:
+            - {value: "15s", label: "15 s", cmd: "sed -i '/job_name: r1-frr$/{n;s/scrape_interval: .*/scrape_interval: 15s/}' /etc/prometheus/scrape.d/r1.yml; sed -i 's/^    interval: .*/    interval: 15s/' /etc/prometheus/rules.d/frr.yml; prom-reload"}
+            - {value: "5s", label: "5 s", cmd: "sed -i '/job_name: r1-frr$/{n;s/scrape_interval: .*/scrape_interval: 5s/}' /etc/prometheus/scrape.d/r1.yml; sed -i 's/^    interval: .*/    interval: 5s/' /etc/prometheus/rules.d/frr.yml; prom-reload"}
+            - {value: "1s", label: "1 s", cmd: "sed -i '/job_name: r1-frr$/{n;s/scrape_interval: .*/scrape_interval: 1s/}' /etc/prometheus/scrape.d/r1.yml; sed -i 's/^    interval: .*/    interval: 1s/' /etc/prometheus/rules.d/frr.yml; prom-reload"}
+      steps:
+        - {id: mark, at: 0, node: collector, label: "the run starts", cmd: "date +%s > /tmp/run-start"}
+        - {id: pull, at: 5, node: r1, label: "r1's eth1 goes down", cmd: "ip link set eth1 down"}
+        - {id: repair, at: 25, node: r1, label: "r1's eth1 comes back", cmd: "ip link set eth1 up"}
+      probes:
+        - id: gnmi_page
+          label: "LinkDownGNMI in the pager log"
+          node: collector
+          cmd: "awk -v t=$(cat /tmp/run-start) '$1 > t' /var/log/pages.log | grep -c 'firing LinkDownGNMI'"
+          at: 5
+          every: 0.5
+          until: ok
+          ok: {match: "^[1-9]"}
+        - id: frr_page
+          label: "BgpPeerDownFRR in the pager log"
+          node: collector
+          cmd: "awk -v t=$(cat /tmp/run-start) '$1 > t' /var/log/pages.log | grep -c 'firing BgpPeerDownFRR'"
+          at: 5
+          every: 0.5
+          until: ok
+          ok: {match: "^[1-9]"}
+      tiles:
+        - {id: gnmi, label: "Pull to gNMI page", probe: gnmi_page, value: first_ok, since: pull, unit: s, better: lower,
+           tip: "Seconds from the pull to the first LinkDownGNMI in the pager log (read every 0.5 s)"}
+        - {id: frr, label: "Pull to FRR page", probe: frr_page, value: first_ok, since: pull, unit: s, better: lower,
+           tip: "Seconds from the pull to the first BgpPeerDownFRR in the pager log (read every 0.5 s)"}
+      chart: {kind: bars, title: "From the pull to the page", tiles: [gnmi, frr], unit: s}
+      verdict:
+        - if: "gnmi is missing"
+          say: "No LinkDownGNMI page came within the run."
+          why: ["Was the alert from the last run resolved? Alertmanager sends a page only for an alert that isn't already firing: pages shows a resolved line after each firing one. Check Task 2's link-up trigger."]
+        - if: "frr is missing"
+          say: "gNMI paged after {gnmi}; no BgpPeerDownFRR page came within the run."
+          why: ["prom 'ALERTS' shows whether the rule went pending or firing. Check Task 3's rule and the scrape job r1-frr."]
+        - if: "frr > 2 * gnmi"
+          say: "gNMI paged {gnmi} after the pull; the scraped FRR router paged after {frr}, with a {lever.scrape} scrape."
+          why: ["srl1 pushed its oper-state the moment it changed, gnmic posted the alert, and Alertmanager waited its group_wait of 1 s.",
+                "r1 dropped the session at once too, but nobody asked: the change waited for the next scrape, then for the next rule evaluation, then for group_wait. Each of the first two can take up to {lever.scrape}."]
+        - say: "gNMI paged after {gnmi}, the FRR router after {frr}, with a {lever.scrape} scrape."
+          why: ["At this scrape interval the wait for the next scrape and evaluation is small. Each scrape still costs r1 a full read of its BGP state: Part 5 of the compare lab measured it."]

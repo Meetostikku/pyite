@@ -1,0 +1,93 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "h1",
+      "position": {
+        "x": 60,
+        "y": 180
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 220,
+        "y": 180
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 420,
+        "y": 180
+      }
+    },
+    {
+      "id": "r3",
+      "position": {
+        "x": 620,
+        "y": 180
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 780,
+        "y": 180
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 960,
+        "y": 180
+      },
+      "script": "sudo labctl check bgp-ipv6-mpbgp",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 960,
+        "y": 240
+      },
+      "script": "sudo labctl solve bgp-ipv6-mpbgp",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 960,
+        "y": 300
+      },
+      "script": "sudo labctl reset bgp-ipv6-mpbgp",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 960,
+        "y": 360
+      },
+      "script": "sudo labctl next bgp-ipv6-mpbgp",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+# Check-in for ops-incident (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: ops-incident
+ask: 8
+pass: 6
+questions:
+  - q: Customers can see the shop is down, and the person on call thinks it might fix itself in a few minutes. Declare now or wait?
+    options:
+      - Declare now, since customers can already see the outage and a small declared incident costs little
+      - Wait an hour, since the SRE book's third question asks whether it's still unsolved after an hour
+      - Wait until the cause is known, so that the severity is right the first time it is set
+    lab: inc-primer
+    why: Any one of the three questions answered yes is enough, and declaring early costs little next to an unmanaged outage.
+  - q: The incident commander knows exactly which command would drain the faulty router. What do they do?
+    options:
+      - Ask the operations lead to run it, and keep coordinating, deciding and recording
+      - Run it themselves, since they know the command and every minute counts for customers
+      - Wait until the root cause is confirmed, so the drain doesn't hide the evidence
+    lab: inc-drill-command
+    why: Only the operations side changes the system; a commander who starts typing stops commanding.
+  - q: Customers are served again after the drain, but nobody knows why the route broke. What is the incident's state?
+    options:
+      - Mitigated; the cause is still open, for a problem record or the postmortem
+      - Resolved, because customers are served again and that is what an incident is about
+      - Identified, because the drain showed which router the trouble was on
+    lab: inc-primer
+    why: Mitigation stops the impact without explaining it; claiming the cause is found would say more than is known.
+  - q: Which three parts does every update to the service owner carry?
+    options:
+      - The impact now, what is being done, and when the next update comes
+      - The impact now, the root cause, and who is working on it
+      - What changed lately, what is being done, and the estimated fix time
+    lab: inc-reading-comms
+    why: Impact, action and next update tell readers what they need and when to look again; a cause or a fix time is often a guess during the incident.
+  - q: An hour ago the status page said all customers were affected; in fact only customers behind one provider were. What do you do?
+    options:
+      - Post a new update that says the earlier one was wrong and gives the right scope
+      - Edit the earlier update so the page is right, and note the edit in the timeline
+      - Leave it, since the next update on the cadence will give the right scope anyway
+    lab: inc-drill-comms
+    why: An edit leaves those who read the first version misinformed, even if the timeline notes it; a new update says openly what changed.
+  - q: When does command actually pass from you to jo?
+    options:
+      - When jo confirms in the record that they have command, after your handover
+      - The moment you post your written handover note in the incident's record
+      - When jo has read the timeline and starts giving instructions to the team
+    lab: inc-drill-handover
+    why: A handover is complete only when the new commander acknowledges it, so there is never a moment with no commander, or two.
+  - q: A status page checks the shop's home page every 10 seconds. For twenty minutes, checkout has failed for every customer while the home page loads. What does the page show?
+    options:
+      - The shop as up, because the page can only show what its checks ask
+      - The shop as degraded, because some of the customers' requests fail
+      - The shop as down, because every customer who tries to buy fails
+    lab: inc-reading-comms
+    why: A status page reports the results of its checks and nothing else; a failure that no check asks about never reaches it.
+  - q: Why does every entry in an incident's timeline start with its time in UTC?
+    options:
+      - So entries from people and tools in different places line up into one order
+      - So the timeline matches the office clock of whoever leads the review
+      - So the record agrees with the pager, which can write no other time zone
+    lab: inc-drill-declare
+    why: Sources in different time zones can be merged and compared only on one clock; UTC is the one clock they all share.
+  - q: During an incident, the operations lead offers to post the customer updates too, since they know the details best. What do you say?
+    options:
+      - No; the communications lead posts them, so the operations lead can keep working on the fix
+      - Yes; the person with the details writes the most accurate updates for customers
+      - Yes, as long as the commander reads each update before it goes out
+    lab: inc-primer
+    why: Each role keeps one job; the operations lead changes the system, and the communications lead keeps customers and stakeholders informed.
+  - q: Why does the severity table describe customer impact rather than what is broken inside?
+    options:
+      - Because impact is known at the start and sets who joins and how often updates go out
+      - Because the status page shows the severity to customers, so it must be in their terms
+      - Because a fault inside is fixed by the team that owns it, whatever its severity
+    lab: inc-drill-declare
+    why: Impact is known at the start, while the cause often isn't; it also decides the response's size and cadence. Severity is an internal measure, not a line on the status page.

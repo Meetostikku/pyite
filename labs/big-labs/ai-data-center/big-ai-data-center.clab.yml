@@ -1,0 +1,2770 @@
+# An AI data center: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: big-ai-data-center
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.254.0.1 fe-spine1 fe-spine1-lo
+        10.254.0.2 fe-spine2 fe-spine2-lo
+        10.254.0.3 fe-leaf1 fe-leaf1-lo
+        172.16.1.1 fe-leaf1-lan
+        10.254.0.4 fe-leaf2 fe-leaf2-lo
+        172.16.2.1 fe-leaf2-lan
+        10.254.0.5 fe-leaf3 fe-leaf3-lo
+        172.16.3.1 fe-leaf3-lan
+        10.254.0.6 fe-leaf4 fe-leaf4-lo
+        172.16.4.1 fe-leaf4-lan
+        10.254.0.7 fe-leaf5 fe-leaf5-lo
+        172.16.5.1 fe-leaf5-lan
+        10.254.0.8 storage-leaf1 storage-leaf1-lo
+        172.17.1.1 storage-leaf1-lan
+        10.254.0.9 storage-leaf2 storage-leaf2-lo
+        172.17.2.1 storage-leaf2-lan
+        10.253.0.1 border1 border1-lo
+        10.250.0.1 border1-eth3
+        10.253.0.2 border2 border2-lo
+        10.250.0.3 border2-eth3
+        10.253.0.3 corp corp-lo
+        10.250.0.0 corp-eth1
+        10.250.0.2 corp-eth2
+        192.168.100.1 corp-lan
+        10.255.0.1 ss11 ss11-lo
+        10.255.0.2 ss12 ss12-lo
+        10.255.0.3 ss21 ss21-lo
+        10.255.0.4 ss22 ss22-lo
+        10.255.0.5 ss31 ss31-lo
+        10.255.0.6 ss32 ss32-lo
+        10.255.0.7 ss41 ss41-lo
+        10.255.0.8 ss42 ss42-lo
+        10.255.0.9 p1-spine1 p1-spine1-lo
+        10.255.0.10 p1-spine2 p1-spine2-lo
+        10.255.0.11 p1-spine3 p1-spine3-lo
+        10.255.0.12 p1-spine4 p1-spine4-lo
+        10.255.0.13 p2-spine1 p2-spine1-lo
+        10.255.0.14 p2-spine2 p2-spine2-lo
+        10.255.0.15 p2-spine3 p2-spine3-lo
+        10.255.0.16 p2-spine4 p2-spine4-lo
+        10.255.0.17 p3-spine1 p3-spine1-lo
+        10.255.0.18 p3-spine2 p3-spine2-lo
+        10.255.0.19 p3-spine3 p3-spine3-lo
+        10.255.0.20 p3-spine4 p3-spine4-lo
+        10.255.0.21 p4-spine1 p4-spine1-lo
+        10.255.0.22 p4-spine2 p4-spine2-lo
+        10.255.0.23 p4-spine3 p4-spine3-lo
+        10.255.0.24 p4-spine4 p4-spine4-lo
+        10.255.0.25 p5-spine1 p5-spine1-lo
+        10.255.0.26 p5-spine2 p5-spine2-lo
+        10.255.0.27 p5-spine3 p5-spine3-lo
+        10.255.0.28 p5-spine4 p5-spine4-lo
+        10.255.0.29 p1-rail1 p1-rail1-lo
+        10.1.1.1 p1-rail1-lan
+        10.255.0.30 p1-rail2 p1-rail2-lo
+        10.2.1.1 p1-rail2-lan
+        10.255.0.31 p1-rail3 p1-rail3-lo
+        10.3.1.1 p1-rail3-lan
+        10.255.0.32 p1-rail4 p1-rail4-lo
+        10.4.1.1 p1-rail4-lan
+        10.255.0.33 p1-rail5 p1-rail5-lo
+        10.5.1.1 p1-rail5-lan
+        10.255.0.34 p1-rail6 p1-rail6-lo
+        10.6.1.1 p1-rail6-lan
+        10.255.0.35 p1-rail7 p1-rail7-lo
+        10.7.1.1 p1-rail7-lan
+        10.255.0.36 p1-rail8 p1-rail8-lo
+        10.8.1.1 p1-rail8-lan
+        10.255.0.37 p2-rail1 p2-rail1-lo
+        10.1.2.1 p2-rail1-lan
+        10.255.0.38 p2-rail2 p2-rail2-lo
+        10.2.2.1 p2-rail2-lan
+        10.255.0.39 p2-rail3 p2-rail3-lo
+        10.3.2.1 p2-rail3-lan
+        10.255.0.40 p2-rail4 p2-rail4-lo
+        10.4.2.1 p2-rail4-lan
+        10.255.0.41 p2-rail5 p2-rail5-lo
+        10.5.2.1 p2-rail5-lan
+        10.255.0.42 p2-rail6 p2-rail6-lo
+        10.6.2.1 p2-rail6-lan
+        10.255.0.43 p2-rail7 p2-rail7-lo
+        10.7.2.1 p2-rail7-lan
+        10.255.0.44 p2-rail8 p2-rail8-lo
+        10.8.2.1 p2-rail8-lan
+        10.255.0.45 p3-rail1 p3-rail1-lo
+        10.1.3.1 p3-rail1-lan
+        10.255.0.46 p3-rail2 p3-rail2-lo
+        10.2.3.1 p3-rail2-lan
+        10.255.0.47 p3-rail3 p3-rail3-lo
+        10.3.3.1 p3-rail3-lan
+        10.255.0.48 p3-rail4 p3-rail4-lo
+        10.4.3.1 p3-rail4-lan
+        10.255.0.49 p3-rail5 p3-rail5-lo
+        10.5.3.1 p3-rail5-lan
+        10.255.0.50 p3-rail6 p3-rail6-lo
+        10.6.3.1 p3-rail6-lan
+        10.255.0.51 p3-rail7 p3-rail7-lo
+        10.7.3.1 p3-rail7-lan
+        10.255.0.52 p3-rail8 p3-rail8-lo
+        10.8.3.1 p3-rail8-lan
+        10.255.0.53 p4-rail1 p4-rail1-lo
+        10.1.4.1 p4-rail1-lan
+        10.255.0.54 p4-rail2 p4-rail2-lo
+        10.2.4.1 p4-rail2-lan
+        10.255.0.55 p4-rail3 p4-rail3-lo
+        10.3.4.1 p4-rail3-lan
+        10.255.0.56 p4-rail4 p4-rail4-lo
+        10.4.4.1 p4-rail4-lan
+        10.255.0.57 p4-rail5 p4-rail5-lo
+        10.5.4.1 p4-rail5-lan
+        10.255.0.58 p4-rail6 p4-rail6-lo
+        10.6.4.1 p4-rail6-lan
+        10.255.0.59 p4-rail7 p4-rail7-lo
+        10.7.4.1 p4-rail7-lan
+        10.255.0.60 p4-rail8 p4-rail8-lo
+        10.8.4.1 p4-rail8-lan
+        10.255.0.61 p5-rail1 p5-rail1-lo
+        10.1.5.1 p5-rail1-lan
+        10.255.0.62 p5-rail2 p5-rail2-lo
+        10.2.5.1 p5-rail2-lan
+        10.255.0.63 p5-rail3 p5-rail3-lo
+        10.3.5.1 p5-rail3-lan
+        10.255.0.64 p5-rail4 p5-rail4-lo
+        10.4.5.1 p5-rail4-lan
+        10.255.0.65 p5-rail5 p5-rail5-lo
+        10.5.5.1 p5-rail5-lan
+        10.255.0.66 p5-rail6 p5-rail6-lo
+        10.6.5.1 p5-rail6-lan
+        10.255.0.67 p5-rail7 p5-rail7-lo
+        10.7.5.1 p5-rail7-lan
+        10.255.0.68 p5-rail8 p5-rail8-lo
+        10.8.5.1 p5-rail8-lan
+        172.17.1.10 storage1 storage1-eth1
+        172.17.1.11 storage2 storage2-eth1
+        172.17.2.10 storage3 storage3-eth1
+        172.17.2.11 storage4 storage4-eth1
+        172.17.2.100 scheduler scheduler-eth1
+        192.168.100.10 researcher researcher-eth1
+        172.16.1.11 p1-gpu1 p1-gpu1-eth1
+        10.1.1.11 p1-gpu1-eth2
+        10.2.1.11 p1-gpu1-eth3
+        10.3.1.11 p1-gpu1-eth4
+        10.4.1.11 p1-gpu1-eth5
+        10.5.1.11 p1-gpu1-eth6
+        10.6.1.11 p1-gpu1-eth7
+        10.7.1.11 p1-gpu1-eth8
+        10.8.1.11 p1-gpu1-eth9
+        172.16.1.12 p1-gpu2 p1-gpu2-eth1
+        10.1.1.12 p1-gpu2-eth2
+        10.2.1.12 p1-gpu2-eth3
+        10.3.1.12 p1-gpu2-eth4
+        10.4.1.12 p1-gpu2-eth5
+        10.5.1.12 p1-gpu2-eth6
+        10.6.1.12 p1-gpu2-eth7
+        10.7.1.12 p1-gpu2-eth8
+        10.8.1.12 p1-gpu2-eth9
+        172.16.1.13 p1-gpu3 p1-gpu3-eth1
+        10.1.1.13 p1-gpu3-eth2
+        10.2.1.13 p1-gpu3-eth3
+        10.3.1.13 p1-gpu3-eth4
+        10.4.1.13 p1-gpu3-eth5
+        10.5.1.13 p1-gpu3-eth6
+        10.6.1.13 p1-gpu3-eth7
+        10.7.1.13 p1-gpu3-eth8
+        10.8.1.13 p1-gpu3-eth9
+        172.16.1.14 p1-gpu4 p1-gpu4-eth1
+        10.1.1.14 p1-gpu4-eth2
+        10.2.1.14 p1-gpu4-eth3
+        10.3.1.14 p1-gpu4-eth4
+        10.4.1.14 p1-gpu4-eth5
+        10.5.1.14 p1-gpu4-eth6
+        10.6.1.14 p1-gpu4-eth7
+        10.7.1.14 p1-gpu4-eth8
+        10.8.1.14 p1-gpu4-eth9
+        172.16.2.11 p2-gpu1 p2-gpu1-eth1
+        10.1.2.11 p2-gpu1-eth2
+        10.2.2.11 p2-gpu1-eth3
+        10.3.2.11 p2-gpu1-eth4
+        10.4.2.11 p2-gpu1-eth5
+        10.5.2.11 p2-gpu1-eth6
+        10.6.2.11 p2-gpu1-eth7
+        10.7.2.11 p2-gpu1-eth8
+        10.8.2.11 p2-gpu1-eth9
+        172.16.2.12 p2-gpu2 p2-gpu2-eth1
+        10.1.2.12 p2-gpu2-eth2
+        10.2.2.12 p2-gpu2-eth3
+        10.3.2.12 p2-gpu2-eth4
+        10.4.2.12 p2-gpu2-eth5
+        10.5.2.12 p2-gpu2-eth6
+        10.6.2.12 p2-gpu2-eth7
+        10.7.2.12 p2-gpu2-eth8
+        10.8.2.12 p2-gpu2-eth9
+        172.16.2.13 p2-gpu3 p2-gpu3-eth1
+        10.1.2.13 p2-gpu3-eth2
+        10.2.2.13 p2-gpu3-eth3
+        10.3.2.13 p2-gpu3-eth4
+        10.4.2.13 p2-gpu3-eth5
+        10.5.2.13 p2-gpu3-eth6
+        10.6.2.13 p2-gpu3-eth7
+        10.7.2.13 p2-gpu3-eth8
+        10.8.2.13 p2-gpu3-eth9
+        172.16.2.14 p2-gpu4 p2-gpu4-eth1
+        10.1.2.14 p2-gpu4-eth2
+        10.2.2.14 p2-gpu4-eth3
+        10.3.2.14 p2-gpu4-eth4
+        10.4.2.14 p2-gpu4-eth5
+        10.5.2.14 p2-gpu4-eth6
+        10.6.2.14 p2-gpu4-eth7
+        10.7.2.14 p2-gpu4-eth8
+        10.8.2.14 p2-gpu4-eth9
+        172.16.3.11 p3-gpu1 p3-gpu1-eth1
+        10.1.3.11 p3-gpu1-eth2
+        10.2.3.11 p3-gpu1-eth3
+        10.3.3.11 p3-gpu1-eth4
+        10.4.3.11 p3-gpu1-eth5
+        10.5.3.11 p3-gpu1-eth6
+        10.6.3.11 p3-gpu1-eth7
+        10.7.3.11 p3-gpu1-eth8
+        10.8.3.11 p3-gpu1-eth9
+        172.16.3.12 p3-gpu2 p3-gpu2-eth1
+        10.1.3.12 p3-gpu2-eth2
+        10.2.3.12 p3-gpu2-eth3
+        10.3.3.12 p3-gpu2-eth4
+        10.4.3.12 p3-gpu2-eth5
+        10.5.3.12 p3-gpu2-eth6
+        10.6.3.12 p3-gpu2-eth7
+        10.7.3.12 p3-gpu2-eth8
+        10.8.3.12 p3-gpu2-eth9
+        172.16.3.13 p3-gpu3 p3-gpu3-eth1
+        10.1.3.13 p3-gpu3-eth2
+        10.2.3.13 p3-gpu3-eth3
+        10.3.3.13 p3-gpu3-eth4
+        10.4.3.13 p3-gpu3-eth5
+        10.5.3.13 p3-gpu3-eth6
+        10.6.3.13 p3-gpu3-eth7
+        10.7.3.13 p3-gpu3-eth8
+        10.8.3.13 p3-gpu3-eth9
+        172.16.3.14 p3-gpu4 p3-gpu4-eth1
+        10.1.3.14 p3-gpu4-eth2
+        10.2.3.14 p3-gpu4-eth3
+        10.3.3.14 p3-gpu4-eth4
+        10.4.3.14 p3-gpu4-eth5
+        10.5.3.14 p3-gpu4-eth6
+        10.6.3.14 p3-gpu4-eth7
+        10.7.3.14 p3-gpu4-eth8
+        10.8.3.14 p3-gpu4-eth9
+        172.16.4.11 p4-gpu1 p4-gpu1-eth1
+        10.1.4.11 p4-gpu1-eth2
+        10.2.4.11 p4-gpu1-eth3
+        10.3.4.11 p4-gpu1-eth4
+        10.4.4.11 p4-gpu1-eth5
+        10.5.4.11 p4-gpu1-eth6
+        10.6.4.11 p4-gpu1-eth7
+        10.7.4.11 p4-gpu1-eth8
+        10.8.4.11 p4-gpu1-eth9
+        172.16.4.12 p4-gpu2 p4-gpu2-eth1
+        10.1.4.12 p4-gpu2-eth2
+        10.2.4.12 p4-gpu2-eth3
+        10.3.4.12 p4-gpu2-eth4
+        10.4.4.12 p4-gpu2-eth5
+        10.5.4.12 p4-gpu2-eth6
+        10.6.4.12 p4-gpu2-eth7
+        10.7.4.12 p4-gpu2-eth8
+        10.8.4.12 p4-gpu2-eth9
+        172.16.4.13 p4-gpu3 p4-gpu3-eth1
+        10.1.4.13 p4-gpu3-eth2
+        10.2.4.13 p4-gpu3-eth3
+        10.3.4.13 p4-gpu3-eth4
+        10.4.4.13 p4-gpu3-eth5
+        10.5.4.13 p4-gpu3-eth6
+        10.6.4.13 p4-gpu3-eth7
+        10.7.4.13 p4-gpu3-eth8
+        10.8.4.13 p4-gpu3-eth9
+        172.16.4.14 p4-gpu4 p4-gpu4-eth1
+        10.1.4.14 p4-gpu4-eth2
+        10.2.4.14 p4-gpu4-eth3
+        10.3.4.14 p4-gpu4-eth4
+        10.4.4.14 p4-gpu4-eth5
+        10.5.4.14 p4-gpu4-eth6
+        10.6.4.14 p4-gpu4-eth7
+        10.7.4.14 p4-gpu4-eth8
+        10.8.4.14 p4-gpu4-eth9
+        172.16.5.11 p5-gpu1 p5-gpu1-eth1
+        10.1.5.11 p5-gpu1-eth2
+        10.2.5.11 p5-gpu1-eth3
+        10.3.5.11 p5-gpu1-eth4
+        10.4.5.11 p5-gpu1-eth5
+        10.5.5.11 p5-gpu1-eth6
+        10.6.5.11 p5-gpu1-eth7
+        10.7.5.11 p5-gpu1-eth8
+        10.8.5.11 p5-gpu1-eth9
+        172.16.5.12 p5-gpu2 p5-gpu2-eth1
+        10.1.5.12 p5-gpu2-eth2
+        10.2.5.12 p5-gpu2-eth3
+        10.3.5.12 p5-gpu2-eth4
+        10.4.5.12 p5-gpu2-eth5
+        10.5.5.12 p5-gpu2-eth6
+        10.6.5.12 p5-gpu2-eth7
+        10.7.5.12 p5-gpu2-eth8
+        10.8.5.12 p5-gpu2-eth9
+        172.16.5.13 p5-gpu3 p5-gpu3-eth1
+        10.1.5.13 p5-gpu3-eth2
+        10.2.5.13 p5-gpu3-eth3
+        10.3.5.13 p5-gpu3-eth4
+        10.4.5.13 p5-gpu3-eth5
+        10.5.5.13 p5-gpu3-eth6
+        10.6.5.13 p5-gpu3-eth7
+        10.7.5.13 p5-gpu3-eth8
+        10.8.5.13 p5-gpu3-eth9
+        172.16.5.14 p5-gpu4 p5-gpu4-eth1
+        10.1.5.14 p5-gpu4-eth2
+        10.2.5.14 p5-gpu4-eth3
+        10.3.5.14 p5-gpu4-eth4
+        10.4.5.14 p5-gpu4-eth5
+        10.5.5.14 p5-gpu4-eth6
+        10.6.5.14 p5-gpu4-eth7
+        10.7.5.14 p5-gpu4-eth8
+        10.8.5.14 p5-gpu4-eth9
+  groups:
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    fe-spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Front-end spine
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/fe-spine1.conf:/etc/pyite/start.conf:ro
+      - configs/fe-spine1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    fe-spine2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Front-end spine
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/fe-spine2.conf:/etc/pyite/start.conf:ro
+      - configs/fe-spine2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    fe-leaf1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Front-end leaf · pod 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/fe-leaf1.conf:/etc/pyite/start.conf:ro
+      - configs/fe-leaf1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    fe-leaf2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Front-end leaf · pod 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/fe-leaf2.conf:/etc/pyite/start.conf:ro
+      - configs/fe-leaf2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    fe-leaf3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Front-end leaf · pod 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/fe-leaf3.conf:/etc/pyite/start.conf:ro
+      - configs/fe-leaf3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    fe-leaf4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Front-end leaf · pod 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/fe-leaf4.conf:/etc/pyite/start.conf:ro
+      - configs/fe-leaf4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    fe-leaf5:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Front-end leaf · pod 5
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/fe-leaf5.conf:/etc/pyite/start.conf:ro
+      - configs/fe-leaf5-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    storage-leaf1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Storage leaf
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/storage-leaf1.conf:/etc/pyite/start.conf:ro
+      - configs/storage-leaf1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    storage-leaf2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Storage leaf
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/storage-leaf2.conf:/etc/pyite/start.conf:ro
+      - configs/storage-leaf2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    border1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Border
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/border1.conf:/etc/pyite/start.conf:ro
+      - configs/border1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    border2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Border
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/border2.conf:/etc/pyite/start.conf:ro
+      - configs/border2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    corp:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Company network
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/corp.conf:/etc/pyite/start.conf:ro
+      - configs/corp-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    ss11:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Super-spine · plane 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/ss11.conf:/etc/pyite/start.conf:ro
+      - configs/ss11-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    ss12:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Super-spine · plane 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/ss12.conf:/etc/pyite/start.conf:ro
+      - configs/ss12-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    ss21:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Super-spine · plane 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/ss21.conf:/etc/pyite/start.conf:ro
+      - configs/ss21-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    ss22:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Super-spine · plane 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/ss22.conf:/etc/pyite/start.conf:ro
+      - configs/ss22-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    ss31:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Super-spine · plane 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/ss31.conf:/etc/pyite/start.conf:ro
+      - configs/ss31-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    ss32:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Super-spine · plane 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/ss32.conf:/etc/pyite/start.conf:ro
+      - configs/ss32-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    ss41:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Super-spine · plane 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/ss41.conf:/etc/pyite/start.conf:ro
+      - configs/ss41-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    ss42:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Super-spine · plane 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/ss42.conf:/etc/pyite/start.conf:ro
+      - configs/ss42-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p1-spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 1, plane 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p1-spine1.conf:/etc/pyite/start.conf:ro
+      - configs/p1-spine1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p1-spine2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 1, plane 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p1-spine2.conf:/etc/pyite/start.conf:ro
+      - configs/p1-spine2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p1-spine3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 1, plane 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p1-spine3.conf:/etc/pyite/start.conf:ro
+      - configs/p1-spine3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p1-spine4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 1, plane 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p1-spine4.conf:/etc/pyite/start.conf:ro
+      - configs/p1-spine4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p2-spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 2, plane 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p2-spine1.conf:/etc/pyite/start.conf:ro
+      - configs/p2-spine1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p2-spine2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 2, plane 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p2-spine2.conf:/etc/pyite/start.conf:ro
+      - configs/p2-spine2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p2-spine3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 2, plane 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p2-spine3.conf:/etc/pyite/start.conf:ro
+      - configs/p2-spine3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p2-spine4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 2, plane 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p2-spine4.conf:/etc/pyite/start.conf:ro
+      - configs/p2-spine4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p3-spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 3, plane 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p3-spine1.conf:/etc/pyite/start.conf:ro
+      - configs/p3-spine1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p3-spine2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 3, plane 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p3-spine2.conf:/etc/pyite/start.conf:ro
+      - configs/p3-spine2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p3-spine3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 3, plane 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p3-spine3.conf:/etc/pyite/start.conf:ro
+      - configs/p3-spine3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p3-spine4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 3, plane 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p3-spine4.conf:/etc/pyite/start.conf:ro
+      - configs/p3-spine4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p4-spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 4, plane 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p4-spine1.conf:/etc/pyite/start.conf:ro
+      - configs/p4-spine1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p4-spine2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 4, plane 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p4-spine2.conf:/etc/pyite/start.conf:ro
+      - configs/p4-spine2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p4-spine3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 4, plane 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p4-spine3.conf:/etc/pyite/start.conf:ro
+      - configs/p4-spine3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p4-spine4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 4, plane 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p4-spine4.conf:/etc/pyite/start.conf:ro
+      - configs/p4-spine4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p5-spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 5, plane 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p5-spine1.conf:/etc/pyite/start.conf:ro
+      - configs/p5-spine1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p5-spine2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 5, plane 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p5-spine2.conf:/etc/pyite/start.conf:ro
+      - configs/p5-spine2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p5-spine3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 5, plane 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p5-spine3.conf:/etc/pyite/start.conf:ro
+      - configs/p5-spine3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p5-spine4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · pod 5, plane 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p5-spine4.conf:/etc/pyite/start.conf:ro
+      - configs/p5-spine4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p1-rail1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 1 leaf · pod 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p1-rail1.conf:/etc/pyite/start.conf:ro
+      - configs/p1-rail1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p1-rail2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 2 leaf · pod 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p1-rail2.conf:/etc/pyite/start.conf:ro
+      - configs/p1-rail2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p1-rail3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 3 leaf · pod 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p1-rail3.conf:/etc/pyite/start.conf:ro
+      - configs/p1-rail3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p1-rail4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 4 leaf · pod 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p1-rail4.conf:/etc/pyite/start.conf:ro
+      - configs/p1-rail4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p1-rail5:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 5 leaf · pod 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p1-rail5.conf:/etc/pyite/start.conf:ro
+      - configs/p1-rail5-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p1-rail6:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 6 leaf · pod 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p1-rail6.conf:/etc/pyite/start.conf:ro
+      - configs/p1-rail6-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p1-rail7:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 7 leaf · pod 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p1-rail7.conf:/etc/pyite/start.conf:ro
+      - configs/p1-rail7-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p1-rail8:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 8 leaf · pod 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p1-rail8.conf:/etc/pyite/start.conf:ro
+      - configs/p1-rail8-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p2-rail1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 1 leaf · pod 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p2-rail1.conf:/etc/pyite/start.conf:ro
+      - configs/p2-rail1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p2-rail2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 2 leaf · pod 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p2-rail2.conf:/etc/pyite/start.conf:ro
+      - configs/p2-rail2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p2-rail3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 3 leaf · pod 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p2-rail3.conf:/etc/pyite/start.conf:ro
+      - configs/p2-rail3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p2-rail4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 4 leaf · pod 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p2-rail4.conf:/etc/pyite/start.conf:ro
+      - configs/p2-rail4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p2-rail5:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 5 leaf · pod 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p2-rail5.conf:/etc/pyite/start.conf:ro
+      - configs/p2-rail5-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p2-rail6:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 6 leaf · pod 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p2-rail6.conf:/etc/pyite/start.conf:ro
+      - configs/p2-rail6-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p2-rail7:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 7 leaf · pod 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p2-rail7.conf:/etc/pyite/start.conf:ro
+      - configs/p2-rail7-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p2-rail8:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 8 leaf · pod 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p2-rail8.conf:/etc/pyite/start.conf:ro
+      - configs/p2-rail8-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p3-rail1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 1 leaf · pod 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p3-rail1.conf:/etc/pyite/start.conf:ro
+      - configs/p3-rail1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p3-rail2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 2 leaf · pod 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p3-rail2.conf:/etc/pyite/start.conf:ro
+      - configs/p3-rail2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p3-rail3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 3 leaf · pod 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p3-rail3.conf:/etc/pyite/start.conf:ro
+      - configs/p3-rail3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p3-rail4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 4 leaf · pod 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p3-rail4.conf:/etc/pyite/start.conf:ro
+      - configs/p3-rail4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p3-rail5:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 5 leaf · pod 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p3-rail5.conf:/etc/pyite/start.conf:ro
+      - configs/p3-rail5-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p3-rail6:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 6 leaf · pod 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p3-rail6.conf:/etc/pyite/start.conf:ro
+      - configs/p3-rail6-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p3-rail7:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 7 leaf · pod 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p3-rail7.conf:/etc/pyite/start.conf:ro
+      - configs/p3-rail7-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p3-rail8:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 8 leaf · pod 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p3-rail8.conf:/etc/pyite/start.conf:ro
+      - configs/p3-rail8-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p4-rail1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 1 leaf · pod 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p4-rail1.conf:/etc/pyite/start.conf:ro
+      - configs/p4-rail1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p4-rail2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 2 leaf · pod 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p4-rail2.conf:/etc/pyite/start.conf:ro
+      - configs/p4-rail2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p4-rail3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 3 leaf · pod 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p4-rail3.conf:/etc/pyite/start.conf:ro
+      - configs/p4-rail3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p4-rail4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 4 leaf · pod 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p4-rail4.conf:/etc/pyite/start.conf:ro
+      - configs/p4-rail4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p4-rail5:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 5 leaf · pod 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p4-rail5.conf:/etc/pyite/start.conf:ro
+      - configs/p4-rail5-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p4-rail6:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 6 leaf · pod 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p4-rail6.conf:/etc/pyite/start.conf:ro
+      - configs/p4-rail6-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p4-rail7:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 7 leaf · pod 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p4-rail7.conf:/etc/pyite/start.conf:ro
+      - configs/p4-rail7-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p4-rail8:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 8 leaf · pod 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p4-rail8.conf:/etc/pyite/start.conf:ro
+      - configs/p4-rail8-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p5-rail1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 1 leaf · pod 5
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p5-rail1.conf:/etc/pyite/start.conf:ro
+      - configs/p5-rail1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p5-rail2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 2 leaf · pod 5
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p5-rail2.conf:/etc/pyite/start.conf:ro
+      - configs/p5-rail2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p5-rail3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 3 leaf · pod 5
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p5-rail3.conf:/etc/pyite/start.conf:ro
+      - configs/p5-rail3-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p5-rail4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 4 leaf · pod 5
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p5-rail4.conf:/etc/pyite/start.conf:ro
+      - configs/p5-rail4-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p5-rail5:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 5 leaf · pod 5
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p5-rail5.conf:/etc/pyite/start.conf:ro
+      - configs/p5-rail5-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p5-rail6:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 6 leaf · pod 5
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p5-rail6.conf:/etc/pyite/start.conf:ro
+      - configs/p5-rail6-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p5-rail7:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 7 leaf · pod 5
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p5-rail7.conf:/etc/pyite/start.conf:ro
+      - configs/p5-rail7-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    p5-rail8:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Rail 8 leaf · pod 5
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/p5-rail8.conf:/etc/pyite/start.conf:ro
+      - configs/p5-rail8-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    storage1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Storage · checkpoints
+      binds:
+      - configs/storage1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    storage2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Storage · checkpoints
+      binds:
+      - configs/storage2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    storage3:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Storage · checkpoints
+      binds:
+      - configs/storage3.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    storage4:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Storage · checkpoints
+      binds:
+      - configs/storage4.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    scheduler:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Job scheduler · web
+      binds:
+      - configs/scheduler.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    researcher:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Researcher · browser
+      binds:
+      - configs/researcher.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p1-gpu1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 1
+      binds:
+      - configs/p1-gpu1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p1-gpu2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 1
+      binds:
+      - configs/p1-gpu2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p1-gpu3:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 1
+      binds:
+      - configs/p1-gpu3.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p1-gpu4:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 1
+      binds:
+      - configs/p1-gpu4.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p2-gpu1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 2
+      binds:
+      - configs/p2-gpu1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p2-gpu2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 2
+      binds:
+      - configs/p2-gpu2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p2-gpu3:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 2
+      binds:
+      - configs/p2-gpu3.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p2-gpu4:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 2
+      binds:
+      - configs/p2-gpu4.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p3-gpu1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 3
+      binds:
+      - configs/p3-gpu1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p3-gpu2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 3
+      binds:
+      - configs/p3-gpu2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p3-gpu3:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 3
+      binds:
+      - configs/p3-gpu3.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p3-gpu4:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 3
+      binds:
+      - configs/p3-gpu4.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p4-gpu1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 4
+      binds:
+      - configs/p4-gpu1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p4-gpu2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 4
+      binds:
+      - configs/p4-gpu2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p4-gpu3:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 4
+      binds:
+      - configs/p4-gpu3.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p4-gpu4:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 4
+      binds:
+      - configs/p4-gpu4.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p5-gpu1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 5
+      binds:
+      - configs/p5-gpu1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p5-gpu2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 5
+      binds:
+      - configs/p5-gpu2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p5-gpu3:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 5
+      binds:
+      - configs/p5-gpu3.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    p5-gpu4:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: GPU server · pod 5
+      binds:
+      - configs/p5-gpu4.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - fe-spine1:eth1
+    - fe-leaf1:eth1
+  - endpoints:
+    - fe-spine1:eth2
+    - fe-leaf2:eth1
+  - endpoints:
+    - fe-spine1:eth3
+    - fe-leaf3:eth1
+  - endpoints:
+    - fe-spine1:eth4
+    - fe-leaf4:eth1
+  - endpoints:
+    - fe-spine1:eth5
+    - fe-leaf5:eth1
+  - endpoints:
+    - fe-spine2:eth1
+    - fe-leaf1:eth2
+  - endpoints:
+    - fe-spine2:eth2
+    - fe-leaf2:eth2
+  - endpoints:
+    - fe-spine2:eth3
+    - fe-leaf3:eth2
+  - endpoints:
+    - fe-spine2:eth4
+    - fe-leaf4:eth2
+  - endpoints:
+    - fe-spine2:eth5
+    - fe-leaf5:eth2
+  - endpoints:
+    - fe-spine1:eth6
+    - storage-leaf1:eth1
+  - endpoints:
+    - fe-spine1:eth7
+    - storage-leaf2:eth1
+  - endpoints:
+    - fe-spine2:eth6
+    - storage-leaf1:eth2
+  - endpoints:
+    - fe-spine2:eth7
+    - storage-leaf2:eth2
+  - endpoints:
+    - p1-spine1:eth1
+    - p1-rail1:eth1
+  - endpoints:
+    - p1-spine1:eth2
+    - p1-rail2:eth1
+  - endpoints:
+    - p1-spine1:eth3
+    - p1-rail3:eth1
+  - endpoints:
+    - p1-spine1:eth4
+    - p1-rail4:eth1
+  - endpoints:
+    - p1-spine1:eth5
+    - p1-rail5:eth1
+  - endpoints:
+    - p1-spine1:eth6
+    - p1-rail6:eth1
+  - endpoints:
+    - p1-spine1:eth7
+    - p1-rail7:eth1
+  - endpoints:
+    - p1-spine1:eth8
+    - p1-rail8:eth1
+  - endpoints:
+    - p1-spine2:eth1
+    - p1-rail1:eth2
+  - endpoints:
+    - p1-spine2:eth2
+    - p1-rail2:eth2
+  - endpoints:
+    - p1-spine2:eth3
+    - p1-rail3:eth2
+  - endpoints:
+    - p1-spine2:eth4
+    - p1-rail4:eth2
+  - endpoints:
+    - p1-spine2:eth5
+    - p1-rail5:eth2
+  - endpoints:
+    - p1-spine2:eth6
+    - p1-rail6:eth2
+  - endpoints:
+    - p1-spine2:eth7
+    - p1-rail7:eth2
+  - endpoints:
+    - p1-spine2:eth8
+    - p1-rail8:eth2
+  - endpoints:
+    - p1-spine3:eth1
+    - p1-rail1:eth3
+  - endpoints:
+    - p1-spine3:eth2
+    - p1-rail2:eth3
+  - endpoints:
+    - p1-spine3:eth3
+    - p1-rail3:eth3
+  - endpoints:
+    - p1-spine3:eth4
+    - p1-rail4:eth3
+  - endpoints:
+    - p1-spine3:eth5
+    - p1-rail5:eth3
+  - endpoints:
+    - p1-spine3:eth6
+    - p1-rail6:eth3
+  - endpoints:
+    - p1-spine3:eth7
+    - p1-rail7:eth3
+  - endpoints:
+    - p1-spine3:eth8
+    - p1-rail8:eth3
+  - endpoints:
+    - p1-spine4:eth1
+    - p1-rail1:eth4
+  - endpoints:
+    - p1-spine4:eth2
+    - p1-rail2:eth4
+  - endpoints:
+    - p1-spine4:eth3
+    - p1-rail3:eth4
+  - endpoints:
+    - p1-spine4:eth4
+    - p1-rail4:eth4
+  - endpoints:
+    - p1-spine4:eth5
+    - p1-rail5:eth4
+  - endpoints:
+    - p1-spine4:eth6
+    - p1-rail6:eth4
+  - endpoints:
+    - p1-spine4:eth7
+    - p1-rail7:eth4
+  - endpoints:
+    - p1-spine4:eth8
+    - p1-rail8:eth4
+  - endpoints:
+    - p2-spine1:eth1
+    - p2-rail1:eth1
+  - endpoints:
+    - p2-spine1:eth2
+    - p2-rail2:eth1
+  - endpoints:
+    - p2-spine1:eth3
+    - p2-rail3:eth1
+  - endpoints:
+    - p2-spine1:eth4
+    - p2-rail4:eth1
+  - endpoints:
+    - p2-spine1:eth5
+    - p2-rail5:eth1
+  - endpoints:
+    - p2-spine1:eth6
+    - p2-rail6:eth1
+  - endpoints:
+    - p2-spine1:eth7
+    - p2-rail7:eth1
+  - endpoints:
+    - p2-spine1:eth8
+    - p2-rail8:eth1
+  - endpoints:
+    - p2-spine2:eth1
+    - p2-rail1:eth2
+  - endpoints:
+    - p2-spine2:eth2
+    - p2-rail2:eth2
+  - endpoints:
+    - p2-spine2:eth3
+    - p2-rail3:eth2
+  - endpoints:
+    - p2-spine2:eth4
+    - p2-rail4:eth2
+  - endpoints:
+    - p2-spine2:eth5
+    - p2-rail5:eth2
+  - endpoints:
+    - p2-spine2:eth6
+    - p2-rail6:eth2
+  - endpoints:
+    - p2-spine2:eth7
+    - p2-rail7:eth2
+  - endpoints:
+    - p2-spine2:eth8
+    - p2-rail8:eth2
+  - endpoints:
+    - p2-spine3:eth1
+    - p2-rail1:eth3
+  - endpoints:
+    - p2-spine3:eth2
+    - p2-rail2:eth3
+  - endpoints:
+    - p2-spine3:eth3
+    - p2-rail3:eth3
+  - endpoints:
+    - p2-spine3:eth4
+    - p2-rail4:eth3
+  - endpoints:
+    - p2-spine3:eth5
+    - p2-rail5:eth3
+  - endpoints:
+    - p2-spine3:eth6
+    - p2-rail6:eth3
+  - endpoints:
+    - p2-spine3:eth7
+    - p2-rail7:eth3
+  - endpoints:
+    - p2-spine3:eth8
+    - p2-rail8:eth3
+  - endpoints:
+    - p2-spine4:eth1
+    - p2-rail1:eth4
+  - endpoints:
+    - p2-spine4:eth2
+    - p2-rail2:eth4
+  - endpoints:
+    - p2-spine4:eth3
+    - p2-rail3:eth4
+  - endpoints:
+    - p2-spine4:eth4
+    - p2-rail4:eth4
+  - endpoints:
+    - p2-spine4:eth5
+    - p2-rail5:eth4
+  - endpoints:
+    - p2-spine4:eth6
+    - p2-rail6:eth4
+  - endpoints:
+    - p2-spine4:eth7
+    - p2-rail7:eth4
+  - endpoints:
+    - p2-spine4:eth8
+    - p2-rail8:eth4
+  - endpoints:
+    - p3-spine1:eth1
+    - p3-rail1:eth1
+  - endpoints:
+    - p3-spine1:eth2
+    - p3-rail2:eth1
+  - endpoints:
+    - p3-spine1:eth3
+    - p3-rail3:eth1
+  - endpoints:
+    - p3-spine1:eth4
+    - p3-rail4:eth1
+  - endpoints:
+    - p3-spine1:eth5
+    - p3-rail5:eth1
+  - endpoints:
+    - p3-spine1:eth6
+    - p3-rail6:eth1
+  - endpoints:
+    - p3-spine1:eth7
+    - p3-rail7:eth1
+  - endpoints:
+    - p3-spine1:eth8
+    - p3-rail8:eth1
+  - endpoints:
+    - p3-spine2:eth1
+    - p3-rail1:eth2
+  - endpoints:
+    - p3-spine2:eth2
+    - p3-rail2:eth2
+  - endpoints:
+    - p3-spine2:eth3
+    - p3-rail3:eth2
+  - endpoints:
+    - p3-spine2:eth4
+    - p3-rail4:eth2
+  - endpoints:
+    - p3-spine2:eth5
+    - p3-rail5:eth2
+  - endpoints:
+    - p3-spine2:eth6
+    - p3-rail6:eth2
+  - endpoints:
+    - p3-spine2:eth7
+    - p3-rail7:eth2
+  - endpoints:
+    - p3-spine2:eth8
+    - p3-rail8:eth2
+  - endpoints:
+    - p3-spine3:eth1
+    - p3-rail1:eth3
+  - endpoints:
+    - p3-spine3:eth2
+    - p3-rail2:eth3
+  - endpoints:
+    - p3-spine3:eth3
+    - p3-rail3:eth3
+  - endpoints:
+    - p3-spine3:eth4
+    - p3-rail4:eth3
+  - endpoints:
+    - p3-spine3:eth5
+    - p3-rail5:eth3
+  - endpoints:
+    - p3-spine3:eth6
+    - p3-rail6:eth3
+  - endpoints:
+    - p3-spine3:eth7
+    - p3-rail7:eth3
+  - endpoints:
+    - p3-spine3:eth8
+    - p3-rail8:eth3
+  - endpoints:
+    - p3-spine4:eth1
+    - p3-rail1:eth4
+  - endpoints:
+    - p3-spine4:eth2
+    - p3-rail2:eth4
+  - endpoints:
+    - p3-spine4:eth3
+    - p3-rail3:eth4
+  - endpoints:
+    - p3-spine4:eth4
+    - p3-rail4:eth4
+  - endpoints:
+    - p3-spine4:eth5
+    - p3-rail5:eth4
+  - endpoints:
+    - p3-spine4:eth6
+    - p3-rail6:eth4
+  - endpoints:
+    - p3-spine4:eth7
+    - p3-rail7:eth4
+  - endpoints:
+    - p3-spine4:eth8
+    - p3-rail8:eth4
+  - endpoints:
+    - p4-spine1:eth1
+    - p4-rail1:eth1
+  - endpoints:
+    - p4-spine1:eth2
+    - p4-rail2:eth1
+  - endpoints:
+    - p4-spine1:eth3
+    - p4-rail3:eth1
+  - endpoints:
+    - p4-spine1:eth4
+    - p4-rail4:eth1
+  - endpoints:
+    - p4-spine1:eth5
+    - p4-rail5:eth1
+  - endpoints:
+    - p4-spine1:eth6
+    - p4-rail6:eth1
+  - endpoints:
+    - p4-spine1:eth7
+    - p4-rail7:eth1
+  - endpoints:
+    - p4-spine1:eth8
+    - p4-rail8:eth1
+  - endpoints:
+    - p4-spine2:eth1
+    - p4-rail1:eth2
+  - endpoints:
+    - p4-spine2:eth2
+    - p4-rail2:eth2
+  - endpoints:
+    - p4-spine2:eth3
+    - p4-rail3:eth2
+  - endpoints:
+    - p4-spine2:eth4
+    - p4-rail4:eth2
+  - endpoints:
+    - p4-spine2:eth5
+    - p4-rail5:eth2
+  - endpoints:
+    - p4-spine2:eth6
+    - p4-rail6:eth2
+  - endpoints:
+    - p4-spine2:eth7
+    - p4-rail7:eth2
+  - endpoints:
+    - p4-spine2:eth8
+    - p4-rail8:eth2
+  - endpoints:
+    - p4-spine3:eth1
+    - p4-rail1:eth3
+  - endpoints:
+    - p4-spine3:eth2
+    - p4-rail2:eth3
+  - endpoints:
+    - p4-spine3:eth3
+    - p4-rail3:eth3
+  - endpoints:
+    - p4-spine3:eth4
+    - p4-rail4:eth3
+  - endpoints:
+    - p4-spine3:eth5
+    - p4-rail5:eth3
+  - endpoints:
+    - p4-spine3:eth6
+    - p4-rail6:eth3
+  - endpoints:
+    - p4-spine3:eth7
+    - p4-rail7:eth3
+  - endpoints:
+    - p4-spine3:eth8
+    - p4-rail8:eth3
+  - endpoints:
+    - p4-spine4:eth1
+    - p4-rail1:eth4
+  - endpoints:
+    - p4-spine4:eth2
+    - p4-rail2:eth4
+  - endpoints:
+    - p4-spine4:eth3
+    - p4-rail3:eth4
+  - endpoints:
+    - p4-spine4:eth4
+    - p4-rail4:eth4
+  - endpoints:
+    - p4-spine4:eth5
+    - p4-rail5:eth4
+  - endpoints:
+    - p4-spine4:eth6
+    - p4-rail6:eth4
+  - endpoints:
+    - p4-spine4:eth7
+    - p4-rail7:eth4
+  - endpoints:
+    - p4-spine4:eth8
+    - p4-rail8:eth4
+  - endpoints:
+    - p5-spine1:eth1
+    - p5-rail1:eth1
+  - endpoints:
+    - p5-spine1:eth2
+    - p5-rail2:eth1
+  - endpoints:
+    - p5-spine1:eth3
+    - p5-rail3:eth1
+  - endpoints:
+    - p5-spine1:eth4
+    - p5-rail4:eth1
+  - endpoints:
+    - p5-spine1:eth5
+    - p5-rail5:eth1
+  - endpoints:
+    - p5-spine1:eth6
+    - p5-rail6:eth1
+  - endpoints:
+    - p5-spine1:eth7
+    - p5-rail7:eth1
+  - endpoints:
+    - p5-spine1:eth8
+    - p5-rail8:eth1
+  - endpoints:
+    - p5-spine2:eth1
+    - p5-rail1:eth2
+  - endpoints:
+    - p5-spine2:eth2
+    - p5-rail2:eth2
+  - endpoints:
+    - p5-spine2:eth3
+    - p5-rail3:eth2
+  - endpoints:
+    - p5-spine2:eth4
+    - p5-rail4:eth2
+  - endpoints:
+    - p5-spine2:eth5
+    - p5-rail5:eth2
+  - endpoints:
+    - p5-spine2:eth6
+    - p5-rail6:eth2
+  - endpoints:
+    - p5-spine2:eth7
+    - p5-rail7:eth2
+  - endpoints:
+    - p5-spine2:eth8
+    - p5-rail8:eth2
+  - endpoints:
+    - p5-spine3:eth1
+    - p5-rail1:eth3
+  - endpoints:
+    - p5-spine3:eth2
+    - p5-rail2:eth3
+  - endpoints:
+    - p5-spine3:eth3
+    - p5-rail3:eth3
+  - endpoints:
+    - p5-spine3:eth4
+    - p5-rail4:eth3
+  - endpoints:
+    - p5-spine3:eth5
+    - p5-rail5:eth3
+  - endpoints:
+    - p5-spine3:eth6
+    - p5-rail6:eth3
+  - endpoints:
+    - p5-spine3:eth7
+    - p5-rail7:eth3
+  - endpoints:
+    - p5-spine3:eth8
+    - p5-rail8:eth3
+  - endpoints:
+    - p5-spine4:eth1
+    - p5-rail1:eth4
+  - endpoints:
+    - p5-spine4:eth2
+    - p5-rail2:eth4
+  - endpoints:
+    - p5-spine4:eth3
+    - p5-rail3:eth4
+  - endpoints:
+    - p5-spine4:eth4
+    - p5-rail4:eth4
+  - endpoints:
+    - p5-spine4:eth5
+    - p5-rail5:eth4
+  - endpoints:
+    - p5-spine4:eth6
+    - p5-rail6:eth4
+  - endpoints:
+    - p5-spine4:eth7
+    - p5-rail7:eth4
+  - endpoints:
+    - p5-spine4:eth8
+    - p5-rail8:eth4
+  - endpoints:
+    - ss11:eth1
+    - p1-spine1:eth9
+  - endpoints:
+    - ss11:eth2
+    - p2-spine1:eth9
+  - endpoints:
+    - ss11:eth3
+    - p3-spine1:eth9
+  - endpoints:
+    - ss11:eth4
+    - p4-spine1:eth9
+  - endpoints:
+    - ss11:eth5
+    - p5-spine1:eth9
+  - endpoints:
+    - ss12:eth1
+    - p1-spine1:eth10
+  - endpoints:
+    - ss12:eth2
+    - p2-spine1:eth10
+  - endpoints:
+    - ss12:eth3
+    - p3-spine1:eth10
+  - endpoints:
+    - ss12:eth4
+    - p4-spine1:eth10
+  - endpoints:
+    - ss12:eth5
+    - p5-spine1:eth10
+  - endpoints:
+    - ss21:eth1
+    - p1-spine2:eth9
+  - endpoints:
+    - ss21:eth2
+    - p2-spine2:eth9
+  - endpoints:
+    - ss21:eth3
+    - p3-spine2:eth9
+  - endpoints:
+    - ss21:eth4
+    - p4-spine2:eth9
+  - endpoints:
+    - ss21:eth5
+    - p5-spine2:eth9
+  - endpoints:
+    - ss22:eth1
+    - p1-spine2:eth10
+  - endpoints:
+    - ss22:eth2
+    - p2-spine2:eth10
+  - endpoints:
+    - ss22:eth3
+    - p3-spine2:eth10
+  - endpoints:
+    - ss22:eth4
+    - p4-spine2:eth10
+  - endpoints:
+    - ss22:eth5
+    - p5-spine2:eth10
+  - endpoints:
+    - ss31:eth1
+    - p1-spine3:eth9
+  - endpoints:
+    - ss31:eth2
+    - p2-spine3:eth9
+  - endpoints:
+    - ss31:eth3
+    - p3-spine3:eth9
+  - endpoints:
+    - ss31:eth4
+    - p4-spine3:eth9
+  - endpoints:
+    - ss31:eth5
+    - p5-spine3:eth9
+  - endpoints:
+    - ss32:eth1
+    - p1-spine3:eth10
+  - endpoints:
+    - ss32:eth2
+    - p2-spine3:eth10
+  - endpoints:
+    - ss32:eth3
+    - p3-spine3:eth10
+  - endpoints:
+    - ss32:eth4
+    - p4-spine3:eth10
+  - endpoints:
+    - ss32:eth5
+    - p5-spine3:eth10
+  - endpoints:
+    - ss41:eth1
+    - p1-spine4:eth9
+  - endpoints:
+    - ss41:eth2
+    - p2-spine4:eth9
+  - endpoints:
+    - ss41:eth3
+    - p3-spine4:eth9
+  - endpoints:
+    - ss41:eth4
+    - p4-spine4:eth9
+  - endpoints:
+    - ss41:eth5
+    - p5-spine4:eth9
+  - endpoints:
+    - ss42:eth1
+    - p1-spine4:eth10
+  - endpoints:
+    - ss42:eth2
+    - p2-spine4:eth10
+  - endpoints:
+    - ss42:eth3
+    - p3-spine4:eth10
+  - endpoints:
+    - ss42:eth4
+    - p4-spine4:eth10
+  - endpoints:
+    - ss42:eth5
+    - p5-spine4:eth10
+  - endpoints:
+    - border1:eth1
+    - fe-spine1:eth8
+  - endpoints:
+    - border1:eth2
+    - fe-spine2:eth8
+  - endpoints:
+    - border2:eth1
+    - fe-spine1:eth9
+  - endpoints:
+    - border2:eth2
+    - fe-spine2:eth9
+  - endpoints:
+    - corp:eth1
+    - border1:eth3
+  - endpoints:
+    - corp:eth2
+    - border2:eth3
+  - endpoints:
+    - storage-leaf1:eth3
+    - storage1:eth1
+  - endpoints:
+    - storage-leaf1:eth4
+    - storage2:eth1
+  - endpoints:
+    - storage-leaf2:eth3
+    - storage3:eth1
+  - endpoints:
+    - storage-leaf2:eth4
+    - storage4:eth1
+  - endpoints:
+    - storage-leaf2:eth5
+    - scheduler:eth1
+  - endpoints:
+    - corp:eth3
+    - researcher:eth1
+  - endpoints:
+    - fe-leaf1:eth3
+    - p1-gpu1:eth1
+  - endpoints:
+    - p1-rail1:eth5
+    - p1-gpu1:eth2
+  - endpoints:
+    - p1-rail2:eth5
+    - p1-gpu1:eth3
+  - endpoints:
+    - p1-rail3:eth5
+    - p1-gpu1:eth4
+  - endpoints:
+    - p1-rail4:eth5
+    - p1-gpu1:eth5
+  - endpoints:
+    - p1-rail5:eth5
+    - p1-gpu1:eth6
+  - endpoints:
+    - p1-rail6:eth5
+    - p1-gpu1:eth7
+  - endpoints:
+    - p1-rail7:eth5
+    - p1-gpu1:eth8
+  - endpoints:
+    - p1-rail8:eth5
+    - p1-gpu1:eth9
+  - endpoints:
+    - fe-leaf1:eth4
+    - p1-gpu2:eth1
+  - endpoints:
+    - p1-rail1:eth6
+    - p1-gpu2:eth2
+  - endpoints:
+    - p1-rail2:eth6
+    - p1-gpu2:eth3
+  - endpoints:
+    - p1-rail3:eth6
+    - p1-gpu2:eth4
+  - endpoints:
+    - p1-rail4:eth6
+    - p1-gpu2:eth5
+  - endpoints:
+    - p1-rail5:eth6
+    - p1-gpu2:eth6
+  - endpoints:
+    - p1-rail6:eth6
+    - p1-gpu2:eth7
+  - endpoints:
+    - p1-rail7:eth6
+    - p1-gpu2:eth8
+  - endpoints:
+    - p1-rail8:eth6
+    - p1-gpu2:eth9
+  - endpoints:
+    - fe-leaf1:eth5
+    - p1-gpu3:eth1
+  - endpoints:
+    - p1-rail1:eth7
+    - p1-gpu3:eth2
+  - endpoints:
+    - p1-rail2:eth7
+    - p1-gpu3:eth3
+  - endpoints:
+    - p1-rail3:eth7
+    - p1-gpu3:eth4
+  - endpoints:
+    - p1-rail4:eth7
+    - p1-gpu3:eth5
+  - endpoints:
+    - p1-rail5:eth7
+    - p1-gpu3:eth6
+  - endpoints:
+    - p1-rail6:eth7
+    - p1-gpu3:eth7
+  - endpoints:
+    - p1-rail7:eth7
+    - p1-gpu3:eth8
+  - endpoints:
+    - p1-rail8:eth7
+    - p1-gpu3:eth9
+  - endpoints:
+    - fe-leaf1:eth6
+    - p1-gpu4:eth1
+  - endpoints:
+    - p1-rail1:eth8
+    - p1-gpu4:eth2
+  - endpoints:
+    - p1-rail2:eth8
+    - p1-gpu4:eth3
+  - endpoints:
+    - p1-rail3:eth8
+    - p1-gpu4:eth4
+  - endpoints:
+    - p1-rail4:eth8
+    - p1-gpu4:eth5
+  - endpoints:
+    - p1-rail5:eth8
+    - p1-gpu4:eth6
+  - endpoints:
+    - p1-rail6:eth8
+    - p1-gpu4:eth7
+  - endpoints:
+    - p1-rail7:eth8
+    - p1-gpu4:eth8
+  - endpoints:
+    - p1-rail8:eth8
+    - p1-gpu4:eth9
+  - endpoints:
+    - fe-leaf2:eth3
+    - p2-gpu1:eth1
+  - endpoints:
+    - p2-rail1:eth5
+    - p2-gpu1:eth2
+  - endpoints:
+    - p2-rail2:eth5
+    - p2-gpu1:eth3
+  - endpoints:
+    - p2-rail3:eth5
+    - p2-gpu1:eth4
+  - endpoints:
+    - p2-rail4:eth5
+    - p2-gpu1:eth5
+  - endpoints:
+    - p2-rail5:eth5
+    - p2-gpu1:eth6
+  - endpoints:
+    - p2-rail6:eth5
+    - p2-gpu1:eth7
+  - endpoints:
+    - p2-rail7:eth5
+    - p2-gpu1:eth8
+  - endpoints:
+    - p2-rail8:eth5
+    - p2-gpu1:eth9
+  - endpoints:
+    - fe-leaf2:eth4
+    - p2-gpu2:eth1
+  - endpoints:
+    - p2-rail1:eth6
+    - p2-gpu2:eth2
+  - endpoints:
+    - p2-rail2:eth6
+    - p2-gpu2:eth3
+  - endpoints:
+    - p2-rail3:eth6
+    - p2-gpu2:eth4
+  - endpoints:
+    - p2-rail4:eth6
+    - p2-gpu2:eth5
+  - endpoints:
+    - p2-rail5:eth6
+    - p2-gpu2:eth6
+  - endpoints:
+    - p2-rail6:eth6
+    - p2-gpu2:eth7
+  - endpoints:
+    - p2-rail7:eth6
+    - p2-gpu2:eth8
+  - endpoints:
+    - p2-rail8:eth6
+    - p2-gpu2:eth9
+  - endpoints:
+    - fe-leaf2:eth5
+    - p2-gpu3:eth1
+  - endpoints:
+    - p2-rail1:eth7
+    - p2-gpu3:eth2
+  - endpoints:
+    - p2-rail2:eth7
+    - p2-gpu3:eth3
+  - endpoints:
+    - p2-rail3:eth7
+    - p2-gpu3:eth4
+  - endpoints:
+    - p2-rail4:eth7
+    - p2-gpu3:eth5
+  - endpoints:
+    - p2-rail5:eth7
+    - p2-gpu3:eth6
+  - endpoints:
+    - p2-rail6:eth7
+    - p2-gpu3:eth7
+  - endpoints:
+    - p2-rail7:eth7
+    - p2-gpu3:eth8
+  - endpoints:
+    - p2-rail8:eth7
+    - p2-gpu3:eth9
+  - endpoints:
+    - fe-leaf2:eth6
+    - p2-gpu4:eth1
+  - endpoints:
+    - p2-rail1:eth8
+    - p2-gpu4:eth2
+  - endpoints:
+    - p2-rail2:eth8
+    - p2-gpu4:eth3
+  - endpoints:
+    - p2-rail3:eth8
+    - p2-gpu4:eth4
+  - endpoints:
+    - p2-rail4:eth8
+    - p2-gpu4:eth5
+  - endpoints:
+    - p2-rail5:eth8
+    - p2-gpu4:eth6
+  - endpoints:
+    - p2-rail6:eth8
+    - p2-gpu4:eth7
+  - endpoints:
+    - p2-rail7:eth8
+    - p2-gpu4:eth8
+  - endpoints:
+    - p2-rail8:eth8
+    - p2-gpu4:eth9
+  - endpoints:
+    - fe-leaf3:eth3
+    - p3-gpu1:eth1
+  - endpoints:
+    - p3-rail1:eth5
+    - p3-gpu1:eth2
+  - endpoints:
+    - p3-rail2:eth5
+    - p3-gpu1:eth3
+  - endpoints:
+    - p3-rail3:eth5
+    - p3-gpu1:eth4
+  - endpoints:
+    - p3-rail4:eth5
+    - p3-gpu1:eth5
+  - endpoints:
+    - p3-rail5:eth5
+    - p3-gpu1:eth6
+  - endpoints:
+    - p3-rail6:eth5
+    - p3-gpu1:eth7
+  - endpoints:
+    - p3-rail7:eth5
+    - p3-gpu1:eth8
+  - endpoints:
+    - p3-rail8:eth5
+    - p3-gpu1:eth9
+  - endpoints:
+    - fe-leaf3:eth4
+    - p3-gpu2:eth1
+  - endpoints:
+    - p3-rail1:eth6
+    - p3-gpu2:eth2
+  - endpoints:
+    - p3-rail2:eth6
+    - p3-gpu2:eth3
+  - endpoints:
+    - p3-rail3:eth6
+    - p3-gpu2:eth4
+  - endpoints:
+    - p3-rail4:eth6
+    - p3-gpu2:eth5
+  - endpoints:
+    - p3-rail5:eth6
+    - p3-gpu2:eth6
+  - endpoints:
+    - p3-rail6:eth6
+    - p3-gpu2:eth7
+  - endpoints:
+    - p3-rail7:eth6
+    - p3-gpu2:eth8
+  - endpoints:
+    - p3-rail8:eth6
+    - p3-gpu2:eth9
+  - endpoints:
+    - fe-leaf3:eth5
+    - p3-gpu3:eth1
+  - endpoints:
+    - p3-rail1:eth7
+    - p3-gpu3:eth2
+  - endpoints:
+    - p3-rail2:eth7
+    - p3-gpu3:eth3
+  - endpoints:
+    - p3-rail3:eth7
+    - p3-gpu3:eth4
+  - endpoints:
+    - p3-rail4:eth7
+    - p3-gpu3:eth5
+  - endpoints:
+    - p3-rail5:eth7
+    - p3-gpu3:eth6
+  - endpoints:
+    - p3-rail6:eth7
+    - p3-gpu3:eth7
+  - endpoints:
+    - p3-rail7:eth7
+    - p3-gpu3:eth8
+  - endpoints:
+    - p3-rail8:eth7
+    - p3-gpu3:eth9
+  - endpoints:
+    - fe-leaf3:eth6
+    - p3-gpu4:eth1
+  - endpoints:
+    - p3-rail1:eth8
+    - p3-gpu4:eth2
+  - endpoints:
+    - p3-rail2:eth8
+    - p3-gpu4:eth3
+  - endpoints:
+    - p3-rail3:eth8
+    - p3-gpu4:eth4
+  - endpoints:
+    - p3-rail4:eth8
+    - p3-gpu4:eth5
+  - endpoints:
+    - p3-rail5:eth8
+    - p3-gpu4:eth6
+  - endpoints:
+    - p3-rail6:eth8
+    - p3-gpu4:eth7
+  - endpoints:
+    - p3-rail7:eth8
+    - p3-gpu4:eth8
+  - endpoints:
+    - p3-rail8:eth8
+    - p3-gpu4:eth9
+  - endpoints:
+    - fe-leaf4:eth3
+    - p4-gpu1:eth1
+  - endpoints:
+    - p4-rail1:eth5
+    - p4-gpu1:eth2
+  - endpoints:
+    - p4-rail2:eth5
+    - p4-gpu1:eth3
+  - endpoints:
+    - p4-rail3:eth5
+    - p4-gpu1:eth4
+  - endpoints:
+    - p4-rail4:eth5
+    - p4-gpu1:eth5
+  - endpoints:
+    - p4-rail5:eth5
+    - p4-gpu1:eth6
+  - endpoints:
+    - p4-rail6:eth5
+    - p4-gpu1:eth7
+  - endpoints:
+    - p4-rail7:eth5
+    - p4-gpu1:eth8
+  - endpoints:
+    - p4-rail8:eth5
+    - p4-gpu1:eth9
+  - endpoints:
+    - fe-leaf4:eth4
+    - p4-gpu2:eth1
+  - endpoints:
+    - p4-rail1:eth6
+    - p4-gpu2:eth2
+  - endpoints:
+    - p4-rail2:eth6
+    - p4-gpu2:eth3
+  - endpoints:
+    - p4-rail3:eth6
+    - p4-gpu2:eth4
+  - endpoints:
+    - p4-rail4:eth6
+    - p4-gpu2:eth5
+  - endpoints:
+    - p4-rail5:eth6
+    - p4-gpu2:eth6
+  - endpoints:
+    - p4-rail6:eth6
+    - p4-gpu2:eth7
+  - endpoints:
+    - p4-rail7:eth6
+    - p4-gpu2:eth8
+  - endpoints:
+    - p4-rail8:eth6
+    - p4-gpu2:eth9
+  - endpoints:
+    - fe-leaf4:eth5
+    - p4-gpu3:eth1
+  - endpoints:
+    - p4-rail1:eth7
+    - p4-gpu3:eth2
+  - endpoints:
+    - p4-rail2:eth7
+    - p4-gpu3:eth3
+  - endpoints:
+    - p4-rail3:eth7
+    - p4-gpu3:eth4
+  - endpoints:
+    - p4-rail4:eth7
+    - p4-gpu3:eth5
+  - endpoints:
+    - p4-rail5:eth7
+    - p4-gpu3:eth6
+  - endpoints:
+    - p4-rail6:eth7
+    - p4-gpu3:eth7
+  - endpoints:
+    - p4-rail7:eth7
+    - p4-gpu3:eth8
+  - endpoints:
+    - p4-rail8:eth7
+    - p4-gpu3:eth9
+  - endpoints:
+    - fe-leaf4:eth6
+    - p4-gpu4:eth1
+  - endpoints:
+    - p4-rail1:eth8
+    - p4-gpu4:eth2
+  - endpoints:
+    - p4-rail2:eth8
+    - p4-gpu4:eth3
+  - endpoints:
+    - p4-rail3:eth8
+    - p4-gpu4:eth4
+  - endpoints:
+    - p4-rail4:eth8
+    - p4-gpu4:eth5
+  - endpoints:
+    - p4-rail5:eth8
+    - p4-gpu4:eth6
+  - endpoints:
+    - p4-rail6:eth8
+    - p4-gpu4:eth7
+  - endpoints:
+    - p4-rail7:eth8
+    - p4-gpu4:eth8
+  - endpoints:
+    - p4-rail8:eth8
+    - p4-gpu4:eth9
+  - endpoints:
+    - fe-leaf5:eth3
+    - p5-gpu1:eth1
+  - endpoints:
+    - p5-rail1:eth5
+    - p5-gpu1:eth2
+  - endpoints:
+    - p5-rail2:eth5
+    - p5-gpu1:eth3
+  - endpoints:
+    - p5-rail3:eth5
+    - p5-gpu1:eth4
+  - endpoints:
+    - p5-rail4:eth5
+    - p5-gpu1:eth5
+  - endpoints:
+    - p5-rail5:eth5
+    - p5-gpu1:eth6
+  - endpoints:
+    - p5-rail6:eth5
+    - p5-gpu1:eth7
+  - endpoints:
+    - p5-rail7:eth5
+    - p5-gpu1:eth8
+  - endpoints:
+    - p5-rail8:eth5
+    - p5-gpu1:eth9
+  - endpoints:
+    - fe-leaf5:eth4
+    - p5-gpu2:eth1
+  - endpoints:
+    - p5-rail1:eth6
+    - p5-gpu2:eth2
+  - endpoints:
+    - p5-rail2:eth6
+    - p5-gpu2:eth3
+  - endpoints:
+    - p5-rail3:eth6
+    - p5-gpu2:eth4
+  - endpoints:
+    - p5-rail4:eth6
+    - p5-gpu2:eth5
+  - endpoints:
+    - p5-rail5:eth6
+    - p5-gpu2:eth6
+  - endpoints:
+    - p5-rail6:eth6
+    - p5-gpu2:eth7
+  - endpoints:
+    - p5-rail7:eth6
+    - p5-gpu2:eth8
+  - endpoints:
+    - p5-rail8:eth6
+    - p5-gpu2:eth9
+  - endpoints:
+    - fe-leaf5:eth5
+    - p5-gpu3:eth1
+  - endpoints:
+    - p5-rail1:eth7
+    - p5-gpu3:eth2
+  - endpoints:
+    - p5-rail2:eth7
+    - p5-gpu3:eth3
+  - endpoints:
+    - p5-rail3:eth7
+    - p5-gpu3:eth4
+  - endpoints:
+    - p5-rail4:eth7
+    - p5-gpu3:eth5
+  - endpoints:
+    - p5-rail5:eth7
+    - p5-gpu3:eth6
+  - endpoints:
+    - p5-rail6:eth7
+    - p5-gpu3:eth7
+  - endpoints:
+    - p5-rail7:eth7
+    - p5-gpu3:eth8
+  - endpoints:
+    - p5-rail8:eth7
+    - p5-gpu3:eth9
+  - endpoints:
+    - fe-leaf5:eth6
+    - p5-gpu4:eth1
+  - endpoints:
+    - p5-rail1:eth8
+    - p5-gpu4:eth2
+  - endpoints:
+    - p5-rail2:eth8
+    - p5-gpu4:eth3
+  - endpoints:
+    - p5-rail3:eth8
+    - p5-gpu4:eth4
+  - endpoints:
+    - p5-rail4:eth8
+    - p5-gpu4:eth5
+  - endpoints:
+    - p5-rail5:eth8
+    - p5-gpu4:eth6
+  - endpoints:
+    - p5-rail6:eth8
+    - p5-gpu4:eth7
+  - endpoints:
+    - p5-rail7:eth8
+    - p5-gpu4:eth8
+  - endpoints:
+    - p5-rail8:eth8
+    - p5-gpu4:eth9

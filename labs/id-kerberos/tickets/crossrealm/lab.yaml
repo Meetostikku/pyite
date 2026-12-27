@@ -1,0 +1,57 @@
+title: "A partner realm"
+uid: 01MAQYA68WKWCC724D2JDS4V6A
+duration: 60
+summary: Build the partner company's realm on kdc3, give both KDCs the same cross-realm key, tell alice's workstation where the partner's KDC is and which path to take, and watch alice get a ticket for a partner server and sign in to it with a .k5login.
+objectives:
+  - Create a second realm on its own KDC, with a host key for its server
+  - Make a cross-realm krbtgt principal with the same key in both realms, and say why both KDCs need it
+  - Configure a client's [realms], [domain_realm] and [capaths] for a second realm
+  - Follow a cross-realm request in the client's trace and in both KDCs' journals
+  - Let a principal from another realm use a local account with .k5login
+
+checks:
+  - name: "Task 1: kdc3 runs the realm PARTNER.TEST, and its host key is in its keytab"
+    node: kdc3
+    via: sh
+    cmd: 'kadmin.local -r PARTNER.TEST -q listprincs 2>/dev/null | grep -qx "host/kdc3.partner.test@PARTNER.TEST" || { echo "not yet: kdc3 has no realm PARTNER.TEST with host/kdc3.partner.test in it"; exit 0; }; klist -k /etc/krb5.keytab 2>/dev/null | grep -q " host/kdc3.partner.test@PARTNER.TEST" || { echo "not yet: kdc3''s /etc/krb5.keytab has no host/kdc3.partner.test key"; exit 0; }; systemctl is-active -q krb5-kdc && echo correct || echo "not yet: the KDC on kdc3 is not running"'
+    contains: correct
+    hint: "kdb5_util create -s -r PARTNER.TEST, then systemctl enable --now krb5-kdc; kadmin.local makes the host principal and ktadd writes its key."
+  - name: "Task 2: kdc1 holds the key HARBOR.TEST shares with PARTNER.TEST"
+    node: kdc1
+    via: sh
+    cmd: 'g=$(kadmin.local -q "getprinc krbtgt/PARTNER.TEST@HARBOR.TEST" 2>/dev/null); echo "$g" | grep -q "^Key: vno [0-9]*, aes256-cts-hmac-sha1-96" && echo correct || echo "not yet: kdc1 has no krbtgt/PARTNER.TEST@HARBOR.TEST with an aes256 key"'
+    contains: correct
+    hint: "addprinc -requires_preauth krbtgt/PARTNER.TEST@HARBOR.TEST on kdc1, with the trust password."
+  - name: "Task 2: kdc3 holds the same principal"
+    node: kdc3
+    via: sh
+    cmd: 'g=$(kadmin.local -r PARTNER.TEST -q "getprinc krbtgt/PARTNER.TEST@HARBOR.TEST" 2>/dev/null); echo "$g" | grep -q "^Key: vno [0-9]*, aes256-cts-hmac-sha1-96" && echo correct || echo "not yet: kdc3 has no krbtgt/PARTNER.TEST@HARBOR.TEST with an aes256 key"'
+    contains: correct
+    hint: "The same addprinc on kdc3, with the same password, so both KDCs derive the same key."
+  - name: "Task 3: ws1 knows the partner realm and the direct path to it"
+    node: ws1
+    via: sh
+    cmd: 'awk "/^\\[capaths\\]/,0" /etc/krb5.conf | grep -qE "^[[:space:]]*PARTNER\\.TEST[[:space:]]*=[[:space:]]*\\.[[:space:]]*$" || { echo "not yet: ws1''s krb5.conf has no [capaths] entry HARBOR.TEST to PARTNER.TEST"; exit 0; }; grep -qE "^[[:space:]]*kdc[[:space:]]*=[[:space:]]*kdc3\\.partner\\.test" /etc/krb5.conf && echo correct || echo "not yet: ws1''s krb5.conf names no KDC for PARTNER.TEST"'
+    contains: correct
+    hint: "Three additions: a PARTNER.TEST block in [realms], .partner.test in [domain_realm], and a [capaths] section."
+  - name: "Task 3: kdc1 gave alice a ticket for the partner realm"
+    node: kdc1
+    via: sh
+    cmd: 'journalctl -u krb5-kdc --no-pager 2>/dev/null | grep -q "10\\.30\\.0\\.31: ISSUE: .* alice@HARBOR\\.TEST for krbtgt/PARTNER\\.TEST@HARBOR\\.TEST" && echo correct || echo "not yet: kdc1''s journal shows no krbtgt/PARTNER.TEST@HARBOR.TEST issued to alice on ws1"'
+    contains: correct
+    hint: "As alice on ws1, with her TGT: kvno with the full principal name, realm included. Without a realm, kvno adds the default one."
+  - name: "Task 3: kdc3 gave alice a ticket for its server"
+    node: kdc3
+    via: sh
+    cmd: 'journalctl -u krb5-kdc --no-pager 2>/dev/null | grep -q "10\\.30\\.0\\.31: ISSUE: .* alice@HARBOR\\.TEST for host/kdc3\\.partner\\.test@PARTNER\\.TEST" && echo correct || echo "not yet: kdc3''s journal shows no ticket for host/kdc3.partner.test issued to alice@HARBOR.TEST"'
+    contains: correct
+    hint: "kdc3's journal: journalctl -u krb5-kdc. A TGS_REQ refused there names its reason at the end of the line."
+  - name: "Task 4: alice@HARBOR.TEST signed in to kdc3 as guest"
+    node: kdc3
+    via: sh
+    cmd: 'journalctl -u ssh --no-pager 2>/dev/null | grep -q "Accepted gssapi-with-mic for guest from 10\\.30\\.0\\.31 port [0-9]* ssh2: alice@HARBOR\\.TEST" && echo correct || echo "not yet: kdc3 has logged no gssapi-with-mic sign-in to guest by alice@HARBOR.TEST"'
+    contains: correct
+    hint: "A .k5login in guest's home, with the line alice@HARBOR.TEST, owned by guest; then ssh -o GSSAPIAuthentication=yes guest@kdc3.partner.test as alice on ws1."
+
+views:
+  - timeline: kerberos

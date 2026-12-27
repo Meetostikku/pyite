@@ -1,0 +1,58 @@
+title: "Signing in to the intranet"
+uid: 01MAJQY8TBK06G0C1F0G16DJRX
+duration: 70
+summary: Give web1 an HTTP service principal and a keytab Apache can read, turn on mod_auth_gssapi for the intranet, and watch curl answer the server's Negotiate challenge with a ticket, so alice is signed in without typing a password; then let srv1 reach the intranet as alice with a forwarded ticket, and as a service account from a keytab.
+objectives:
+  - Create an HTTP service principal and a keytab that only the web server's group can read
+  - Protect a web location with mod_auth_gssapi and read the 401 reply and its WWW-Authenticate Negotiate header
+  - Sign in with curl --negotiate and say which ticket the browser side asked the KDC for
+  - Explain why the service principal is named after the name in the URL
+  - Forward a ticket-granting ticket with ssh -K and use it on the server you signed in to
+  - Give a script its own principal and keytab, and sign it in with kinit -k -t
+
+checks:
+  - name: "Task 1: web1 has an HTTP key that Apache can read and nobody else"
+    node: web1
+    via: sh
+    cmd: 'klist -k /etc/apache2/http.keytab 2>/dev/null | grep -q "HTTP/web1.harbor.test@HARBOR.TEST" || { echo "not yet: no HTTP/web1.harbor.test key in /etc/apache2/http.keytab"; exit 0; }; [ "$(stat -c %a:%U:%G /etc/apache2/http.keytab)" = 640:root:www-data ] && echo correct || echo "not yet: the keytab is $(stat -c %a:%U:%G /etc/apache2/http.keytab), not 640 root:www-data"'
+    contains: correct
+    hint: "The service part of a web principal is HTTP, in capitals. chgrp www-data and chmod 640 let Apache read the key without making it world-readable."
+  - name: "Task 2: the intranet asks for Negotiate and lets nobody in without a ticket"
+    node: ws1
+    via: sh
+    cmd: 'h=$(curl -s -o /dev/null -D - http://web1.harbor.test/intranet/ 2>/dev/null); echo "$h" | head -1 | grep -q " 401" && echo "$h" | grep -qi "^WWW-Authenticate: Negotiate" && echo correct || echo "not yet: the intranet answered: $(echo "$h" | head -1)"'
+    contains: correct
+    hint: "curl -i http://web1.harbor.test/intranet/ shows the status line and headers. apache2ctl -M lists the modules Apache has loaded."
+  - name: "Task 3: kdc1 issued alice a ticket for the intranet"
+    node: kdc1
+    via: sh
+    cmd: 'journalctl -u krb5-kdc --no-pager 2>/dev/null | grep -q "10\\.30\\.0\\.31: ISSUE: .* alice@HARBOR\\.TEST for HTTP/web1\\.harbor\\.test@HARBOR\\.TEST" && echo correct || echo "not yet: kdc1''s journal shows no ticket for the intranet issued to alice on ws1"'
+    contains: correct
+    hint: "As alice, with her TGT: curl --negotiate -u : http://web1.harbor.test/intranet/. The empty -u : tells curl to use the ticket cache instead of a password."
+  - name: "Task 3: web1's access log shows alice signed in from ws1"
+    node: web1
+    via: sh
+    cmd: 'grep -qE "^10\.30\.0\.31 - alice@HARBOR\.TEST \[[^]]*\] \"GET /intranet/[^\"]*\" 200 " /var/log/apache2/access.log 2>/dev/null && echo correct || echo "not yet: no 200 for alice@HARBOR.TEST from 10.30.0.31 in /var/log/apache2/access.log"'
+    contains: correct
+    hint: "Each request is one line in /var/log/apache2/access.log; the third field is the user Apache signed in."
+  - name: "Task 4: alice reached the intranet from srv1 with the ticket she forwarded"
+    node: web1
+    via: sh
+    cmd: 'grep -qE "^10\.30\.0\.21 - alice@HARBOR\.TEST \[[^]]*\] \"GET /intranet/[^\"]*\" 200 " /var/log/apache2/access.log 2>/dev/null && echo correct || echo "not yet: no 200 for alice@HARBOR.TEST from srv1 (10.30.0.21) in the access log"'
+    contains: correct
+    hint: "kinit -f gets a forwardable TGT; ssh -K srv1.harbor.test forwards it. Then, on srv1, curl --negotiate -u : http://web1.harbor.test/intranet/."
+  - name: "Task 5: srv1 has a keytab for svc-report that only svc-report can read"
+    node: srv1
+    via: sh
+    cmd: 'klist -k /etc/svc-report.keytab 2>/dev/null | grep -q " svc-report@HARBOR.TEST" || { echo "not yet: no svc-report key in /etc/svc-report.keytab"; exit 0; }; [ "$(stat -c %a:%U /etc/svc-report.keytab)" = 600:svc-report ] && echo correct || echo "not yet: the keytab is $(stat -c %a:%U /etc/svc-report.keytab), not 600 svc-report"'
+    contains: correct
+    hint: "kadmin -p alice/admin on srv1: addprinc -randkey svc-report, then ktadd -k /etc/svc-report.keytab svc-report. chown it to the account that runs the script."
+  - name: "Task 5: the report script signed in to the intranet as svc-report"
+    node: web1
+    via: sh
+    cmd: 'grep -qE "^10\.30\.0\.21 - svc-report@HARBOR\.TEST \[[^]]*\] \"GET /intranet/[^\"]*\" 200 " /var/log/apache2/access.log 2>/dev/null && echo correct || echo "not yet: no 200 for svc-report@HARBOR.TEST from srv1 in the access log"'
+    contains: correct
+    hint: "The script runs kinit -k -t /etc/svc-report.keytab svc-report, then curl --negotiate -u :, as the svc-report user."
+
+views:
+  - timeline: kerberos

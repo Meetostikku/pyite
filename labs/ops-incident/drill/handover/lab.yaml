@@ -1,0 +1,31 @@
+title: "Hand over, resolve and close"
+uid: 01MAKDFKY2GHDBP27PVV5EE9C3
+troubleshooting: drill   # an incident drill: faults sealed, no play steps, process quizzes allowed (#1854, ICD §6.7)
+duration: 40
+summary: The incident runs long, so hand command to jo with a written handover that holds the state, the open questions and the roles; under jo, roll back the change that caused it and give edge1 its traffic back; then resolve, post the final status update, open the postmortem issue and close the ticket with the record complete.
+objectives:
+  - Hand command over explicitly, with the state, the open questions and the roles, and see it acknowledged
+  - Repair after mitigating, roll back through the pipeline, and undo the mitigation in its own step
+  - Resolve only when the exit criteria hold, and close with a resolved entry, a final status update and a link to its postmortem
+checks:
+  - name: "Task 1: jo has taken command from your written handover"
+    node: git
+    via: sh
+    cmd: inc-check handover
+    contains: "inc-check: pass"
+    wait: 60
+    hint: "/handover @jo with three lines: State:, Open questions:, Roles:."
+  - name: "Task 2: the suspect change is reverted on main and on the router, the drain is undone, and both customers reach the shop"
+    node: git
+    via: sh
+    cmd: inc-check fixed
+    contains: "inc-check: pass"
+    wait: 90
+    hint: "/sam roll back CHG-<number> for the change sam listed, then /sam restore if still drained; pr runs shows the deploy."
+  - name: "Task 3: the ticket is closed once the exit criteria held, with a resolved entry, a final status update and a link to the postmortem issue"
+    node: git
+    via: sh
+    cmd: inc-check closed
+    contains: "inc-check: pass"
+    wait: 60
+    hint: "ops/tracker's README, Exit criteria: wait 60 s of clean probes after sam's last report. Then a postmortem issue (label postmortem), a timeline entry 'resolved', /status resolved: …, inc close."

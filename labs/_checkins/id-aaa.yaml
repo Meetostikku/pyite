@@ -1,0 +1,96 @@
+# Check-in for id-aaa (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: id-aaa
+ask: 8
+pass: 6
+questions:
+  - q: Why does the office's RADIUS server read the directory instead of keeping its own users file?
+    options:
+      - There is then one list of people; adding, removing or regrouping someone there changes every network login
+      - The directory checks passwords faster than a file
+      - RADIUS can't store passwords at all
+    lab: aaa-primer
+    why: Two lists drift apart, and a leaver forgotten in one keeps a way in; with the directory as the only list, one change does it.
+  - q: The directory says alice is in netadmins. How does r1 learn that she may change its configuration?
+    options:
+      - radius1's policy turns the group into Management-Privilege-Level 15 in the Access-Accept
+      - r1 searches the directory for her groups itself
+      - r1 reads a local list of administrators
+    lab: aaa-office-radius-directory
+    why: The AAA server translates directory groups into reply attributes the device understands (RFC 5607).
+  - q: carol moves from staff to contractors in the directory. What happens at pc1's next 802.1X login?
+    options:
+      - radius1 names VLAN 30 in the Access-Accept, and sw1 puts the port in it
+      - Nothing until sw1's port is set to VLAN 30 by hand
+      - The login fails until radius1 is restarted
+    lab: aaa-office-radius-directory
+    why: radius1 reads her groups at every login and sends the VLAN in the tunnel attributes of RFC 3580.
+  - q: radius1 checks passwords with an LDAP bind as the user. Why must the desk ports use EAP-TTLS with PAP inside, not PEAP with MS-CHAP version 2?
+    options:
+      - A bind needs the password itself; MS-CHAP sends only a proof that needs the clear password or its Windows-format hash
+      - PEAP has no TLS tunnel to protect the password
+      - EAP-TTLS is the only EAP method sw1 can pass on
+    lab: aaa-primer
+    why: Inside the EAP-TTLS tunnel PAP delivers the password, so radius1 can bind with it (FreeRADIUS, LDAP authentication).
+  - q: r1 lists radius1 then radius2, each with a 3-second timeout. radius1 is stopped. What does a login cost?
+    options:
+      - About 3 seconds more, r1's wait for radius1, before radius2 answers
+      - Nothing; r1 asks both at once
+      - The login fails, because the first server decides
+    lab: aaa-office-radius-resilient
+    why: pam_radius tries servers in order and moves on only when one doesn't answer, after its timeout.
+  - q: radius1 is up and answers Access-Reject for bob's wrong password. Does r1 then ask radius2?
+    options:
+      - No; a reject is an answer, and the first answer ends the attempt
+      - Yes; r1 asks every server until one accepts
+      - Yes, but only if radius2 is listed first
+    lab: aaa-office-radius-resilient
+    why: The next server is for a server that doesn't respond, not for a "no".
+  - q: What does requiring a Message-Authenticator on every RADIUS request and reply stop?
+    options:
+      - Someone on the path forging an Access-Accept (BlastRADIUS)
+      - Someone on the path reading the user name
+      - A wrong shared secret on the switch
+    lab: aaa-office-radius-resilient
+    why: It is an HMAC over the whole packet keyed with the shared secret, which a forged reply can't carry; it encrypts nothing.
+  - q: What does RadSec add that Message-Authenticator alone doesn't?
+    options:
+      - The whole packet is encrypted inside TLS, and both sides prove who they are with certificates
+      - A longer shared secret
+      - Faster failover between servers
+    lab: aaa-office-radius-resilient
+    why: RFC 6614 carries RADIUS inside TLS on TCP 2083 with mutual certificate authentication.
+  - q: bob is in netviewers. How does dev1 decide that he may look but not change?
+    options:
+      - tacacs1 answers his authorization with priv-lvl 1, and dev1 maps that level to its netviewer role
+      - tacacs1 approves or refuses each command he types
+      - dev1 has bob in a local list of viewers
+    lab: aaa-office-tacacs
+    why: With priv-lvl-authorization on, SR Linux maps the level in the authorization reply to a role, one decision per session.
+  - q: What does TACACS+ command accounting give the office?
+    options:
+      - A record of who typed what, on which device, from where, and when it started and stopped
+      - A copy of each device's configuration
+      - A count of failed logins only
+    lab: aaa-office-tacacs
+    why: dev1 sends a start and a stop record for every command, and tacacs1 logs them.
+  - q: Harbor adds a one-time code to every RADIUS login. Which risk does it NOT reduce?
+    options:
+      - A forged Access-Accept on the path, from BlastRADIUS
+      - A password found in a leaked list
+      - A guessed weak password
+    lab: aaa-primer
+    why: The forged reply never needs the code; Message-Authenticator or RadSec stops it.
+  - q: Why does dev1 try its local emergency account only when no TACACS+ server answers?
+    options:
+      - Otherwise someone the directory refused could get in with a local password
+      - Local logins can't be logged
+      - SR Linux can have only one login method
+    lab: aaa-office-break-glass
+    why: A reject is a decision; the emergency account is for when no server can decide at all.
+  - q: The emergency account was used during an outage. What should happen next?
+    options:
+      - Its password is changed, and the alert on noc1 is followed up
+      - Nothing; the account worked as designed
+      - The account is deleted, so the next outage has none
+    lab: aaa-office-break-glass
+    why: A password typed in an emergency is no longer a sealed secret, and every use should be seen and explained.

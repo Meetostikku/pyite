@@ -1,0 +1,80 @@
+# eBPF troubleshooting: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: ebpf-troubleshooting
+prefix: nf
+topology:
+  groups:
+    host-mgmt:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+        pyite-mgmt: default
+      exec:
+      - nf-links
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+    kube-images:
+      kind: linux
+      image: pyite/kube-images:latest
+      labels:
+        nf-kind: kube-images
+      exec:
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+  nodes:
+    n1:
+      group: host-mgmt
+      image: pyite/kube:latest
+      labels:
+        graph-level: 1
+        pyite-label: n1 · k3s with Cilium
+      binds:
+      - configs/n1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    lab:
+      group: host-mgmt
+      image: pyite/kube:latest
+      labels:
+        graph-level: 1
+        pyite-label: lab · traffic and tools
+      binds:
+      - configs/lab.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    sw1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: sw1 · lab LAN switch
+      binds:
+      - configs/sw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    reg:
+      group: kube-images
+      labels:
+        graph-level: 1
+        pyite-label: reg · lab registry (Cilium's images)
+      binds:
+      - configs/reg-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+  links:
+  - endpoints:
+    - sw1:eth1
+    - n1:eth1
+  - endpoints:
+    - sw1:eth2
+    - lab:eth1
+  - endpoints:
+    - sw1:eth3
+    - reg:eth1

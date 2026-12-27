@@ -1,0 +1,53 @@
+title: "Package troubleshooting"
+uid: 01MA3N5Z021R8DRRZ1KK0FAMX2
+level: intermediate
+duration: 60
+tags: [linux, packages, troubleshooting, dnf, apt, dpkg, repositories, shared-libraries]
+summary: Work three tickets on two servers, an AlmaLinux server where dnf can't load the company repository, a Debian server where apt refuses to install anything until a broken package is dealt with, and a vendor tool that can't find its libraries, from the error message to the cause.
+objectives:
+  - Read a package manager's error exactly and find which step failed, download, signature, dependency or install
+  - Test a repository by hand with the URL the client uses
+  - Find a package stuck half-installed with dpkg, and let apt finish it
+  - Follow a missing shared library from the error through ldd to the linker's configuration
+
+ipam:
+  - prefix: 192.168.29.0/24
+    use: lan
+    description: the server LAN; repo1 serves its repositories over HTTP (tcp 80)
+    hosts:
+      - {ip: 192.168.29.1, node: repo1, iface: eth1}
+      - {ip: 192.168.29.10, node: srv1, iface: eth1}
+
+checks:
+  - name: "Ticket 1: srv1 installs jq from the company repository, with gpgcheck still on"
+    node: srv1
+    via: sh
+    cmd: 'grep -q "^gpgcheck=1" /etc/yum.repos.d/company.repo && ! grep -rqs "^gpgcheck=0" /etc/yum.repos.d/company.repo && dnf -q list --installed jq 2>/dev/null | grep -q "@company" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "dnf names the file it couldn't download. Fetch the same URL by hand from srv1; what does repo1 actually serve?"
+  - name: "Ticket 2: acme-agent is installed and configured, and dpkg reports no broken packages"
+    node: srv2
+    via: sh
+    cmd: '[ -z "$(dpkg --audit)" ] && apt-get check >/dev/null 2>&1 && dpkg-query -W -f="\${db:Status-Abbrev}" acme-agent | grep -q ^ii && acme-agent | grep -q "directories" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "dpkg -l acme-agent: what are its two state letters? apt prints a suggestion when it refuses."
+  - name: "Ticket 3: acme-query starts for every user, through the linker's own configuration"
+    node: srv2
+    via: sh
+    cmd: 'echo "{\"t\":3}" | env -u LD_LIBRARY_PATH /opt/acme/bin/acme-query -c . 2>&1 | grep -qx "{\"t\":3}" && ldconfig -p | grep -q "=> /opt/acme/lib/libjq.so.1$" && ! grep -rqs LD_LIBRARY_PATH /etc/environment /etc/profile /etc/profile.d /etc/bash.bashrc && echo correct || echo "not yet"'
+    contains: correct
+    hint: "The error names the library. ldd says not found; where does the linker look, and what does ldconfig -p hold?"
+
+tests:
+  - name: "srv1: install jq from the company mirror"
+    node: srv1
+    cmd: dnf -y install jq 2>&1 | tail -8
+    description: What the user ran for ticket 1.
+  - name: "srv2: install anything"
+    node: srv2
+    cmd: apt-get install -y hello 2>&1 | tail -8
+    description: What the user ran for ticket 2.
+  - name: "srv2: start acme-query"
+    node: srv2
+    cmd: 'echo "{}" | /opt/acme/bin/acme-query . 2>&1'
+    description: What the user ran for ticket 3.

@@ -1,0 +1,56 @@
+title: "Tunnel, native routing and BGP to the leaves"
+uid: 01MAKD6Q0KPE56PM5G5FTB5HCB
+duration: 45
+summary: Capture Cilium's VXLAN and Geneve tunnels between the racks, switch to native routing and watch pod traffic across the racks stop, then let Cilium's BGP control plane announce every node's pod range to its FRR leaf, give the nodes their own route toward the leaf, and announce a LoadBalancer address into the fabric as well.
+objectives:
+  - Capture VXLAN (UDP 8472) and Geneve (UDP 6081) between the racks and name the outer and inner addresses
+  - Explain what native routing hands to the node's routing table, what autoDirectNodeRoutes adds, and why traffic across the racks fails without more
+  - Configure Cilium's BGP control plane (CiliumBGPClusterConfig, CiliumBGPPeerConfig, CiliumBGPAdvertisement) to peer each node with its leaf, and read the pod ranges in FRR
+  - Explain why the BGP control plane doesn't program the nodes' own routes, and give them the route they need
+  - Announce a LoadBalancer address from Cilium's LB IPAM pool into the fabric and reach it from outside the cluster
+  - Use externalTrafficPolicy Local so only the nodes with a backend announce the Service's /32, and read it in cilium bgp routes and on the leaf
+
+checks:
+  - name: "Baseline: pods a (w1) and b (w2) and both web pods are running"
+    node: cp
+    via: sh
+    cmd: kubectl get pods --no-headers | awk '$3=="Running"' | wc -l
+    regex: '^4$'
+    baseline: true
+    hint: This step starts from service-lb solved; read kubectl get pods -o wide on cp.
+  - name: "Task 1: the captures of VXLAN and of Geneve between the racks are saved on spine1"
+    node: spine1
+    via: sh
+    cmd: tcpdump -nr /root/vxlan.pcap 'udp port 8472' 2>/dev/null | wc -l; tcpdump -nr /root/geneve.pcap 'udp port 6081' 2>/dev/null | wc -l
+    regex: '^[1-9]\d*\n[1-9]\d*$'
+    hint: On spine1, tcpdump -ni eth1 -c 4 -w /root/vxlan.pcap udp port 8472 while a pings b; then switch to Geneve and save udp port 6081 to /root/geneve.pcap.
+  - name: "Task 2: w1's agent routes natively, and w1 reaches cp's pod range straight through cp on the rack 1 LAN"
+    node: cp
+    via: sh
+    cmd: c=$(kubectl get node cp -o jsonpath='{.spec.podCIDR}'); p=$(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=w1 -o name); kubectl -n kube-system exec $p -c cilium-agent -- cilium-dbg status | grep -E '^Routing:'; kubectl -n kube-system exec $p -c cilium-agent -- ip route show "$c"
+    regex: 'Routing:\s+Network: Native[^\n]*\n10\.42\.\d+\.0/24 via 192\.168\.1\.10 dev eth1'
+    hint: helm upgrade with the files of every state so far plus /opt/pyite/cilium/native.yaml, then wait for the cilium DaemonSet and restart the operator.
+  - name: "Task 3: spine1 carries every node's pod range"
+    node: spine1
+    via: sh
+    cmd: vtysh -c 'show ip route 10.42.0.0/16 longer-prefixes json' | jq 'keys | length'
+    regex: '^3$'
+    hint: Peer the K8S peer group on leaf1 and leaf2 (remote AS 64512), then kubectl apply -f /root/k8s/bgp.yaml on cp and read cilium bgp peers.
+  - name: "Task 4: pod a on w1 reaches pod b on w2, natively routed, and cp has its route through leaf1"
+    node: cp
+    via: sh
+    cmd: kubectl exec a -- ping -c 2 -W 2 $(kubectl get pod b -o jsonpath='{.status.podIP}') | grep -c 'bytes from'; ip route show 10.42.0.0/16
+    regex: '^2\n10\.42\.0\.0/16 via 192\.168\.1\.1 dev eth1'
+    hint: The BGP control plane doesn't touch the nodes' own routes. Remove the tunnel's old routes through cilium_host (ip route show dev cilium_host, the ones with an mtu), then give each node a route to 10.42.0.0/16 through its own leaf.
+  - name: "Task 5: client opens web at its LoadBalancer address 198.51.100.10"
+    node: client
+    via: sh
+    cmd: curl -s -m 3 http://198.51.100.10/
+    regex: '^web-[a-z0-9]+-[a-z0-9]+'
+    hint: Let the leaves accept 198.51.100.0/24 ge 32 from the nodes, then kubectl apply -f /root/k8s/web-lb.yaml on cp.
+  - name: "Task 6: leaf1 has 198.51.100.10/32 only through spine1 (from w2), no more from cp or w1"
+    node: leaf1
+    via: sh
+    cmd: vtysh -c 'show bgp ipv4 unicast 198.51.100.10/32 json' | jq -r '([.paths[]? | (.peer.peerId // "")] | map(select(startswith("192.168.1."))) | length), ([.paths[]?] | length)'
+    regex: '^0\n[1-9]\d*$'
+    hint: On cp, kubectl patch svc web-lb -p '{"spec":{"externalTrafficPolicy":"Local"}}', then read cilium bgp routes advertised ipv4 unicast.

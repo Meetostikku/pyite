@@ -1,0 +1,15 @@
+type: reading
+title: "Encrypting disks: LUKS and dm-crypt"
+uid: 01MAJ78GVP727C1EXA71RAHDS1
+level: intermediate
+duration: 40
+tags: [linux, storage, encryption, luks, luks2, dm-crypt, cryptsetup, device-mapper, crypttab, systemd-cryptenroll, tpm2, fido2, fscrypt, swap, argon2]
+summary: How Linux encrypts a whole block device at rest with dm-crypt and LUKS2, what that protects against and what it doesn't, how one random volume key sits behind many passphrase keyslots, how cryptsetup and /etc/crypttab create, open and unlock the device at boot, and how a lost header, a wrong keymap or a forgotten passphrase shows itself.
+objectives:
+  - Explain which threats encryption at rest stops (a stolen, repaired or discarded disk) and which it doesn't (a running, unlocked system)
+  - Place dm-crypt in the storage stack and compare LVM on LUKS with LUKS on LVM for a given server
+  - Describe how a LUKS2 keyslot turns a passphrase into the volume key, and explain why changing a passphrase doesn't re-encrypt the data
+  - Read the fields of a LUKS2 header dump and plan luksAddKey, luksKillSlot and luksHeaderBackup safely
+  - Trace an unlock at boot from an /etc/crypttab line to a mounted file system, and outline TPM2, FIDO2 and recovery-key enrollment
+  - Choose between block-level and file-level encryption, and protect swap and /tmp
+  - Diagnose a lost header, a wrong keymap at boot and a forgotten passphrase from what the system shows

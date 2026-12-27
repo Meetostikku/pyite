@@ -1,0 +1,681 @@
+#!/usr/bin/env python3
+"""pyite-pager: who gets the page (IT operations labs). Interface: itops-components.md §2.
+
+Between Alertmanager and ntfy: every firing webhook notification becomes one page for the person on call
+(a rotation by clock time, or ?to= on the webhook URL), escalates step by step while nobody acknowledges it,
+takes acknowledgements, notes and "acted / no-action" marks over a small HTTP API (and ntfy's Acknowledge
+button), and writes every event to a JSON-lines log. All state is the log folded page by page, so a restart
+picks up where it stopped. Standard library only (PyYAML, from the image, for the config).
+"""
+import argparse
+import datetime
+import http.server
+import json
+import re
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zoneinfo
+
+UTC = datetime.timezone.utc
+SEV_RANK = {"critical": 3, "warning": 2, "info": 1}
+HHMM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+TOP_KEYS = {"listen", "public_url", "ntfy", "log", "timezone", "people", "rotation", "escalation", "severity",
+            "notify_resolved", "quiet", "office_hours"}
+
+
+# ---------------------------------------------------------------- config and rotation
+
+class ConfigError(ValueError):
+    pass
+
+
+def _hhmm(v, where):
+    m = HHMM.match(str(v))
+    if not m:
+        raise ConfigError(f"{where}: {v!r} is not HH:MM (24-hour, quoted in YAML)")
+    return int(m.group(1)) * 60 + int(m.group(2))
+
+
+def load_config(data):
+    """Validate a config dict (from YAML); returns a normalized copy."""
+    if not isinstance(data, dict):
+        raise ConfigError("the config is not a mapping")
+    unknown = set(data) - TOP_KEYS
+    if unknown:
+        raise ConfigError(f"unknown keys {sorted(unknown)}")
+    c = {"listen": data.get("listen", "0.0.0.0:9095"), "ntfy": str(data.get("ntfy", "http://127.0.0.1:2586")).rstrip("/"),
+         "log": data.get("log", "/var/log/pyite-pager.jsonl"), "notify_resolved": bool(data.get("notify_resolved", True))}
+    c["public_url"] = str(data.get("public_url", "http://127.0.0.1:9095")).rstrip("/")
+    try:
+        c["tz"] = zoneinfo.ZoneInfo(data.get("timezone", "UTC"))
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError) as e:
+        raise ConfigError(f"timezone {data.get('timezone')!r}: {e}") from None
+    c["timezone"] = data.get("timezone", "UTC")
+    people = data.get("people") or {}
+    if not people:
+        raise ConfigError("people: at least one person")
+    c["people"] = {}
+    for name, p in people.items():
+        topic = (p or {}).get("topic")
+        if not topic or not re.match(r"^[-_A-Za-z0-9]{1,64}$", str(topic)):
+            raise ConfigError(f"people.{name}.topic: missing or not a valid ntfy topic")
+        c["people"][str(name)] = {"topic": str(topic)}
+    known = c["people"]
+    esc = data.get("escalation") or []
+    c["escalation"] = []
+    last = -1
+    for i, st in enumerate(esc, 1):
+        if st.get("to") not in known:
+            raise ConfigError(f"escalation step {i}: to {st.get('to')!r} is not in people")
+        after = st.get("after")
+        if not isinstance(after, (int, float)) or after <= last:
+            raise ConfigError(f"escalation step {i}: after must be seconds, more than the step before")
+        last = after
+        c["escalation"].append({"after": float(after), "to": st["to"]})
+    rot = data.get("rotation") or {}
+    if ("cycle" in rot) == ("shifts" in rot):
+        raise ConfigError("rotation: give exactly one of cycle or shifts")
+    c["rotation"] = r = {}
+    if "cycle" in rot:
+        cy = rot["cycle"] or {}
+        mins, ppl = cy.get("minutes"), cy.get("people") or []
+        if not isinstance(mins, int) or not 1 <= mins <= 1440:
+            raise ConfigError("rotation.cycle.minutes: a whole number of minutes, 1-1440")
+        if not ppl or any(x not in known for x in ppl):
+            raise ConfigError("rotation.cycle.people: names from people")
+        r["cycle"] = {"minutes": mins, "people": list(ppl), "anchor": _hhmm(cy.get("anchor", "00:00"), "rotation.cycle.anchor")}
+    else:
+        r["shifts"] = []
+        for i, sh in enumerate(rot["shifts"] or [], 1):
+            if sh.get("who") not in known:
+                raise ConfigError(f"rotation.shifts[{i}].who: {sh.get('who')!r} is not in people")
+            a, b = _hhmm(sh.get("from"), f"rotation.shifts[{i}].from"), _hhmm(sh.get("to"), f"rotation.shifts[{i}].to")
+            if a == b:
+                raise ConfigError(f"rotation.shifts[{i}]: from and to are equal")
+            r["shifts"].append({"who": sh["who"], "from": a, "to": b})
+        if not r["shifts"]:
+            raise ConfigError("rotation.shifts: at least one shift")
+    fb = rot.get("fallback")
+    if fb is not None and fb not in known:
+        raise ConfigError(f"rotation.fallback: {fb!r} is not in people")
+    r["fallback"] = fb or (c["escalation"][0]["to"] if c["escalation"] else next(iter(known)))
+    sev = data.get("severity") or {"critical": 5, "warning": 3, "info": 2}
+    for k, v in sev.items():
+        if not isinstance(v, int) or not 1 <= v <= 5:
+            raise ConfigError(f"severity.{k}: an ntfy priority 1-5")
+    c["severity"] = dict(sev)
+    c["quiet"] = []
+    for i, q in enumerate(data.get("quiet") or [], 1):
+        ms = q.get("min_severity", "critical")
+        if ms not in SEV_RANK:
+            raise ConfigError(f"quiet[{i}].min_severity: one of {sorted(SEV_RANK)}")
+        c["quiet"].append({"from": _hhmm(q.get("from"), f"quiet[{i}].from"), "to": _hhmm(q.get("to"), f"quiet[{i}].to"),
+                           "min_severity": ms})
+    oh = data.get("office_hours")
+    c["office_hours"] = None
+    if oh is not None:
+        days = oh.get("days", ["Mon", "Tue", "Wed", "Thu", "Fri"])
+        names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        if not isinstance(days, list) or any(d not in names for d in days):
+            raise ConfigError(f"office_hours.days: a list of {names}")
+        c["office_hours"] = {"from": _hhmm(oh.get("from"), "office_hours.from"), "to": _hhmm(oh.get("to"), "office_hours.to"),
+                             "days": [names.index(d) for d in days]}
+    return c
+
+
+def after_hours(cfg, now):
+    """True outside office_hours (in the config's timezone), None when the config has none."""
+    oh = cfg["office_hours"]
+    if oh is None:
+        return None
+    local = now.astimezone(cfg["tz"])
+    return not (local.weekday() in oh["days"] and _in_window(local.hour * 60 + local.minute, oh["from"], oh["to"]))
+
+
+def _in_window(m, a, b):
+    return a <= m < b if a < b else (m >= a or m < b)
+
+
+def oncall(cfg, now):
+    """(who, until, next) for a UTC datetime: who is primary now, when that ends (UTC), who is next."""
+    tz = cfg["tz"]
+    local = now.astimezone(tz)
+    rot = cfg["rotation"]
+    if "cycle" in rot:
+        cy = rot["cycle"]
+        day = local.replace(hour=0, minute=0, second=0, microsecond=0)
+        anchor = day + datetime.timedelta(minutes=cy["anchor"])
+        if local < anchor:
+            anchor -= datetime.timedelta(days=1)
+        mins = (local - anchor).total_seconds() / 60
+        slot = int(mins // cy["minutes"])
+        n = len(cy["people"])
+        until = anchor + datetime.timedelta(minutes=(slot + 1) * cy["minutes"])
+        next_anchor = anchor + datetime.timedelta(days=1)
+        nxt = cy["people"][(slot + 1) % n]
+        if until >= next_anchor:
+            until, nxt = next_anchor, cy["people"][0]
+        return cy["people"][slot % n], until.astimezone(UTC), nxt
+    m = local.hour * 60 + local.minute
+    who = next((s for s in rot["shifts"] if _in_window(m, s["from"], s["to"])), None)
+    # the next boundary: the nearest shift start or end after now
+    best = None
+    for s in rot["shifts"]:
+        for edge in (s["from"], s["to"]):
+            d = (edge - m) % 1440 or 1440
+            best = d if best is None else min(best, d)
+    until = (local.replace(second=0, microsecond=0) + datetime.timedelta(minutes=best)).astimezone(UTC)
+    nxt_who = oncall_who_at(cfg, until)
+    return (who["who"] if who else rot["fallback"]), until, nxt_who
+
+
+def oncall_who_at(cfg, when):
+    local = when.astimezone(cfg["tz"])
+    m = local.hour * 60 + local.minute
+    s = next((s for s in cfg["rotation"]["shifts"] if _in_window(m, s["from"], s["to"])), None)
+    return s["who"] if s else cfg["rotation"]["fallback"]
+
+
+def quiet_now(cfg, now, severity):
+    local = now.astimezone(cfg["tz"])
+    m = local.hour * 60 + local.minute
+    return any(_in_window(m, q["from"], q["to"]) and SEV_RANK.get(severity, 0) < SEV_RANK[q["min_severity"]]
+               for q in cfg["quiet"])
+
+
+# ---------------------------------------------------------------- the log, folded into pages
+
+def iso(t):
+    return t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"
+
+
+def parse_iso(s):
+    return datetime.datetime.strptime(s, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=UTC)
+
+
+def fold(pages, ev):
+    """Apply one log event to the pages dict (id -> page object, §2.6)."""
+    pid = ev.get("page")
+    e = ev["event"]
+    if e == "page":
+        pages[pid] = {"id": pid, "alert": ev["alerts"][0]["alertname"] if ev["alerts"] else "", "alerts": ev["alerts"],
+                      "fingerprints": ev["fingerprints"], "severity": ev["severity"], "created_at": ev["ts"],
+                      "primary": ev["primary"], "sent": [], "to": [], "escalated": False, "acked_at": None,
+                      "acked_by": None, "notes": [], "mark": None, "resolved_at": None, "dup_of": ev.get("dup_of"),
+                      "group_key": ev.get("group_key"), "receiver": ev.get("receiver"), "source": ev.get("source"),
+                      "after_hours": ev.get("after_hours"),
+                      "steps_done": [], "open": True}
+        return
+    p = pages.get(pid)
+    if p is None:
+        return
+    if e == "send" and ev.get("kind", "page") == "page":
+        p["sent"].append({"to": ev["to"], "step": ev["step"], "at": ev["ts"], "ok": ev["ok"]})
+        if ev["to"] not in p["to"]:
+            p["to"].append(ev["to"])
+        if ev["step"] > 0:
+            p["escalated"] = True
+    elif e == "suppressed":
+        if ev["to"] not in p["to"]:
+            p["to"].append(ev["to"])
+    elif e == "escalate":
+        p["steps_done"].append(ev["step"])
+    elif e == "ack":
+        p["acked_at"], p["acked_by"] = ev["ts"], ev["by"]
+        if ev.get("note"):
+            p["notes"].append({"by": ev["by"], "text": ev["note"], "at": ev["ts"]})
+    elif e == "note":
+        p["notes"].append({"by": ev["by"], "text": ev["text"], "at": ev["ts"]})
+    elif e == "mark":
+        p["mark"] = ev["outcome"]
+    elif e == "resolve":
+        p["resolved_at"] = ev["ts"]
+    p["open"] = p["acked_at"] is None and p["resolved_at"] is None
+
+
+def public(p):
+    return {k: v for k, v in p.items() if k != "steps_done" and not k.startswith("_")}
+
+
+class ApiError(Exception):
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code = code
+
+
+class Pager:
+    """The pager's state and rules. `send(topic_payload) -> (ok, error)`, `clock() -> aware UTC datetime`."""
+
+    def __init__(self, cfg, send, clock=lambda: datetime.datetime.now(UTC), logf=None, events=()):
+        self.cfg, self.send, self.clock, self.logf = cfg, send, clock, logf
+        self.lock = threading.RLock()
+        self.pages = {}
+        self.events = []
+        self.tests = 0
+        for ev in events:
+            fold(self.pages, ev)
+            self.events.append(ev)
+            if ev["event"] == "page" and any(a["fingerprint"].startswith("test-") for a in ev["alerts"]):
+                self.tests += 1
+        self.seq = max((int(p[1:]) for p in self.pages), default=0)
+
+    # -- events
+    def emit(self, **ev):
+        ev = {"ts": iso(self.clock()), **ev}
+        fold(self.pages, ev)
+        self.events.append(ev)
+        if self.logf:
+            self.logf.write(json.dumps(ev, sort_keys=False) + "\n")
+            self.logf.flush()
+        return ev
+
+    def _deliver(self, page, person, step, kind="page"):
+        topic = self.cfg["people"][person]["topic"]
+        p = self.pages[page]
+        if kind == "page" and quiet_now(self.cfg, self.clock(), p["severity"]):
+            self.emit(event="suppressed", page=page, to=person, reason="quiet")
+            return
+        body = self.message(p, person, step, kind)
+        ok, err = self.send(body)
+        self.emit(event="send", page=page, to=person, step=step, topic=topic, ok=ok, error=err, kind=kind)
+
+    def message(self, p, person, step, kind):
+        names = []
+        for a in p["alerts"]:
+            if a["alertname"] not in names:
+                names.append(a["alertname"])
+        title = f"[{p['id']}] {p['severity'] or 'page'}: {names[0] if names else 'alert'}"
+        if len(names) > 1:
+            title += f" +{len(names) - 1} more"
+        lines = [a["summary"] or " ".join(f"{k}={v}" for k, v in sorted(a["labels"].items())) for a in p["alerts"]]
+        if kind == "resolved":
+            return {"topic": self.cfg["people"][person]["topic"], "title": f"RESOLVED {title}",
+                    "message": "\n".join(lines) or "resolved", "priority": 2, "tags": ["white_check_mark", p["id"]]}
+        lines.append(f"on call: {person}" if step == 0 else f"escalated: {person}, step {step}")
+        ack = f"{self.cfg['public_url']}/api/pages/{p['id']}/ack?by={urllib.parse.quote(person)}&via=ntfy"
+        return {"topic": self.cfg["people"][person]["topic"], "title": title, "message": "\n".join(lines),
+                "priority": self.cfg["severity"].get(p["severity"], 3), "tags": ["rotating_light", p["id"]],
+                "actions": [{"action": "http", "label": "Acknowledge", "url": ack, "method": "POST", "clear": True}]}
+
+    # -- inputs
+    def webhook(self, payload, to=None, source=None):
+        if to is not None and to not in self.cfg["people"]:
+            raise ApiError(400, f"to={to!r} is not in people")
+        alerts = payload.get("alerts")
+        if not isinstance(alerts, list):
+            raise ApiError(400, "not an Alertmanager webhook (no alerts list)")
+        with self.lock:
+            resolved = {a.get("fingerprint") for a in alerts if a.get("status") == "resolved"}
+            firing = [a for a in alerts if a.get("status", "firing") == "firing"]
+            made = []
+            if resolved:
+                self._resolve(resolved)
+            if firing and payload.get("status", "firing") == "firing":
+                made.append(self._page(firing, to, source, payload.get("groupKey"), payload.get("receiver")))
+            return made
+
+    def _alert(self, a):
+        labels = a.get("labels") or {}
+        return {"alertname": labels.get("alertname", ""), "fingerprint": a.get("fingerprint") or _fp(labels),
+                "severity": labels.get("severity"), "labels": labels,
+                "summary": (a.get("annotations") or {}).get("summary", ""), "startsAt": a.get("startsAt")}
+
+    def _page(self, alerts, to, source, group_key, receiver):
+        al = [self._alert(a) for a in alerts]
+        fps = [a["fingerprint"] for a in al]
+        sev = max((a["severity"] for a in al), key=lambda s: SEV_RANK.get(s, 0)) if al else None
+        dup = next((p["id"] for p in self.pages.values() if p["open"] and set(p["fingerprints"]) & set(fps)), None)
+        self.seq += 1
+        pid = f"P{self.seq:04d}"
+        primary = to or oncall(self.cfg, self.clock())[0]
+        self.emit(event="page", page=pid, alerts=al, fingerprints=fps, severity=sev, group_key=group_key,
+                  receiver=receiver, source=source, primary=primary, dup_of=dup,
+                  after_hours=after_hours(self.cfg, self.clock()))
+        self._deliver(pid, primary, 0)
+        return pid
+
+    def _resolve(self, fps):
+        for p in list(self.pages.values()):
+            if p["resolved_at"] is None and set(p["fingerprints"]) <= fps | set(p.get("_resolved", ())):
+                self.emit(event="resolve", page=p["id"], fingerprints=sorted(set(p["fingerprints"])))
+                if self.cfg["notify_resolved"]:
+                    for person in p["to"]:
+                        self._deliver(p["id"], person, 0, kind="resolved")
+            elif p["resolved_at"] is None and set(p["fingerprints"]) & fps:
+                p.setdefault("_resolved", set()).update(set(p["fingerprints"]) & fps)
+
+    def tick(self):
+        """Escalate pages whose next step is due. Called every second by serve()."""
+        with self.lock:
+            now = self.clock()
+            for p in list(self.pages.values()):
+                if not p["open"]:
+                    continue
+                age = (now - parse_iso(p["created_at"])).total_seconds()
+                for i, st in enumerate(self.cfg["escalation"], 1):
+                    if i in p["steps_done"] or age < st["after"]:
+                        continue
+                    skipped = st["to"] in p["to"]
+                    self.emit(event="escalate", page=p["id"], step=i, to=st["to"], after=st["after"], skipped=skipped)
+                    if not skipped:
+                        self._deliver(p["id"], st["to"], i)
+
+    def _get(self, pid):
+        p = self.pages.get(pid)
+        if p is None:
+            raise ApiError(404, f"no page {pid}")
+        return p
+
+    def _person(self, by):
+        if not by:
+            raise ApiError(400, "by is required")
+        return str(by)
+
+    def ack(self, pid, by, note=None, via="api"):
+        with self.lock:
+            p = self._get(pid)
+            by = self._person(by)
+            if p["acked_at"]:
+                raise ApiError(409, f"{pid} was already acknowledged by {p['acked_by']} at {p['acked_at']}")
+            self.emit(event="ack", page=pid, by=by, note=note or None, via=via)
+            return public(p)
+
+    def note(self, pid, by, text):
+        with self.lock:
+            p = self._get(pid)
+            if not text:
+                raise ApiError(400, "text is required")
+            self.emit(event="note", page=pid, by=self._person(by), text=str(text))
+            return public(p)
+
+    def mark(self, pid, by, outcome):
+        with self.lock:
+            p = self._get(pid)
+            if outcome not in ("acted", "no-action"):
+                raise ApiError(400, "outcome is acted or no-action")
+            self.emit(event="mark", page=pid, by=self._person(by), outcome=outcome)
+            return public(p)
+
+    def handover(self, by, to, note):
+        """A shift handover: who hands over to whom, the note, and the pages still open (event `handover`)."""
+        with self.lock:
+            by = self._person(by)
+            if to is not None and to not in self.cfg["people"]:
+                raise ApiError(400, f"to={to!r} is not in people")
+            if not note:
+                raise ApiError(400, "note is required")
+            opened = [p["id"] for p in self.pages.values() if p["open"]]
+            return self.emit(event="handover", page=None, by=by, to=to, note=str(note), open_pages=opened)
+
+    def test(self, severity="critical", summary="test page", to=None):
+        with self.lock:
+            self.tests += 1
+            a = {"status": "firing", "labels": {"alertname": "PagerTest", "severity": severity or "critical"},
+                 "annotations": {"summary": summary or "test page"}, "fingerprint": f"test-{self.tests}",
+                 "startsAt": iso(self.clock())}
+            if to is not None and to not in self.cfg["people"]:
+                raise ApiError(400, f"to={to!r} is not in people")
+            return public(self.pages[self._page([a], to, "test", None, None)])
+
+    def list(self, open_only=False):
+        with self.lock:
+            return [public(p) for p in self.pages.values() if p["open"] or not open_only]
+
+    def oncall_now(self):
+        who, until, nxt = oncall(self.cfg, self.clock())
+        return {"now": who, "until": iso(until), "next": nxt, "timezone": self.cfg["timezone"]}
+
+    def metrics(self):
+        with self.lock:
+            sent, acks = {}, {}
+            esc = 0
+            for ev in self.events:
+                if ev["event"] == "send" and ev.get("kind") == "page" and ev["ok"]:
+                    sent[ev["to"]] = sent.get(ev["to"], 0) + 1
+                elif ev["event"] == "ack":
+                    acks[ev["by"]] = acks.get(ev["by"], 0) + 1
+                elif ev["event"] == "escalate" and not ev.get("skipped"):
+                    esc += 1
+            out = ["# TYPE pyite_pager_pages_total counter", f"pyite_pager_pages_total {len(self.pages)}",
+                   "# TYPE pyite_pager_sent_total counter"]
+            out += [f'pyite_pager_sent_total{{to="{k}"}} {v}' for k, v in sorted(sent.items())]
+            out += ["# TYPE pyite_pager_acks_total counter"]
+            out += [f'pyite_pager_acks_total{{by="{k}"}} {v}' for k, v in sorted(acks.items())]
+            out += ["# TYPE pyite_pager_escalations_total counter", f"pyite_pager_escalations_total {esc}",
+                    "# TYPE pyite_pager_open_pages gauge",
+                    f"pyite_pager_open_pages {sum(1 for p in self.pages.values() if p['open'])}"]
+            return "\n".join(out) + "\n"
+
+
+def _fp(labels):
+    import hashlib
+    return hashlib.sha256(json.dumps(labels, sort_keys=True).encode()).hexdigest()[:16]
+
+
+# ---------------------------------------------------------------- ntfy, HTTP API, CLI
+
+def ntfy_sender(base, timeout=3):
+    def send(body):
+        req = urllib.request.Request(base + "/", data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                r.read()
+            return True, None
+        except (urllib.error.URLError, OSError) as e:
+            return False, str(getattr(e, "reason", e))[:200]
+    return send
+
+
+def make_handler(pager):
+    class H(http.server.BaseHTTPRequestHandler):
+        def _reply(self, code, obj, ctype="application/json"):
+            body = (json.dumps(obj, indent=1) + "\n").encode() if ctype == "application/json" else obj.encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _input(self):
+            u = urllib.parse.urlsplit(self.path)
+            q = {k: v[-1] for k, v in urllib.parse.parse_qs(u.query).items()}
+            n = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(n) if n else b""
+            body = {}
+            if raw.strip():
+                if (self.headers.get("Content-Type") or "").startswith("application/x-www-form-urlencoded"):
+                    body = {k: v[-1] for k, v in urllib.parse.parse_qs(raw.decode()).items()}
+                else:
+                    try:
+                        body = json.loads(raw)
+                    except ValueError:
+                        raise ApiError(400, "the body is not JSON") from None
+            return u.path.rstrip("/") or "/", q, body
+
+        def _run(self, method):
+            try:
+                path, q, body = self._input()
+                if method == "GET":
+                    if path == "/healthz":
+                        return self._reply(200, "ok\n", "text/plain")
+                    if path == "/metrics":
+                        return self._reply(200, pager.metrics(), "text/plain; version=0.0.4")
+                    if path == "/api/pages":
+                        return self._reply(200, pager.list(q.get("open") in ("1", "true")))
+                    if path == "/api/oncall":
+                        return self._reply(200, pager.oncall_now())
+                    m = re.match(r"^/api/pages/(P\d+)$", path)
+                    if m:
+                        return self._reply(200, public(pager._get(m.group(1))))
+                else:
+                    if path == "/alertmanager":
+                        return self._reply(200, {"pages": pager.webhook(body, q.get("to"), q.get("source"))})
+                    if path == "/api/handover":
+                        return self._reply(200, pager.handover(body.get("by"), body.get("to"), body.get("note")))
+                    if path == "/api/test":
+                        return self._reply(200, pager.test(body.get("severity"), body.get("summary"), body.get("to")))
+                    m = re.match(r"^/api/pages/(P\d+)/(ack|note|mark)$", path)
+                    if m:
+                        pid, what = m.groups()
+                        a = {**q, **body}
+                        if what == "ack":
+                            return self._reply(200, pager.ack(pid, a.get("by"), a.get("note"), a.get("via", "api")))
+                        if what == "note":
+                            return self._reply(200, pager.note(pid, a.get("by"), a.get("text")))
+                        return self._reply(200, pager.mark(pid, a.get("by"), a.get("outcome")))
+                self._reply(404, {"error": f"no such endpoint: {method} {path}"})
+            except ApiError as e:
+                self._reply(e.code, {"error": str(e)})
+
+        def do_GET(self):
+            self._run("GET")
+
+        def do_POST(self):
+            self._run("POST")
+
+        def log_message(self, *a):
+            pass
+    return H
+
+
+def read_log(path):
+    evs = []
+    try:
+        with open(path) as f:
+            for n, line in enumerate(f, 1):
+                if line.strip():
+                    try:
+                        evs.append(json.loads(line))
+                    except ValueError:
+                        print(f"pyite-pager: {path}:{n}: not JSON, skipped", file=sys.stderr)
+    except FileNotFoundError:
+        pass
+    return evs
+
+
+def read_config(path):
+    import yaml
+    with open(path) as f:
+        return load_config(yaml.safe_load(f))
+
+
+def serve(cfg):
+    logf = open(cfg["log"], "a")
+    pager = Pager(cfg, ntfy_sender(cfg["ntfy"]), logf=logf, events=read_log(cfg["log"]))
+    host, _, port = cfg["listen"].rpartition(":")
+    srv = http.server.ThreadingHTTPServer((host or "0.0.0.0", int(port)), make_handler(pager))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    print(f"pyite-pager: listening on {cfg['listen']}, ntfy {cfg['ntfy']}, {len(pager.pages)} pages from the log",
+          file=sys.stderr, flush=True)
+    while True:
+        time.sleep(1)
+        pager.tick()
+
+
+def api(url, method, path, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url.rstrip("/") + path, data=data, method=method,
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read()).get("error")
+        except ValueError:
+            msg = str(e)
+        print(f"pyite-pager: {msg}", file=sys.stderr)
+        sys.exit(1)
+    except urllib.error.URLError as e:
+        print(f"pyite-pager: {url}: {e.reason}", file=sys.stderr)
+        sys.exit(1)
+
+
+def show_pages(pages):
+    print(f"{'PAGE':6} {'CREATED (UTC)':20} {'SEV':9} {'ALERT':28} {'TO':14} {'ACKED BY':9} {'MARK':9} STATE")
+    for p in pages:
+        state = "resolved" if p["resolved_at"] else "acked" if p["acked_at"] else "OPEN"
+        print(f"{p['id']:6} {p['created_at'][:19].replace('T', ' '):20} {str(p['severity'] or '-'):9} "
+              f"{p['alert'][:28]:28} {','.join(p['to'])[:14]:14} {str(p['acked_by'] or '-'):9} "
+              f"{str(p['mark'] or '-'):9} {state}{' dup of ' + p['dup_of'] if p['dup_of'] else ''}")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="pyite-pager", description=__doc__.split("\n")[0])
+    ap.add_argument("--url", default="http://127.0.0.1:9095", help="the pager's API (for the client commands)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("serve", "check"):
+        s = sub.add_parser(name)
+        s.add_argument("-c", "--config", default="/etc/pyite-pager/pager.yaml")
+    s = sub.add_parser("pages")
+    s.add_argument("--open", action="store_true")
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("ack")
+    s.add_argument("id")
+    s.add_argument("--by", required=True)
+    s.add_argument("--note")
+    s = sub.add_parser("note")
+    s.add_argument("id")
+    s.add_argument("--by", required=True)
+    s.add_argument("text")
+    s = sub.add_parser("mark")
+    s.add_argument("id")
+    s.add_argument("--by", required=True)
+    s.add_argument("outcome", choices=["acted", "no-action"])
+    s = sub.add_parser("test")
+    s.add_argument("--severity", default="critical")
+    s.add_argument("--to")
+    s.add_argument("summary", nargs="?", default="test page")
+    sub.add_parser("oncall")
+    s = sub.add_parser("handover")
+    s.add_argument("--by", required=True)
+    s.add_argument("--to")
+    s.add_argument("--note", required=True)
+    a = ap.parse_args(argv)
+    if a.cmd in ("serve", "check"):
+        try:
+            cfg = read_config(a.config)
+        except (ConfigError, OSError) as e:
+            print(f"pyite-pager: {a.config}: {e}", file=sys.stderr)
+            return 2
+        if a.cmd == "check":
+            who, until, nxt = oncall(cfg, datetime.datetime.now(UTC))
+            print(f"pyite-pager: ok; on call now {who} until {iso(until)}, then {nxt}; "
+                  f"{len(cfg['escalation'])} escalation steps")
+            return 0
+        serve(cfg)
+    elif a.cmd == "pages":
+        pages = api(a.url, "GET", "/api/pages" + ("?open=1" if a.open else ""))
+        if a.json:
+            print(json.dumps(pages, indent=1))
+        else:
+            show_pages(pages)
+    elif a.cmd == "ack":
+        p = api(a.url, "POST", f"/api/pages/{a.id}/ack", {"by": a.by, "note": a.note, "via": "cli"})
+        print(f"{p['id']} acknowledged by {p['acked_by']} at {p['acked_at']}")
+    elif a.cmd == "note":
+        api(a.url, "POST", f"/api/pages/{a.id}/note", {"by": a.by, "text": a.text})
+        print(f"{a.id}: note added")
+    elif a.cmd == "mark":
+        api(a.url, "POST", f"/api/pages/{a.id}/mark", {"by": a.by, "outcome": a.outcome})
+        print(f"{a.id}: marked {a.outcome}")
+    elif a.cmd == "test":
+        p = api(a.url, "POST", "/api/test", {"severity": a.severity, "summary": a.summary, "to": a.to})
+        print(f"{p['id']} sent to {p['primary']}")
+    elif a.cmd == "handover":
+        h = api(a.url, "POST", "/api/handover", {"by": a.by, "to": a.to, "note": a.note})
+        print(f"handover by {h['by']}{' to ' + h['to'] if h['to'] else ''} at {h['ts']}; open pages: "
+              f"{', '.join(h['open_pages']) or 'none'}")
+    elif a.cmd == "oncall":
+        o = api(a.url, "GET", "/api/oncall")
+        print(f"on call: {o['now']} until {o['until']} ({o['timezone']} rotation), then {o['next']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

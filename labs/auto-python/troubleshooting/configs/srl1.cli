@@ -1,0 +1,6 @@
+set / interface ethernet-1/1 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 address 192.168.0.3/24
+set / network-instance default interface ethernet-1/1.0
+set / system json-rpc-server admin-state enable
+set / system json-rpc-server network-instance default http admin-state enable

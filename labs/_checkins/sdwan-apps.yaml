@@ -1,0 +1,117 @@
+# Check-in for sdwan-apps (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: sdwan-apps
+ask: 8
+pass: 6
+questions:
+  - q: A laptop on the staff LAN marks its file uploads EF, the voice mark. What should the branch edge do?
+    options:
+      - Set the mark back to the default, because EF is trusted only from the phones' own segment
+      - Send the uploads on the voice path, because the sender knows best
+      - Drop the uploads, because a wrong mark is an attack
+    lab: apps-steer-dscp
+    why: RFC 2474 §7.1 asks a boundary to re-mark traffic to code points appropriate to it; nothing needs dropping.
+  - q: You add a rule that re-marks the laptop's EF. Its running upload still shows mark=16 in conntrack. Why?
+    options:
+      - A ct mark stays on the flow's entry until something changes it or the entry goes
+      - The rule only works after a reboot
+      - conntrack shows the mark of the first packet only, so it is just a display
+    lab: apps-steer-dscp
+    why: The rule changed the packets' DSCP, not the entry's mark; deleting the entry lets the flow be classified again.
+  - q: Why does the edge store the class in the flow's conntrack entry (ct mark) and not only on each packet?
+    options:
+      - So every packet of the flow, decided once, takes the same path
+      - Because ip rule can only read conntrack
+      - So the class is written into the packet for the next router
+    lab: apps-primer
+    why: The packet mark lasts only inside one router; the flow's entry carries the decision to every later packet.
+  - q: An edge fills a set from its resolver's answers for video.example. A laptop uses DNS over HTTPS to a public resolver. What does the set learn from that laptop?
+    options:
+      - Nothing, because its lookups never reach the edge's resolver
+      - The same addresses, because the edge reads all DNS packets
+      - Only the addresses in the provider's published list
+    lab: apps-steer-dns-sets
+    why: The set fills only from answers the edge's resolver handles, so a laptop's DNS settings are part of the design.
+  - q: A set's timeout is 2 minutes and the SaaS name's TTL is 5 minutes. What goes wrong?
+    options:
+      - The element can expire while the resolver still answers from its cache, so flows go unclassified
+      - Nothing; the set refreshes on every lookup
+      - The resolver refuses to cache names that are in a set
+    lab: apps-steer-dns-sets
+    why: dnsmasq adds an address on an upstream reply, not on a cached answer; keep the set's timeout longer than the cache's.
+  - q: Why does a steering rule for a DNS set match ct state new?
+    options:
+      - The set changes over time, so the flow is judged once, when it starts, and keeps that decision
+      - nftables can only look up sets on the first packet
+      - To keep replies from matching
+    lab: apps-steer-dns-sets
+    why: A per-packet rule would move a flow halfway if its address left the set.
+  - q: What can an edge read of a TLS 1.3 connection without decrypting anything?
+    options:
+      - The server name in the ClientHello
+      - The URL path of each request
+      - The user's password
+    lab: apps-primer
+    why: The ClientHello is sent in the clear; everything after the ServerHello is encrypted.
+  - q: Suricata names docs.example from the first connection's server name. Which path does that first connection take?
+    options:
+      - The default one: the name arrives after its first packets, so the verdict helps the next connections
+      - The SaaS path, because Suricata holds the packets until it decides
+      - None; it is dropped until classified
+    lab: apps-steer-sni
+    why: In this lab Suricata reads a copy beside the path; it can't move a connection that has already started.
+  - q: With Encrypted Client Hello, what does an on-path classifier see as the server name?
+    options:
+      - The provider's shared front name (public_name), not the real site
+      - The real site's name, as before
+      - No TLS at all
+    lab: apps-primer
+    why: RFC 9849 encrypts the inner ClientHello; the outer one names the client-facing server.
+  - q: A branch breaks out SaaS locally but forgets the NAT rule. What does the user see?
+    options:
+      - The page times out, because the replies go to a private address nobody on the Internet can route
+      - The page loads with head office's address
+      - The page loads, but slower
+    lab: apps-steer-breakout
+    why: RFC 1918 addresses aren't routed on the Internet, so the reply never comes back.
+  - q: Which inbound policy fits a branch broadband port used for local breakout?
+    options:
+      - Allow replies (established, related) and the tunnel from head office; drop the rest
+      - Allow everything, because NAT already protects the branch
+      - Drop everything, including replies
+    lab: apps-steer-breakout
+    why: Default deny keeps the Internet from opening connections to the branch while the branch's own traffic works.
+  - q: What does local breakout take away from SaaS traffic that backhaul gave it?
+    options:
+      - The inspection at head office, unless the branch or a security PoP provides it
+      - Encryption
+      - Its DNS answers
+    lab: apps-reading-breakout
+    why: Traffic that leaves at the branch never passes head office's web filter.
+  - q: br1's broadband gets slow. The video app (limit 20 ms) moves to head office; the payroll app (limit 200 ms) stays direct. Why?
+    options:
+      - Each app is judged against its own limit, and only video's was broken
+      - saas-pick moves apps in alphabetical order
+      - Payroll can't use the tunnel to head office
+    lab: apps-steer-saas-paths
+    why: The same measurement leads to different exits when the apps ask for different things.
+  - q: The broadband provider delays everything it sends to the branch. Which exit avoids the delay?
+    options:
+      - Head office over the tunnel on the private WAN
+      - The tunnel over the Internet to head office
+      - Neither, because tunnels add their own delay
+    lab: apps-steer-saas-paths
+    why: The Internet tunnel crosses the same slow provider; an exit is only as independent as its underlay.
+  - q: A name list for the SaaS class says /example/ instead of the SaaS names. What happens?
+    options:
+      - Every name under example, news sites too, goes into the class and leaves past head office's filter
+      - Only names exactly equal to example match
+      - dnsmasq refuses the line
+    lab: apps-troubleshooting
+    why: A domain in the list matches itself and every name under it.
+  - q: br1 exports flow records from its staff LAN port and from its broadband port. The video app's flows are in the LAN's records but not in the broadband's. What does that tell you?
+    options:
+      - They left through a tunnel; outside it, an exporter sees only the tunnel's own encrypted UDP packets, never the video flows
+      - They were dropped at the edge before they could leave
+      - The broadband's exporter has no template for HTTPS records
+    lab: apps-steer-flows
+    why: Each exporter records only what passes its own observation point; a tunneled flow's own addresses and ports never appear outside the tunnel.

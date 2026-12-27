@@ -1,0 +1,116 @@
+title: "Burn rates in action: which faults page, which only ticket"
+uid: 01MAKFB17A6VWX20TB89SFT01P
+duration: 50
+summary: "Break path B with netem and measure what the multiwindow, multi-burn-rate alerts do: a 3-second blip sends nothing, a total loss of one path pages within seconds, and a light loss burns the budget slowly enough to open only a ticket; pin one run and compare the next."
+objectives:
+  - Predict, from the error ratio a fault causes, which of the four burn-rate conditions it crosses and when
+  - Measure the time from a fault to the page, and from a slow leak to the ticket, in this lab's scaled windows
+  - Explain why the short window stops a blip from paging and makes an alert end soon after its fault
+  - Say why the times measured here are the workbook's divided by 120, and what a young Prometheus does to them
+checks:
+  - name: "Task 1: a minute after the blip, nothing had been sent"
+    node: monitor
+    via: sh
+    wait: 30
+    cmd: pages since blip
+    regex: ', ([6-9][0-9]|[1-9][0-9]{2,}) s ago\npage: 0 firing\nticket: 0 firing'
+    hint: "pages mark blip on monitor first, then on r2 the 3-second loss. pages since blip says how long ago the mark was and what came after it: wait until it is 60 s or more."
+  - name: "Task 2: the heavy fault on path B sent a page"
+    node: monitor
+    via: sh
+    wait: 60
+    cmd: pages since heavy
+    regex: 'page: [1-9][0-9]* firing, first [0-9.]+ s after the mark'
+    hint: "pages mark heavy, then tc qdisc replace dev eth1 root netem loss 100% on r2 for half a minute. prom 'ALERTS' shows the alert pending or firing; pages shows what Alertmanager sent."
+  - name: "Task 3: path B's light loss burns the budget faster than 1x and slower than 6x, with no page"
+    node: monitor
+    via: sh
+    wait: 90
+    cmd: |
+      pages since light | head -1
+      prom '(slo:sli_error:ratio_rate3m{sloth_service="web1"} > 0.01 < 0.06) unless on() ALERTS{alertname="Web1Availability", alertstate="firing", severity="page"}'
+    regex: '^mark .light. at [0-9:]+, [0-9]+ s ago\n.*sloth_window=3m [0-9.e-]+$'
+    hint: "On r2: tc qdisc show dev eth1 (netem loss 6 %?). The 3-minute window needs a few minutes of the light loss, and none of the heavy fault left in it. prom 'slo:sli_error:ratio_rate3m' shows the error ratio."
+views:
+  - runs:   # the whole lab: one fault on path B, fifteen minutes of alert state (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 900
+      measured_on: "monitor's Prometheus and pager, every 5 s for 15 minutes"
+      note: "Each run marks pager's log, then 10 s in puts the fault on r2's link to r3 (path B) for the time you set and takes it off. Runs share Prometheus's memory: a run soon after another starts with the last fault still in the long windows (the 36m tile says how much)."
+      levers:
+        - {id: loss, label: "Loss on path B", range: [0, 100], step: 1, unit: "%", default: 100,
+           tip: "netem loss on r2 eth1: the share of packets r2 drops on their way to r3"}
+        - {id: delay, label: "Delay on path B", range: [0, 1000], step: 10, unit: ms, default: 0,
+           tip: "netem delay on r2 eth1. A probe that takes longer than 800 ms fails"}
+        - {id: dur, label: "Fault lasts", range: [1, 880], step: 1, unit: s, default: 60,
+           tip: "Seconds the fault stays on, from 10 s into the run"}
+      steps:
+        - {id: mark, at: 0, node: monitor, label: "pager's log marked", cmd: "pages mark run loss={loss} delay={delay} dur={dur}"}
+        - {id: fault, at: 10, node: r2, label: "fault on path B",
+           cmd: "tc qdisc replace dev eth1 root netem loss {loss}% delay {delay}ms; sleep {dur}; tc qdisc del dev eth1 root 2>/dev/null; true"}
+      probes:
+        - id: page
+          label: "page alert firing"
+          node: monitor
+          every: 5
+          cmd: "prom 'ALERTS{alertname=\"Web1Availability\", alertstate=\"firing\", severity=\"page\"}'"
+          ok: {match: "severity=page"}
+        - id: ticket
+          label: "ticket alert firing"
+          node: monitor
+          every: 5
+          cmd: "prom 'ALERTS{alertname=\"Web1Availability\", alertstate=\"firing\", severity=\"ticket\"}'"
+          ok: {match: "severity=ticket"}
+        - id: burn
+          label: "burn rate per window"
+          node: monitor
+          every: 5
+          cmd: "prom '{__name__=~\"slo:sli_error:ratio_rate.+\", sloth_service=\"web1\"} / 0.01'"
+          metrics:
+            b30s: {regex: "sloth_window=30s ([0-9.e-]+)"}
+            b3m: {regex: "sloth_window=3m ([0-9.e-]+)"}
+            b12m: {regex: "sloth_window=12m ([0-9.e-]+)"}
+            b36m: {regex: "sloth_window=36m ([0-9.e-]+)"}
+        - id: budget
+          label: "budget left"
+          node: monitor
+          every: 30
+          cmd: "prom 'slo:period_error_budget_remaining:ratio{sloth_service=\"web1\"}'"
+          metrics:
+            left: {regex: "sloth_slo=availability (-?[0-9.e-]+)", scale: 100}
+        - id: sent
+          label: "what pager received"
+          node: monitor
+          at: end
+          cmd: "pages since run"
+          metrics:
+            pages: {regex: "page: (\\d+) firing"}
+            tickets: {regex: "ticket: (\\d+) firing"}
+      tiles:
+        - {id: t_page, label: "Page firing after", probe: page, value: first_ok, since: fault, unit: s, better: higher}
+        - {id: t_ticket, label: "Ticket firing after", probe: ticket, value: first_ok, since: fault, unit: s}
+        - {id: pages, label: "Pages sent", probe: sent, metric: pages, value: last, better: lower}
+        - {id: tickets, label: "Tickets sent", probe: sent, metric: tickets, value: last}
+        - {id: peak30s, label: "Peak burn rate, 30 s window", probe: burn, metric: b30s, value: max}
+        - {id: peak3m, label: "Peak burn rate, 3 m window", probe: burn, metric: b3m, value: max}
+        - {id: start36m, label: "36 m window at the start", probe: burn, metric: b36m, value: first}
+        - {id: spent, label: "Budget left, change", probe: budget, metric: left, value: delta, unit: "%", better: higher}
+        - {id: loss, label: "Loss", value: lever, lever: loss, unit: "%", show: false}
+        - {id: dur, label: "Fault lasts", value: lever, lever: dur, unit: s, show: false}
+      chart: {kind: series, title: "Burn rate per window (error ratio / budget); thresholds 14.4, 6, 3 and 1", probe: burn, metrics: [b30s, b3m, b12m, b36m], labels: ["30 s", "3 m", "12 m", "36 m"]}
+      verdict:
+        - if: "t_page is present and pinned.t_page is present"
+          say: "Paged {t_page} after the fault began; the pinned run paged after {pinned.t_page}."
+          why: ["The 30-second window peaked at a burn rate of {peak30s} (pinned: {pinned.peak30s}). The page needs 14.4 over 30 s and 2.5 s, or 6 over 3 m and 15 s.",
+                "Pages sent: {pages}. Tickets sent: {tickets}."]
+        - if: "t_page is present"
+          say: "Paged {t_page} after the fault began."
+          why: ["The 30-second window peaked at a burn rate of {peak30s}: over the 14.4 that, with the 2.5-second window, makes the fast page. In the workbook's 30-day windows the same fault would take 120 times as long.",
+                "Pages sent: {pages}. Tickets sent: {tickets}. The budget left changed by {spent}."]
+        - if: "t_ticket is present"
+          say: "No page, but a ticket {t_ticket} after the fault began."
+          why: ["The 3-minute window peaked at {peak3m}: over 1 (and the 12-minute one over 3) but never 6, so the page's conditions never held. A slow burn is for working hours, and that is what a ticket says.",
+                "The 36-minute window was at {start36m} when the run started: anything above 0 is an earlier fault still in it, and makes the ticket come sooner."]
+        - say: "Nothing fired: the 30-second window peaked at {peak30s} and the 3-minute one at {peak3m}."
+          why: ["A page needs 14.4 over 30 s and 6 over 3 m; a ticket at least 1 over 3 m with the 36-minute window over 1 too. A short blip is too small a share of every long window, and the short windows are clear again within seconds.",
+                "Pages sent: {pages}, tickets sent: {tickets}."]

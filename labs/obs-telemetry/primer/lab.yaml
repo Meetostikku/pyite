@@ -1,0 +1,14 @@
+type: reading
+title: "Telemetry at scale: from one subscription to a pipeline"
+uid: 01MAJKYRHABAMAWAJPTVR064ME
+level: advanced
+duration: 35
+tags: [telemetry, gnmi, gnmic, openconfig, yang, encodings, json-ietf, proto, cardinality, prometheus, collector, frr_exporter, node_exporter, push, pull, observability]
+summary: "What changes when gNMI telemetry grows from one router to a fleet: dial-in and dial-out, the JSON, JSON_IETF and PROTO encodings and what each costs, OpenConfig against native paths, cadence against cardinality, a collector's stages (subscribe, process, output), where the stream is stored, gNMI next to SNMP and flow records, and streaming push from SR Linux against FRR scraped through frr_exporter and node_exporter."
+objectives:
+  - Tell dial-in from dial-out, and say what each asks of the network and of the router's configuration
+  - Compare JSON_IETF and PROTO on what crosses the wire, and choose one for a fleet
+  - Choose between an OpenConfig and a native path, and say what each costs you
+  - Estimate the series and samples a subscription creates, and say what raises each
+  - Name a collector's three stages and what gnmic does in each
+  - Explain what FRR scraped by an exporter can't show that gNMI can, and what fills the gap

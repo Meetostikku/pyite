@@ -1,0 +1,110 @@
+title: "Cluster DNS and pod debugging"
+uid: 01MAQGCQ1QSSXB92YB5FKYHJ4S
+level: advanced
+duration: 75
+tags: [kubernetes, k3s, coredns, dns, nodelocal-dnscache, ndots, stub-domain, kubectl-debug, ephemeral-containers, nsenter, flannel, troubleshooting]
+summary: Operate a k3s cluster's DNS and debug pods you can't log into - read CoreDNS's Corefile and turn on its query log, fix a stub domain for a company zone, count the queries ndots:5 costs an external name and stop them, run NodeLocal DNSCache on every node and capture a query to 169.254.20.10, then debug a distroless pod with an ephemeral container and a node with kubectl debug node and nsenter.
+objectives:
+  - Read CoreDNS's Corefile, plugin by plugin, and change it through k3s's coredns-custom imports
+  - Send one zone's queries to its own server with a stub domain, and prove where each query went from the servers' logs
+  - Count the queries the search list and ndots cause for an external name, and remove them with a fully qualified name or dnsConfig
+  - Run NodeLocal DNSCache in iptables mode, explain which addresses it takes over, and keep a stub domain working through it
+  - Debug a pod with no shell from an ephemeral container, and a node from kubectl debug node with chroot and nsenter
+
+checks:
+  - name: "Baseline: both k3s nodes are Ready"
+    node: cp
+    via: sh
+    cmd: "kubectl get nodes --no-headers | awk '$2==\"Ready\"' | wc -l"
+    regex: "^2$"
+    baseline: true
+    hint: "k3s takes a minute or two to start; read /var/log/k3s.log on cp and w1."
+  - name: "Baseline: the report job and the web pod are running"
+    node: cp
+    via: sh
+    cmd: "kubectl -n shop get pods -l 'app in (report,web)' --no-headers | awk '$3==\"Running\"' | wc -l"
+    regex: "^2$"
+    baseline: true
+    wait: 90
+    hint: "cp applies the shop's objects in the background; its log is /var/log/pyite-setup.log."
+  - name: "Baseline: the nodes' resolver and corp answer their own names"
+    node: cp
+    via: sh
+    cmd: "echo \"$(dig +short +time=2 +tries=1 @192.168.1.53 api.example.net) $(dig +short +time=2 +tries=1 @192.168.1.54 intranet.corp.example)\""
+    regex: "^203\\.0\\.113\\.81 10\\.20\\.0\\.80$"
+    baseline: true
+    wait: 30
+    hint: "dns and corp start Unbound from /pyite-init.sh; its log is /var/log/unbound.log on each."
+  - name: "Task 1: CoreDNS logs the queries it answers"
+    node: cp
+    via: sh
+    timeout: 60
+    # a name nobody has asked before, so no cache (CoreDNS's or a node's) can answer it without CoreDNS
+    cmd: "n=chk$(date +%s); kubectl -n shop exec deploy/report -- getent hosts $n.shop.svc.cluster.local. >/dev/null 2>&1; sleep 3; kubectl -n kube-system logs deploy/coredns --since=60s 2>/dev/null | grep -c \"$n.shop.svc.cluster.local\""
+    regex: "^[1-9][0-9]*$"
+    hint: "Keys of coredns-custom ending in .override go into the main server block; the plugin that writes one line per query is log. Restart CoreDNS after the change."
+  - name: "Task 2: pods resolve intranet.corp.example through corp"
+    node: cp
+    via: sh
+    timeout: 45
+    cmd: "kubectl -n shop exec deploy/report -- getent hosts intranet.corp.example | awk '{print $1}'"
+    regex: "^10\\.20\\.0\\.80$"
+    hint: "Which keys of coredns-custom does the Corefile import? Restart CoreDNS after the change."
+  - name: "Task 3: the report job looks its partner up without the search list"
+    node: cp
+    via: sh
+    # either fix: a trailing dot on the name it looks up, or ndots of 2 or less for its pods (api.example.net has 2 dots)
+    cmd: "kubectl -n shop exec deploy/report -- sh -c 'n=$(sed -n \"s/.*ndots:\\([0-9]*\\).*/\\1/p\" /etc/resolv.conf); case \"$API_HOST\" in *.) echo fqdn;; *) [ \"${n:-1}\" -le 2 ] && echo ndots || echo search;; esac'"
+    regex: "^(fqdn|ndots)$"
+    hint: "Count the queries one lookup costs in CoreDNS's log, then change the report Deployment: a trailing dot on API_HOST, or dnsConfig options ndots."
+  - name: "Task 4: NodeLocal DNSCache answers on 169.254.20.10 on both nodes, and corp.example still resolves"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: "r=$(kubectl -n kube-system get ds node-local-dns -o jsonpath='{.status.numberReady}' 2>/dev/null); a=$(kubectl -n shop exec deploy/report -- dig +short +time=2 +tries=1 @169.254.20.10 www.example.net 2>/dev/null); c=$(kubectl -n shop exec deploy/report -- getent hosts intranet.corp.example 2>/dev/null | awk '{print $1}'); echo \"ready=$r local=$a corp=$c\""
+    regex: "^ready=2 local=203\\.0\\.113\\.80 corp=10\\.20\\.0\\.80$"
+    hint: "Fill in the three placeholders of /opt/pyite/nodelocaldns.yaml and apply it. Then follow a corp.example query: which server does the cache send it to?"
+  - name: "Task 5: the web pod has a toolbox ephemeral container, and its port is in the answers"
+    node: cp
+    via: sh
+    cmd: "i=$(kubectl -n shop get pod -l app=web -o jsonpath='{.items[0].spec.ephemeralContainers[*].image}'); case \" $i \" in *' pyite.test/toolbox:1 '*) t=toolbox;; *) t=none;; esac; echo \"$t $(sed -n 's/^web_port=//p' /root/answers/debug 2>/dev/null | tail -n 1)\""
+    regex: "^toolbox 3000$"
+    hint: "kubectl -n shop debug -it <web pod> --image=pyite.test/toolbox:1 --target=web --profile=netadmin, then ss -tlnp inside it."
+  - name: "Task 6: a node debugging pod ran on w1"
+    node: cp
+    via: sh
+    cmd: "kubectl get pods -A --no-headers -o custom-columns=N:.metadata.name,NODE:.spec.nodeName | awk '$1 ~ /^node-debugger-w1-/ && $2==\"w1\"' | wc -l"
+    regex: "^[1-9][0-9]*$"
+    hint: "kubectl debug node/w1 -it --image=pyite.test/toolbox:1 --profile=sysadmin"
+  - name: "Task 6: the web pod's network namespace is in w1's answers"
+    node: w1
+    via: sh
+    cmd: "c=$(crictl ps --name web -q | head -n 1); p=$(crictl inspect -o go-template --template '{{.info.pid}}' $c 2>/dev/null); [ -n \"$p\" ] && [ \"$(sed -n 's/^web_netns=//p' /root/answers/debug 2>/dev/null | tail -n 1)\" = \"$(readlink /proc/$p/ns/net)\" ] && echo match || echo \"not yet\""
+    regex: "^match$"
+    hint: "In the node debugging pod: chroot /host, /opt/k3s/bin/crictl -r unix:///run/k3s/containerd/containerd.sock ps --name web, then inspect for its PID, readlink /proc/<pid>/ns/net. Write to /host/root/answers/debug."
+
+tests:
+  - name: "CoreDNS's Corefile"
+    node: cp
+    cmd: "kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}'"
+    description: k3s's CoreDNS configuration, with its two import lines.
+  - name: "The platform team's coredns-custom"
+    node: cp
+    cmd: "kubectl -n kube-system get configmap coredns-custom -o yaml"
+    description: The keys k3s may import into CoreDNS.
+  - name: "The report pod's resolv.conf"
+    node: cp
+    cmd: "kubectl -n shop exec deploy/report -- cat /etc/resolv.conf"
+    description: Name server, search list and options the kubelet gave the pod.
+  - name: "A lookup of intranet.corp.example from a pod"
+    node: cp
+    cmd: "kubectl -n shop exec deploy/report -- getent hosts intranet.corp.example"
+    description: The company name, resolved the way an application resolves it.
+  - name: "CoreDNS's last queries"
+    node: cp
+    cmd: "kubectl -n kube-system logs deploy/coredns --since=30s"
+    description: One line per query once the log plugin is on (Task 1).
+  - name: "Queries that reached corp"
+    node: corp
+    cmd: "tail -n 10 /var/log/unbound.log"
+    description: The company DNS server's query log.

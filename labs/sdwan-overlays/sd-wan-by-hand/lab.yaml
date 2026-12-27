@@ -1,0 +1,171 @@
+title: "The SD-WAN idea, built by hand"
+uid: 01MA3N5Z28M3VMJ64S10F6842M
+level: advanced
+duration: 60
+tags: [sd-wan, wireguard, policy-routing, ip-rule, sla, netem, bfd, bgp, ecmp, frr]
+summary: Give a branch two WAN links, a private line and broadband, run a WireGuard tunnel and BGP over each, then steer voice and bulk traffic onto different paths with policy routing, let a small probe script move voice when the private line gets slow, and cut failover time with BFD.
+objectives:
+  - Explain the parts every SD-WAN product has (underlays, an overlay, probes, a per-application policy and a controller) and which of them this lab builds
+  - Steer traffic by application with Linux policy routing (ip rule matching protocol and port) and prove the choice with ip route get
+  - Measure each path's delay and loss with probes and move a traffic class when its path breaks the service level
+  - Use BFD so BGP notices a dead path in under a second instead of minutes
+
+ipam:
+  - prefix: 10.1.0.0/24
+    use: lan
+    description: branch LAN
+    hosts:
+      - {ip: 10.1.0.1, node: edge1, iface: eth1}
+      - {ip: 10.1.0.10, node: pc1, iface: eth1}
+  - prefix: 10.9.0.0/24
+    use: lan
+    description: head office LAN
+    hosts:
+      - {ip: 10.9.0.1, node: edge2, iface: eth1}
+      - {ip: 10.9.0.10, node: srv, iface: eth1}
+  - prefix: 172.16.1.0/30
+    use: p2p
+    description: branch's private WAN line
+    hosts:
+      - {ip: 172.16.1.1, node: mpls, iface: eth1}
+      - {ip: 172.16.1.2, node: edge1, iface: eth2}
+  - prefix: 172.16.2.0/30
+    use: p2p
+    description: head office's private WAN line
+    hosts:
+      - {ip: 172.16.2.1, node: mpls, iface: eth2}
+      - {ip: 172.16.2.2, node: edge2, iface: eth2}
+  - prefix: 203.0.113.0/30
+    use: p2p
+    description: branch's broadband
+    hosts:
+      - {ip: 203.0.113.1, node: inet, iface: eth1}
+      - {ip: 203.0.113.2, node: edge1, iface: eth3}
+  - prefix: 198.51.100.0/30
+    use: p2p
+    description: head office's broadband
+    hosts:
+      - {ip: 198.51.100.1, node: inet, iface: eth2}
+      - {ip: 198.51.100.2, node: edge2, iface: eth3}
+  - prefix: 10.200.1.0/30
+    use: p2p
+    description: overlay tunnel wgm (over the private WAN)
+    hosts:
+      - {ip: 10.200.1.1, node: edge1, iface: wgm}
+      - {ip: 10.200.1.2, node: edge2, iface: wgm}
+  - prefix: 10.200.2.0/30
+    use: p2p
+    description: overlay tunnel wgi (over the Internet)
+    hosts:
+      - {ip: 10.200.2.1, node: edge1, iface: wgi}
+      - {ip: 10.200.2.2, node: edge2, iface: wgi}
+
+checks:
+  - name: "Baseline: pc1 reaches srv across the overlay"
+    node: pc1
+    via: sh
+    cmd: ping -c3 -W1 10.9.0.10
+    contains: "bytes from 10.9.0.10"
+    hint: "show bgp summary on edge1: are both sessions Established? wg show on edge1: has each tunnel had a handshake?"
+  - name: "Task 1: edge1 looks voice (UDP destination port 5004) up in table 100"
+    node: edge1
+    via: sh
+    cmd: ip route get 10.9.0.10 from 10.1.0.10 iif eth1 ipproto udp dport 5004
+    regex: 'dev wg[mi] table 100'
+    hint: "ip rule show and ip route show table 100 on edge1: which rule matches UDP to port 5004, and where does its table point?"
+  - name: "Task 1: edge1 sends bulk (TCP destination port 5201) into wgi"
+    node: edge1
+    via: sh
+    cmd: ip route get 10.9.0.10 from 10.1.0.10 iif eth1 ipproto tcp dport 5201
+    regex: 'dev wgi table 200'
+    hint: "ip rule show on edge1: is there a rule for TCP port 5201, and does table 200 have a default route?"
+  - name: "Task 1: edge2 looks voice replies (UDP source port 5004) up in table 100"
+    node: edge2
+    via: sh
+    cmd: ip route get 10.1.0.10 from 10.9.0.10 iif eth1 ipproto udp sport 5004
+    regex: 'dev wg[mi] table 100'
+    hint: "The replies come back with the ports swapped: which port does edge2's rule have to match, and is it source or destination?"
+  - name: "Task 2: sla-steer has moved voice off the slow private WAN"
+    node: edge1
+    via: sh
+    cmd: 'for i in $(seq 1 15); do grep -q "class voice.*via wgi" /run/sla-steer/status 2>/dev/null && break; sleep 1; done; cat /run/sla-steer/status 2>/dev/null; ip route show table 100'
+    regex: 'class voice .*via wgi(.|\n)*default dev wgi'
+    hint: "cat /run/sla-steer/status on edge1: is the script running, what delay does it measure on each path, and what is the voice SLA?"
+  - name: "Task 3: edge1 runs BFD with edge2 over both tunnels"
+    node: edge1
+    cmd: show bfd peers json
+    jq: '[.[] | select(.status == "up")] | length'
+    equals: 2
+    hint: "show bfd peers on edge1 and edge2: is bfd switched on for both BGP neighbors on both sides?"
+  - name: "Task 3: sla-steer looks after bulk traffic too"
+    node: edge1
+    via: sh
+    cmd: 'sleep 3; cat /run/sla-steer/status 2>/dev/null'
+    contains: "class bulk (table 200"
+    hint: "cat /etc/sla-steer.conf on edge1: which classes does it manage, and which table does bulk use?"
+  - name: "Task 3: edge1 resets BGP 1 second after BFD says the Internet tunnel is down"
+    node: edge1
+    via: sh
+    cmd: vtysh -c "show bgp neighbors 10.200.2.2" | grep "BFD Hold Time"
+    contains: "interval 1)"
+    hint: "show bgp neighbors 10.200.2.2 on edge1: how long does BGP wait after BFD goes down before it resets the session?"
+
+tests:
+  - name: "pc1 pings srv"
+    node: pc1
+    cmd: ping -c3 -W1 10.9.0.10
+    description: Crosses the overlay, over whichever tunnel the routing picks.
+
+views:
+  - runs:   # Explore: a brownout on the private WAN, timed (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 40
+      measured_on: "edge1's /run/sla-steer/status, read once a second while sla-steer runs on both edges"
+      note: "Use after Task 3, with sla-steer running. Each run takes mpls's delay towards head office away, waits 10 s for voice to settle on wgm, then sets the levers' delay and loss at 12 s; at the end it puts back Task 2's 150 ms."
+      levers:
+        - {id: delay, label: "Delay on mpls towards head office", range: [0, 300], step: 10, unit: ms, default: 150,
+           tip: "netem delay on mpls's eth2: every packet mpls sends towards edge2 waits this long"}
+        - {id: loss, label: "Loss on mpls towards head office", range: [0, 60], step: 5, unit: "%", default: 0,
+           tip: "netem loss on mpls's eth2: this share of what mpls sends towards edge2 is dropped"}
+      steps:
+        - {id: clean, at: 0, node: mpls, label: "the private WAN is clean", cmd: "tc qdisc del dev eth2 root 2>/dev/null; true"}
+        - {id: sample, at: 1, node: edge1, label: "edge1 notes voice's path every second", cmd: "(for i in $(seq 38); do sed -n 's/^class voice.*via //p' /run/sla-steer/status; sleep 1; done > /tmp/voice-path.txt) </dev/null >/dev/null 2>&1 &"}
+        - {id: brown, at: 12, node: mpls, label: "the brownout starts", cmd: "tc qdisc replace dev eth2 root netem delay {delay}ms loss {loss}%"}
+        - {id: restore, at: 39, node: mpls, label: "Task 2's 150 ms is back", cmd: "tc qdisc replace dev eth2 root netem delay 150ms"}
+      probes:
+        - id: status
+          label: "edge1's sla-steer status"
+          node: edge1
+          every: 1
+          cmd: "cat /run/sla-steer/status"
+          ok: {match: "class voice .*via wgi"}
+          metrics:
+            on_wgi: {count: "^class voice .*via wgi"}
+            wgm_rtt: {regex: "path wgm: rtt ([0-9.]+) ms"}
+            wgm_loss: {regex: "path wgm: rtt [0-9.]+ ms, loss ([0-9]+)%"}
+        - id: moves
+          label: "how often voice changed tunnel"
+          node: edge1
+          at: end
+          cmd: "awk 'NR > 1 && $1 != p { n++ } { p = $1 } END { print \"moves \" n + 0 }' /tmp/voice-path.txt"
+          metrics:
+            moves: {regex: "moves (\\d+)"}
+      tiles:
+        - {id: settled, label: "On wgm before the brownout after", probe: status, value: first_fail, since: clean, unit: s,
+           tip: "From the clean line to the first second voice was back on its preferred tunnel, wgm"}
+        - {id: moved, label: "Voice moved to wgi after", probe: status, value: first_ok, since: brown, unit: s, better: lower,
+           tip: "From the start of the brownout to the first second sla-steer had voice on wgi"}
+        - {id: moves, label: "Tunnel changes in the run", probe: moves, metric: moves, value: first,
+           tip: "How often voice's tunnel changed, read once a second: 2 is away and back to wgm at the start, then away again; more is flapping"}
+        - {id: rtt_max, label: "wgm's five-probe average, highest", probe: status, metric: wgm_rtt, value: max, unit: ms}
+        - {id: loss_max, label: "wgm's loss, highest", probe: status, metric: wgm_loss, value: max, unit: "%"}
+      chart: {kind: series, title: "Voice on wgi (1) or wgm (0), second by second", probe: status, metrics: [on_wgi]}
+      verdict:
+        - if: "moved is missing"
+          say: "Voice stayed on wgm through the brownout."
+          why: ["wgm's five-probe average peaked at {rtt_max} and its loss at {loss_max}: inside voice's limits of 100 ms and 5%. Try more delay or loss."]
+        - if: "moves > 3"
+          say: "Voice moved to wgi after {moved}, then changed tunnel {moves} times in all: it flapped."
+          why: ["With {lever.loss} loss, the five-probe window crossed the 5% limit and came back under it as single probes got through or not. That is the case for hysteresis."]
+        - say: "Voice moved to wgi {moved} after the brownout started."
+          why: ["wgm's five-probe average reached {rtt_max} (loss {loss_max} at most). sla-steer moves a class once the average breaks its limit, a few probes after the change."]

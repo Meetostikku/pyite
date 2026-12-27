@@ -1,0 +1,56 @@
+title: "OpenTofu for a team: modules, shared state, environments and tests"
+uid: 01MA68APA6P0QYWF4HTWAMNNC0
+level: intermediate
+tags: [automation, opentofu, terraform, infrastructure-as-code, modules, state, pg-backend, postgresql, locking, workspaces, environments, tofu-test, dns]
+summary: Factor Kestrel Water's DNS names and inventory files into a module called twice, move OpenTofu's state into PostgreSQL so two people share it under a lock, run staging and prod from the same module with separate states and credentials, and check the module with tofu fmt, validate and tofu test.
+# Memory: five small containers (two controllers, PostgreSQL, BIND, a bridge); no routers and no NetBox.
+# Measured Dec 19 2026 (docker stats, after the last lab's solution): about 160 MiB in all, pg 59, ns1 43, ctl 25, ctl2 20, sw1 14.
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: lab LAN through sw1 (the two controllers, the state database and the DNS server); not routed
+    hosts:
+      - {ip: 192.168.0.10, node: ctl, iface: eth1}
+      - {ip: 192.168.0.11, node: ctl2, iface: eth1}
+      - {ip: 192.168.0.30, node: pg, iface: eth1}
+      - {ip: 192.168.0.53, node: ns1, iface: eth1}
+
+tests:
+  - name: "Names in lab.example (prod)"
+    node: ctl
+    cmd: dig +noall +answer @192.168.0.53 lab.example AXFR
+    description: Every record in the production zone on ns1 (a zone transfer, allowed only from the lab LAN).
+  - name: "Names in stg.lab.example (staging)"
+    node: ctl
+    cmd: dig +noall +answer @192.168.0.53 stg.lab.example AXFR
+    description: Every record in the staging zone on ns1.
+  - name: "What OpenTofu manages (prod)"
+    node: ctl
+    cmd: . /root/infra/secrets/dns.env; cd /root/infra/live && tofu state list
+    description: Every resource address in the production state, wherever it is kept.
+  - name: "State rows in PostgreSQL"
+    node: pg
+    cmd: pg-states
+    description: One row per workspace in each state database, with the state's serial number and resource count.
+  - name: "Who holds a state lock"
+    node: pg
+    cmd: pg-locks
+    description: The advisory locks held right now, with the connection (client address, user) holding each.
+  - name: "Plan both environments"
+    node: ctl
+    cmd: . /root/infra/secrets/dns.env; for r in live envs/staging; do echo "=== $r"; [ -d /root/infra/$r ] && (cd /root/infra/$r && tofu plan -no-color -input=false -lock-timeout=30s 2>&1 | grep -E "^  # |^Plan:|^No changes|Error"); done
+    description: tofu plan in prod's root (live) and staging's (envs/staging), one after the other, cut to the lines that say what each would change.
+  - name: "Sam reads an apply's plan for 60 s (holds the lock)"
+    node: ctl2
+    cmd: sam-apply
+    description: On ctl2, Sam runs tofu apply and waits at the approval prompt for a minute, then cancels.
+  - name: "DNS updates ns1 applied"
+    node: ns1
+    cmd: tail -n 30 /var/log/named/update.log
+    description: The last dynamic updates (RFC 2136) ns1 accepted, one line per record added or deleted.
+steps:   # course order (ADR-0017)
+  - modules
+  - shared-state
+  - environments
+  - test

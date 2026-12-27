@@ -1,0 +1,35 @@
+title: A TLS policy you can defend
+uid: 01MA4KDFJHHW9JW6CYJ6943S33
+duration: 40
+summary: Read what waf really accepts, then hold it to Mozilla's "intermediate" profile and NIST SP 800-52 Rev. 2 - only TLS 1.2 and 1.3, only ECDHE key exchange with AES-GCM or ChaCha20-Poly1305 - and prove it from outside with openssl s_client and testssl.sh.
+objectives:
+  - Say what decides the TLS version and the cipher suite of a connection, and who chooses
+  - Limit a server to TLS 1.2 and 1.3, and show from a client that TLS 1.0 and 1.1 are refused
+  - Replace a broad cipher string with Mozilla's intermediate list and read what each part of a suite name means
+  - Compare a configuration with Mozilla's profile and NIST SP 800-52 Rev. 2, and check it from outside with testssl.sh
+
+checks:
+  - name: "Task 1: waf refuses TLS 1.0 and TLS 1.1, even from a client that allows them"
+    node: client
+    via: sh
+    cmd: 'for v in tls1 tls1_1; do r=$(timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab -$v -cipher "DEFAULT:@SECLEVEL=0" -brief </dev/null 2>&1); case "$r" in *"CONNECTION ESTABLISHED"*) echo "$v: accepted";; *) echo "$v: refused";; esac; done'
+    regex: "tls1: refused\\s+tls1_1: refused"
+    hint: "Run Which TLS versions waf accepts from Tests. On waf: nginx -T | grep ssl_protocols."
+  - name: "Task 2: a client that offers only CBC suites is refused"
+    node: client
+    via: sh
+    cmd: 'timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab -tls1_2 -cipher "ECDHE-ECDSA-AES128-SHA:ECDHE-ECDSA-AES256-SHA:ECDHE-ECDSA-AES128-SHA256:ECDHE-ECDSA-AES256-SHA384:@SECLEVEL=0" -brief </dev/null 2>&1 | grep -q "CONNECTION ESTABLISHED" && echo "CBC accepted" || echo "CBC refused"'
+    contains: CBC refused
+    hint: "On waf: nginx -T | grep ssl_ciphers, then openssl ciphers -v '<that string>' lists what it allows."
+  - name: "Task 2: in TLS 1.2 the client's order decides: ChaCha20-Poly1305 first gets ChaCha20-Poly1305"
+    node: client
+    via: sh
+    cmd: 'timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab -tls1_2 -cipher "ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES256-GCM-SHA384" -brief </dev/null 2>&1'
+    contains: "Ciphersuite: ECDHE-ECDSA-CHACHA20-POLY1305"
+    hint: "Which side's order counts is ssl_prefer_server_ciphers on waf (nginx -T shows every place it is set)."
+  - name: "Task 3: testssl's report on shop.pyite.lab, run from auditor, has no finding rated LOW or worse"
+    node: auditor
+    via: sh
+    cmd: "python3 -c \"import json; d=json.load(open('/root/reports/shop.json')); ip=[x['ip'] for x in d if x.get('ip','').startswith('shop')]; bad=[x['id']+': '+x['finding'] for x in d if x['severity'] in ('LOW','MEDIUM','HIGH','CRITICAL')]; print('target', ip[0] if ip else '?'); print('\\\\n'.join(bad) or 'NO-FINDINGS')\""
+    regex: "target shop\\.pyite\\.lab/192\\.168\\.10\\.10[\\s\\S]*NO-FINDINGS"
+    hint: "Run testssl on auditor as Task 3 shows, then read /root/reports/shop.json (python3 -m json.tool)."

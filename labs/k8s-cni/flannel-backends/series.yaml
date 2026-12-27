@@ -1,0 +1,57 @@
+title: "Flannel backends"
+uid: 01MAJKJXHD9XZZA64G7F57EFA6
+level: advanced
+tags: [linux, kubernetes, k3s, cni, flannel, vxlan, host-gw, wireguard, mtu, overlay, encapsulation, routing, frr, multus, macvlan, whereabouts, ipam]
+summary: Run one three-node k3s cluster across a router and switch k3s's built-in flannel between its vxlan, host-gw and wireguard-native backends - read the devices and routes each one builds, capture what each puts on the wire, measure the pod MTU each leaves, see host-gw work between two nodes on one LAN and fail across the router, and compare the three in runs - then end with a secondary network across nodes - Multus and macvlan on the shared LAN, with Whereabouts handing out one range to pods on two nodes.
+
+ipam:
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: Rack LAN (a bridge in r1), n1 and n2 on one segment
+    hosts:
+      - {ip: 192.168.10.1, node: r1, iface: br0}
+      - {ip: 192.168.10.10, node: n1, iface: eth1}
+      - {ip: 192.168.10.11, node: n2, iface: eth1}
+      - {ip: 192.168.10.5, node: reg, iface: eth1}
+      # 192.168.10.200-209: rack pods' net1 (Whereabouts, whereabouts step); .220-.229 the host-local comparison
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: n3's LAN, one router hop from the rack LAN
+    hosts:
+      - {ip: 192.168.20.1, node: r1, iface: eth3}
+      - {ip: 192.168.20.13, node: n3, iface: eth1}
+  - prefix: 10.42.0.0/24
+    use: other
+    description: n1's pods (bridge cni0)
+  - prefix: 10.42.1.0/24
+    use: other
+    description: n2's pods
+  - prefix: 10.42.2.0/24
+    use: other
+    description: n3's pods
+  - prefix: 10.43.0.0/16
+    use: other
+    description: Service network (ClusterIPs)
+
+tests:
+  - name: "Nodes, pods and the backend on each node"
+    node: n1
+    cmd: kubectl get nodes -o wide; echo; kubectl get pods -A -o wide; echo; kubectl get nodes -o custom-columns='NODE:.metadata.name,BACKEND:.metadata.annotations.flannel\.alpha\.coreos\.com/backend-type,PUBLIC-IP:.metadata.annotations.flannel\.alpha\.coreos\.com/public-ip'
+    description: Which backend flannel runs on each node, from the annotations it writes on its node.
+  - name: "n1's flannel devices and routes"
+    node: n1
+    cmd: ip -d link show flannel.1 2>/dev/null; ip -d link show flannel-wg 2>/dev/null; echo; ip route; echo; cat /run/flannel/subnet.env
+    description: The device the backend made, the routes to the other nodes' pods, and the MTU flannel hands to new pods.
+  - name: "Ping n2's and n3's hop pods from n1's"
+    node: n1
+    cmd: for n in n2 n3; do ip=$(hop-ip $n); echo "== $n $ip"; nsenter --net=$(podns hop) ping -c 3 -W 2 $ip; done
+    description: Pod to pod on one LAN (n2) and across the router (n3), one ping a second.
+  - name: "Capture on r1's link to n3"
+    node: r1
+    cmd: timeout 10 tcpdump -ni eth3 -c 6 not tcp port 6443 and not arp
+    description: What crosses the router between n3 and the rack LAN while you ping (the API server's own traffic on 6443 left out).
+steps:   # course order (ADR-0017)
+  - vxlan
+  - host-gw
+  - wireguard
+  - whereabouts

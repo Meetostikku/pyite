@@ -1,0 +1,540 @@
+#!/opt/pyite/venv/bin/python3
+"""docs-check NAME: the checks of the docs-asbuilt labs and docs-troubleshooting, read from the system's own records
+(NetBox's objects and change log, Gitea's repositories, pull requests and Actions runs, the routers themselves).
+
+Prints "correct" when the check passes, otherwise "not yet: <what is missing>". `docs-check --list` names them.
+"""
+import base64
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.request
+
+sys.path.insert(0, "/opt/copperleaf/tools")
+import docslib  # noqa: E402
+
+ROUTERS = ["core1", "core2", "edge1", "edge2"]
+DOCS = "/root/docs"
+# every link the running lab has that discovery can find (the containerlab file's links, less what can't be asked)
+REAL_LINKS = {docslib.link_key(*l) for l in [
+    (("edge1", "eth2"), ("isp1", "eth1")), (("edge2", "eth2"), ("isp2", "eth1")),
+    (("edge1", "eth3"), ("core1", "eth2")), (("edge2", "eth3"), ("core2", "eth2")),
+    (("edge1", "eth4"), ("edge2", "eth4")), (("core1", "eth3"), ("core2", "eth3")),
+    (("core1", "eth4"), ("web1", "eth2")), (("core2", "eth4"), ("web2", "eth2")),
+    (("edge1", "eth1"), ("sw1", "eth3")), (("edge2", "eth1"), ("sw1", "eth4")),
+    (("core1", "eth1"), ("sw1", "eth5")), (("core2", "eth1"), ("sw1", "eth6"))]}
+CHECKS = {}
+
+
+def check(fn):
+    CHECKS[fn.__name__.replace("_", "-")] = fn
+    return fn
+
+
+class NotYet(Exception):
+    pass
+
+
+def need(cond, why):
+    if not cond:
+        raise NotYet(why)
+
+
+def gitea(path):
+    req = urllib.request.Request("http://git:3000/api/v1" + path)
+    req.add_header("Authorization", "Basic " + base64.b64encode(b"you:you-lab-pw1").decode())
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.load(r)
+
+
+def gitea_text(path):
+    """A Gitea API call whose answer is plain text (a job's log), as you; None when Gitea refuses."""
+    req = urllib.request.Request("http://git:3000/api/v1" + path)
+    req.add_header("Authorization", "Basic " + base64.b64encode(b"you:you-lab-pw1").decode())
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.read().decode(errors="replace")
+    except Exception:
+        return None
+
+
+def gitea_file(repo, path, ref="main"):
+    try:
+        f = gitea(f"/repos/{repo}/contents/{path}?ref={ref}")
+    except Exception:
+        return None
+    return base64.b64decode(f["content"]).decode() if isinstance(f, dict) and f.get("content") else None
+
+
+def ssh(node, cmd):
+    return subprocess.run(["ssh", "-n", node, cmd], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60).stdout
+
+
+def nb():
+    return docslib.connect()
+
+
+def shop_services(api):
+    out = {}
+    for s in api.ipam.services.filter(name="shop"):
+        dev = s.parent.name if getattr(s, "parent", None) else (s.device.name if getattr(s, "device", None) else "?")
+        out[dev] = s
+    need(set(out) == {"web1", "web2"}, f"NetBox's shop services are on {sorted(out)}, not web1 and web2")
+    return out
+
+
+def fresh_reconcile():
+    """docs-collect and docs-reconcile now, into /tmp: (exit code, report)."""
+    subprocess.run(["/opt/copperleaf/tools/docs-collect", "-o", "/tmp/check-discovery.json"], capture_output=True,
+                   timeout=180)
+    r = subprocess.run(["/opt/copperleaf/tools/docs-reconcile", "/tmp/check-discovery.json"], capture_output=True,
+                       text=True, timeout=180)
+    return r.returncode, r.stdout
+
+
+# ---------------------------------------------------------------- docs-asbuilt-tour
+@check
+def tour_owner():
+    api = nb()
+    for dev, s in shop_services(api).items():
+        owners = [a.contact.name for a in api.tenancy.contact_assignments.filter(object_type="ipam.service", object_id=s.id)
+                  if a.role and a.role.name == "Owner"]
+        need("priya" in owners, f"the shop on {dev} has no contact priya with the role Owner (owners: {owners or 'none'})")
+
+
+@check
+def tour_deps():
+    api = nb()
+    for dev, s in shop_services(api).items():
+        deps = sorted(x["name"] if isinstance(x, dict) else x.name for x in (s.custom_fields.get("depends_on") or []))
+        need(deps == ROUTERS, f"the shop on {dev} depends on {deps}; the shop's traffic can cross {ROUTERS}")
+
+
+@check
+def tour_journal():
+    api = nb()
+    for dev, s in shop_services(api).items():
+        notes = [j.comments for j in api.extras.journal_entries.filter(assigned_object_type="ipam.service",
+                                                                       assigned_object_id=s.id)]
+        need(any("ops/tracker#2" in n for n in notes),
+             f"the shop on {dev} has no journal entry naming lee's ticket ops/tracker#2")
+
+
+@check
+def tour_circuits():
+    api = nb()
+    ccts = list(api.circuits.circuits.all())
+    need(len(ccts) >= 2, f"NetBox has {len(ccts)} circuit(s); Copperleaf buys two")
+    rows = {}
+    for c in ccts:
+        want = f"{c.provider.name} NOC"
+        nocs = [a.contact.name for a in api.tenancy.contact_assignments.filter(object_type="circuits.circuit", object_id=c.id)
+                if a.role and a.role.name == "Provider NOC"]
+        need(want in nocs, f"circuit {c.cid} ({c.provider.name}) has no contact {want!r} in the role Provider NOC "
+                           f"(it has {nocs or 'none'})")
+        need(set(nocs) == {want}, f"circuit {c.cid} also names {sorted(set(nocs) - {want})}: another provider's NOC")
+        rows[c.cid] = want
+    p = f"{DOCS}/tour/circuits.md"
+    need(os.path.exists(p), f"{p} doesn't exist: generate the pages into /root/docs/tour")
+    t = open(p).read()
+    for cid, want in rows.items():
+        need(re.search(rf"^\| {re.escape(cid)} \|.*\| {re.escape(want)} \|", t, re.M),
+             f"{p} doesn't name {want} for circuit {cid}: generate it again, after the assignment")
+
+
+# ---------------------------------------------------------------- docs-asbuilt-discover
+@check
+def discover_lldp():
+    p = f"{DOCS}/core1-lldp.json"
+    need(os.path.exists(p), f"{p} doesn't exist")
+    names = set()
+    with open(p) as f:
+        raw = json.load(f)
+    ifs = ((raw or {}).get("lldp") or {}).get("interface") or []
+    for e in ([ifs] if isinstance(ifs, dict) else ifs):
+        for n in e.values():
+            names |= set((n.get("chassis") or {}).keys())
+    need({"edge1", "core2", "sw1"} <= names, f"{p} names {sorted(names) or 'no neighbor'}; core1 has three")
+
+
+@check
+def discover_collect():
+    p = f"{DOCS}/discovery.json"
+    need(os.path.exists(p), f"{p} doesn't exist")
+    with open(p) as f:
+        d = json.load(f)
+    got = {docslib.link_key(l["a"], l["b"]) for l in d["links"]}
+    missing, extra = REAL_LINKS - got, got - REAL_LINKS
+    need(not missing, "discovery.json lacks " + "; ".join(f"{a[0]} {a[1]} -- {b[0]} {b[1]}" for a, b in sorted(missing)))
+    need(not extra, "discovery.json has links the lab hasn't: " + "; ".join(f"{a[0]} {a[1]} -- {b[0]} {b[1]}" for a, b in sorted(extra)))
+
+
+@check
+def discover_publish():
+    text = gitea_file("netops/docs", "discovery/discovery.json")
+    need(text is not None, "main of netops/docs has no discovery/discovery.json")
+    got = {docslib.link_key(l["a"], l["b"]) for l in json.loads(text)["links"]}
+    need(REAL_LINKS <= got, "netops/docs' discovery/discovery.json misses links: collect again, then commit and push")
+
+
+# the ops LAN hosts whose cable to sw1 discovery can't confirm (they send no LLDP), with their eth1 address
+OPS_LAN = {"ctl": "192.168.0.10", "git": "192.168.0.11", "netbox": "192.168.0.20", "pg": "192.168.0.21",
+           "valkey": "192.168.0.22", "web1": "192.168.0.31", "web2": "192.168.0.32"}
+
+
+def live_mac(host):
+    """The MAC address host's eth1 really has: ctl's own link, else ctl's neighbor table after one ping."""
+    run = lambda *a: subprocess.run(list(a), capture_output=True, text=True, timeout=20).stdout
+    if host == "ctl":
+        return json.loads(run("ip", "-j", "link", "show", "eth1"))[0]["address"].lower()
+    run("ping", "-c", "1", "-W", "1", OPS_LAN[host])
+    n = json.loads(run("ip", "-j", "neigh", "show", OPS_LAN[host], "dev", "eth1") or "[]")
+    return (n[0].get("lladdr") or "").lower() if n else ""
+
+
+@check
+def discover_macs():
+    api = nb()
+    for h in OPS_LAN:
+        i = api.dcim.interfaces.get(device=h, name="eth1")
+        need(i is not None, f"NetBox has no interface {h} eth1")
+        have = str(i.mac_address or "").lower()
+        want = live_mac(h)
+        need(want, f"{h} ({OPS_LAN[h]}) doesn't answer on the ops LAN, so its MAC address can't be compared")
+        need(have, f"NetBox: {h} eth1 has no primary MAC address (the host's is {want})")
+        need(have == want, f"NetBox: {h} eth1's primary MAC address is {have}, the host's is {want}")
+
+
+# ---------------------------------------------------------------- docs-asbuilt-reconcile
+@check
+def reconcile_report():
+    p = f"{DOCS}/reconcile-before.txt"
+    need(os.path.exists(p), f"{p} doesn't exist")
+    t = open(p).read()
+    for s in ("core1 eth5 -- core2 eth5", "core1 eth3 -- core2 eth3", "edge2 eth4 description"):
+        need(s in t, f"{p} doesn't show {s!r}: was it written from a fresh docs-collect, before any fix?")
+
+
+@check
+def reconcile_netbox():
+    api = nb()
+    m = docslib.from_netbox(api)
+    keys = {docslib.link_key(c["a"], c["b"]): c for c in m["cables"]}
+    need((("core1", "eth3"), ("core2", "eth3")) in keys, "NetBox has no cable core1 eth3 -- core2 eth3")
+    need((("core1", "eth5"), ("core2", "eth5")) not in keys, "NetBox still has the cable core1 eth5 -- core2 eth5")
+    for d, peer, addr in (("core1", "core2", "10.0.0.4/31"), ("core2", "core1", "10.0.0.5/31")):
+        i = m["devices"][d]["interfaces"]
+        need(i["eth3"]["addresses"] == [addr], f"NetBox: {d} eth3 has {i['eth3']['addresses'] or 'no address'}, the router {addr}")
+        need(i["eth3"]["description"] == peer, f"NetBox: {d} eth3's description is {i['eth3']['description']!r}, the router's {peer!r}")
+        need(not i["eth5"]["addresses"], f"NetBox: {d} eth5 still has {i['eth5']['addresses']}")
+    cable = keys[(("core1", "eth3"), ("core2", "eth3"))]
+    msgs = [getattr(c, "message", "") or "" for c in
+            api.core.object_changes.filter(changed_object_type="dcim.cable", changed_object_id=cable["id"])]
+    need(any("CHG-0931" in x for x in msgs), "the cable's change log has no change-log message naming CHG-0931")
+
+
+@check
+def reconcile_router():
+    out = ssh("edge2", "vtysh -c 'show interface eth4 json'")
+    try:
+        desc = json.loads(out)["eth4"].get("description", "")
+    except Exception:
+        desc = "?"
+    need(desc == "edge1", f"edge2 eth4's description on the router is {desc!r}")
+    conf = gitea_file("netops/network", "routers/edge2.conf") or ""
+    need(re.search(r"interface eth4\n description edge1\n", conf), "main of netops/network: routers/edge2.conf still says another description on eth4")
+    prs = [p for p in gitea("/repos/netops/network/pulls?state=closed&limit=50") if p.get("merged")]
+    need(prs, "no merged pull request in netops/network")
+    need(any(f.get("filename") == "routers/edge2.conf" for p in prs
+             for f in gitea(f"/repos/netops/network/pulls/{p['number']}/files")),
+         "no merged pull request in netops/network changes routers/edge2.conf")
+    rc, rep = fresh_reconcile()
+    need(rc == 0, "docs-reconcile still finds differences:\n" + rep)
+
+
+
+@check
+def reconcile_versions():
+    api = nb()
+    cf = api.extras.custom_fields.get(name="software_version")
+    need(cf is not None, "NetBox has no custom field software_version")
+    need("dcim.device" in (cf.object_types or []), "the custom field software_version isn't on devices (dcim.device)")
+    for r in ROUTERS:
+        first = (ssh(r, "vtysh -c 'show version'").splitlines() or [""])[0]
+        m = re.match(r"FRRouting (\S+)", first)
+        need(m, f"{r} didn't answer show version")
+        release = m.group(1)
+        d = api.dcim.devices.get(name=r)
+        have = (d.custom_fields or {}).get("software_version") or ""
+        need(release in have, f"NetBox: {r}'s software_version is {have!r}; {r} runs FRRouting {release}")
+        mm = ".".join(release.split(".")[:2])
+        need(d.platform and d.platform.name == f"FRR {mm}", f"NetBox: {r}'s platform is {d.platform}; {r} runs FRR {mm}")
+    # the netbox node (image pyite/netbox) runs Ubuntu: its /etc/os-release, read in the lab's captures
+    d = api.dcim.devices.get(name="netbox")
+    pname = d.platform.name if d.platform else ""
+    need(pname.startswith("Ubuntu"), f"NetBox: the device netbox is on the platform {pname or 'none'}; read its /etc/os-release")
+
+
+# ---------------------------------------------------------------- docs-asbuilt-generate
+@check
+def generate_site():
+    s = f"{DOCS}/site"
+    for f in ("README.md", "network.dot", "network.svg", "devices.md", "ip-plan.md", "contacts.md",
+              "services/shop-web1.md", "services/shop-web2.md"):
+        need(os.path.exists(f"{s}/{f}"), f"{s}/{f} doesn't exist")
+    m = docslib.from_netbox()
+    dot = open(f"{s}/network.dot").read()
+    for c in m["cables"]:
+        if c["status"] != "connected":
+            continue
+        (a, ai), (b, bi) = docslib.link_key(c["a"], c["b"])
+        n = len(re.findall(rf'"{a}" -- "{b}" \[taillabel="{ai}", headlabel="{bi}"', dot))
+        need(n == 1, f"network.dot draws {a} {ai} -- {b} {bi} {n} times: generate again from NetBox")
+
+
+@check
+def generate_ipplan():
+    p = f"{DOCS}/site/ip-plan.md"
+    need(os.path.exists(p), f"{p} doesn't exist")
+    rows = set(re.findall(r"^\| (\S+) \| (\S+) \| (\S+) \|$", open(p).read(), re.M)) - {("Address", "Device", "Interface")}
+    m = docslib.from_netbox()
+    nbrows = {(a, d, i) for d, dev in m["devices"].items() for i, x in dev["interfaces"].items() for a in x["addresses"]}
+    need(rows == nbrows, "ip-plan.md doesn't list NetBox's addresses as they are now: generate again")
+    for r in ROUTERS:
+        live = json.loads(ssh(r, "ip -j addr show") or "[]")
+        for i in live:
+            for a in i.get("addr_info", []):
+                if a.get("family") == "inet" and i["ifname"] != "eth0" and not a["local"].startswith("127."):
+                    need((f"{a['local']}/{a['prefixlen']}", r, i["ifname"]) in rows,
+                         f"{r} {i['ifname']} has {a['local']}/{a['prefixlen']}, which ip-plan.md doesn't show there")
+
+
+@check
+def generate_overlay():
+    p = f"{DOCS}/site/overlay.dot"
+    need(os.path.exists(p), f"{p} doesn't exist: docs-generate --discovery")
+    t = open(p).read()
+    need('color="red"' not in t and 'color="blue"' not in t,
+         "overlay.dot still draws differences (red or blue): collect again, then generate with --discovery")
+
+
+
+def vtysh_json(router, cmd):
+    try:
+        return json.loads(ssh(router, f"vtysh -c '{cmd}'") or "{}")
+    except ValueError:
+        return {}
+
+
+@check
+def generate_l3():
+    p = f"{DOCS}/site/l3.md"
+    need(os.path.exists(p), f"{p} doesn't exist: run /root/docs/l3.py")
+    need(os.path.exists(f"{DOCS}/site/l3.svg"), f"{DOCS}/site/l3.svg doesn't exist: is dot run at the end?")
+    t = open(p).read()
+    name = {vtysh_json(r, "show ip ospf json").get("routerId"): r for r in ROUTERS}
+    for r in ROUTERS:
+        for rid, adjs in (vtysh_json(r, "show ip ospf neighbor json").get("neighbors") or {}).items():
+            for a in adjs:
+                i, n = a.get("ifaceName", "").split(":")[0], name.get(rid, rid)
+                need(re.search(rf"^\| {r} \| {re.escape(i)} \| {re.escape(n)} \|", t, re.M),
+                     f"l3.md has no OSPF row for {r} {i} to {n}: run l3.py again")
+        peers = (vtysh_json(r, "show bgp summary json").get("ipv4Unicast") or {}).get("peers") or {}
+        for addr, x in peers.items():
+            need(re.search(rf"^\| {r} \| [^|]+ \| {re.escape(addr)} \| {x.get('remoteAs')} \|", t, re.M),
+                 f"l3.md has no BGP row for {r}'s peer {addr} (AS {x.get('remoteAs')}): run l3.py again")
+    rows = len(re.findall(r"^\| (?:edge|core)\d \|", t, re.M))
+    need(rows >= 4, f"l3.md has only {rows} rows: did every router answer?")
+
+
+# ---------------------------------------------------------------- docs-asbuilt-pipeline
+def runs():
+    try:
+        r = gitea("/repos/netops/docs/actions/runs?limit=50")
+        return r.get("workflow_runs", [])
+    except Exception:
+        return []
+
+
+@check
+def pipeline_green():
+    wf = gitea("/repos/netops/docs/contents/.gitea/workflows?ref=main") if gitea_file("netops/docs", "README.md") else []
+    need(isinstance(wf, list) and wf, "main of netops/docs has no workflow in .gitea/workflows")
+    rs = runs()
+    need(rs, "netops/docs has no Actions run yet")
+    need(any(r.get("conclusion") == "success" for r in rs), "no run of netops/docs' workflow has succeeded yet")
+    plan = gitea_file("netops/docs", "site/ip-plan.md") or ""
+    need("| 10.0.0.4/31 | core1 | eth3 |" in plan, "site/ip-plan.md on main still shows the old documentation")
+
+
+RECONCILE_STEP = "NetBox against the network"
+
+
+def failed_at_reconcile(run):
+    """True when the run's job failed in the reconcile step: by the step's name and conclusion, or else by its log
+    (docs-reconcile's last line when NetBox and the network differ)."""
+    try:
+        jobs = gitea(f"/repos/netops/docs/actions/runs/{run['id']}/jobs").get("jobs") or []
+    except Exception:
+        jobs = []
+    for j in jobs:
+        if any(s.get("name") == RECONCILE_STEP and s.get("conclusion") == "failure" for s in (j.get("steps") or [])):
+            return True
+        log = gitea_text(f"/repos/netops/docs/actions/jobs/{j.get('id')}/logs") or ""
+        if "to fix: decide for each difference which side is wrong" in log:
+            return True
+    return False
+
+
+@check
+def pipeline_red():
+    rs = [r for r in runs() if r.get("conclusion") == "failure"]
+    need(rs, "no run of netops/docs' workflow has failed yet")
+    need(any(failed_at_reconcile(r) for r in rs),
+         f"no failed run stopped at the step {RECONCILE_STEP!r}: did a run fail for another reason (read its log)?")
+
+
+def ci_tickets(state="all"):
+    issues = gitea(f"/repos/ops/tracker/issues?state={state}&type=issues&limit=50")
+    return [i for i in issues if (i.get("user") or {}).get("login") == "ci"]
+
+
+@check
+def pipeline_ticket():
+    import yaml
+    text = gitea_file("netops/docs", ".gitea/workflows/docs.yaml")
+    need(text, "main of netops/docs has no .gitea/workflows/docs.yaml")
+    wf = yaml.safe_load(text) or {}
+    on = wf.get("on", wf.get(True)) or {}            # YAML 1.1 reads a bare on: as true
+    crons = [x.get("cron") for x in (on.get("schedule") or []) if isinstance(x, dict) and x.get("cron")]
+    need(crons, "main's docs.yaml has no on.schedule with a cron line")
+    steps = [st for job in (wf.get("jobs") or {}).values() for st in (job.get("steps") or [])]
+    need(any("failure()" in str(st.get("if", "")) for st in steps), "main's docs.yaml has no step that runs if: failure()")
+    mine = ci_tickets()
+    need(mine, "ops/tracker has no ticket opened by ci, the pipeline's account")
+    failed = {r.get("run_number") for r in runs() if r.get("conclusion") == "failure" and failed_at_reconcile(r)}
+    said = []
+    for i in mine:
+        said.append(i.get("body") or "")
+        said += [c.get("body") or "" for c in gitea(f"/repos/ops/tracker/issues/{i['number']}/comments")
+                 if (c.get("user") or {}).get("login") == "ci"]
+    named = {int(n) for t in said for n in re.findall(r"\b[Rr]un (\d+)", t)}
+    need(named & failed, f"ci's ticket names run(s) {sorted(named) or 'none'}; none of them stopped at the reconcile")
+
+
+@check
+def pipeline_fixed():
+    rs = sorted(runs(), key=lambda r: r.get("id", 0))
+    done = [r for r in rs if r.get("status") == "completed"]
+    need(done, "no finished run")
+    need(any(r.get("conclusion") == "failure" for r in done), "no failed run: change a cable in NetBox first (Task 2)")
+    need(done[-1].get("conclusion") == "success", "the newest run didn't succeed")
+    rc, rep = fresh_reconcile()
+    need(rc == 0, "NetBox and the network still differ:\n" + rep)
+    still = [i["number"] for i in ci_tickets("open")]
+    need(not still, f"ci's drift ticket is still open: ops/tracker#{still[0]}" if still else "")
+
+
+# ---------------------------------------------------------------- docs-troubleshooting
+@check
+def tshoot_lldp():
+    subprocess.run(["/opt/copperleaf/tools/docs-collect", "-o", "/tmp/check-discovery.json"], capture_output=True,
+                   timeout=180)
+    d = json.load(open("/tmp/check-discovery.json"))
+    seen = {docslib.link_key(l["a"], l["b"]): l["seen_by"] for l in d["links"]}
+    for k in ((("core2", "eth2"), ("edge2", "eth3")), (("core1", "eth3"), ("core2", "eth3"))):
+        need("lldp" in seen.get(k, []), f"discovery doesn't see {k[0][0]} {k[0][1]} -- {k[1][0]} {k[1][1]} over LLDP")
+    # and the same after core2's next reboot: what lldpd's start-up files on core2 set, applied in lldpd's order
+    files = ssh("core2", "cat /etc/lldpd.conf 2>/dev/null; for f in $(ls /etc/lldpd.d/*.conf 2>/dev/null | sort); "
+                         "do cat \"$f\"; done; echo END-OF-FILES")
+    need("END-OF-FILES" in files, "can't read lldpd's start-up files on core2 over SSH")
+    pattern = "*,!eth0,!lo"    # how the image starts lldpd (-I)
+    for line in files.splitlines():
+        w = line.split("#", 1)[0].split()
+        if w[:4] == ["configure", "system", "interface", "pattern"] and len(w) > 4:
+            pattern = w[4].strip("'\"")
+        elif w[:4] == ["unconfigure", "system", "interface", "pattern"]:
+            pattern = "*"
+    for port in ("eth2", "eth3"):
+        need(lldpd_uses(pattern, port), "the fix lasts only until lldpd on core2 restarts: its start-up settings "
+                                        f"would leave {port} out again")
+
+
+def lldpd_uses(pattern, port):
+    """Whether an lldpd interface pattern (comma-separated, wildcards, ! excludes, !! always includes) takes port."""
+    import fnmatch
+    take = False
+    for p in pattern.split(","):
+        if p.startswith("!!"):
+            if fnmatch.fnmatch(port, p[2:]):
+                return True
+        elif p.startswith("!"):
+            if fnmatch.fnmatch(port, p[1:]):
+                return False
+        elif fnmatch.fnmatch(port, p):
+            take = True
+    return take
+
+
+def drawn(dot):
+    return set(re.findall(r'^  "(\S+)" -- "(\S+)" \[taillabel="(\S+)", headlabel="(\S+)"', dot, re.M))
+
+
+@check
+def tshoot_planned():
+    import tempfile
+    with tempfile.TemporaryDirectory() as t:
+        r = subprocess.run(f"git clone -q http://you:you-lab-pw1@git:3000/netops/docs.git {t}/d && cd {t}/d && "
+                           f"tools/docs-generate -o {t}/out", shell=True, capture_output=True, text=True, timeout=180)
+        need(r.returncode == 0, "netops/docs' tools/docs-generate fails: " + (r.stderr or r.stdout)[-300:])
+        lines = drawn(open(f"{t}/out/network.dot").read())
+    m = docslib.from_netbox()
+    second = [c for c in m["cables"] if docslib.link_key(c["a"], c["b"]) == (("edge1", "eth5"), ("edge2", "eth5"))]
+    need(second and second[0]["status"] == "planned",
+         "NetBox no longer records CHG-0950's second edge1-edge2 cable (eth5) as planned: it is still on order, so "
+         "NetBox should say so")
+    for c in m["cables"]:
+        (a, ai), (b, bi) = docslib.link_key(c["a"], c["b"])
+        if c["status"] == "connected":
+            need((a, b, ai, bi) in lines, f"main's docs-generate doesn't draw the connected cable {a} {ai} -- {b} {bi}")
+        else:
+            need((a, b, ai, bi) not in lines, f"main's docs-generate draws {a} {ai} -- {b} {bi}, whose status is {c['status']}")
+
+
+@check
+def tshoot_site():
+    rs = sorted(runs(), key=lambda r: r.get("id", 0))
+    done = [r for r in rs if r.get("status") == "completed"]
+    need(done and done[-1].get("conclusion") == "success", "the newest run of netops/docs' workflow didn't succeed")
+    # the files readers open were written by a run, not by hand: the newest commit that touched site/ is ci's
+    # publish commit, made by a successful run
+    try:
+        c = gitea("/repos/netops/docs/commits?sha=main&path=site&limit=1&stat=false&verification=false&files=false")[0]
+    except Exception:
+        c = {}
+    msg = (c.get("commit") or {}).get("message", "")
+    author = ((c.get("commit") or {}).get("author") or {}).get("name", "")
+    m = re.search(r"by run (\d+)", msg)
+    need(author == "ci" and m, "the newest commit that changed site/ on main isn't a publish commit of the docs "
+                               "pipeline (author ci, \"... by run N\")")
+    ok = {r.get("run_number") for r in done if r.get("conclusion") == "success"}
+    need(int(m.group(1)) in ok, f"site/ was last changed by run {m.group(1)}, which isn't a successful run")
+    plan = gitea_file("netops/docs", "site/ip-plan.md") or ""
+    need("| 10.0.0.4/31 | core1 | eth3 |" in plan, "site/ip-plan.md on main still shows the old documentation")
+    dot = gitea_file("netops/docs", "site/network.dot") or ""
+    need('taillabel="eth5", headlabel="eth5"' not in dot, "site/network.dot on main still draws a cable on eth5")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or sys.argv[1] not in CHECKS:
+        print("docs-check NAME:", " ".join(sorted(CHECKS)))
+        sys.exit(2)
+    try:
+        CHECKS[sys.argv[1]]()
+        print("correct")
+    except NotYet as e:
+        print(f"not yet: {e}")
+    except Exception as e:
+        print(f"not yet: {type(e).__name__}: {e}")

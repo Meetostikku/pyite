@@ -1,0 +1,28 @@
+title: "ncclient: NETCONF to srl1, candidate and commit"
+uid: 01MA3R679G0F6S7YEPQMGKVJPN
+duration: 55
+summary: Open a NETCONF session to srl1 with ncclient, read its capabilities, read one interface from the running datastore with a subtree filter and parse the XML reply, then change the interface's description in the candidate datastore and commit it.
+objectives:
+  - Explain NETCONF's layers, the SSH subsystem on port 830 and the hello that exchanges capabilities
+  - Read configuration with get-config and a subtree filter, and find values in the XML reply with namespaces
+  - Change configuration with edit-config on the candidate datastore, under a lock, then commit it to running
+  - Say what SR Linux's NETCONF server does and doesn't support, compared with gNMI
+checks:
+  - name: "Task 1: caps.py opens a NETCONF session to srl1 and finds the candidate capability"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/py/netconf 2>/dev/null && out=$(timeout 60 python3 caps.py 2>&1) && echo "$out" | grep -qx "candidate: yes" && echo "$out" | grep -Eq "^session [0-9]+ - srl1 offers [0-9]+ capabilities$" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run python3 caps.py in /root/py/netconf. A traceback's last line says whether the TCP connection, the SSH login or the hello failed."
+  - name: "Task 2: get_intf.py reads ethernet-1/2's admin state and address from the running datastore"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/py/netconf 2>/dev/null && grep -q get_config get_intf.py && [ "$(timeout 60 python3 get_intf.py 2>&1)" = "ethernet-1/2 enable 10.0.2.1/31" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Print reply.xml to see the reply, and check that every name you look for carries the interfaces namespace prefix."
+  - name: "Task 3: srl1's running configuration has ethernet-1/2's description set over NETCONF"
+    node: srl1
+    cmd: info from running interface ethernet-1/2 description | as json
+    jq: '.description // ""'
+    equals: "to r2 (set over NETCONF)"
+    hint: "On srl1, info from running interface ethernet-1/2 shows what is committed; after enter candidate, info interface ethernet-1/2 shows what is waiting for a commit."

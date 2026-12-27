@@ -1,0 +1,4 @@
+set / network-instance default protocols isis instance core authentication hello-authentication check-received strict
+set / network-instance default protocols isis instance core authentication lsp-authentication check-received strict
+set / network-instance default protocols isis instance core authentication csnp-authentication check-received strict
+set / network-instance default protocols isis instance core authentication psnp-authentication check-received strict

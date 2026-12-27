@@ -1,0 +1,157 @@
+title: "The Azure way: a hub VNet, an appliance and Route Server"
+uid: 01MAKD709B17QF8S9CR0807DTD
+duration: 60
+summary: Build Pellmoor Freight's Azure hub by hand — peer a second spoke virtual network with the hub and see that peering doesn't carry spoke-to-spoke traffic, send it through a network virtual appliance with user-defined routes and IP forwarding, then let the appliance tell a Route Server stand-in (AS 65515) the spokes' ranges over BGP so Route Server's routes replace the user-defined ones, while no packet ever passes through Route Server.
+objectives:
+  - Show that Azure virtual network peering is not transitive, from the spokes' effective routes
+  - Send spoke-to-spoke traffic through a network virtual appliance with user-defined routes, next hop type Virtual appliance
+  - Explain why the appliance needs IP forwarding both on its Azure network interface and in its operating system
+  - Peer an appliance with Route Server over multihop external BGP, and replace the user-defined routes with the routes Route Server programs
+  - Show that Route Server is in the control plane only, from a traceroute between the spokes
+
+checks:
+  - name: "Task 1: az-vm2 reaches the NVA in vnet-hub"
+    node: az-vm2
+    via: sh
+    cmd: 'ping -c 2 -W 1 10.30.1.4 >/dev/null 2>&1 && echo "NVA answers" || echo "NVA unreachable"'
+    contains: "NVA answers"
+    wait: 10
+    timeout: 30
+    hint: "A peering adds routes on both sides: vnet-spoke2's table (table 32 on az-sdn) needs the hub's subnets, and vnet-hub's table (30) needs spoke2's subnet, each out of the port that subnet sits behind."
+  - name: "Task 1: vnet-hub's table has spoke2's subnet, and vnet-spoke2's has the hub's"
+    node: az-sdn
+    via: sh
+    cmd: 'ip route show table 30 10.32.1.0/24; ip route show table 32 10.30.1.0/24'
+    regex: '^10\.32\.1\.0/24 dev eth2[^\n]*\n10\.30\.1\.0/24 dev eth3'
+    hint: "Copy what the existing peering with vnet-spoke1 put in tables 30 and 31: ip route show table 31 on az-sdn."
+  - name: "Task 2: the NVA's network interface has IP forwarding enabled"
+    node: az-sdn
+    via: sh
+    cmd: 'nft list set inet azsdn ip_forwarding'
+    regex: 'elements = \{ "?eth3"? \}'
+    hint: "The NVA's interface is az-sdn's port eth3. The setting is an element in the set ip_forwarding of the table inet azsdn."
+  - name: "Task 2: the NVA's operating system forwards"
+    node: az-nva
+    via: sh
+    cmd: 'sysctl -n net.ipv4.ip_forward'
+    regex: '^1$'
+    hint: "Azure's setting and the VM's own are two different switches. This one is a Linux sysctl on az-nva."
+  - name: "Task 2: az-vm1 reaches az-vm2's web page through the NVA"
+    node: az-vm1
+    via: sh
+    cmd: 'curl -s -m 3 http://10.32.1.4/; traceroute -n -q1 -w1 10.32.1.4'
+    regex: 'hello from az-vm2[\s\S]*\s10\.30\.1\.4\s'
+    wait: 20
+    timeout: 60
+    hint: "Both directions need a route: vnet-spoke1's table to 10.32.0.0/16 and vnet-spoke2's table to 10.31.0.0/16, each with next hop 10.30.1.4. nft list table inet azsdn on az-sdn counts what the source and destination checks drop."
+  - name: "Task 3: Route Server has learned both spokes' ranges from the NVA, AS 65020"
+    node: az-rs
+    via: sh
+    cmd: 'vtysh -c "show bgp ipv4 unicast"'
+    regex: '10\.31\.0\.0/16\s+10\.30\.1\.4\s[^\n]*65020 i[\s\S]*10\.32\.0\.0/16\s+10\.30\.1\.4\s[^\n]*65020 i'
+    wait: 30
+    timeout: 60
+    hint: "Both ends need the session: Route Server's peer (the NVA's address and ASN) and the NVA's neighbor (Route Server's address, ASN 65515). They are two hops apart, so plain eBGP's one hop isn't enough. show bgp summary on either side gives the state."
+  - name: "Task 3: Route Server's routes are programmed into vnet-hub's table, next hop the NVA"
+    node: az-sdn
+    via: sh
+    cmd: 'ip route show table 30 proto bgp'
+    regex: '10\.31\.0\.0/16 [^\n]*via 10\.30\.1\.4 dev eth3[\s\S]*10\.32\.0\.0/16 [^\n]*via 10\.30\.1\.4 dev eth3'
+    wait: 30
+    timeout: 60
+    hint: "What Route Server learns reaches the fabric over its session with az-sdn (10.30.2.1). Is the NVA announcing 10.31.0.0/16 and 10.32.0.0/16 (network statements)?"
+  - name: "Task 4: the spokes' routes to each other come from Route Server, not from a UDR"
+    node: az-sdn
+    via: sh
+    cmd: 'ip route show table 31 10.32.0.0/16; ip route show table 32 10.31.0.0/16'
+    regex: '^10\.32\.0\.0/16 [^\n]*via 10\.30\.1\.4 dev eth3 proto bgp[^\n]*\n10\.31\.0\.0/16 [^\n]*via 10\.30\.1\.4 dev eth3 proto bgp'
+    wait: 30
+    timeout: 60
+    hint: "A UDR beats a BGP route for the same prefix, so both have to change: the spokes' tables take Route Server's routes (import vrf vnet-hub in each spoke's BGP instance), and the two static routes go."
+  - name: "Task 4: az-vm2 reaches az-vm1 through the NVA, and never through Route Server"
+    node: az-vm2
+    via: sh
+    cmd: 'curl -s -m 3 http://10.31.1.4/; t=$(traceroute -n -q1 -w1 10.31.1.4); echo "$t" | grep -q " 10.30.1.4 " && echo "through the NVA"; echo "$t" | grep -q "10.30.2.4" && echo "through Route Server" || echo "not through Route Server"'
+    contains: "hello from az-vm1\nthrough the NVA\nnot through Route Server"
+    wait: 20
+    timeout: 60
+    hint: "Read vnet-spoke2's table on az-sdn: ip route show table 32. The route to 10.31.0.0/16 should say proto bgp, via 10.30.1.4."
+
+tests:
+  - name: "az-vm1 traces to az-vm2"
+    node: az-vm1
+    cmd: traceroute -n -q1 -w1 10.32.1.4
+    trace: true
+    description: The hops from spoke 1's VM to spoke 2's. az-sdn, the fabric, shows up as a hop at 10.31.1.1 and 10.30.1.1.
+  - name: "The three VNets' route tables (az-sdn)"
+    node: az-sdn
+    cmd: for v in vnet-hub vnet-spoke1 vnet-spoke2; do echo "== $v"; ip route show vrf $v; done
+    description: "Each VNet's table, as effective routes: no proto is a system route, proto 196 (FRR's static routes) a UDR, proto bgp a route Route Server programmed."
+  - name: "The fabric's source and destination checks (az-sdn)"
+    node: az-sdn
+    cmd: nft list table inet azsdn
+    description: Which network interfaces have IP forwarding on, and how many packets each check has dropped.
+  - name: "BGP on Route Server (az-rs)"
+    node: az-rs
+    cmd: vtysh -c "show bgp summary" -c "show bgp ipv4 unicast"
+    description: Route Server's two sessions (the fabric and the NVA), and the routes it holds with their next hop and AS path.
+  - name: "The NVA sends its routes to Route Server again"
+    node: az-nva
+    cmd: vtysh -c "clear bgp 10.30.2.4 soft out"; sleep 1; vtysh -c "show bgp neighbors 10.30.2.4 advertised-routes"
+    description: "A soft clear: the NVA sends its BGP UPDATEs for both spokes' ranges to Route Server again, without dropping the session, then lists what it advertises."
+
+views:
+  - runs:   # after Task 4, "Measure it": the NVA's BGP session with Route Server shut and opened again (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 45
+      note: "Use after Task 4. Each run shuts az-nva's BGP session with Route Server 3 s in and opens it again at 20 s. The lever puts Task 2's UDRs back in the spokes' tables, or takes them out."
+      measured_on: "az-vm1 pinging az-vm2 twice a second"
+      levers:
+        - id: udr
+          label: "UDRs in the spokes' tables"
+          node: az-sdn
+          default: rs
+          choices:
+            - {value: rs, label: "Route Server only", cmd: "vtysh -c 'configure terminal' -c 'vrf vnet-spoke1' -c 'no ip route 10.32.0.0/16 10.30.1.4 nexthop-vrf vnet-hub' -c 'exit-vrf' -c 'vrf vnet-spoke2' -c 'no ip route 10.31.0.0/16 10.30.1.4 nexthop-vrf vnet-hub' >/dev/null 2>&1; true"}
+            - {value: kept, label: "Kept as well", cmd: "vtysh -c 'configure terminal' -c 'vrf vnet-spoke1' -c 'ip route 10.32.0.0/16 10.30.1.4 nexthop-vrf vnet-hub' -c 'exit-vrf' -c 'vrf vnet-spoke2' -c 'ip route 10.31.0.0/16 10.30.1.4 nexthop-vrf vnet-hub'"}
+      steps:
+        - id: shut
+          at: 3
+          node: az-nva
+          label: "the NVA's session with Route Server is shut"
+          cmd: "vtysh -c 'configure terminal' -c 'router bgp 65020' -c 'neighbor 10.30.2.4 shutdown'"
+        - id: open
+          at: 20
+          node: az-nva
+          label: "the session is opened again"
+          cmd: "vtysh -c 'configure terminal' -c 'router bgp 65020' -c 'no neighbor 10.30.2.4 shutdown'"
+      probes:
+        - id: ping
+          label: "az-vm1 pings az-vm2"
+          node: az-vm1
+          cmd: "ping -c 1 -W 1 10.32.1.4"
+          every: 0.5
+        - id: route
+          label: "vnet-spoke1's route to spoke 2, at the end"
+          node: az-sdn
+          at: end
+          cmd: "ip route show vrf vnet-spoke1 10.32.0.0/16"
+          ok: {match: "via 10.30.1.4"}
+      tiles:
+        - {id: stopped, label: "First ping lost after the shutdown", probe: ping, value: first_fail, since: shut, unit: s, better: higher,
+           tip: "From the shutdown at 3 s to the first ping az-vm2 didn't answer"}
+        - {id: lost, label: "Pings lost", probe: ping, value: fail_count, better: lower,
+           tip: "az-vm1 pings twice a second and waits 1 s for each answer"}
+        - {id: back, label: "Answered again after the session opened", probe: ping, value: first_ok, since: open, unit: s, better: lower,
+           tip: "From opening the session at 20 s to the first answered ping after it"}
+      chart: {kind: bars, title: "Pings lost while the session was down", tiles: [lost]}
+      verdict:
+        - if: "lost == 0"
+          say: "No ping was lost while the NVA's session with Route Server was down."
+          why: ["The spokes' tables kept a route to the other spoke that doesn't depend on BGP: with {lever.udr}, a UDR beats Route Server's route for the same prefix, and it keeps pointing at 10.30.1.4 whatever the NVA's state."]
+        - if: "back is missing"
+          say: "{lost} pings were lost, and they weren't answered again by the end of the window."
+          why: ["Is the session Established again (show bgp summary on az-rs)? It reconnects within its connect timer, 5 s here."]
+        - say: "{lost} pings were lost: the first one {stopped} after the shutdown, and they were answered again {back} after the session opened."
+          why: ["With {lever.udr}, Route Server withdrew both spokes' ranges as soon as the NVA closed its session, and the spokes fell back to 10.0.0.0/8, next hop None. No error reached either VM: the packets were just dropped."]
+

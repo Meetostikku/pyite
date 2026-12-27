@@ -1,0 +1,101 @@
+title: "Sampling: 1 packet in 10, and what it gets right"
+uid: 01MAK8PVA79HZXME4RQ6GQWBD4
+duration: 35
+summary: "Export from edge's link to isp2 with softflowd sampling 1 packet in 10, send a mix of many small flows and a few large ones with known packet counts, and compare the collector's scaled-up estimates with the truth for each."
+objectives:
+  - Turn on 1-in-N packet sampling on an exporter, and find the rate the collector was told
+  - Scale sampled counts back up, and say when the collector does it for you
+  - Compare estimates with known counts, and say why large flows come out close and small ones are missed or doubled
+  - Say what sampled flow records are good for, and what they can't answer
+checks:
+  - name: "Task 1: a second softflowd samples edge's eth4 at 1 in 10"
+    node: edge
+    via: sh
+    wait: 30
+    cmd: |
+      pgrep -af 'softflowd -i eth4'
+    regex: '-s 10( |$)'
+    hint: "pgrep -af softflowd lists both exporters with their options. The one for eth4 needs its own pid file and control socket (-p, -c) and -s 10."
+  - name: "Task 2: each of the four large flows is estimated within 10% of its 20,000 packets"
+    node: collector
+    via: sh
+    wait: 90
+    cmd: |
+      nfdump -R /var/lib/flows -N -q -A dstport -o 'fmt:%dp %pkt' 'src ip 192.168.12.10 and dst ip 198.51.100.1 and proto udp and dst port >= 9001 and dst port <= 9004' 2>/dev/null | awk '$2 >= 18000 && $2 <= 22000 {n++} END {print n+0, "of 4"}'
+    regex: '^4 of 4'
+    hint: "On cli2: flowgen --mix 198.51.100.1 (about 45 seconds). Does its traffic leave on eth4 (on edge: show ip route 198.51.100.1)? On the collector: nfdump -R /var/lib/flows -N -q 'dst port 9001'."
+  - name: "Task 2: some of the 200 small flows have a record, but not all"
+    node: collector
+    via: sh
+    wait: 90
+    cmd: |
+      nfdump -R /var/lib/flows -N -q -A dstport -o 'fmt:%dp %pkt' 'src ip 192.168.12.10 and dst ip 198.51.100.1 and proto udp and dst port >= 10000 and dst port <= 10199' 2>/dev/null | awk '$1 ~ /^[0-9]+$/ && $2 > 0 {n++} END {print n+0, "of 200"}'
+    regex: '^([1-9][0-9]?|1[0-9][0-9]) of 200'
+    hint: "The small flows are sent first, ports 10000 to 10199. If none show up, check the large ones first; if all 200 do, is the exporter on eth4 really sampling (-s 10)?"
+
+views:
+  - runs:   # Part 2's lever: softflowd's sampling rate on eth4 (WORKBOOK_ICD §8.11, workload probes)
+      workload: probes
+      note: "Use these after Task 1: they restart edge's softflowd on eth4 with the rate you set (Task 1's is 1 in 10)."
+      seconds: 45
+      measured_on: "cli2's flows to isp2's host with known packet counts (20 of 5 packets, 10 of 100, 2 of 5,000), against nfcapd's scaled-up records"
+      levers:
+        - id: rate
+          label: "Sample 1 packet in"
+          node: edge
+          range: [1, 100]
+          step: 1
+          default: 10
+          tip: "softflowd -s: the exporter looks at one packet in this many, and tells the collector so it can scale back up"
+          cmd: >-
+            [ -f /run/softflowd-eth4.pid ] && kill "$(cat /run/softflowd-eth4.pid)" 2>/dev/null; for p in $(pgrep -x softflowd); do tr '\0' ' ' < /proc/$p/cmdline | grep -q -e '-i eth4 ' && kill $p; done; sleep 1;
+            softflowd -i eth4 -n 192.168.50.10:4739 -v 10 -s {v} -t maxlife=60 -t udp=10 -t expint=5
+            -p /run/softflowd-eth4.pid -c /run/softflowd-eth4.ctl
+      setup:
+        - {node: edge, cmd: "pgrep -f 'softflowd -i eth[4]' >/dev/null", ready: 15, label: "softflowd runs on eth4"}
+      steps:
+        - {id: mark, at: 0, node: collector, cmd: "date +%s > /tmp/runs-t0", label: "note the window's start"}
+        - id: send
+          at: 2
+          node: cli2
+          label: "cli2 sends 32 flows of known size"
+          cmd: >-
+            for p in $(seq 20000 20019); do flowgen 198.51.100.1 5 200 $p 1000; done;
+            for p in $(seq 21000 21009); do flowgen 198.51.100.1 100 200 $p 1000; done;
+            for p in 22000 22001; do flowgen 198.51.100.1 5000 200 $p 2000; done
+      probes:
+        - id: est
+          label: "collector: this run's estimates against the truth"
+          node: collector
+          at: end
+          timeout: 60
+          cmd: >-
+            t0=$(cat /tmp/runs-t0);
+            nfdump -R /var/lib/flows -N -q -o 'fmt:%tsr %dp %pkt' 'src ip 192.168.12.10 and dst ip 198.51.100.1 and proto udp and dst port >= 20000 and dst port <= 22001' 2>/dev/null |
+            awk -v t0="$t0" '$1 + 0 >= t0 { e[$2] += $3 }
+            END { split("small 20000 20019 5 medium 21000 21009 100 large 22000 22001 5000", c, " "); o = "";
+            for (k = 0; k < 3; k++) { nm = c[k * 4 + 1]; lo = c[k * 4 + 2]; hi = c[k * 4 + 3]; T = c[k * 4 + 4]; err = 0; seen = 0; n = 0;
+            for (p = lo; p <= hi; p++) { n++; x = e[p] + 0; if (x > 0) seen++; d = x - T; if (d < 0) d = -d; err += d / T }
+            o = o sprintf("%s\"%s_err\": %.1f, \"%s_seen\": %.1f", (k ? ", " : ""), nm, 100 * err / n, nm, 100 * seen / n) }
+            print "{" o "}" }'
+          metrics:
+            small_err: {json: small_err}
+            medium_err: {json: medium_err}
+            large_err: {json: large_err}
+            small_seen: {json: small_seen}
+            medium_seen: {json: medium_seen}
+      tiles:
+        - {id: small_err, label: "Off by, 5-packet flows", probe: est, metric: small_err, value: first, unit: "%", better: lower,
+           tip: "The mean of |estimate − truth| ÷ truth over the 20 flows; a flow with no record is off by 100%"}
+        - {id: medium_err, label: "Off by, 100-packet flows", probe: est, metric: medium_err, value: first, unit: "%", better: lower}
+        - {id: large_err, label: "Off by, 5,000-packet flows", probe: est, metric: large_err, value: first, unit: "%", better: lower}
+        - {id: small_seen, label: "5-packet flows with a record", probe: est, metric: small_seen, value: first, unit: "%", better: higher}
+        - {id: medium_seen, label: "100-packet flows with a record", probe: est, metric: medium_seen, value: first, unit: "%", show: false}
+      chart: {kind: bars, title: "How far the estimates were off, by flow size", tiles: [small_err, medium_err, large_err]}
+      verdict:
+        - if: "small_seen is missing or medium_seen <= 0"
+          say: "The collector holds no record of this run's flows yet. Is softflowd running on edge's eth4, and nfcapd on collector?"
+        - if: "large_err < 10 and small_err > 2 * large_err"
+          say: "At 1 in {lever.rate}, the 5,000-packet flows came out within {large_err}, the 5-packet ones off by {small_err}: only {small_seen} of them had a record at all."
+          why: ["A large flow has many sampled packets, so its scaled-up count is close; a small one has one or none, so it shows up as {lever.rate} packets or not at all."]
+        - say: "At 1 in {lever.rate}: off by {small_err} for 5-packet flows, {medium_err} for 100-packet flows and {large_err} for 5,000-packet flows; {small_seen} of the small flows had a record."

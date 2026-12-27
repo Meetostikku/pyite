@@ -1,0 +1,17 @@
+title: "IP services and security"
+uid: 01MA3N5YYA1KYZPZHCTKCQKSMR
+track: services
+requires: [routing-static]   # what a learner should know first, in any area (#1478): shown, never a gate
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-netfilter-conntrack
+  - nat
+  - acls
+  - reading-management-plane
+  - reading-network-time
+  - device-management
+  - logging-snmp
+  - router-protection
+  - ptp
+  - troubleshooting
+aliases: [04-ip-services]   # the module's key before ADR-0017 (check-ins, links, test-labs)

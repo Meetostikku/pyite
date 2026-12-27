@@ -1,0 +1,16 @@
+type: reading
+title: "Alert fatigue, measured over a shift"
+uid: 01MAKE7WCJS01ZGXGSVYEQSQNJ
+level: intermediate
+duration: 55
+tags: [operations, on-call, alert-fatigue, paging, alertmanager, group_by, repeat_interval, inhibition, time-intervals, quiet-hours, sre]
+summary: Alert fatigue made measurable over one on-call shift; pages per shift, pages in quiet hours, pages that needed no action, duplicates and flapping, and what each number tells you to fix; Alertmanager's group_by and repeat_interval read for their effect on a person; inhibit_rules so one failure makes one page; time_intervals with active_time_intervals and mute_time_intervals for rotations and quiet hours, and what location does; an on-call review that reads the pager-load trend; Alertmanager's high-availability cluster and how it avoids, or fails open into, duplicate pages; what goes wrong with each setting and how it shows; and what the lab's 20-minute day keeps and loses.
+objectives:
+  - Say why too many pages are a reliability problem, not only a nuisance, with the SRE book's reasons
+  - Define pages per shift, pages in quiet hours, no-action pages, duplicates and flapping, and name the fix each one points to
+  - Predict how many notifications a group_by produces for one failure on two servers, and how often repeat_interval sends the same one again
+  - Write an inhibit rule that keeps a symptom page and mutes the cause alerts under it
+  - Write time_intervals for a rotation and for quiet hours, attach them with active_time_intervals or mute_time_intervals, and say what location changes
+  - Say what an on-call review reads over many shifts, and what it should end with
+  - Explain how clustered Alertmanagers avoid sending one page per instance, and why they send duplicates in a partition
+  - Say what the lab's compressed day keeps from a real one and what it can't show

@@ -1,0 +1,36 @@
+title: "Escalation, acknowledgment and the handover"
+uid: 01MAKG3ANJ23CSEFEV128F68Y8
+duration: 40
+summary: "A page nobody answers stays with the one person who didn't. Give the pager an escalation policy, jo after one minute and lee after two, watch an unacknowledged test page climb, acknowledge a real page with a note so the next person knows what you are doing, and end your shift with a written handover in Gitea that lists what is still open."
+objectives:
+  - "Write an escalation policy and say what each step costs the people on it"
+  - "Follow an unacknowledged page through the pager's log: page, send, escalate, send"
+  - "Acknowledge a page with a note, and say what an acknowledgment does and does not promise"
+  - "Write a handover note whose open items the next person can act on without asking"
+
+checks:
+  - name: "Task 1: the pager in use escalates to jo after 60 s, then to lee after 120 s"
+    node: mon
+    via: sh
+    cmd: oncall-check escalation
+    contains: correct
+    hint: "grep -A3 escalation /etc/pyite-pager/pager.yaml shows what is in use; edit /root/oncall/pager.yaml, then oncall-alerts use yours."
+  - name: "Task 2: an unacknowledged page went on to jo"
+    node: mon
+    via: sh
+    cmd: oncall-check escalated
+    contains: correct
+    wait: 90
+    hint: "pyite-pager pages shows each page's sends; grep escalate /var/log/pyite-pager.jsonl shows the steps."
+  - name: "Task 2: you acknowledged a page with a note"
+    node: mon
+    via: sh
+    cmd: oncall-check acked
+    contains: correct
+    hint: "pyite-pager ack <id> --by you --note 'what you are doing'"
+  - name: "Task 3: your handover note is in netops/ops, labeled handover, with what is open, what to watch and what you did"
+    node: mon
+    via: sh
+    cmd: oncall-check handover
+    contains: correct
+    hint: "The note is an issue in netops/ops opened as you, with the label handover and '## Open', '## Watch' and '## Done this shift' sections, each with list items."

@@ -1,0 +1,1139 @@
+# Lesson videos (one per Part of a reading lesson), streamed from `base` and downloadable for offline use.
+# Each file's name carries the first 12 hex digits of its sha256, so a file at a key never changes; a new
+# recording gets a new key. sha256 and bytes let PYITE check a download. Parts count a reading's ## sections
+# that teach something, as the video recorder does (labctl/ui/play.js PART_SKIP).
+base: https://videos.pyite.network
+lessons:
+  ospf-reading-adjacencies-and-network-types:
+    - part: 1
+      seconds: 208
+      video: {key: ospf/reading-adjacencies-and-network-types/ospf-reading-adjacencies-and-network-types.part-1.28a2a74a6db6.mp4, bytes: 6505488, sha256: "28a2a74a6db6112a6b446264efa6f8fa23740ca4c42af261351eaaac3f4a08f8"}
+      subtitles: {key: ospf/reading-adjacencies-and-network-types/ospf-reading-adjacencies-and-network-types.part-1.2e5b00237d41.vtt, bytes: 3551, sha256: "2e5b00237d41eb41ea4f66a026bfd7a222aac543e79acdb792332f757cd3b9db"}
+    - part: 2
+      seconds: 213
+      video: {key: ospf/reading-adjacencies-and-network-types/ospf-reading-adjacencies-and-network-types.part-2.031549dbf79a.mp4, bytes: 7517426, sha256: "031549dbf79a57b62a1d2c7dc2fa55e3fa81ef3d40bec9b1895ef8a4b2d16978"}
+      subtitles: {key: ospf/reading-adjacencies-and-network-types/ospf-reading-adjacencies-and-network-types.part-2.0435351c70ce.vtt, bytes: 3708, sha256: "0435351c70ce5ef1f2a551480aae730bb20cceeb549d4b94f688a38806a491f4"}
+    - part: 3
+      seconds: 242
+      video: {key: ospf/reading-adjacencies-and-network-types/ospf-reading-adjacencies-and-network-types.part-3.f2f94e296f36.mp4, bytes: 8474062, sha256: "f2f94e296f36066b32e4e12de3cdbec2f600c87c18deb47e20c93084c391174e"}
+      subtitles: {key: ospf/reading-adjacencies-and-network-types/ospf-reading-adjacencies-and-network-types.part-3.44c6ef49ccc0.vtt, bytes: 4465, sha256: "44c6ef49ccc0734fa3c0665f074ff2a4ea5664e1be94fa32dd453c9906e74aed"}
+    - part: 4
+      seconds: 332
+      video: {key: ospf/reading-adjacencies-and-network-types/ospf-reading-adjacencies-and-network-types.part-4.f2ac889a5dd1.mp4, bytes: 10652920, sha256: "f2ac889a5dd12ac2a96c6231d40379b77bda2d52aa64f881b4e778d9e9143ce2"}
+      subtitles: {key: ospf/reading-adjacencies-and-network-types/ospf-reading-adjacencies-and-network-types.part-4.6b042dad9561.vtt, bytes: 5402, sha256: "6b042dad95619be97ac6f4aa9f641aadbb29c419134da59455d468388017a7e1"}
+    - part: 5
+      seconds: 274
+      video: {key: ospf/reading-adjacencies-and-network-types/ospf-reading-adjacencies-and-network-types.part-5.041d78a1b7cb.mp4, bytes: 9246103, sha256: "041d78a1b7cb1872bb93de0ecd84a4a985f40b501ca4efadf4d7d45d776be512"}
+      subtitles: {key: ospf/reading-adjacencies-and-network-types/ospf-reading-adjacencies-and-network-types.part-5.2a5200eed26a.vtt, bytes: 4832, sha256: "2a5200eed26afde479c6eb99ffddab2f0b745d130d4827920200c875b8c18aa2"}
+    - part: 6
+      seconds: 213
+      video: {key: ospf/reading-adjacencies-and-network-types/ospf-reading-adjacencies-and-network-types.part-6.a79e6768c7dc.mp4, bytes: 7076262, sha256: "a79e6768c7dcb2918a3d91dd6a6a31e1f9c076ae2eb72b678f29dd1c87db2f64"}
+      subtitles: {key: ospf/reading-adjacencies-and-network-types/ospf-reading-adjacencies-and-network-types.part-6.4ce124a90854.vtt, bytes: 3502, sha256: "4ce124a90854ee19380131659afa8ce85ee0cc7f23224094608d3135ff1560b0"}
+  shell-primer:
+    - part: 1
+      seconds: 207
+      video: {key: linux-shell/primer/shell-primer.part-1.067e21f88f77.mp4, bytes: 6097801, sha256: "067e21f88f7756819266de8c90faea6ae5d9652288d5286dcb38faced4d876ef"}
+      subtitles: {key: linux-shell/primer/shell-primer.part-1.e01d01f00e50.vtt, bytes: 4155, sha256: "e01d01f00e5066015ffeda624c6133d241617df02db2b9a464ea08b2ef9a0dca"}
+    - part: 2
+      seconds: 226
+      video: {key: linux-shell/primer/shell-primer.part-2.c0d4e11efbb8.mp4, bytes: 8006595, sha256: "c0d4e11efbb8a778a97ab3c068e3dde1174251061e9f99d84d8e8c81688fd80f"}
+      subtitles: {key: linux-shell/primer/shell-primer.part-2.32b571c10128.vtt, bytes: 4257, sha256: "32b571c1012859227a0e0c6e44977c41e43fba00b246ce33b22dd6a5601d9fea"}
+    - part: 3
+      seconds: 148
+      video: {key: linux-shell/primer/shell-primer.part-3.d3910e04fe8b.mp4, bytes: 4638183, sha256: "d3910e04fe8bd44ebef1ee9cab775ad71d4940d3ef52f00aa942b18ecef2a59c"}
+      subtitles: {key: linux-shell/primer/shell-primer.part-3.f3b0c7c8ec52.vtt, bytes: 3199, sha256: "f3b0c7c8ec52465875869b62a0150312cff33f0ddb09c61b3899039dc1d65475"}
+    - part: 4
+      seconds: 393
+      video: {key: linux-shell/primer/shell-primer.part-4.163753f14e10.mp4, bytes: 13092307, sha256: "163753f14e103d3f615108fea6c79db9d74900925becf87cb9c4f3e59ba1c511"}
+      subtitles: {key: linux-shell/primer/shell-primer.part-4.21d9abc1695b.vtt, bytes: 7680, sha256: "21d9abc1695b7f0d81986962c469b22e567ee674b7c95a732b6141b56010e6da"}
+    - part: 5
+      seconds: 182
+      video: {key: linux-shell/primer/shell-primer.part-5.53af8613290e.mp4, bytes: 5831053, sha256: "53af8613290e671eaf042cdc9ce37dfc46ef0cdbb5f65aa5ed62170047676c78"}
+      subtitles: {key: linux-shell/primer/shell-primer.part-5.6905b05c166f.vtt, bytes: 3494, sha256: "6905b05c166fe473f440a74458f6b5c81d9d2cc7ddaf9b9b777624fb37144a1a"}
+    - part: 6
+      seconds: 220
+      video: {key: linux-shell/primer/shell-primer.part-6.9ec5689acfe3.mp4, bytes: 7940281, sha256: "9ec5689acfe343365317e836eb36faef7b991c2d8708eda78f8a6d53991e7fea"}
+      subtitles: {key: linux-shell/primer/shell-primer.part-6.ad52ef685e36.vtt, bytes: 3868, sha256: "ad52ef685e36d94c726818c43971fbd431e0eae906e544ba5e7df18c07ae9145"}
+    - part: 7
+      seconds: 84
+      video: {key: linux-shell/primer/shell-primer.part-7.67bb403bb292.mp4, bytes: 2863014, sha256: "67bb403bb2927e0f288210243e36c796ae3ffe288e8d230d67db08f83d75a1ca"}
+      subtitles: {key: linux-shell/primer/shell-primer.part-7.bf64f1f7d3db.vtt, bytes: 1786, sha256: "bf64f1f7d3db536a4220951ce9a2f2fd4edfcfbcd77a81ff6d7504b122bb704a"}
+    - part: 8
+      seconds: 106
+      video: {key: linux-shell/primer/shell-primer.part-8.9aa778e7441f.mp4, bytes: 4170519, sha256: "9aa778e7441f163f58c0b1ee37b45d56ee7a6ad59a62a55232d8bce42bf22d4d"}
+      subtitles: {key: linux-shell/primer/shell-primer.part-8.8a1c8cca3866.vtt, bytes: 1704, sha256: "8a1c8cca3866fa59b4ac12367d3630e3ceeb5e983a1db82f7eeb108c106a3113"}
+  start-what-a-network-is:
+    - part: 1
+      seconds: 187
+      video: {key: start-here/what-a-network-is/start-what-a-network-is.part-1.d7f19c11133c.mp4, bytes: 5724735, sha256: "d7f19c11133cbe6e4fa2e0832f4c84ea6d601bda211302ba456f6635fbe029d3"}
+      subtitles: {key: start-here/what-a-network-is/start-what-a-network-is.part-1.b94683d5d2d6.vtt, bytes: 3529, sha256: "b94683d5d2d60ff0f5536eb4945aa8932c5f51e46e26068b2f028c824c561afa"}
+    - part: 2
+      seconds: 164
+      video: {key: start-here/what-a-network-is/start-what-a-network-is.part-2.092a90274a44.mp4, bytes: 5574609, sha256: "092a90274a440b2842b220892b2bd1756c29d7409a71a2cd431a448fceda7cf2"}
+      subtitles: {key: start-here/what-a-network-is/start-what-a-network-is.part-2.5fa2707b4336.vtt, bytes: 3181, sha256: "5fa2707b433664b9fc4cc66b812fd1f8af85d8d1ef8f3ed94398b4f1d510f4ce"}
+    - part: 3
+      seconds: 270
+      video: {key: start-here/what-a-network-is/start-what-a-network-is.part-3.696b3924ce00.mp4, bytes: 8125532, sha256: "696b3924ce008589a56b11380a18df39f58ab63d0707666f0bba8994ace7114a"}
+      subtitles: {key: start-here/what-a-network-is/start-what-a-network-is.part-3.64297ea0358d.vtt, bytes: 4807, sha256: "64297ea0358d85336e001daa2033df38f3afcc2ede844bd4f221a01410e70478"}
+    - part: 4
+      seconds: 176
+      video: {key: start-here/what-a-network-is/start-what-a-network-is.part-4.bf5972e5e1b6.mp4, bytes: 5539150, sha256: "bf5972e5e1b6949df30b241a6d4347c0d7b8a07c1ce3e2d6a96e6dbf44632adb"}
+      subtitles: {key: start-here/what-a-network-is/start-what-a-network-is.part-4.707726f9c445.vtt, bytes: 3525, sha256: "707726f9c4458cd7b9d7b33298dd3768ddd73da1f993af103680d1f1d7215278"}
+    - part: 5
+      seconds: 327
+      video: {key: start-here/what-a-network-is/start-what-a-network-is.part-5.f53122293e84.mp4, bytes: 10437853, sha256: "f53122293e846a3d1a137826fef9c70d2a7f209f802f2744f1b3b35cee75bd5b"}
+      subtitles: {key: start-here/what-a-network-is/start-what-a-network-is.part-5.e792ffdb18b3.vtt, bytes: 6197, sha256: "e792ffdb18b34f3433655cef73128c0e2a600b54b88b40e9d2f08e2fb45580e8"}
+    - part: 6
+      seconds: 232
+      video: {key: start-here/what-a-network-is/start-what-a-network-is.part-6.cfabde82fb6c.mp4, bytes: 7823500, sha256: "cfabde82fb6c156632297c451b258fcd6559f7ec2320b9daeff365e3b34a6f51"}
+      subtitles: {key: start-here/what-a-network-is/start-what-a-network-is.part-6.586f738f1226.vtt, bytes: 4359, sha256: "586f738f1226f03cfea91dc2bbf8af3797d724544b571f70032736dcf88acf5a"}
+    - part: 7
+      seconds: 138
+      video: {key: start-here/what-a-network-is/start-what-a-network-is.part-7.a9f1e8be81cc.mp4, bytes: 4863719, sha256: "a9f1e8be81ccf52f8969b6998c9b53565f8f58124a765180f918daf72932b9b0"}
+      subtitles: {key: start-here/what-a-network-is/start-what-a-network-is.part-7.5ac1eed45b13.vtt, bytes: 2659, sha256: "5ac1eed45b138ee9328e4c5996a54a2048e4d88c906a003f6f71c333b77beb31"}
+  start-layers:
+    - part: 1
+      seconds: 127
+      video: {key: start-here/layers/start-layers.part-1.54371c518d10.mp4, bytes: 4183272, sha256: "54371c518d10347061a7a583d6b25096d7610fe2ac79d250b4efc98a13ed76d7"}
+      subtitles: {key: start-here/layers/start-layers.part-1.1cf0a24f8138.vtt, bytes: 2778, sha256: "1cf0a24f81385c4610354ddb52703be50568f752a75bd4784cc7eca17cf883a4"}
+    - part: 2
+      seconds: 286
+      video: {key: start-here/layers/start-layers.part-2.735bfd63b9e0.mp4, bytes: 9015306, sha256: "735bfd63b9e0b8358d106d9e0f4173f5cd0e0c293e69bac84bfa8bd013c005d7"}
+      subtitles: {key: start-here/layers/start-layers.part-2.8ac920c6e384.vtt, bytes: 5356, sha256: "8ac920c6e384e26f379c71e7040b897dba5f0764f4716acb7cedeceb7b069e53"}
+    - part: 3
+      seconds: 205
+      video: {key: start-here/layers/start-layers.part-3.e6c47e9a7090.mp4, bytes: 6834436, sha256: "e6c47e9a709041f3df952555bffb3400f5502b4e3a42822221a01513275d44d9"}
+      subtitles: {key: start-here/layers/start-layers.part-3.5480a309ced8.vtt, bytes: 3123, sha256: "5480a309ced8bc2d2ce5ee1e916d0dd795afb95e33d489a49542e5e664ff718b"}
+    - part: 4
+      seconds: 232
+      video: {key: start-here/layers/start-layers.part-4.6735f4a2bf9f.mp4, bytes: 7264933, sha256: "6735f4a2bf9f42e373a5ae107b843235abcba4808ba69ccb951de5e5bd8dd251"}
+      subtitles: {key: start-here/layers/start-layers.part-4.4a9703ea9578.vtt, bytes: 4405, sha256: "4a9703ea95788a01195249556191ae66e6919dbf58d0bea46e11de97fe036cfb"}
+    - part: 5
+      seconds: 218
+      video: {key: start-here/layers/start-layers.part-5.39ba0ed78b82.mp4, bytes: 6925544, sha256: "39ba0ed78b822cc7abb5fbd361bc44810b9bd96807c62805423e4b952781c708"}
+      subtitles: {key: start-here/layers/start-layers.part-5.f8a9b84b2aae.vtt, bytes: 3657, sha256: "f8a9b84b2aaebf12787d8f107a01c891b2331eae4131ffa6df0814d3da8e479f"}
+    - part: 6
+      seconds: 204
+      video: {key: start-here/layers/start-layers.part-6.948edbded6d2.mp4, bytes: 6644178, sha256: "948edbded6d2c67c1c9d095c766358538ebca3e817fc250fef2347e27f6f6f98"}
+      subtitles: {key: start-here/layers/start-layers.part-6.4a8f477711bd.vtt, bytes: 3695, sha256: "4a8f477711bde82f4179cbad844239597d68bcceeeabc9713bd578b3e0777894"}
+    - part: 7
+      seconds: 194
+      video: {key: start-here/layers/start-layers.part-7.064dd9eb25c4.mp4, bytes: 6349081, sha256: "064dd9eb25c4187aeef46397582456bde08f9342717a5694bd72382f8cb20e5c"}
+      subtitles: {key: start-here/layers/start-layers.part-7.a92bec0f3746.vtt, bytes: 3700, sha256: "a92bec0f37465ba663a747a67acfc20a39c425013c91bc59359108c48698e67e"}
+  start-subnetting:
+    - part: 1
+      seconds: 96
+      video: {key: start-here/subnetting/start-subnetting.part-1.faee49f7a890.mp4, bytes: 2948292, sha256: "faee49f7a890d8de056d50cc4db06d0237e13ecfe6bf60d96b0ac9bcd49182c4"}
+      subtitles: {key: start-here/subnetting/start-subnetting.part-1.900f5b9de2e9.vtt, bytes: 1903, sha256: "900f5b9de2e9b3155f06733c6b1611bc4feebf780217feabab43afb6616c5308"}
+    - part: 2
+      seconds: 97
+      video: {key: start-here/subnetting/start-subnetting.part-2.f3acc8802ccc.mp4, bytes: 2944667, sha256: "f3acc8802ccc729436ca746352a6c237d872b85ff264e7ae63811c0cfa8540c4"}
+      subtitles: {key: start-here/subnetting/start-subnetting.part-2.2ff5620bc52a.vtt, bytes: 1507, sha256: "2ff5620bc52a374c750808e6ddb3db2e3c2202bcf2678aac9019d956049efd53"}
+    - part: 3
+      seconds: 355
+      video: {key: start-here/subnetting/start-subnetting.part-3.e8cc1f7147f3.mp4, bytes: 11242104, sha256: "e8cc1f7147f3c87a78ef6b532c47203620e6507a982caadd87d5bfee2aef4c68"}
+      subtitles: {key: start-here/subnetting/start-subnetting.part-3.8a8b8824af67.vtt, bytes: 5113, sha256: "8a8b8824af6792c8172b45d6191c4dee7eae4fe3dcc0c701bba42011948a5871"}
+    - part: 4
+      seconds: 169
+      video: {key: start-here/subnetting/start-subnetting.part-4.e4acacfcd54e.mp4, bytes: 5073361, sha256: "e4acacfcd54e6e1ecff3c9de17fcd2984aa61d465172e511bd84aa46c0cb5397"}
+      subtitles: {key: start-here/subnetting/start-subnetting.part-4.7e46c092827c.vtt, bytes: 2217, sha256: "7e46c092827c3a510837cc88371b4bc373a3f2cf4978fad30a42da3fdeb4d0b1"}
+    - part: 5
+      seconds: 124
+      video: {key: start-here/subnetting/start-subnetting.part-5.d08ee10ff612.mp4, bytes: 3934202, sha256: "d08ee10ff612d914e1e0b5bf797e1b58e1793a96ee1ae68e34e87d94091c8cb0"}
+      subtitles: {key: start-here/subnetting/start-subnetting.part-5.cd1650572619.vtt, bytes: 2142, sha256: "cd16505726199d042640cf62a9b56e86e58385e82eecc7b736b51a1ac4cb47ad"}
+    - part: 6
+      seconds: 168
+      video: {key: start-here/subnetting/start-subnetting.part-6.25e769767b45.mp4, bytes: 5611563, sha256: "25e769767b45ab8ceb21b426f9cf88f65efac6c30f21c7d596c974f3f739d3dd"}
+      subtitles: {key: start-here/subnetting/start-subnetting.part-6.c6475dcc6b67.vtt, bytes: 2668, sha256: "c6475dcc6b67ef87f84ed93cb480c2c1f15b05a622d98bdd10106b95759cc8ec"}
+    - part: 7
+      seconds: 117
+      video: {key: start-here/subnetting/start-subnetting.part-7.9aa2dd13e3b2.mp4, bytes: 3484762, sha256: "9aa2dd13e3b2d251c3403052cdf7177386899d36de93c393d6c66662faed0f02"}
+      subtitles: {key: start-here/subnetting/start-subnetting.part-7.71b7185498e1.vtt, bytes: 1621, sha256: "71b7185498e15275804961f98cae8c9a789d26c669a60bb067bbba99bbf47dce"}
+    - part: 8
+      seconds: 228
+      video: {key: start-here/subnetting/start-subnetting.part-8.a2c1ea41a0ab.mp4, bytes: 7424868, sha256: "a2c1ea41a0abc325ab2dcc93f6650f73de8246cefafe4ccee2d4f93921feb1cb"}
+      subtitles: {key: start-here/subnetting/start-subnetting.part-8.3af791a64132.vtt, bytes: 3467, sha256: "3af791a641320791c0beed2fcafffcabbf9206ebd50237e4e2ef9eecade957e1"}
+    - part: 9
+      seconds: 168
+      video: {key: start-here/subnetting/start-subnetting.part-9.874892618e8d.mp4, bytes: 5037137, sha256: "874892618e8db23a9ff920dee2bfbd4e665e78fb04ef8d8af1208d6b4f282d02"}
+      subtitles: {key: start-here/subnetting/start-subnetting.part-9.d0ec20e57e91.vtt, bytes: 2365, sha256: "d0ec20e57e913016290557493d12bc0809b883efe9e7c2cdc8e3756ff1058bba"}
+    - part: 10
+      seconds: 109
+      video: {key: start-here/subnetting/start-subnetting.part-10.d93af0f66359.mp4, bytes: 3191374, sha256: "d93af0f66359bd6bdd6cbf5e0f8a4976ada3cfe5b7c9c0b63643f9c425a1eda6"}
+      subtitles: {key: start-here/subnetting/start-subnetting.part-10.a9cb6d510f7d.vtt, bytes: 1549, sha256: "a9cb6d510f7dfe88abb2a7a4800a09cbefa9c28bf2f1dad44a72b8ee4cf778e0"}
+    - part: 11
+      seconds: 184
+      video: {key: start-here/subnetting/start-subnetting.part-11.87393fcd07a0.mp4, bytes: 5987332, sha256: "87393fcd07a0c90f31cae9ef1f066629b75ed8893be83da31ccbbe7c577f6ac0"}
+      subtitles: {key: start-here/subnetting/start-subnetting.part-11.ea42eeed7a2d.vtt, bytes: 2933, sha256: "ea42eeed7a2dcc17624a7f34d3eff43d63c7a55311a2e473f283ddeb7897894d"}
+    - part: 12
+      seconds: 135
+      video: {key: start-here/subnetting/start-subnetting.part-12.386df0130230.mp4, bytes: 4412804, sha256: "386df01302305030f8346c8d1a8d0dcbff54e909687118a9ca128a0bf8ddd0da"}
+      subtitles: {key: start-here/subnetting/start-subnetting.part-12.ced544e15a56.vtt, bytes: 1919, sha256: "ced544e15a562c68e5f3cf4371fe0275a7b74ad83c6b75f97ae3ae5e7f484a0a"}
+    - part: 13
+      seconds: 87
+      video: {key: start-here/subnetting/start-subnetting.part-13.b5da29c01cd8.mp4, bytes: 2607936, sha256: "b5da29c01cd8f26c4aef7fd310b5181dec44a1a4b2256f0c5bfdbaeb025c182e"}
+      subtitles: {key: start-here/subnetting/start-subnetting.part-13.c0d02c65e456.vtt, bytes: 1352, sha256: "c0d02c65e45688ff710e50a846cdad53b45ba0d2ebcdd0dd3f1d810c85194e55"}
+  basics-reading-headers-encapsulation:
+    - part: 1
+      seconds: 193
+      video: {key: basics/reading-headers-encapsulation/basics-reading-headers-encapsulation.part-1.e884955409ed.mp4, bytes: 5416543, sha256: "e884955409edbef07bb6d29dc744a92fd0ad60a1d2a7060f2181b502951c9317"}
+      subtitles: {key: basics/reading-headers-encapsulation/basics-reading-headers-encapsulation.part-1.2f57e2a33bad.vtt, bytes: 3374, sha256: "2f57e2a33badeccd8b966e792b2646ed55a76105b3dc0d418dd8400d8f0ef367"}
+    - part: 2
+      seconds: 160
+      video: {key: basics/reading-headers-encapsulation/basics-reading-headers-encapsulation.part-2.827e103471b5.mp4, bytes: 5129411, sha256: "827e103471b515dbea5b1d612a0a61edc17242bb87674a4ee3c68970f900f9fe"}
+      subtitles: {key: basics/reading-headers-encapsulation/basics-reading-headers-encapsulation.part-2.e47cb76c4a30.vtt, bytes: 2731, sha256: "e47cb76c4a30f1e4a9c9db9ad0dcb48a799f5707e50a3ce4b78151fa8b75a012"}
+    - part: 3
+      seconds: 179
+      video: {key: basics/reading-headers-encapsulation/basics-reading-headers-encapsulation.part-3.8d9953b736eb.mp4, bytes: 5993978, sha256: "8d9953b736ebfc45d1f52fac87d1c71f4cf782c584ae1eb7a49e18fd0d2eb339"}
+      subtitles: {key: basics/reading-headers-encapsulation/basics-reading-headers-encapsulation.part-3.f4fa4a0fbd46.vtt, bytes: 3033, sha256: "f4fa4a0fbd4680bf71971303aad35d4efefa73f63cd4975c96394afc4dd0570b"}
+    - part: 4
+      seconds: 166
+      video: {key: basics/reading-headers-encapsulation/basics-reading-headers-encapsulation.part-4.b32e53910b48.mp4, bytes: 4881610, sha256: "b32e53910b48acd5b8690128e3c168c53e0429a21a7f718b013178b1c3d702bd"}
+      subtitles: {key: basics/reading-headers-encapsulation/basics-reading-headers-encapsulation.part-4.962c4cbdd264.vtt, bytes: 2693, sha256: "962c4cbdd264213dfcafea5b400689d4bb3fbbd11c981b484ff80aa7d110e206"}
+    - part: 5
+      seconds: 292
+      video: {key: basics/reading-headers-encapsulation/basics-reading-headers-encapsulation.part-5.26387de9fdcd.mp4, bytes: 9317127, sha256: "26387de9fdcdd5f36eda54d6629bf3e2941dcf0814382b33aca5345105b19be2"}
+      subtitles: {key: basics/reading-headers-encapsulation/basics-reading-headers-encapsulation.part-5.b301bc43442f.vtt, bytes: 4605, sha256: "b301bc43442f63df9f137da9ed5cb15f44db7045ba1adad05825aaed24ab652c"}
+    - part: 6
+      seconds: 158
+      video: {key: basics/reading-headers-encapsulation/basics-reading-headers-encapsulation.part-6.37bfecbd28a4.mp4, bytes: 4485705, sha256: "37bfecbd28a453409dcd72c497df9adfa1f10e309a0e48f8df0490d5a3a94925"}
+      subtitles: {key: basics/reading-headers-encapsulation/basics-reading-headers-encapsulation.part-6.44730725ad0d.vtt, bytes: 2378, sha256: "44730725ad0d38f2378fb1f8092dcdb84e5b9082599dbe60c80059abf77e136d"}
+    - part: 7
+      seconds: 108
+      video: {key: basics/reading-headers-encapsulation/basics-reading-headers-encapsulation.part-7.5a167561cb58.mp4, bytes: 3247789, sha256: "5a167561cb58630620d03648391863478982b2f5934252a866ac5c6b3053e6ad"}
+      subtitles: {key: basics/reading-headers-encapsulation/basics-reading-headers-encapsulation.part-7.dfdd9eb029cf.vtt, bytes: 1922, sha256: "dfdd9eb029cfdff3ef264a8049058ce020ac6af4a228f360046be9390e64dbcb"}
+    - part: 8
+      seconds: 106
+      video: {key: basics/reading-headers-encapsulation/basics-reading-headers-encapsulation.part-8.4f639981ef93.mp4, bytes: 3194064, sha256: "4f639981ef930149aecdd1d5801748cc41061c19fbb80bd5f62d8d282d1fff98"}
+      subtitles: {key: basics/reading-headers-encapsulation/basics-reading-headers-encapsulation.part-8.30a48e819d59.vtt, bytes: 1638, sha256: "30a48e819d59fc585cb37f0a25a53eb9870f2d12d8e51240d6423d218a0538d7"}
+  basics-reading-addressing-arp:
+    - part: 1
+      seconds: 366
+      video: {key: basics/reading-addressing-arp/basics-reading-addressing-arp.part-1.fda55b825432.mp4, bytes: 11250794, sha256: "fda55b825432aa4e70c2b62ca52bf348676c6e96aafa17705dfb6d140a21309d"}
+      subtitles: {key: basics/reading-addressing-arp/basics-reading-addressing-arp.part-1.c47c19e3553b.vtt, bytes: 5703, sha256: "c47c19e3553bde035f75f641f4719b4971c5f37ef193f88e6d5e0a6d52c80caa"}
+    - part: 2
+      seconds: 164
+      video: {key: basics/reading-addressing-arp/basics-reading-addressing-arp.part-2.ae2f4ac1da3e.mp4, bytes: 5498546, sha256: "ae2f4ac1da3e1209b34c186a3e5397044847af7081ea71180519b27dcfa36298"}
+      subtitles: {key: basics/reading-addressing-arp/basics-reading-addressing-arp.part-2.a4698823a5ee.vtt, bytes: 2516, sha256: "a4698823a5eef612ccaecaf7bf0347a3cbe76280487a46911d792069ba83fa22"}
+    - part: 3
+      seconds: 129
+      video: {key: basics/reading-addressing-arp/basics-reading-addressing-arp.part-3.548e7daa45c0.mp4, bytes: 4024120, sha256: "548e7daa45c028ce89a2ce13e7cc051b2b6e525f6e6cc9e1c34fbbd99c8fa18d"}
+      subtitles: {key: basics/reading-addressing-arp/basics-reading-addressing-arp.part-3.5ae8a7e453cf.vtt, bytes: 2461, sha256: "5ae8a7e453cfec5153f8b32c17c7f857a3d727000343559cc233cfbcbb95dc6e"}
+    - part: 4
+      seconds: 157
+      video: {key: basics/reading-addressing-arp/basics-reading-addressing-arp.part-4.dbaedbbff82e.mp4, bytes: 5151188, sha256: "dbaedbbff82ef6f8f431f2669c24bfaeb8c9d3bfa6645f8e7cf59307f2e8fedb"}
+      subtitles: {key: basics/reading-addressing-arp/basics-reading-addressing-arp.part-4.eab1be7d3615.vtt, bytes: 2559, sha256: "eab1be7d3615e7202b14a5ff816dc13f97eef098c19a2504671afa3090c4bd73"}
+    - part: 5
+      seconds: 191
+      video: {key: basics/reading-addressing-arp/basics-reading-addressing-arp.part-5.39bf20d2ab98.mp4, bytes: 5840348, sha256: "39bf20d2ab98bcdd552b294f37901963d58431d28259e6210e9be85d0ec3cb16"}
+      subtitles: {key: basics/reading-addressing-arp/basics-reading-addressing-arp.part-5.e0e7fb163066.vtt, bytes: 3545, sha256: "e0e7fb163066c9a45d22fdf5a10247004585704e68bc874393830181002eac03"}
+    - part: 6
+      seconds: 151
+      video: {key: basics/reading-addressing-arp/basics-reading-addressing-arp.part-6.0e04220ab180.mp4, bytes: 4907240, sha256: "0e04220ab18049617d8bec6985cc7548fc570c30c1bfa9ef246bda9277ca87b8"}
+      subtitles: {key: basics/reading-addressing-arp/basics-reading-addressing-arp.part-6.009d40ad0cab.vtt, bytes: 2272, sha256: "009d40ad0cab5983bb46aeb54b48ac631504675e907ef137bb0af0c72d5ec14e"}
+    - part: 7
+      seconds: 184
+      video: {key: basics/reading-addressing-arp/basics-reading-addressing-arp.part-7.d40de3055eca.mp4, bytes: 6229874, sha256: "d40de3055eca2807f173d22bbf558f498deef8590c1011c2e89b44510ac163aa"}
+      subtitles: {key: basics/reading-addressing-arp/basics-reading-addressing-arp.part-7.7a9d040eb197.vtt, bytes: 3004, sha256: "7a9d040eb197fc11d5b962d8608595c0a5fa0d007bfff4dad5870d3b301c7c08"}
+    - part: 8
+      seconds: 71
+      video: {key: basics/reading-addressing-arp/basics-reading-addressing-arp.part-8.f4e6087c2724.mp4, bytes: 2215231, sha256: "f4e6087c2724448b190c39d00942100338c0097110d30ad9d28cbc677fbdf610"}
+      subtitles: {key: basics/reading-addressing-arp/basics-reading-addressing-arp.part-8.014c21732aa8.vtt, bytes: 1125, sha256: "014c21732aa88339dd7defb7fd576039eee3acee1a84c9e691c466ec22ec1934"}
+  switching-reading-ethernet-vlans:
+    - part: 1
+      seconds: 185
+      video: {key: switching/reading-ethernet-vlans/switching-reading-ethernet-vlans.part-1.35aac0120b7d.mp4, bytes: 5930088, sha256: "35aac0120b7de269e2f76e79351b792d269c07a7fda3d774c2f9a09eb36e2df7"}
+      subtitles: {key: switching/reading-ethernet-vlans/switching-reading-ethernet-vlans.part-1.1f6ce36a4e84.vtt, bytes: 3351, sha256: "1f6ce36a4e84badf37d56bd57b3ceac8dfba4401f3c50d2c8565b862892a5186"}
+    - part: 2
+      seconds: 288
+      video: {key: switching/reading-ethernet-vlans/switching-reading-ethernet-vlans.part-2.7b6a09589b28.mp4, bytes: 9260531, sha256: "7b6a09589b287302fc2781c52e51446d2fb9c2a3f65e833d8d206ff7fc2387e2"}
+      subtitles: {key: switching/reading-ethernet-vlans/switching-reading-ethernet-vlans.part-2.cc9f430cad01.vtt, bytes: 5007, sha256: "cc9f430cad01f6693dcfe94cd6e4ed3d03f98dd671707b8cfd724b236ba73e77"}
+    - part: 3
+      seconds: 397
+      video: {key: switching/reading-ethernet-vlans/switching-reading-ethernet-vlans.part-3.9d283981cae7.mp4, bytes: 12554050, sha256: "9d283981cae7dd700fce5526c12fa9f79616e0a8452c55410c381cdb69025aeb"}
+      subtitles: {key: switching/reading-ethernet-vlans/switching-reading-ethernet-vlans.part-3.867eddfbdd6b.vtt, bytes: 6564, sha256: "867eddfbdd6bba9723b2652565f258bd27b8faf5fa936db94d93db88011e8dee"}
+    - part: 4
+      seconds: 304
+      video: {key: switching/reading-ethernet-vlans/switching-reading-ethernet-vlans.part-4.571492979708.mp4, bytes: 10385240, sha256: "5714929797081f8dbc99226c0f68a1fe3df295526a3fd0981c096cc07e67181c"}
+      subtitles: {key: switching/reading-ethernet-vlans/switching-reading-ethernet-vlans.part-4.d1f96bdb6782.vtt, bytes: 4652, sha256: "d1f96bdb6782d6483bc6444e264428dba9c254d0b31421ea0f97902ca5f9bc6c"}
+    - part: 5
+      seconds: 115
+      video: {key: switching/reading-ethernet-vlans/switching-reading-ethernet-vlans.part-5.0d973b2f2d0b.mp4, bytes: 3790419, sha256: "0d973b2f2d0b97a4c5726f9d571628cb62f632eef8de8d980cfd5da7e4ffb390"}
+      subtitles: {key: switching/reading-ethernet-vlans/switching-reading-ethernet-vlans.part-5.a6ee06fe7771.vtt, bytes: 1945, sha256: "a6ee06fe77711f60d2d4ee058171eec07f47c94235cfa55af73e38b9eb00af60"}
+  switching-reading-spanning-tree:
+    - part: 1
+      seconds: 130
+      video: {key: switching/reading-spanning-tree/switching-reading-spanning-tree.part-1.9ae742afd046.mp4, bytes: 4373548, sha256: "9ae742afd046cfc70961ddcb379e3cc7598639505a989ca2d0ef34b167eaa352"}
+      subtitles: {key: switching/reading-spanning-tree/switching-reading-spanning-tree.part-1.d54c683efce8.vtt, bytes: 2166, sha256: "d54c683efce862e40b0c95113b98809a05381e4ad315c6d965183063c6e30524"}
+    - part: 2
+      seconds: 376
+      video: {key: switching/reading-spanning-tree/switching-reading-spanning-tree.part-2.43032b1c481b.mp4, bytes: 11868998, sha256: "43032b1c481b09344576a16bf666019ef5dd962921e0c4e2436c990242b25195"}
+      subtitles: {key: switching/reading-spanning-tree/switching-reading-spanning-tree.part-2.ec018932faa8.vtt, bytes: 6141, sha256: "ec018932faa8e037fccade33ab943ee48c306fbc75da3c28a992f1fe1847e0c8"}
+    - part: 3
+      seconds: 134
+      video: {key: switching/reading-spanning-tree/switching-reading-spanning-tree.part-3.8903a2f1db18.mp4, bytes: 4278960, sha256: "8903a2f1db18fb564ac60291d671975f97416b1cf42d400a5f09e6337bb3b434"}
+      subtitles: {key: switching/reading-spanning-tree/switching-reading-spanning-tree.part-3.fa152bc943ac.vtt, bytes: 2415, sha256: "fa152bc943ac82ead51b7e298d9456e0eeeae823bd6021a8c4599e742bc37cfe"}
+    - part: 4
+      seconds: 311
+      video: {key: switching/reading-spanning-tree/switching-reading-spanning-tree.part-4.da5a889a6e96.mp4, bytes: 10771920, sha256: "da5a889a6e9690dd119dcbb5c9c7c0ae94eafeb639886407233c7d64d4eeb007"}
+      subtitles: {key: switching/reading-spanning-tree/switching-reading-spanning-tree.part-4.06572e402ef7.vtt, bytes: 5316, sha256: "06572e402ef78b4aac5deaa8847493bfa60f7c6e465b7109768ff604852ce9b0"}
+    - part: 5
+      seconds: 329
+      video: {key: switching/reading-spanning-tree/switching-reading-spanning-tree.part-5.2339d58539e2.mp4, bytes: 12074089, sha256: "2339d58539e2f1cc920e3620dcec6d5fa46e150298ef8df6aa84625a3c01210f"}
+      subtitles: {key: switching/reading-spanning-tree/switching-reading-spanning-tree.part-5.f9eeb4a5e227.vtt, bytes: 5475, sha256: "f9eeb4a5e227a44c74309b17b49d391a0c31d0767f047597777232f0d4786e2c"}
+    - part: 6
+      seconds: 107
+      video: {key: switching/reading-spanning-tree/switching-reading-spanning-tree.part-6.149ee3975ecb.mp4, bytes: 3306813, sha256: "149ee3975ecb7fdb263e7f62366f08f1d412c0ca3544315494dc5b282217d9ad"}
+      subtitles: {key: switching/reading-spanning-tree/switching-reading-spanning-tree.part-6.8d098dfdfcb1.vtt, bytes: 1823, sha256: "8d098dfdfcb18ae72ece861872c778274ca37c90297289ae365832ac74ba7eb7"}
+  routing-reading-forwarding-and-liveness:
+    - part: 1
+      seconds: 195
+      video: {key: routing/reading-forwarding-and-liveness/routing-reading-forwarding-and-liveness.part-1.42f67cd6ef86.mp4, bytes: 6855369, sha256: "42f67cd6ef86d10e504841149baf1c8ba2e2e2a82015d91289c1b15aa57f1b97"}
+      subtitles: {key: routing/reading-forwarding-and-liveness/routing-reading-forwarding-and-liveness.part-1.be807804af34.vtt, bytes: 3580, sha256: "be807804af3445ae687e4b5cfad9349e08b36ea69fd21f8b6bd15e94a90bfdad"}
+    - part: 2
+      seconds: 129
+      video: {key: routing/reading-forwarding-and-liveness/routing-reading-forwarding-and-liveness.part-2.25cecb03292a.mp4, bytes: 4143438, sha256: "25cecb03292af84c6dc25534fad24f5d8fbfa364a3513b31ce903bd659c510ee"}
+      subtitles: {key: routing/reading-forwarding-and-liveness/routing-reading-forwarding-and-liveness.part-2.4f49954ccb38.vtt, bytes: 2295, sha256: "4f49954ccb38b1bd1de6dd84bf01327ffd1568c0239dc98c838bb161fea02c77"}
+    - part: 3
+      seconds: 270
+      video: {key: routing/reading-forwarding-and-liveness/routing-reading-forwarding-and-liveness.part-3.9a5741ed19c3.mp4, bytes: 8168370, sha256: "9a5741ed19c3a59a056218985d48cab621d6828630865cbd5e9c87eb1c949a90"}
+      subtitles: {key: routing/reading-forwarding-and-liveness/routing-reading-forwarding-and-liveness.part-3.17093222a26e.vtt, bytes: 4025, sha256: "17093222a26eabdad1d0100ce151207b315c690639654b4fd05a4a5c05662b5a"}
+    - part: 4
+      seconds: 199
+      video: {key: routing/reading-forwarding-and-liveness/routing-reading-forwarding-and-liveness.part-4.06b1fc93782c.mp4, bytes: 6263122, sha256: "06b1fc93782c11efa5cf88da53907b731e58dcef6b04707b10759438b479be69"}
+      subtitles: {key: routing/reading-forwarding-and-liveness/routing-reading-forwarding-and-liveness.part-4.c54b22356664.vtt, bytes: 3040, sha256: "c54b22356664a45379d53e6271210239afc6db19388c8ff887830341643a2e7f"}
+    - part: 5
+      seconds: 119
+      video: {key: routing/reading-forwarding-and-liveness/routing-reading-forwarding-and-liveness.part-5.7c6f4616a6a8.mp4, bytes: 3854764, sha256: "7c6f4616a6a8d8dcbf05ec717129189b2cf3a584854b2fe7b8bda37795cb3486"}
+      subtitles: {key: routing/reading-forwarding-and-liveness/routing-reading-forwarding-and-liveness.part-5.ba27a7e97cd6.vtt, bytes: 2052, sha256: "ba27a7e97cd696911b26c1875cd27df51895941361a9d7f7de0a6b9061dbed51"}
+    - part: 6
+      seconds: 384
+      video: {key: routing/reading-forwarding-and-liveness/routing-reading-forwarding-and-liveness.part-6.30e744028264.mp4, bytes: 13080680, sha256: "30e744028264fe1bb67a763a9e8fcdab96a26249fd62d9c10ccede2566bdbe30"}
+      subtitles: {key: routing/reading-forwarding-and-liveness/routing-reading-forwarding-and-liveness.part-6.e7377f3b269c.vtt, bytes: 6141, sha256: "e7377f3b269c167b5899e5ca7b0a7dd8747b8c71227d4d22b9969debf4dc71ec"}
+    - part: 7
+      seconds: 74
+      video: {key: routing/reading-forwarding-and-liveness/routing-reading-forwarding-and-liveness.part-7.f6819ed8be58.mp4, bytes: 2771648, sha256: "f6819ed8be58ca8c91b3dffeb455664508b174dec6560ab8fe248ab2af63b9dc"}
+      subtitles: {key: routing/reading-forwarding-and-liveness/routing-reading-forwarding-and-liveness.part-7.ff9d1923878c.vtt, bytes: 1250, sha256: "ff9d1923878c584477232de3c6fcbc81458602bbbfe3ba055893dcc93cc29b09"}
+    - part: 8
+      seconds: 110
+      video: {key: routing/reading-forwarding-and-liveness/routing-reading-forwarding-and-liveness.part-8.7745bfab66cc.mp4, bytes: 3297469, sha256: "7745bfab66cce4b2bd13f9c81abe52d061820b4746329a2981cb3eebcaa80959"}
+      subtitles: {key: routing/reading-forwarding-and-liveness/routing-reading-forwarding-and-liveness.part-8.40af4d6623b4.vtt, bytes: 1729, sha256: "40af4d6623b451830bc33a1ed687940a25d1a149728cc901052700bab02634eb"}
+  switching-reading-l2-security:
+    - part: 1
+      seconds: 185
+      video: {key: switching/reading-l2-security/switching-reading-l2-security.part-1.fdea2b64a004.mp4, bytes: 6102858, sha256: "fdea2b64a0041198e312fd6cdbf034f47a6be7fa01965041234e39ea3ce229a0"}
+      subtitles: {key: switching/reading-l2-security/switching-reading-l2-security.part-1.058fdddd4b26.vtt, bytes: 3475, sha256: "058fdddd4b26b6c961033c132f8b8da2b6901920028b10dd8ef67e040c006388"}
+    - part: 2
+      seconds: 228
+      video: {key: switching/reading-l2-security/switching-reading-l2-security.part-2.a6de8bbc9bf3.mp4, bytes: 7670469, sha256: "a6de8bbc9bf31f9fa522f0e0f00f976b6048ed7d7998b21aae06ce4db64bc985"}
+      subtitles: {key: switching/reading-l2-security/switching-reading-l2-security.part-2.8037b06fa990.vtt, bytes: 3784, sha256: "8037b06fa990b855399bb4c5b340a9769a201c31837f46477fdfab6011364c80"}
+    - part: 3
+      seconds: 272
+      video: {key: switching/reading-l2-security/switching-reading-l2-security.part-3.4593bbcd642d.mp4, bytes: 9147310, sha256: "4593bbcd642d94c792843762916564cfc9b2c0d9d2b84cb4e770b2c03e0454e2"}
+      subtitles: {key: switching/reading-l2-security/switching-reading-l2-security.part-3.c9b2d2e77227.vtt, bytes: 4195, sha256: "c9b2d2e772278f2861ec70f7138d40cd693eea818520894f9ec46e6b783beb24"}
+    - part: 4
+      seconds: 116
+      video: {key: switching/reading-l2-security/switching-reading-l2-security.part-4.12042d0e3f87.mp4, bytes: 3976319, sha256: "12042d0e3f873238777b5afe4d9b3c55b55400210afee26e52092d759e21438e"}
+      subtitles: {key: switching/reading-l2-security/switching-reading-l2-security.part-4.5e8df5c45509.vtt, bytes: 2133, sha256: "5e8df5c45509da24f7867f9e7528e066791f245485c10d005d6cceb6101103cd"}
+    - part: 5
+      seconds: 105
+      video: {key: switching/reading-l2-security/switching-reading-l2-security.part-5.e438c8af6f6f.mp4, bytes: 3972730, sha256: "e438c8af6f6f2661d7839aa6c5b2d44f6de58ee2614fb12ac0480bf1c960730a"}
+      subtitles: {key: switching/reading-l2-security/switching-reading-l2-security.part-5.6e4363ba7c3b.vtt, bytes: 1626, sha256: "6e4363ba7c3bf4ee8cc919875fb3b7671650271cb70fa959c0db5e7dcb1e88d9"}
+    - part: 6
+      seconds: 58
+      video: {key: switching/reading-l2-security/switching-reading-l2-security.part-6.aa3e2c129fef.mp4, bytes: 2098539, sha256: "aa3e2c129fef0278cdcbeab80871ba523b4d8ba8c6cb8eb38a12e17ecc7ec61b"}
+      subtitles: {key: switching/reading-l2-security/switching-reading-l2-security.part-6.d12eaeee41ca.vtt, bytes: 1147, sha256: "d12eaeee41ca163c994e7fb303111a31e9fed194ce8844129c1d3ea7a5c0d18e"}
+  routing-primer:
+    - part: 1
+      seconds: 107
+      video: {key: routing/primer/routing-primer.part-1.1bbdd607292b.mp4, bytes: 3585177, sha256: "1bbdd607292b330ff8f2d3b0aff407b73d732a7e10b4c67bc164f64b954b5003"}
+      subtitles: {key: routing/primer/routing-primer.part-1.74601c16c263.vtt, bytes: 1873, sha256: "74601c16c263e3c77967684827253a3d86064f9175fe153963fe94cd44969e5d"}
+    - part: 2
+      seconds: 161
+      video: {key: routing/primer/routing-primer.part-2.17b278873138.mp4, bytes: 5055491, sha256: "17b27887313847f45c5d558acae7872b5b4614f27c62bd5e91847d07a614a911"}
+      subtitles: {key: routing/primer/routing-primer.part-2.d6a7b3268797.vtt, bytes: 2488, sha256: "d6a7b3268797f5b78e6d5ac754b568e5bd1e0cc9ee82455057af655cdc64ac52"}
+    - part: 3
+      seconds: 96
+      video: {key: routing/primer/routing-primer.part-3.084aa717728f.mp4, bytes: 3064913, sha256: "084aa717728f79555b80fe121cb1e1d72ac962a2d6d467a38a389b01befe68ed"}
+      subtitles: {key: routing/primer/routing-primer.part-3.194b20429037.vtt, bytes: 1666, sha256: "194b20429037343f3096f85caba4f8a8ef294abf7ef8859d281614846a05e747"}
+    - part: 4
+      seconds: 138
+      video: {key: routing/primer/routing-primer.part-4.f072f261554d.mp4, bytes: 4605567, sha256: "f072f261554d8f38e5d2f95fa146f1ecb17c7b1309dbeba8e546c5ba263ade77"}
+      subtitles: {key: routing/primer/routing-primer.part-4.840af8c5bf0f.vtt, bytes: 2269, sha256: "840af8c5bf0f3bfbf9ee1fbd9cc243706675be33594322033736873d3a96cb56"}
+    - part: 5
+      seconds: 110
+      video: {key: routing/primer/routing-primer.part-5.ee6e1325b6c0.mp4, bytes: 3681980, sha256: "ee6e1325b6c0f93ea356a16c0b33e86d66895d1c3c53e03d05c327fd1412d011"}
+      subtitles: {key: routing/primer/routing-primer.part-5.e40b97dd8cd6.vtt, bytes: 2226, sha256: "e40b97dd8cd63d27d07988e83b7be21c1ebe8f114e5324c1fea1fc92262b74bc"}
+    - part: 6
+      seconds: 153
+      video: {key: routing/primer/routing-primer.part-6.8516bf58b4af.mp4, bytes: 5677255, sha256: "8516bf58b4af0c0b1403038de835ccf1ebf95d51772352b7bc9f503dea159c5d"}
+      subtitles: {key: routing/primer/routing-primer.part-6.24709115aefa.vtt, bytes: 2854, sha256: "24709115aefa0c0a570ec27b61d5b3ea777be13792e15601b9d0009ba89324f7"}
+    - part: 7
+      seconds: 95
+      video: {key: routing/primer/routing-primer.part-7.6f70183ead39.mp4, bytes: 2970602, sha256: "6f70183ead3961d87bb19f1f32c484acbcc19d79c338696d9d7ae183858852e5"}
+      subtitles: {key: routing/primer/routing-primer.part-7.54873b9deb02.vtt, bytes: 1447, sha256: "54873b9deb021596097c85b3b8c7f4704ad27c2ce210e2ba87017ca4a13d7f7e"}
+    - part: 8
+      seconds: 108
+      video: {key: routing/primer/routing-primer.part-8.8df49f89bbee.mp4, bytes: 3392908, sha256: "8df49f89bbee058c8cc30e38dbb33653629dbf8b0ed208985d61504485e75843"}
+      subtitles: {key: routing/primer/routing-primer.part-8.cea575ba8e40.vtt, bytes: 2042, sha256: "cea575ba8e40a0251814305209aa107d286f367530cec600f8553138a99dec40"}
+    - part: 9
+      seconds: 167
+      video: {key: routing/primer/routing-primer.part-9.0044f09c9b6b.mp4, bytes: 5328268, sha256: "0044f09c9b6b1ed7c34499286ed094ffc46378e43a134bfc3e854912202c42de"}
+      subtitles: {key: routing/primer/routing-primer.part-9.11d6f1e02c48.vtt, bytes: 2912, sha256: "11d6f1e02c48f231e7fa4537717b0b138ac3a084b07be6ac98b9f6a5e1b8c647"}
+    - part: 10
+      seconds: 97
+      video: {key: routing/primer/routing-primer.part-10.76a2a9b74d0d.mp4, bytes: 3148568, sha256: "76a2a9b74d0d79a698c87763c036d2d91372c8ff2b6724e4343b37814f2eb813"}
+      subtitles: {key: routing/primer/routing-primer.part-10.449012c96e1e.vtt, bytes: 1407, sha256: "449012c96e1e8bc6ac1648a26a8b739ac154b1b7830226900950d0802800fb7c"}
+  routing-reading-gateway-and-route-choice:
+    - part: 1
+      seconds: 487
+      video: {key: routing/reading-gateway-and-route-choice/routing-reading-gateway-and-route-choice.part-1.ecd6ce0a0045.mp4, bytes: 16243041, sha256: "ecd6ce0a00456d0c463022d478a78ef190aacb8141de527401f018ec5936819a"}
+      subtitles: {key: routing/reading-gateway-and-route-choice/routing-reading-gateway-and-route-choice.part-1.5f793175ce69.vtt, bytes: 7757, sha256: "5f793175ce69f09de7c4ef3c49172dd61906c636c656948690d2b314168679a8"}
+    - part: 2
+      seconds: 227
+      video: {key: routing/reading-gateway-and-route-choice/routing-reading-gateway-and-route-choice.part-2.54901a7da085.mp4, bytes: 7474987, sha256: "54901a7da085f2ece470947c1bf3e1d74de1027de4b43f4c635f2844ab6ba347"}
+      subtitles: {key: routing/reading-gateway-and-route-choice/routing-reading-gateway-and-route-choice.part-2.b1b681734b14.vtt, bytes: 3507, sha256: "b1b681734b1452033a6d26d434f86392492047e98a1f0a13c91f87266e3f8301"}
+    - part: 3
+      seconds: 273
+      video: {key: routing/reading-gateway-and-route-choice/routing-reading-gateway-and-route-choice.part-3.ce965987025b.mp4, bytes: 9263739, sha256: "ce965987025b67ecb486faa55da50e2134b360d8693f869a4a48df2ef6f27210"}
+      subtitles: {key: routing/reading-gateway-and-route-choice/routing-reading-gateway-and-route-choice.part-3.fecabfb4a875.vtt, bytes: 4398, sha256: "fecabfb4a8758cfe0303d5003166f600e0b3b19f7beeaa8557488efbbae90e2b"}
+    - part: 4
+      seconds: 83
+      video: {key: routing/reading-gateway-and-route-choice/routing-reading-gateway-and-route-choice.part-4.24094d956cb5.mp4, bytes: 2773557, sha256: "24094d956cb5dc39f702656d5fa87446a0c30080b432314d10e90ed0134b1c0e"}
+      subtitles: {key: routing/reading-gateway-and-route-choice/routing-reading-gateway-and-route-choice.part-4.b1adab7eba66.vtt, bytes: 1290, sha256: "b1adab7eba6694283e167ca3ab4c98d87efa11360b52306c3127a58e648513d5"}
+    - part: 5
+      seconds: 95
+      video: {key: routing/reading-gateway-and-route-choice/routing-reading-gateway-and-route-choice.part-5.23ffc6a2c310.mp4, bytes: 2889844, sha256: "23ffc6a2c310f7dfd1382b39b384ded8e1e1862b799754dd4668620fa89f83f0"}
+      subtitles: {key: routing/reading-gateway-and-route-choice/routing-reading-gateway-and-route-choice.part-5.94ae8651b366.vtt, bytes: 1455, sha256: "94ae8651b3665573d74ec278747dfdce5865099e71128fae8b52d287de7d2e89"}
+  switching-primer:
+    - part: 1
+      seconds: 144
+      video: {key: switching/primer/switching-primer.part-1.4c21f86f0a02.mp4, bytes: 4435386, sha256: "4c21f86f0a0245dddd120588e0176e2f2ca06469a5634762aca1fad11ee6d171"}
+      subtitles: {key: switching/primer/switching-primer.part-1.c436b7d6017d.vtt, bytes: 2712, sha256: "c436b7d6017dd2984f469efa1c433821cc938c94491f8aa9b16de3c27c6f85c9"}
+    - part: 2
+      seconds: 95
+      video: {key: switching/primer/switching-primer.part-2.7c8c37d70f0d.mp4, bytes: 3304931, sha256: "7c8c37d70f0dd1768e38a9f864e1fef0a7b8fff2167a8323b9677d579e6722b6"}
+      subtitles: {key: switching/primer/switching-primer.part-2.f8dc4f518f43.vtt, bytes: 1742, sha256: "f8dc4f518f43ca1e6d360d65364d2436709c69e463daf84aefa5d9ef8a17c0ee"}
+    - part: 3
+      seconds: 128
+      video: {key: switching/primer/switching-primer.part-3.d87e5bb422c2.mp4, bytes: 3925389, sha256: "d87e5bb422c2661ae6b9e2be98a0c2a46c19ddc15b40ceca81fe9ed5ec05d48b"}
+      subtitles: {key: switching/primer/switching-primer.part-3.1d6360956f3d.vtt, bytes: 2206, sha256: "1d6360956f3d8aac4d1b7f8f5d284f1ec932a81864b96a2fc5555209afdd01f5"}
+    - part: 4
+      seconds: 111
+      video: {key: switching/primer/switching-primer.part-4.b4b2446993f4.mp4, bytes: 3359195, sha256: "b4b2446993f4d32ff7a5b935b3c4a6b7143b1445d1c721178cf860178ed8f410"}
+      subtitles: {key: switching/primer/switching-primer.part-4.62b5572deb4a.vtt, bytes: 1933, sha256: "62b5572deb4a0c886973627311001dc2c0ee02db8f917e81728024ba3bbbbdb8"}
+    - part: 5
+      seconds: 153
+      video: {key: switching/primer/switching-primer.part-5.0bb42c9a51c2.mp4, bytes: 4656336, sha256: "0bb42c9a51c2c3aa802f83ec0b88f567c8d0899f4824c9d3069e712e028ca4a1"}
+      subtitles: {key: switching/primer/switching-primer.part-5.888773576be4.vtt, bytes: 2274, sha256: "888773576be44dbff869039834ad52f69b8ca8bbf511ad1df2d226d7de8ba0aa"}
+    - part: 6
+      seconds: 85
+      video: {key: switching/primer/switching-primer.part-6.5c799d5ba6cd.mp4, bytes: 2786343, sha256: "5c799d5ba6cd713a89ac282aac2ba4759f62f6bf1e6a539247e068cc46f6c11f"}
+      subtitles: {key: switching/primer/switching-primer.part-6.9f9bb238e6a9.vtt, bytes: 1473, sha256: "9f9bb238e6a9f1e23a2bbd67e42f905ed5b385308b3c1257613dc25b052e49ec"}
+    - part: 7
+      seconds: 158
+      video: {key: switching/primer/switching-primer.part-7.2581e3b56efe.mp4, bytes: 5524794, sha256: "2581e3b56efe7b9460fb9afbff124fed74e354a1ec49581f48056e16cb7df8ee"}
+      subtitles: {key: switching/primer/switching-primer.part-7.b7a8a0cba4e7.vtt, bytes: 2932, sha256: "b7a8a0cba4e7a3b1f00a3ab5d87a663aa9c27cc55cb99ec6aa6f130057d8c592"}
+    - part: 8
+      seconds: 107
+      video: {key: switching/primer/switching-primer.part-8.6c76dd87c7cd.mp4, bytes: 3554628, sha256: "6c76dd87c7cd392f75085d0617b13281efbde613493a0b9f499838724ff13251"}
+      subtitles: {key: switching/primer/switching-primer.part-8.f873fd10fdbf.vtt, bytes: 2110, sha256: "f873fd10fdbfa4e237ab72b299ae04f15a35814c8421381955eba142593275b0"}
+    - part: 9
+      seconds: 145
+      video: {key: switching/primer/switching-primer.part-9.30fdb90d15b9.mp4, bytes: 4794482, sha256: "30fdb90d15b931e65ec52946fd2d358b80b0b360fbf7f0bff6081b0c4a6375e8"}
+      subtitles: {key: switching/primer/switching-primer.part-9.c5f205d0c8c3.vtt, bytes: 2552, sha256: "c5f205d0c8c345ae21028d6dec53a438902a9acb5cea802c5cc22197d0910f9d"}
+    - part: 10
+      seconds: 63
+      video: {key: switching/primer/switching-primer.part-10.088829257b34.mp4, bytes: 2169749, sha256: "088829257b344d5c183754f0611021b51e4de7c5d39bd4017a0d371391b002c8"}
+      subtitles: {key: switching/primer/switching-primer.part-10.c2f849a2701c.vtt, bytes: 1059, sha256: "c2f849a2701cbbb8455d826588d46f3dd8a97a4a5cfb1afa25252e75e5959941"}
+  basics-primer:
+    - part: 1
+      seconds: 252
+      video: {key: basics/primer/basics-primer.part-1.d431e0fa7870.mp4, bytes: 8012898, sha256: "d431e0fa787009029453cba9b22207a120d90a5aee0f32a87506142205b0740f"}
+      subtitles: {key: basics/primer/basics-primer.part-1.8d220c289fc7.vtt, bytes: 3900, sha256: "8d220c289fc79fdc5d09bc2613e2b0d5f9c29879be7e08ea710ed9413884b146"}
+    - part: 2
+      seconds: 95
+      video: {key: basics/primer/basics-primer.part-2.7ec704016599.mp4, bytes: 2927736, sha256: "7ec7040165991d86f6c29e5bf37c7387b2dcac719e1e8000d3cbdc5131a9a444"}
+      subtitles: {key: basics/primer/basics-primer.part-2.015978930fa0.vtt, bytes: 1532, sha256: "015978930fa0df7531fa8286ca8fbf1736bf238f37e7b5fe26e972a739d818ad"}
+    - part: 3
+      seconds: 154
+      video: {key: basics/primer/basics-primer.part-3.6f38af98b5a8.mp4, bytes: 5154764, sha256: "6f38af98b5a8fc6eb0aa572d018a25b6788edfab29357fee78cfbb0b8dec28f6"}
+      subtitles: {key: basics/primer/basics-primer.part-3.47dda19f2f15.vtt, bytes: 2785, sha256: "47dda19f2f1501a3b0073c2d566342e60385a6ede40978fa3948f6e52db1f6df"}
+    - part: 4
+      seconds: 160
+      video: {key: basics/primer/basics-primer.part-4.7fce3b92a55c.mp4, bytes: 4971881, sha256: "7fce3b92a55c4345416da65ae49d6a64f59c19fb5f6f7fdab30e27dd1a75568a"}
+      subtitles: {key: basics/primer/basics-primer.part-4.aff33bbc3200.vtt, bytes: 2694, sha256: "aff33bbc3200effc04bcaf1633a801ec74abff621a82824a185791ea4d593bb9"}
+    - part: 5
+      seconds: 119
+      video: {key: basics/primer/basics-primer.part-5.e2fc87f35d22.mp4, bytes: 3548203, sha256: "e2fc87f35d2226ad252f78087b7b547cd6960a3f9b178de4ba50caca8f1f2fdb"}
+      subtitles: {key: basics/primer/basics-primer.part-5.5e2067188284.vtt, bytes: 2007, sha256: "5e2067188284adf13660d665d69497486042039c219171a90eb5431222c31bca"}
+    - part: 6
+      seconds: 122
+      video: {key: basics/primer/basics-primer.part-6.2c8888541241.mp4, bytes: 3773252, sha256: "2c8888541241068d7d8b76c0293f99b857ea448d86e3f9fd87e70dc3d73b2836"}
+      subtitles: {key: basics/primer/basics-primer.part-6.3c52685a39e1.vtt, bytes: 2216, sha256: "3c52685a39e18dd2a74c0554be23ae1fb7c796e2247d41f2edd34136ddbe28ae"}
+    - part: 7
+      seconds: 102
+      video: {key: basics/primer/basics-primer.part-7.029560522300.mp4, bytes: 3423560, sha256: "02956052230066b466027cbaefd470487d472911e36671e388a92a9b1be03e90"}
+      subtitles: {key: basics/primer/basics-primer.part-7.9b3c562a2857.vtt, bytes: 2032, sha256: "9b3c562a2857607f403ca6247c39d4e3674b6111e2dcef726bbd6906a89d007c"}
+    - part: 8
+      seconds: 141
+      video: {key: basics/primer/basics-primer.part-8.cc76facc837e.mp4, bytes: 4513453, sha256: "cc76facc837e79d0697014e0687c77d437417f35953d7ecedd7721e92d627b38"}
+      subtitles: {key: basics/primer/basics-primer.part-8.b001231ebd2d.vtt, bytes: 2475, sha256: "b001231ebd2de42ea0956518fb543b93f32e66eff37a03417c2039240cec98d9"}
+    - part: 9
+      seconds: 48
+      video: {key: basics/primer/basics-primer.part-9.963622e400d1.mp4, bytes: 1456944, sha256: "963622e400d1c403c954e6af5afa77493e37b7c87a87ede086f86d384f9544b6"}
+      subtitles: {key: basics/primer/basics-primer.part-9.1dd473a9b3f3.vtt, bytes: 942, sha256: "1dd473a9b3f367bd0bfcf7b032b15474754db515d3fd84c6d36c16a4fa4e2a0e"}
+    - part: 10
+      seconds: 65
+      video: {key: basics/primer/basics-primer.part-10.18cdabb9ea68.mp4, bytes: 1860904, sha256: "18cdabb9ea6832275c12ae3f57525f60f860a7ac1882790be24c9b9709391ecd"}
+      subtitles: {key: basics/primer/basics-primer.part-10.a91195667544.vtt, bytes: 914, sha256: "a911956675441ee8de61f134651568346bc93c901de08b2bc2cce2b4ae3b20d0"}
+  basics-reading-dhcp-dns:
+    - part: 1
+      seconds: 522
+      video: {key: basics/reading-dhcp-dns/basics-reading-dhcp-dns.part-1.865a6170a8ff.mp4, bytes: 16794796, sha256: "865a6170a8ffdf3ce11206619e28e34ad999cbff5c8f37ca2614223c379394ce"}
+      subtitles: {key: basics/reading-dhcp-dns/basics-reading-dhcp-dns.part-1.3377b23820c1.vtt, bytes: 8885, sha256: "3377b23820c1e05fe46e60a7a0629139361e047db083d2d05c82cb25ddf97276"}
+    - part: 2
+      seconds: 488
+      video: {key: basics/reading-dhcp-dns/basics-reading-dhcp-dns.part-2.dadd51c8c330.mp4, bytes: 15785022, sha256: "dadd51c8c330f84d966e9ec622ba3a234b124148c6944afb58abcc679b2ec5aa"}
+      subtitles: {key: basics/reading-dhcp-dns/basics-reading-dhcp-dns.part-2.bfc057ba4c8c.vtt, bytes: 8857, sha256: "bfc057ba4c8c24379a19813edc144f0609e19615384336bfef644ae3ea4804a6"}
+    - part: 3
+      seconds: 205
+      video: {key: basics/reading-dhcp-dns/basics-reading-dhcp-dns.part-3.8003408c5369.mp4, bytes: 8182394, sha256: "8003408c53692f376085855d74c8d04921b472b22280177575efe3925fb3b169"}
+      subtitles: {key: basics/reading-dhcp-dns/basics-reading-dhcp-dns.part-3.47904f57a81f.vtt, bytes: 3830, sha256: "47904f57a81fe552d84eb25da454d9fca17895d781cb9dd0fdca7a5439abdc3c"}
+    - part: 4
+      seconds: 139
+      video: {key: basics/reading-dhcp-dns/basics-reading-dhcp-dns.part-4.a95c7d434f76.mp4, bytes: 5035013, sha256: "a95c7d434f7656eae3b791299fee265fb4d25f48fa743731348a5a6fd8702ca2"}
+      subtitles: {key: basics/reading-dhcp-dns/basics-reading-dhcp-dns.part-4.6fb69aed6538.vtt, bytes: 1954, sha256: "6fb69aed6538d490318fbba636f0c13492b6c791af14a16f34c638f9e47f7341"}
+  routing-reading-ipv6-nd-and-mtu:
+    - part: 1
+      seconds: 192
+      video: {key: routing/reading-ipv6-nd-and-mtu/routing-reading-ipv6-nd-and-mtu.part-1.3c9f25a22689.mp4, bytes: 6260421, sha256: "3c9f25a226894a9bd8d79df8965ff6707259e51c3cf77274e2d3b65de6c22de3"}
+      subtitles: {key: routing/reading-ipv6-nd-and-mtu/routing-reading-ipv6-nd-and-mtu.part-1.239c0b00a66f.vtt, bytes: 3453, sha256: "239c0b00a66f0bab7d15e73603fea5e2eb5ce1c37fee85ecca0ed0756ca16231"}
+    - part: 2
+      seconds: 298
+      video: {key: routing/reading-ipv6-nd-and-mtu/routing-reading-ipv6-nd-and-mtu.part-2.85704f5d0b01.mp4, bytes: 10808714, sha256: "85704f5d0b01289fcb18bff6c066d5e85da3f65878ca70f5441823d0bcabc4ca"}
+      subtitles: {key: routing/reading-ipv6-nd-and-mtu/routing-reading-ipv6-nd-and-mtu.part-2.81c403f40ec2.vtt, bytes: 5352, sha256: "81c403f40ec2c0bc4f81cfa6540195e7359857b82a907f702f13ea0c3f22b045"}
+    - part: 3
+      seconds: 180
+      video: {key: routing/reading-ipv6-nd-and-mtu/routing-reading-ipv6-nd-and-mtu.part-3.b59f40ef03b8.mp4, bytes: 6016017, sha256: "b59f40ef03b836d334efa631916a698a23318abd73aad8dd48219a292f154008"}
+      subtitles: {key: routing/reading-ipv6-nd-and-mtu/routing-reading-ipv6-nd-and-mtu.part-3.e3a4389e8e32.vtt, bytes: 3046, sha256: "e3a4389e8e32e009d7c6cfb721fdcfd12c7cc5efc00c102a8f240031bac582b8"}
+    - part: 4
+      seconds: 205
+      video: {key: routing/reading-ipv6-nd-and-mtu/routing-reading-ipv6-nd-and-mtu.part-4.935b76954918.mp4, bytes: 6853661, sha256: "935b76954918ffc2fbf071aa6da09fb03af18a208bfc22ca47ae7b40b32d443f"}
+      subtitles: {key: routing/reading-ipv6-nd-and-mtu/routing-reading-ipv6-nd-and-mtu.part-4.8de9588f34f1.vtt, bytes: 3796, sha256: "8de9588f34f16403a7c00d7f2023575082b0e6839d64797d3b903816db1d55e4"}
+    - part: 5
+      seconds: 207
+      video: {key: routing/reading-ipv6-nd-and-mtu/routing-reading-ipv6-nd-and-mtu.part-5.5b2c1d145d15.mp4, bytes: 6896510, sha256: "5b2c1d145d15cfdb74f5b3c7f5c31bd5dca5fe5023a67e288df92a798e1a9162"}
+      subtitles: {key: routing/reading-ipv6-nd-and-mtu/routing-reading-ipv6-nd-and-mtu.part-5.3df474ecd3ff.vtt, bytes: 3422, sha256: "3df474ecd3ff5904756db40ed67889638e3524ed32b09af9bf4c5b6a10757738"}
+    - part: 6
+      seconds: 110
+      video: {key: routing/reading-ipv6-nd-and-mtu/routing-reading-ipv6-nd-and-mtu.part-6.26e6b9be4fdf.mp4, bytes: 3388831, sha256: "26e6b9be4fdf5fdb320508800ceb6d5b7596f4b1f642d0ff34560036685e9a75"}
+      subtitles: {key: routing/reading-ipv6-nd-and-mtu/routing-reading-ipv6-nd-and-mtu.part-6.18d3a65af567.vtt, bytes: 1699, sha256: "18d3a65af56728d4e56aa0f0ebceb13d86e7a135d43d43f78da337feb5fe0eb5"}
+  routing-reading-isolation-tunnels-and-policy:
+    - part: 1
+      seconds: 375
+      video: {key: routing/reading-isolation-tunnels-and-policy/routing-reading-isolation-tunnels-and-policy.part-1.952cbb57adc8.mp4, bytes: 12639257, sha256: "952cbb57adc82920cfde8e38d374296c83fbd5eda27473114ec499b37d96de02"}
+      subtitles: {key: routing/reading-isolation-tunnels-and-policy/routing-reading-isolation-tunnels-and-policy.part-1.474ad4c534b9.vtt, bytes: 5701, sha256: "474ad4c534b9adbc0ccea656d5231a9d1431aeb1d51db22c031c3bcdeaf50a21"}
+    - part: 2
+      seconds: 470
+      video: {key: routing/reading-isolation-tunnels-and-policy/routing-reading-isolation-tunnels-and-policy.part-2.601571cffab7.mp4, bytes: 15677884, sha256: "601571cffab7357c50ca9b4851873010be0cf806ebf22362f37413862a9e6acc"}
+      subtitles: {key: routing/reading-isolation-tunnels-and-policy/routing-reading-isolation-tunnels-and-policy.part-2.36e6615a3ebd.vtt, bytes: 6732, sha256: "36e6615a3ebdbf743b176ce72909fbfadd7c035c6d237c004fed3b4030ba5992"}
+    - part: 3
+      seconds: 219
+      video: {key: routing/reading-isolation-tunnels-and-policy/routing-reading-isolation-tunnels-and-policy.part-3.4d790f98c6ca.mp4, bytes: 7737286, sha256: "4d790f98c6caddc78348a4df64816c43d14dd8598f1488b6753ce09b28546c13"}
+      subtitles: {key: routing/reading-isolation-tunnels-and-policy/routing-reading-isolation-tunnels-and-policy.part-3.7563ed732444.vtt, bytes: 3843, sha256: "7563ed732444135d5044b4202418f0f7ab6294f47741f013639942d20b208bb9"}
+    - part: 4
+      seconds: 67
+      video: {key: routing/reading-isolation-tunnels-and-policy/routing-reading-isolation-tunnels-and-policy.part-4.fd8dc2f0a2d7.mp4, bytes: 2465428, sha256: "fd8dc2f0a2d73c651a3ea335ea176345b4528a98fbb763b5d78c8b73893bb1f7"}
+      subtitles: {key: routing/reading-isolation-tunnels-and-policy/routing-reading-isolation-tunnels-and-policy.part-4.408370cac825.vtt, bytes: 1194, sha256: "408370cac825810e069be80d42e423908d06eff5f6554d506b7936d20e3f6134"}
+    - part: 5
+      seconds: 171
+      video: {key: routing/reading-isolation-tunnels-and-policy/routing-reading-isolation-tunnels-and-policy.part-5.b16757e1cce0.mp4, bytes: 5613948, sha256: "b16757e1cce0d31f86b1f78adbf678322cc54c7b619174e2c22239ee422d5956"}
+      subtitles: {key: routing/reading-isolation-tunnels-and-policy/routing-reading-isolation-tunnels-and-policy.part-5.eec8a39e3467.vtt, bytes: 2501, sha256: "eec8a39e3467631c0f865485be405ebffe9fef73bffde932a674f689d37f7a11"}
+  switching-reading-lacp-lldp:
+    - part: 1
+      seconds: 189
+      video: {key: switching/reading-lacp-lldp/switching-reading-lacp-lldp.part-1.e0218212bbf3.mp4, bytes: 6350966, sha256: "e0218212bbf3d308e16df2e82ba93fc0760ee80218d96627b6b0659460b41736"}
+      subtitles: {key: switching/reading-lacp-lldp/switching-reading-lacp-lldp.part-1.91fe3339cd96.vtt, bytes: 3595, sha256: "91fe3339cd960af704bf3e0627481d29c2b91529206d2d9b0cba97a91c863ed2"}
+    - part: 2
+      seconds: 385
+      video: {key: switching/reading-lacp-lldp/switching-reading-lacp-lldp.part-2.a19165f9484e.mp4, bytes: 13852475, sha256: "a19165f9484ec0d7dbdc1734fb2ab6dcca9f4fd72b51870a3418894de3378013"}
+      subtitles: {key: switching/reading-lacp-lldp/switching-reading-lacp-lldp.part-2.b3dbd2175397.vtt, bytes: 6715, sha256: "b3dbd2175397dd9377607f601c62d634d87251c3d232a9929e10eefa6ec9a1d6"}
+    - part: 3
+      seconds: 216
+      video: {key: switching/reading-lacp-lldp/switching-reading-lacp-lldp.part-3.22ed0f600fbe.mp4, bytes: 7317119, sha256: "22ed0f600fbefc489905d0b8a2e7cce551ef407c3681666a75c2a3e95cbf85da"}
+      subtitles: {key: switching/reading-lacp-lldp/switching-reading-lacp-lldp.part-3.f75b44529094.vtt, bytes: 3904, sha256: "f75b4452909434c87682ad64440050a24c61d9e69251e3dad9087fd82ebb3f05"}
+    - part: 4
+      seconds: 279
+      video: {key: switching/reading-lacp-lldp/switching-reading-lacp-lldp.part-4.b91be048e64a.mp4, bytes: 9165068, sha256: "b91be048e64ae0f8d9ca40a803bab4de69d4bb3d034b93a454fb4041d6e533b2"}
+      subtitles: {key: switching/reading-lacp-lldp/switching-reading-lacp-lldp.part-4.e59315640e24.vtt, bytes: 4305, sha256: "e59315640e24c5638e22d2cc47a97c7741a3f7f4c46af7d55fc39300d45a41cc"}
+    - part: 5
+      seconds: 159
+      video: {key: switching/reading-lacp-lldp/switching-reading-lacp-lldp.part-5.2cdb031f6bef.mp4, bytes: 4668388, sha256: "2cdb031f6befda0cf590996b64587b8edc0f4796b0c0417988bda918da25739d"}
+      subtitles: {key: switching/reading-lacp-lldp/switching-reading-lacp-lldp.part-5.79f8ba2aa97a.vtt, bytes: 2516, sha256: "79f8ba2aa97a5062ae63c76e9f0d93938824002825cc926decc3771b3307b29f"}
+  services-reading-netfilter-conntrack:
+    - part: 1
+      seconds: 54
+      video: {key: ip-services/reading-netfilter-conntrack/services-reading-netfilter-conntrack.part-1.e179ca7a62ec.mp4, bytes: 2015451, sha256: "e179ca7a62ec8f0f47305c29acec3292e44c975d63184e9671cbbcdb85afe72a"}
+      subtitles: {key: ip-services/reading-netfilter-conntrack/services-reading-netfilter-conntrack.part-1.7117affc595a.vtt, bytes: 1096, sha256: "7117affc595a3f4fbd5b762c1cef7dad660f69f27b42789aeb7b6a314768525f"}
+    - part: 2
+      seconds: 285
+      video: {key: ip-services/reading-netfilter-conntrack/services-reading-netfilter-conntrack.part-2.5c7c476fabbd.mp4, bytes: 10030823, sha256: "5c7c476fabbd0accf21fe1f9ae45affa864bf2f93fa5e145f7a61848a3dbb2e7"}
+      subtitles: {key: ip-services/reading-netfilter-conntrack/services-reading-netfilter-conntrack.part-2.8052bed0da28.vtt, bytes: 5169, sha256: "8052bed0da28145b08b07af5e782baeb500bba4444f2b247f1f7b698c85ba8f7"}
+    - part: 3
+      seconds: 574
+      video: {key: ip-services/reading-netfilter-conntrack/services-reading-netfilter-conntrack.part-3.55cef37ce14a.mp4, bytes: 19720381, sha256: "55cef37ce14a97e52379fabb125cd2ba85cb3250c328088aeb6fe09af28e173f"}
+      subtitles: {key: ip-services/reading-netfilter-conntrack/services-reading-netfilter-conntrack.part-3.9d73ba65743e.vtt, bytes: 9774, sha256: "9d73ba65743e896387472d0fee6ca90251a31b5eb2a57df194455d71439512d3"}
+    - part: 4
+      seconds: 220
+      video: {key: ip-services/reading-netfilter-conntrack/services-reading-netfilter-conntrack.part-4.5298c9079517.mp4, bytes: 7625225, sha256: "5298c90795177f32fe2a65bd4b487dbeaac83f0a337c6c4a08a24c52ad3701a0"}
+      subtitles: {key: ip-services/reading-netfilter-conntrack/services-reading-netfilter-conntrack.part-4.3be7263dc4bb.vtt, bytes: 3330, sha256: "3be7263dc4bb295deaf080c0e1532c7bfcf6b323bb1794edc158f0518f2f292e"}
+    - part: 5
+      seconds: 134
+      video: {key: ip-services/reading-netfilter-conntrack/services-reading-netfilter-conntrack.part-5.1182dcd1568a.mp4, bytes: 4897489, sha256: "1182dcd1568ae9cc3129d447b678de319a811acc38dd8969341231f105069984"}
+      subtitles: {key: ip-services/reading-netfilter-conntrack/services-reading-netfilter-conntrack.part-5.cb64762d9f8d.vtt, bytes: 2556, sha256: "cb64762d9f8d13ab7e14afa1bcb82892adeefebfeb451c0e92c9aa01058ce5f0"}
+    - part: 6
+      seconds: 80
+      video: {key: ip-services/reading-netfilter-conntrack/services-reading-netfilter-conntrack.part-6.eb92de0487bb.mp4, bytes: 2648013, sha256: "eb92de0487bbb205856ac77f265814c2a63c2e316d397211e0dabf3e21277a7b"}
+      subtitles: {key: ip-services/reading-netfilter-conntrack/services-reading-netfilter-conntrack.part-6.fb1f64d36256.vtt, bytes: 1338, sha256: "fb1f64d362563c66d3692c811b2473cf2a9051dd729ef5709d1923701a827b6a"}
+  services-reading-network-time:
+    - part: 1
+      seconds: 89
+      video: {key: ip-services/reading-network-time/services-reading-network-time.part-1.f18158a5f0b4.mp4, bytes: 2845025, sha256: "f18158a5f0b42690e8b188d6d8b994fd0a76aa7902dbaaf032a6ee50f5e9d406"}
+      subtitles: {key: ip-services/reading-network-time/services-reading-network-time.part-1.90198aceb66f.vtt, bytes: 1630, sha256: "90198aceb66f1e006125d7585a6dc3241aa2d67efdb108fd6efefa251fe172e9"}
+    - part: 2
+      seconds: 253
+      video: {key: ip-services/reading-network-time/services-reading-network-time.part-2.190482c0eba2.mp4, bytes: 8473373, sha256: "190482c0eba248a6bc1454550dfc196a5d4e5d6483093fa4cb7628da63004e54"}
+      subtitles: {key: ip-services/reading-network-time/services-reading-network-time.part-2.9aaa1870706b.vtt, bytes: 4313, sha256: "9aaa1870706b5b46f1261c7d1d4239475ccdda75f1d3f918b165f785c34b2018"}
+    - part: 3
+      seconds: 221
+      video: {key: ip-services/reading-network-time/services-reading-network-time.part-3.58f76f29ac00.mp4, bytes: 7760785, sha256: "58f76f29ac00c2ba078e3362d030e6133032b1ac8e4b413fda764e8d9e27adc2"}
+      subtitles: {key: ip-services/reading-network-time/services-reading-network-time.part-3.2b414606532e.vtt, bytes: 4092, sha256: "2b414606532e744e63c05ece26a49b41fa564be788691b4c4d4ad688826e8ab4"}
+    - part: 4
+      seconds: 333
+      video: {key: ip-services/reading-network-time/services-reading-network-time.part-4.afe125ffd017.mp4, bytes: 11485501, sha256: "afe125ffd0170f9773bc55d78d9b9175ec2b49b3f3016d87c3be2eaa118c00df"}
+      subtitles: {key: ip-services/reading-network-time/services-reading-network-time.part-4.5d79013115c7.vtt, bytes: 5764, sha256: "5d79013115c75998e314cd06ca4db9fa201ea269d8494caea6c9652d5813f9c8"}
+    - part: 5
+      seconds: 90
+      video: {key: ip-services/reading-network-time/services-reading-network-time.part-5.368eecb2dec3.mp4, bytes: 3013748, sha256: "368eecb2dec378930396b1d29ef902c31f1a8b52c1965aedc5946c5385393225"}
+      subtitles: {key: ip-services/reading-network-time/services-reading-network-time.part-5.472ccff40029.vtt, bytes: 1487, sha256: "472ccff40029baaaca866a790ca72a3148cd1f88f0f7f3072a06e2aa5b8253f9"}
+    - part: 6
+      seconds: 69
+      video: {key: ip-services/reading-network-time/services-reading-network-time.part-6.a827c9d97e40.mp4, bytes: 2728530, sha256: "a827c9d97e407f11787176d5782f7038c038da29f639789a48fc61669c1a6629"}
+      subtitles: {key: ip-services/reading-network-time/services-reading-network-time.part-6.5607bd34e420.vtt, bytes: 1285, sha256: "5607bd34e420bdf245df62f9542ed70628aa895384b51de2512261c3d1b808b8"}
+    - part: 7
+      seconds: 202
+      video: {key: ip-services/reading-network-time/services-reading-network-time.part-7.21fd60bb72ff.mp4, bytes: 7695852, sha256: "21fd60bb72ff8b6b75b4451b6514a077139fcda86a192098f2f351826f05bcba"}
+      subtitles: {key: ip-services/reading-network-time/services-reading-network-time.part-7.f67f3efebde1.vtt, bytes: 3454, sha256: "f67f3efebde102867293c0962e3131b930a013dcd292938c4d43a67d5cbc1d17"}
+  services-primer:
+    - part: 1
+      seconds: 97
+      video: {key: ip-services/primer/services-primer.part-1.ebd64a049cc6.mp4, bytes: 3313206, sha256: "ebd64a049cc6e75dbeaaa78c8c72bf75c6612f4146780adb9271fb13d3377bcd"}
+      subtitles: {key: ip-services/primer/services-primer.part-1.2c792bf19101.vtt, bytes: 1579, sha256: "2c792bf19101770f935295549c960b1346906198e15207de04372fa446091ae3"}
+    - part: 2
+      seconds: 186
+      video: {key: ip-services/primer/services-primer.part-2.aaea2f08df6e.mp4, bytes: 6370968, sha256: "aaea2f08df6ee33802347bc8ffe739965791a691ce434ec77790b82fb9fa142b"}
+      subtitles: {key: ip-services/primer/services-primer.part-2.b571fe2dbe69.vtt, bytes: 2688, sha256: "b571fe2dbe69e4072c82df4eef77b83f4c699690aa08e5a3e312637b3e53c5d5"}
+    - part: 3
+      seconds: 98
+      video: {key: ip-services/primer/services-primer.part-3.f3b0da2f3768.mp4, bytes: 3177170, sha256: "f3b0da2f37682af7a413acbc2062d9be8d8c60e462c11d56611b987bfb488dab"}
+      subtitles: {key: ip-services/primer/services-primer.part-3.146176f9d681.vtt, bytes: 1610, sha256: "146176f9d681e9cb56a8090e2e380ba3c96ff729ab3e37378e15752d3008b2f2"}
+    - part: 4
+      seconds: 179
+      video: {key: ip-services/primer/services-primer.part-4.28a906f5de93.mp4, bytes: 5803985, sha256: "28a906f5de93f1a5afb8eb9f27da9ef14881e5eefa0ea777da7ffb4deba82d9c"}
+      subtitles: {key: ip-services/primer/services-primer.part-4.76a00bcff6ab.vtt, bytes: 2920, sha256: "76a00bcff6ab92f42a5dafcdb03c0e5db4537d3115c4c9904eb37fe9d1caf2c2"}
+    - part: 5
+      seconds: 111
+      video: {key: ip-services/primer/services-primer.part-5.5785a1996c31.mp4, bytes: 3751467, sha256: "5785a1996c314fb4764076d9e5148ed83d07c77a07f8b9190be40916fef38907"}
+      subtitles: {key: ip-services/primer/services-primer.part-5.0d92d93ce701.vtt, bytes: 2079, sha256: "0d92d93ce7018f575c283cd5ef350b82de48e72067789b9dc78d9b1d897ff535"}
+    - part: 6
+      seconds: 105
+      video: {key: ip-services/primer/services-primer.part-6.44a082e8284a.mp4, bytes: 3537427, sha256: "44a082e8284aa9b00d016dc841ecc73a805c4d9e21e6a1d183e29440c6ed1e0f"}
+      subtitles: {key: ip-services/primer/services-primer.part-6.8ca0219a9d61.vtt, bytes: 1888, sha256: "8ca0219a9d61bee0574c6b81926392db5c90a66aec2cefab1bed543a61e75bd8"}
+    - part: 7
+      seconds: 117
+      video: {key: ip-services/primer/services-primer.part-7.c573eff1f4eb.mp4, bytes: 4004119, sha256: "c573eff1f4eb38a295145744816e37a2a3e7eed8a9f8be4ba8ad307c95918c0d"}
+      subtitles: {key: ip-services/primer/services-primer.part-7.75d13d45cdff.vtt, bytes: 2312, sha256: "75d13d45cdffccf36428f61373a10aac29676ffe370a8b25706f3afa4060fda7"}
+    - part: 8
+      seconds: 141
+      video: {key: ip-services/primer/services-primer.part-8.162a9d12047c.mp4, bytes: 5079969, sha256: "162a9d12047cd027ed30d622168965a145b10475c4f7ab1fcc02776c08e879c2"}
+      subtitles: {key: ip-services/primer/services-primer.part-8.3e9e2ff567f9.vtt, bytes: 2468, sha256: "3e9e2ff567f96ef0561293a651ed98df74c9ee5f26a2e2f1892fc2ba74c07ce6"}
+    - part: 9
+      seconds: 101
+      video: {key: ip-services/primer/services-primer.part-9.f3731d55b2a5.mp4, bytes: 3797761, sha256: "f3731d55b2a523f722e2bede904da9891567d328ff0172d37c0be24094baed49"}
+      subtitles: {key: ip-services/primer/services-primer.part-9.437fc5d5fb81.vtt, bytes: 2210, sha256: "437fc5d5fb81ad3733ecf8c2a57a56fb85cc4b12331e5c74619d22a6a9c20f6f"}
+    - part: 10
+      seconds: 81
+      video: {key: ip-services/primer/services-primer.part-10.2c92e978cd5b.mp4, bytes: 2799533, sha256: "2c92e978cd5bbca03fd3746ff7edfbb42ceb57a5ebac6a201be6d9bea64b8a95"}
+      subtitles: {key: ip-services/primer/services-primer.part-10.df071322cbe3.vtt, bytes: 1472, sha256: "df071322cbe3aac6d28e570d186b123a29173cdad904ffe6c5e617229de518ed"}
+    - part: 11
+      seconds: 131
+      video: {key: ip-services/primer/services-primer.part-11.2ee5fd081553.mp4, bytes: 3803484, sha256: "2ee5fd08155368eccd7a98e82c4e9451e9db985be3c263f92a5d1665c0d78a3d"}
+      subtitles: {key: ip-services/primer/services-primer.part-11.eb93464373b2.vtt, bytes: 1681, sha256: "eb93464373b29d37ce1f629cf29139508ac3a627d72e07e46a80a96f18bac06c"}
+  tcp-reading-congestion:
+    - part: 1
+      seconds: 129
+      video: {key: tcp/reading-congestion/tcp-reading-congestion.part-1.0dcb5fec788f.mp4, bytes: 4456118, sha256: "0dcb5fec788fdf49b73c216e21f74d0900d8fedc4e4b423e77d811f74173b583"}
+      subtitles: {key: tcp/reading-congestion/tcp-reading-congestion.part-1.245ebd84d20b.vtt, bytes: 2575, sha256: "245ebd84d20b26febaa8ddf8f94919cf9e379147c6cf42e8dd9a413550e4d996"}
+    - part: 2
+      seconds: 188
+      video: {key: tcp/reading-congestion/tcp-reading-congestion.part-2.a47158682610.mp4, bytes: 6311843, sha256: "a4715868261099ba72aaaa316ac72ebb8763314538d1e9777799a1800d56d85a"}
+      subtitles: {key: tcp/reading-congestion/tcp-reading-congestion.part-2.fffb0da4e086.vtt, bytes: 3137, sha256: "fffb0da4e086bdc9783e385202c3b66f2b49240e30c94731820993fd2ea271bd"}
+    - part: 3
+      seconds: 159
+      video: {key: tcp/reading-congestion/tcp-reading-congestion.part-3.0ebc2a79c277.mp4, bytes: 5906160, sha256: "0ebc2a79c2771e4933cd642b1560ed6092c6725df54ad2803a50e4a0f0282a12"}
+      subtitles: {key: tcp/reading-congestion/tcp-reading-congestion.part-3.7cd23841555a.vtt, bytes: 2958, sha256: "7cd23841555a13be4207e1d622f702f46316ef8b96008d403a4c1127052f1d79"}
+    - part: 4
+      seconds: 233
+      video: {key: tcp/reading-congestion/tcp-reading-congestion.part-4.1d1d1b5d852f.mp4, bytes: 7975500, sha256: "1d1d1b5d852f4973a7546e71ed8b42b0500758c9656aacb35cf28411081d04ae"}
+      subtitles: {key: tcp/reading-congestion/tcp-reading-congestion.part-4.7f680e22fbf7.vtt, bytes: 4184, sha256: "7f680e22fbf77cd7dc1f44c568b4ef6aa10a3e5f26fd12c48d9acd36751e5a01"}
+    - part: 5
+      seconds: 150
+      video: {key: tcp/reading-congestion/tcp-reading-congestion.part-5.dd52cc3c5205.mp4, bytes: 5124875, sha256: "dd52cc3c52059503b7ff369fb550afc7dbc80bf35c42bcf0a16534e12ec8b24e"}
+      subtitles: {key: tcp/reading-congestion/tcp-reading-congestion.part-5.70094069ef3b.vtt, bytes: 2708, sha256: "70094069ef3b888e5b00b3ae9392bb103524bd3fe6ec7e40810fe1dafe3a7296"}
+    - part: 6
+      seconds: 239
+      video: {key: tcp/reading-congestion/tcp-reading-congestion.part-6.ffec02d30089.mp4, bytes: 8322519, sha256: "ffec02d3008974d715e6e87c7abae881e6220df39f0acbed1932ba138d78dafe"}
+      subtitles: {key: tcp/reading-congestion/tcp-reading-congestion.part-6.34577b29cdb0.vtt, bytes: 3825, sha256: "34577b29cdb03416b6f4b3c9b80c348fb768ad92b0c9dd1f6ea515dbb3de26f6"}
+    - part: 7
+      seconds: 263
+      video: {key: tcp/reading-congestion/tcp-reading-congestion.part-7.c3aabc859711.mp4, bytes: 8831600, sha256: "c3aabc859711dea7b76aabde15ddae9f444f5b57d627fc12be282357ccbc3153"}
+      subtitles: {key: tcp/reading-congestion/tcp-reading-congestion.part-7.89e088ece6f2.vtt, bytes: 4862, sha256: "89e088ece6f29bc36231ec10b0bfe066efd28944f630a8e22d1f54271e3e26ad"}
+    - part: 8
+      seconds: 83
+      video: {key: tcp/reading-congestion/tcp-reading-congestion.part-8.a69ae6af6177.mp4, bytes: 3086680, sha256: "a69ae6af61770b22d0bb1ef4477b96cd42d8b92d81c2c13579941b5cafdbe691"}
+      subtitles: {key: tcp/reading-congestion/tcp-reading-congestion.part-8.13d99fdf3c41.vtt, bytes: 1394, sha256: "13d99fdf3c416090cd6bdcd0c80eda37227b4ca45d8b847056a1a593ad61f904"}
+    - part: 9
+      seconds: 118
+      video: {key: tcp/reading-congestion/tcp-reading-congestion.part-9.b569858b700e.mp4, bytes: 3484637, sha256: "b569858b700eda8a6176c6fc6a7c05645288be7548bf4153b55c50cd8d570772"}
+      subtitles: {key: tcp/reading-congestion/tcp-reading-congestion.part-9.0071ee0e6d1b.vtt, bytes: 1954, sha256: "0071ee0e6d1b07a205e12c0676e5185a101eaf7b4bd09d6995f1b2f4ff2dce85"}
+  services-reading-management-plane:
+    - part: 1
+      seconds: 128
+      video: {key: ip-services/reading-management-plane/services-reading-management-plane.part-1.3f6dc511ada7.mp4, bytes: 4483782, sha256: "3f6dc511ada7f396502ab611112b424572799451e6724f5c6beda0b500c5b0ba"}
+      subtitles: {key: ip-services/reading-management-plane/services-reading-management-plane.part-1.df815f64f139.vtt, bytes: 2422, sha256: "df815f64f1397422f0727b65473cd750348e7fb1f8a898bea64f8ce747313ca6"}
+    - part: 2
+      seconds: 309
+      video: {key: ip-services/reading-management-plane/services-reading-management-plane.part-2.9a7ceefa0694.mp4, bytes: 11242736, sha256: "9a7ceefa0694a1e073debc5c82438dfda9c42dae92fd9aa32ebc82ebeb4c00e5"}
+      subtitles: {key: ip-services/reading-management-plane/services-reading-management-plane.part-2.edfab9ca7336.vtt, bytes: 5861, sha256: "edfab9ca7336cc42cf92020c91d7a261e6bed0282a209c281b5980d076eb5841"}
+    - part: 3
+      seconds: 423
+      video: {key: ip-services/reading-management-plane/services-reading-management-plane.part-3.2355975a948f.mp4, bytes: 14165351, sha256: "2355975a948f86f2de73a306fef1b9267c688929c0fd1cefa1d733b3e5454bcb"}
+      subtitles: {key: ip-services/reading-management-plane/services-reading-management-plane.part-3.ba34b56478d1.vtt, bytes: 7752, sha256: "ba34b56478d181d697d1ff525ba4d4f13e0c00593362dd3dc94a40af5e40fffa"}
+    - part: 4
+      seconds: 152
+      video: {key: ip-services/reading-management-plane/services-reading-management-plane.part-4.95e8bfb6ecaf.mp4, bytes: 4953555, sha256: "95e8bfb6ecaf277c0d4604b00b2de7e22b6b62bde98d713265d5e9cfb1877848"}
+      subtitles: {key: ip-services/reading-management-plane/services-reading-management-plane.part-4.5c809541d2ad.vtt, bytes: 2435, sha256: "5c809541d2ade11e382b61de59ec4f26c06f17995090e9d9b37271e9cbfb50e1"}
+    - part: 5
+      seconds: 245
+      video: {key: ip-services/reading-management-plane/services-reading-management-plane.part-5.13e63f79f13c.mp4, bytes: 8510167, sha256: "13e63f79f13c07a440afd183daf97556e42f3c784c990d23b078db6ffade68b5"}
+      subtitles: {key: ip-services/reading-management-plane/services-reading-management-plane.part-5.e832db66a5d6.vtt, bytes: 4306, sha256: "e832db66a5d694d8350ab490cca9a2658f0a85369238dc5c8d259190a14051d1"}
+    - part: 6
+      seconds: 62
+      video: {key: ip-services/reading-management-plane/services-reading-management-plane.part-6.f9a69266194d.mp4, bytes: 2433241, sha256: "f9a69266194d2d774f74c481f578e582523bad0475ba5cfc37acb075e2700793"}
+      subtitles: {key: ip-services/reading-management-plane/services-reading-management-plane.part-6.c0184dfcf172.vtt, bytes: 1069, sha256: "c0184dfcf17243509499be5866d4e7b9e11846a276802d2aca982c74404bb3ad"}
+    - part: 7
+      seconds: 131
+      video: {key: ip-services/reading-management-plane/services-reading-management-plane.part-7.a02a4f356e8f.mp4, bytes: 4761386, sha256: "a02a4f356e8f8ac82402c8fec97b03a1f5ae3ccb8fc6ae46c56e91f8d78d59ce"}
+      subtitles: {key: ip-services/reading-management-plane/services-reading-management-plane.part-7.129fd9359b1c.vtt, bytes: 1968, sha256: "129fd9359b1c4fd040c382e94c004b97356d03e708f2b5547bda7f8c760f7787"}
+  tcp-primer:
+    - part: 1
+      seconds: 156
+      video: {key: tcp/primer/tcp-primer.part-1.d4a73dd985d8.mp4, bytes: 5301665, sha256: "d4a73dd985d86ee351a4bb708db3e3e49a6ed28cbb67fbbcb7f84c505d0f43c8"}
+      subtitles: {key: tcp/primer/tcp-primer.part-1.00f624faf6da.vtt, bytes: 2848, sha256: "00f624faf6da20b0d5b0b79995ed21702fd87f4f9e2e2ffb305c8c0611be7b11"}
+    - part: 2
+      seconds: 149
+      video: {key: tcp/primer/tcp-primer.part-2.ea5ff4909925.mp4, bytes: 5104299, sha256: "ea5ff490992514ace508bb7529668a6333a445423296f00e96a6aaf0676212f0"}
+      subtitles: {key: tcp/primer/tcp-primer.part-2.20f56b3dcbe0.vtt, bytes: 2405, sha256: "20f56b3dcbe09bc5ad5212ab5dd9156def3cabbe8cb9c4574e0f44752d893345"}
+    - part: 3
+      seconds: 171
+      video: {key: tcp/primer/tcp-primer.part-3.c1456f67de0e.mp4, bytes: 5316875, sha256: "c1456f67de0eced9e0180c6b8ccb380429028133d9eaf98d946dccedada0951f"}
+      subtitles: {key: tcp/primer/tcp-primer.part-3.283fd34b2d03.vtt, bytes: 2944, sha256: "283fd34b2d033df1fdc2de7b04c3113222ceb32ded9710059cbad9e9193146a3"}
+    - part: 4
+      seconds: 304
+      video: {key: tcp/primer/tcp-primer.part-4.5381e0782c86.mp4, bytes: 10648586, sha256: "5381e0782c86a314218c688f21fcc61f0e0ae98e93ac9c3270fc36c445f82c5a"}
+      subtitles: {key: tcp/primer/tcp-primer.part-4.eeb8e5570157.vtt, bytes: 4090, sha256: "eeb8e55701572db3794af1cbe22e591b29e39349b74167e16d6955258ba9e9ec"}
+    - part: 5
+      seconds: 175
+      video: {key: tcp/primer/tcp-primer.part-5.24b3950c4e5d.mp4, bytes: 5953306, sha256: "24b3950c4e5d5391888817c3e90762e1e19379a3981de3dd4f5878a54f68ec9d"}
+      subtitles: {key: tcp/primer/tcp-primer.part-5.458cdd1ce94d.vtt, bytes: 3187, sha256: "458cdd1ce94d534bd57bae0704697d69a31ec2fedc6bb836b1ee79968ca1947a"}
+    - part: 6
+      seconds: 136
+      video: {key: tcp/primer/tcp-primer.part-6.f4608b9bead3.mp4, bytes: 4728901, sha256: "f4608b9bead3e4ac17c2f553482bb73d77c7777bc3aa791375494c013c04e669"}
+      subtitles: {key: tcp/primer/tcp-primer.part-6.89026e4817e4.vtt, bytes: 2553, sha256: "89026e4817e4d46c563e7048b8a3d0d6b82200e730a83389e2c916d1ccf9321e"}
+    - part: 7
+      seconds: 105
+      video: {key: tcp/primer/tcp-primer.part-7.7395ebf48392.mp4, bytes: 3910787, sha256: "7395ebf483920b53d91bbd90fa06f5bda854c9f82937f16696a5cd8eadf8a6d0"}
+      subtitles: {key: tcp/primer/tcp-primer.part-7.c07f67d7b324.vtt, bytes: 2068, sha256: "c07f67d7b324f120641097ab9d1ec95e048e5fcfd9ec8cfafa403d4278ccceef"}
+    - part: 8
+      seconds: 216
+      video: {key: tcp/primer/tcp-primer.part-8.76d3619787ca.mp4, bytes: 6932331, sha256: "76d3619787ca2fb5d4b35f09155eda723c0cb49ca6ea12b4e898d2b889ac0133"}
+      subtitles: {key: tcp/primer/tcp-primer.part-8.1ee7798bcff7.vtt, bytes: 4366, sha256: "1ee7798bcff7b4dd38661e8c236c4059548b316e5a1f0b7f007557d9638752ef"}
+    - part: 9
+      seconds: 208
+      video: {key: tcp/primer/tcp-primer.part-9.269b81cfe931.mp4, bytes: 7088245, sha256: "269b81cfe9310e6f31cdcd7d5bf8365063f00ae1e74a195368d8e4825f928ede"}
+      subtitles: {key: tcp/primer/tcp-primer.part-9.c1e66c4c6d50.vtt, bytes: 3433, sha256: "c1e66c4c6d5036e1ec0aa66e5bf1b30775fc819e130ed5a493d6d9df58bf6e1a"}
+    - part: 10
+      seconds: 117
+      video: {key: tcp/primer/tcp-primer.part-10.723527f02513.mp4, bytes: 4162309, sha256: "723527f025139e092e159e5fa241de62a202de5f58e5470a8221cf10e5c30e69"}
+      subtitles: {key: tcp/primer/tcp-primer.part-10.a494bbdb4aef.vtt, bytes: 2162, sha256: "a494bbdb4aef90b1cefa178016984d8cd94ebe972471bb599f84c212211a8ef1"}
+    - part: 11
+      seconds: 173
+      video: {key: tcp/primer/tcp-primer.part-11.46dd24ba4c7d.mp4, bytes: 5221405, sha256: "46dd24ba4c7da0ea08447c6213851291788eb1a92e00b6d4b0dc47aa9c348591"}
+      subtitles: {key: tcp/primer/tcp-primer.part-11.afda7d65ef13.vtt, bytes: 1895, sha256: "afda7d65ef13037c12a45ba6999c15d0e20289656d45f2a188f8aab8633ea347"}
+  tcp-reading-performance:
+    - part: 1
+      seconds: 149
+      video: {key: tcp/reading-performance/tcp-reading-performance.part-1.6b8b867ff4f3.mp4, bytes: 4709527, sha256: "6b8b867ff4f322599fa2f225ce0de85da1d8e28fed369d4fcb5454adb46e73d5"}
+      subtitles: {key: tcp/reading-performance/tcp-reading-performance.part-1.3422bce64256.vtt, bytes: 2776, sha256: "3422bce64256fe4e764c9dfaf7e22f17a9ea62e289df3d04226d8c5a73b0d1e3"}
+    - part: 2
+      seconds: 185
+      video: {key: tcp/reading-performance/tcp-reading-performance.part-2.b077f52dca91.mp4, bytes: 5791098, sha256: "b077f52dca912cb57168af726a60b680a247e29286c680390a23e7f73afd44ae"}
+      subtitles: {key: tcp/reading-performance/tcp-reading-performance.part-2.3cbe346d0a2a.vtt, bytes: 3228, sha256: "3cbe346d0a2a0cac8c1011ba0742dce92854831f577d0fbc2bcf9b42b94cea2f"}
+    - part: 3
+      seconds: 263
+      video: {key: tcp/reading-performance/tcp-reading-performance.part-3.8ea8d68859c5.mp4, bytes: 10130521, sha256: "8ea8d68859c52448e448f0d96c37056d81593110df1e041ee23ae4846f2f8bdb"}
+      subtitles: {key: tcp/reading-performance/tcp-reading-performance.part-3.cece426a3e4d.vtt, bytes: 5217, sha256: "cece426a3e4df23a789d4584d541703dc5dc3fcf6cdc94fc8b63767748107aee"}
+    - part: 4
+      seconds: 210
+      video: {key: tcp/reading-performance/tcp-reading-performance.part-4.34058a736ca5.mp4, bytes: 7688686, sha256: "34058a736ca5d1575fa3bb9b6a02b0504b1688ff6fe04a139d7f725ad66384c1"}
+      subtitles: {key: tcp/reading-performance/tcp-reading-performance.part-4.15f237072895.vtt, bytes: 3763, sha256: "15f23707289575db9849ad4f9f846a8a2357965834cef6938cf31cb7a95704e9"}
+    - part: 5
+      seconds: 114
+      video: {key: tcp/reading-performance/tcp-reading-performance.part-5.949ce3821fed.mp4, bytes: 3323736, sha256: "949ce3821fede967646d13bb8cb9dab828b5701d2ef329008053df985593109e"}
+      subtitles: {key: tcp/reading-performance/tcp-reading-performance.part-5.16a7e12bc489.vtt, bytes: 2276, sha256: "16a7e12bc4894f5cb094f570dcc5ebf33872345ca18674e04c0770604e38289b"}
+    - part: 6
+      seconds: 202
+      video: {key: tcp/reading-performance/tcp-reading-performance.part-6.10241c92bd95.mp4, bytes: 6945603, sha256: "10241c92bd95c62dcf4326a3c1c66e8f13da18ae052bd23a4baf3b0580805c6e"}
+      subtitles: {key: tcp/reading-performance/tcp-reading-performance.part-6.e7a6aea8c0c6.vtt, bytes: 3256, sha256: "e7a6aea8c0c6109f8a0106bdbfa438cc47657bc44c4ca8cf9bcf855b25138b7d"}
+    - part: 7
+      seconds: 122
+      video: {key: tcp/reading-performance/tcp-reading-performance.part-7.d5304b208c0c.mp4, bytes: 4805008, sha256: "d5304b208c0c7d7f459fc64c22221b17453274a1f037aa7f028f81f333040725"}
+      subtitles: {key: tcp/reading-performance/tcp-reading-performance.part-7.b7a579c0f511.vtt, bytes: 2359, sha256: "b7a579c0f5115d94e933f0bbeaab3618a7fec781c7bbd05736e63956317a6e91"}
+    - part: 8
+      seconds: 165
+      video: {key: tcp/reading-performance/tcp-reading-performance.part-8.8ef67dc2cc17.mp4, bytes: 5954676, sha256: "8ef67dc2cc1722aaad43adc3d9d92aed72787d2a309d64e76969b4f096399275"}
+      subtitles: {key: tcp/reading-performance/tcp-reading-performance.part-8.051450706df4.vtt, bytes: 2939, sha256: "051450706df40ec5bdd45fb28d9919744622bd68f9ad2f09b125d3f288a750ea"}
+  ospf-primer:
+    - part: 1
+      seconds: 94
+      video: {key: ospf/primer/ospf-primer.part-1.f07bc93a5c55.mp4, bytes: 3211268, sha256: "f07bc93a5c55519a5dcfcb533ad5bf034049b5151de9a6b82006b917a4e9a181"}
+      subtitles: {key: ospf/primer/ospf-primer.part-1.b6f1cc433be2.vtt, bytes: 1641, sha256: "b6f1cc433be2b963d56467a1a82ab93cf6325df75e50980bd93627263ed0b243"}
+    - part: 2
+      seconds: 118
+      video: {key: ospf/primer/ospf-primer.part-2.d0c2536e8ac5.mp4, bytes: 3925812, sha256: "d0c2536e8ac56481d54e5cc39bcf8d9f7354a24a834adc9f5b79742490dc5703"}
+      subtitles: {key: ospf/primer/ospf-primer.part-2.ebe535215d3b.vtt, bytes: 2265, sha256: "ebe535215d3bd6a7d68c1b9c1fd321453a4e5598c54245aa7156a13f28261828"}
+    - part: 3
+      seconds: 264
+      video: {key: ospf/primer/ospf-primer.part-3.040c4c370cd9.mp4, bytes: 8889995, sha256: "040c4c370cd98c9a03154e76d5a5904c1f51b42882d0b53a21d9085209418377"}
+      subtitles: {key: ospf/primer/ospf-primer.part-3.bccdd4fd7cde.vtt, bytes: 5212, sha256: "bccdd4fd7cded5e156b41a0d9b938b3a653d2ab5b7e95adcd34d152e0776a1bc"}
+    - part: 4
+      seconds: 183
+      video: {key: ospf/primer/ospf-primer.part-4.f48d484f0769.mp4, bytes: 6448887, sha256: "f48d484f0769c7108c1dffb6eb29c843cf9b6e7f1842deb2ea4ac89ea3403366"}
+      subtitles: {key: ospf/primer/ospf-primer.part-4.9d38e0f75ff3.vtt, bytes: 3364, sha256: "9d38e0f75ff3a9bb7b5403b4c7072586054d916c80dfb9b92f9c7704b93b6577"}
+    - part: 5
+      seconds: 169
+      video: {key: ospf/primer/ospf-primer.part-5.f0eb70dca715.mp4, bytes: 5048278, sha256: "f0eb70dca7158fdc0d7657f0836c91070e855b942f30985bc5dac9720aeebdbe"}
+      subtitles: {key: ospf/primer/ospf-primer.part-5.33380374d0ad.vtt, bytes: 2921, sha256: "33380374d0ad99b218b34ecda7c637226d2c9b2f2fa19f0b3f4a7b3e4b17d09e"}
+    - part: 6
+      seconds: 220
+      video: {key: ospf/primer/ospf-primer.part-6.0362d4b4b9cd.mp4, bytes: 7509884, sha256: "0362d4b4b9cd5855d16663179f585b7cb8623b622c6ee1cfb0f762a901f4df12"}
+      subtitles: {key: ospf/primer/ospf-primer.part-6.8147d21f2884.vtt, bytes: 3479, sha256: "8147d21f288445959df1285b3f1f8bf9befecf30428cd0b585f0cc5acb1b48df"}
+    - part: 7
+      seconds: 133
+      video: {key: ospf/primer/ospf-primer.part-7.39b42efca2cc.mp4, bytes: 4948446, sha256: "39b42efca2cc850d2dd89a364252a3987fca5c82001f10e248bbdbd484f6c282"}
+      subtitles: {key: ospf/primer/ospf-primer.part-7.945613f3c5fd.vtt, bytes: 2267, sha256: "945613f3c5fde1d57daf26818a8f9117905ff5cdc2eb1c150333cf906ad1ed5b"}
+    - part: 8
+      seconds: 61
+      video: {key: ospf/primer/ospf-primer.part-8.65afe6389274.mp4, bytes: 2464350, sha256: "65afe6389274750320553ca34c6009c38b0d6cc41fe007c51160f8e654aec508"}
+      subtitles: {key: ospf/primer/ospf-primer.part-8.c2565e9ab3af.vtt, bytes: 1202, sha256: "c2565e9ab3af998efa2e6753d1b007beba5fb509c21b69899ddab6dceef6acc4"}
+    - part: 9
+      seconds: 93
+      video: {key: ospf/primer/ospf-primer.part-9.e6e651ffd4cc.mp4, bytes: 3190017, sha256: "e6e651ffd4cca28ad70a403a5ff3f2dcea4cc8b0054630ce56b1110cb7e56f2f"}
+      subtitles: {key: ospf/primer/ospf-primer.part-9.85727fc0ad6f.vtt, bytes: 1510, sha256: "85727fc0ad6fa0e18dfe45a1331341afb06a38e6047c04cf794761456b894838"}
+  ospf-reading-lsas-lsdb-and-spf:
+    - part: 1
+      seconds: 104
+      video: {key: ospf/reading-lsas-lsdb-and-spf/ospf-reading-lsas-lsdb-and-spf.part-1.8582a739225a.mp4, bytes: 3703330, sha256: "8582a739225a12d0dd735ea88a6aa0fc524f5b789a72ce40b47cb92cab243432"}
+      subtitles: {key: ospf/reading-lsas-lsdb-and-spf/ospf-reading-lsas-lsdb-and-spf.part-1.3360e38aa811.vtt, bytes: 1785, sha256: "3360e38aa811f2ab030e13b7bd3e2756c4dadfc2c0cbd485dca66d4be5f1178d"}
+    - part: 2
+      seconds: 208
+      video: {key: ospf/reading-lsas-lsdb-and-spf/ospf-reading-lsas-lsdb-and-spf.part-2.4ffe891e622b.mp4, bytes: 7254252, sha256: "4ffe891e622b9c95a74f6f67151d3b1d69654d825a0c1ccbb2d2d72a9b2bbfdb"}
+      subtitles: {key: ospf/reading-lsas-lsdb-and-spf/ospf-reading-lsas-lsdb-and-spf.part-2.a79816d5930f.vtt, bytes: 3581, sha256: "a79816d5930f08332493163a94a8bc5b40ae49ee72e372423931b9ce8547d767"}
+    - part: 3
+      seconds: 163
+      video: {key: ospf/reading-lsas-lsdb-and-spf/ospf-reading-lsas-lsdb-and-spf.part-3.6fc7e889fd32.mp4, bytes: 6322891, sha256: "6fc7e889fd32218c98f04427918514776b70671fe4bc59b215fd77f3b4ec911c"}
+      subtitles: {key: ospf/reading-lsas-lsdb-and-spf/ospf-reading-lsas-lsdb-and-spf.part-3.96fc18dc6bd3.vtt, bytes: 2652, sha256: "96fc18dc6bd3a7a5b77f20f4014bfe4c7f27ce70c8f7a1e45be4494cfd30ab5d"}
+    - part: 4
+      seconds: 222
+      video: {key: ospf/reading-lsas-lsdb-and-spf/ospf-reading-lsas-lsdb-and-spf.part-4.0b2684eb22e2.mp4, bytes: 8103964, sha256: "0b2684eb22e2957f91d509c10f552b34184747acdf0244eaf924b69eac243ec7"}
+      subtitles: {key: ospf/reading-lsas-lsdb-and-spf/ospf-reading-lsas-lsdb-and-spf.part-4.e8cc1a4bae3b.vtt, bytes: 3547, sha256: "e8cc1a4bae3bec79d310da9b2f6bb7bb445d9a4ecc62acfee0f87ca91114060c"}
+    - part: 5
+      seconds: 138
+      video: {key: ospf/reading-lsas-lsdb-and-spf/ospf-reading-lsas-lsdb-and-spf.part-5.4b91dfe0a147.mp4, bytes: 4797094, sha256: "4b91dfe0a147665e153b43f325c371e458e29c33eac184f48f5eba6786e83b6b"}
+      subtitles: {key: ospf/reading-lsas-lsdb-and-spf/ospf-reading-lsas-lsdb-and-spf.part-5.2234aba22365.vtt, bytes: 2264, sha256: "2234aba223654d99ba6b1c4db81a38408bd7e09b7a8c2fb0a6b97a9b23b40cb3"}
+    - part: 6
+      seconds: 155
+      video: {key: ospf/reading-lsas-lsdb-and-spf/ospf-reading-lsas-lsdb-and-spf.part-6.fb5cf1af33f9.mp4, bytes: 4834372, sha256: "fb5cf1af33f9f54193d80d2aadfe73674e04ce0e920832c0d547ee398c050c59"}
+      subtitles: {key: ospf/reading-lsas-lsdb-and-spf/ospf-reading-lsas-lsdb-and-spf.part-6.672634ef0948.vtt, bytes: 2644, sha256: "672634ef0948d418d5ce4698de8eea653ebb2115a997f9904874db1fb8150441"}
+    - part: 7
+      seconds: 112
+      video: {key: ospf/reading-lsas-lsdb-and-spf/ospf-reading-lsas-lsdb-and-spf.part-7.6f0668f6f412.mp4, bytes: 3941173, sha256: "6f0668f6f41291a1acdd14e3277165431679689367deda3004fcec8281b08e51"}
+      subtitles: {key: ospf/reading-lsas-lsdb-and-spf/ospf-reading-lsas-lsdb-and-spf.part-7.8854ac8f3597.vtt, bytes: 1828, sha256: "8854ac8f359716f0ef0208c4f39a009ca2e09fc8c9ed32220e9e92ff7925c0bb"}
+    - part: 8
+      seconds: 211
+      video: {key: ospf/reading-lsas-lsdb-and-spf/ospf-reading-lsas-lsdb-and-spf.part-8.ef347eaf23e2.mp4, bytes: 6431860, sha256: "ef347eaf23e2986fa7ed85fa7cc5bef9112ad46df449f5d19e3d3d2259b41c74"}
+      subtitles: {key: ospf/reading-lsas-lsdb-and-spf/ospf-reading-lsas-lsdb-and-spf.part-8.592f74be18d2.vtt, bytes: 2869, sha256: "592f74be18d21ff527381089f1b0f5ee6f2f220872b7ef07fb09632fb60b41d3"}
+  ospf-reading-ospfv3:
+    - part: 1
+      seconds: 189
+      video: {key: ospf/reading-ospfv3/ospf-reading-ospfv3.part-1.d4f8f88117ab.mp4, bytes: 7626081, sha256: "d4f8f88117abcfcff380cca48f19953e7a656e84ad5bc16a3ecdb48699bf6b00"}
+      subtitles: {key: ospf/reading-ospfv3/ospf-reading-ospfv3.part-1.fdaf34414c55.vtt, bytes: 3206, sha256: "fdaf34414c559e2823c6d1fa797ab8f8295e2b6de5ce3863db5067de9a313af8"}
+    - part: 2
+      seconds: 187
+      video: {key: ospf/reading-ospfv3/ospf-reading-ospfv3.part-2.87639fdcb1a4.mp4, bytes: 6339027, sha256: "87639fdcb1a49d3f783f633b3f829d089995223559fb8ee187de2e825f284172"}
+      subtitles: {key: ospf/reading-ospfv3/ospf-reading-ospfv3.part-2.a2ff4097a922.vtt, bytes: 3001, sha256: "a2ff4097a9224c025f56c4555ee807ee51acce092616085cc3555e1ebf576f02"}
+    - part: 3
+      seconds: 239
+      video: {key: ospf/reading-ospfv3/ospf-reading-ospfv3.part-3.060eede17ede.mp4, bytes: 9312631, sha256: "060eede17ede113febdf38f9fc8a5f77e018017cf9a207882a9d58f28912a296"}
+      subtitles: {key: ospf/reading-ospfv3/ospf-reading-ospfv3.part-3.ff36da336d82.vtt, bytes: 3946, sha256: "ff36da336d825dabcbbb9f555778eab660b7eec3243d9aab92450192d46600cc"}
+    - part: 4
+      seconds: 174
+      video: {key: ospf/reading-ospfv3/ospf-reading-ospfv3.part-4.2bad49d5bf5b.mp4, bytes: 6624211, sha256: "2bad49d5bf5b474846decd30900e7b1e7de50848181eeb8e0d2b7bde71c615c4"}
+      subtitles: {key: ospf/reading-ospfv3/ospf-reading-ospfv3.part-4.baf7aec435c2.vtt, bytes: 2857, sha256: "baf7aec435c2ef734956451825c119aefd836f53eaa0b087dd287bcc5ae8a995"}
+    - part: 5
+      seconds: 202
+      video: {key: ospf/reading-ospfv3/ospf-reading-ospfv3.part-5.f790d9f679af.mp4, bytes: 7089731, sha256: "f790d9f679af2f2f15325799aaf445c0580ffaf7f1659cbe0c8bf11d023ff1fa"}
+      subtitles: {key: ospf/reading-ospfv3/ospf-reading-ospfv3.part-5.934b11a25f54.vtt, bytes: 3420, sha256: "934b11a25f5416b69295208d04fbd92129312b7b02fd6ac04eca2a0ee9ce70e9"}
+    - part: 6
+      seconds: 242
+      video: {key: ospf/reading-ospfv3/ospf-reading-ospfv3.part-6.152e2ddde062.mp4, bytes: 7835149, sha256: "152e2ddde062adb3bcf2821d8f2f6a59e9f35cd6cf35aead251fbf5baf3157e7"}
+      subtitles: {key: ospf/reading-ospfv3/ospf-reading-ospfv3.part-6.f9d8a61f0443.vtt, bytes: 4314, sha256: "f9d8a61f0443081961fe86ca83d0eaa8ebdcc52569de721eac96293ab2251d8a"}
+    - part: 7
+      seconds: 217
+      video: {key: ospf/reading-ospfv3/ospf-reading-ospfv3.part-7.fb37e770fcd4.mp4, bytes: 7055920, sha256: "fb37e770fcd40d45a89b250b3bd044a4e7a1738b1be040786fd900eac73c28ee"}
+      subtitles: {key: ospf/reading-ospfv3/ospf-reading-ospfv3.part-7.582429eafd41.vtt, bytes: 3547, sha256: "582429eafd41a93dce5876b1497d282f4d2c3919d634c396dea0ba50ea4c5c26"}
+    - part: 8
+      seconds: 129
+      video: {key: ospf/reading-ospfv3/ospf-reading-ospfv3.part-8.d85f7906249c.mp4, bytes: 5366087, sha256: "d85f7906249c7238ae1809575c185eb43da8b944e758e6f0ac13e294e0e72802"}
+      subtitles: {key: ospf/reading-ospfv3/ospf-reading-ospfv3.part-8.a748b02a11a7.vtt, bytes: 2311, sha256: "a748b02a11a7c9326f74d22d3fb25c8bccd25257e57d16ed529031ca695f8a5c"}
+  ospf-reading-areas-external-and-stubs:
+    - part: 1
+      seconds: 296
+      video: {key: ospf/reading-areas-external-and-stubs/ospf-reading-areas-external-and-stubs.part-1.aa0ec7abcd61.mp4, bytes: 9375249, sha256: "aa0ec7abcd6131c60f46c3ccd692d64e65253a605c9c542692e8acb4ac65b33f"}
+      subtitles: {key: ospf/reading-areas-external-and-stubs/ospf-reading-areas-external-and-stubs.part-1.012f3087c0aa.vtt, bytes: 4860, sha256: "012f3087c0aaa2623f78b785b8d01ccd5478f86362655f851da97344cac6f4c2"}
+    - part: 2
+      seconds: 145
+      video: {key: ospf/reading-areas-external-and-stubs/ospf-reading-areas-external-and-stubs.part-2.d6d0f230d39c.mp4, bytes: 5336767, sha256: "d6d0f230d39caf0a5972cffcf77783691fb1df248d6a055f1becd287eca2fd38"}
+      subtitles: {key: ospf/reading-areas-external-and-stubs/ospf-reading-areas-external-and-stubs.part-2.0731a85543ab.vtt, bytes: 1776, sha256: "0731a85543abca35d9ab23230a1b48eb77117e01163900930b4bfa1d0d478615"}
+    - part: 3
+      seconds: 146
+      video: {key: ospf/reading-areas-external-and-stubs/ospf-reading-areas-external-and-stubs.part-3.ffbe21224eb8.mp4, bytes: 5325806, sha256: "ffbe21224eb86f980de72c063e009111694872d4d1debc6c353ea947c853f0e7"}
+      subtitles: {key: ospf/reading-areas-external-and-stubs/ospf-reading-areas-external-and-stubs.part-3.d3bb75a7c4d5.vtt, bytes: 2142, sha256: "d3bb75a7c4d55a59a8e495812b41c55e8c3c5071c65d038be481ab275537c728"}
+    - part: 4
+      seconds: 303
+      video: {key: ospf/reading-areas-external-and-stubs/ospf-reading-areas-external-and-stubs.part-4.8a84b645a909.mp4, bytes: 9937984, sha256: "8a84b645a90977ead5da3b084391a5ab0d4425b1fee877c09a4f0c2a55bd8968"}
+      subtitles: {key: ospf/reading-areas-external-and-stubs/ospf-reading-areas-external-and-stubs.part-4.7bcf1a1c1bb5.vtt, bytes: 4671, sha256: "7bcf1a1c1bb53ddb84d0e9d8ae30cc6618ef87c9c345b290af37745cab2f7548"}
+    - part: 5
+      seconds: 427
+      video: {key: ospf/reading-areas-external-and-stubs/ospf-reading-areas-external-and-stubs.part-5.6520b3761e98.mp4, bytes: 13851417, sha256: "6520b3761e989a7ad09b6c7a9b4d3c4533343189879256927daf6e7f14e1cae9"}
+      subtitles: {key: ospf/reading-areas-external-and-stubs/ospf-reading-areas-external-and-stubs.part-5.add81c8ecc9e.vtt, bytes: 6632, sha256: "add81c8ecc9e369022ef8da7e6a5a2e33fcd3bcf8ae1e0bef8fecfa25a2f74f6"}
+    - part: 6
+      seconds: 202
+      video: {key: ospf/reading-areas-external-and-stubs/ospf-reading-areas-external-and-stubs.part-6.474d3c719ccd.mp4, bytes: 7688327, sha256: "474d3c719ccdb37eec218826dcc223e4c5d0ef80f5ff3d52ab780c031e6325f0"}
+      subtitles: {key: ospf/reading-areas-external-and-stubs/ospf-reading-areas-external-and-stubs.part-6.04a537cb1105.vtt, bytes: 2938, sha256: "04a537cb1105690b3294e179e0d69ae19d56c0793f8bace2d46f53de228cb407"}
+    - part: 7
+      seconds: 127
+      video: {key: ospf/reading-areas-external-and-stubs/ospf-reading-areas-external-and-stubs.part-7.85e3d1806b99.mp4, bytes: 4804243, sha256: "85e3d1806b99e62f0e5d6e2a5a0cc16b8c10acf02dc277b76f3a99a437540672"}
+      subtitles: {key: ospf/reading-areas-external-and-stubs/ospf-reading-areas-external-and-stubs.part-7.4b0f4ee50c39.vtt, bytes: 1830, sha256: "4b0f4ee50c395e5836cb62a81727603806de06d0c384127825f980b630504d1d"}
+  ospf-reading-convergence-and-operations:
+    - part: 1
+      seconds: 285
+      video: {key: ospf/reading-convergence-and-operations/ospf-reading-convergence-and-operations.part-1.c13f1b19c547.mp4, bytes: 10479937, sha256: "c13f1b19c547b8f778084f1a92c7effc825ad130b5efcfea434b42c8e8d0eb06"}
+      subtitles: {key: ospf/reading-convergence-and-operations/ospf-reading-convergence-and-operations.part-1.c4cfe61d4024.vtt, bytes: 4924, sha256: "c4cfe61d40249902f3e87d56267bd3c267ecb64cc9169826859c9ded9c98a0bb"}
+    - part: 2
+      seconds: 231
+      video: {key: ospf/reading-convergence-and-operations/ospf-reading-convergence-and-operations.part-2.f40dfea3ed2f.mp4, bytes: 9154739, sha256: "f40dfea3ed2fa74799b377ee8308d23f41ead8a837c075e3edfce48d8c975764"}
+      subtitles: {key: ospf/reading-convergence-and-operations/ospf-reading-convergence-and-operations.part-2.03e083f30803.vtt, bytes: 3657, sha256: "03e083f30803bed1ae020676ab34853a581b6c84435da04fc37fdd40d123ac75"}
+    - part: 3
+      seconds: 252
+      video: {key: ospf/reading-convergence-and-operations/ospf-reading-convergence-and-operations.part-3.3073c05f8ae4.mp4, bytes: 8957457, sha256: "3073c05f8ae4bc2daa1a2ccf44d627692c2412cfc9d279e918ad57ce6bff2d7c"}
+      subtitles: {key: ospf/reading-convergence-and-operations/ospf-reading-convergence-and-operations.part-3.c147e1a1aa5a.vtt, bytes: 3998, sha256: "c147e1a1aa5aea8442908e3437ad91a1e0b783be938b2fa678c3c006ca7ca9fd"}
+    - part: 4
+      seconds: 247
+      video: {key: ospf/reading-convergence-and-operations/ospf-reading-convergence-and-operations.part-4.a6e499a6ba8b.mp4, bytes: 8309058, sha256: "a6e499a6ba8b2f468ad5de47c5b2cae8baa50a44e7e730074afc6177f06b1a92"}
+      subtitles: {key: ospf/reading-convergence-and-operations/ospf-reading-convergence-and-operations.part-4.d531efe52203.vtt, bytes: 3759, sha256: "d531efe5220314498bfc99671a5434ef9dc455bc89163b775fbaa2386d74594b"}
+    - part: 5
+      seconds: 220
+      video: {key: ospf/reading-convergence-and-operations/ospf-reading-convergence-and-operations.part-5.bb20faf7b424.mp4, bytes: 8032856, sha256: "bb20faf7b424a2bf87a6c90e06e7b1a656cbaf2c9bc28260252b05603fed3a66"}
+      subtitles: {key: ospf/reading-convergence-and-operations/ospf-reading-convergence-and-operations.part-5.058c2726aebd.vtt, bytes: 3590, sha256: "058c2726aebd0a8b707d477ef1f43e416e473fe81dd12b405df138970ff33dd8"}
+    - part: 6
+      seconds: 128
+      video: {key: ospf/reading-convergence-and-operations/ospf-reading-convergence-and-operations.part-6.6135e3af430a.mp4, bytes: 4977394, sha256: "6135e3af430a181f5967a197ad33ebdbd3ec37a11946eca6afecd5a00a816755"}
+      subtitles: {key: ospf/reading-convergence-and-operations/ospf-reading-convergence-and-operations.part-6.bedbfd158acf.vtt, bytes: 2069, sha256: "bedbfd158acf3a62cdffccd467c010064b552aa868d2c2f336549d951825b714"}
+    - part: 7
+      seconds: 218
+      video: {key: ospf/reading-convergence-and-operations/ospf-reading-convergence-and-operations.part-7.c149effa0772.mp4, bytes: 7502669, sha256: "c149effa0772ca1a52cfc01fdc0cc899679122d55f1ce728c359cf3a1b23b9bd"}
+      subtitles: {key: ospf/reading-convergence-and-operations/ospf-reading-convergence-and-operations.part-7.776cf5485dc4.vtt, bytes: 3473, sha256: "776cf5485dc4e8d1ea1d3595ad27c11ee8bb887925f93bff8a95669c70df3c3c"}
+  isis-reading-broadcast-dis:
+    - part: 1
+      seconds: 145
+      video: {key: isis/reading-broadcast-dis/isis-reading-broadcast-dis.part-1.c554e131b8a6.mp4, bytes: 4907452, sha256: "c554e131b8a6170538bfc96c24248992bb799061413e3df63d088ada2261b426"}
+      subtitles: {key: isis/reading-broadcast-dis/isis-reading-broadcast-dis.part-1.f58417c0ce77.vtt, bytes: 2432, sha256: "f58417c0ce77c0a2a545d61e16fdbe4092b12615afddb387d4858bd0ba6a901c"}
+    - part: 2
+      seconds: 156
+      video: {key: isis/reading-broadcast-dis/isis-reading-broadcast-dis.part-2.d199545978e2.mp4, bytes: 5110977, sha256: "d199545978e2a86f5fa6e9bbb9470d6e7dedd8c2679f71a5ea1d013642206726"}
+      subtitles: {key: isis/reading-broadcast-dis/isis-reading-broadcast-dis.part-2.b34d46b8af06.vtt, bytes: 2681, sha256: "b34d46b8af068a62529aea9bf6252f025aa4be2dc23dca013eb91d9fd1b6d18d"}
+    - part: 3
+      seconds: 331
+      video: {key: isis/reading-broadcast-dis/isis-reading-broadcast-dis.part-3.c8223d848ceb.mp4, bytes: 11358940, sha256: "c8223d848cebe2700ccd13262dbae08ae64d42b4e56e371040887dafd1409fec"}
+      subtitles: {key: isis/reading-broadcast-dis/isis-reading-broadcast-dis.part-3.0e900f84fca7.vtt, bytes: 5377, sha256: "0e900f84fca73cfdc87cba04d19b47f612d9ab01a892c4c9ef8c8169377b78ab"}
+    - part: 4
+      seconds: 176
+      video: {key: isis/reading-broadcast-dis/isis-reading-broadcast-dis.part-4.e165e6c47019.mp4, bytes: 6215140, sha256: "e165e6c47019c7949295cf90e77199bb5a52694ddae00a76c9c8c69e4d17d660"}
+      subtitles: {key: isis/reading-broadcast-dis/isis-reading-broadcast-dis.part-4.a62d79d801a8.vtt, bytes: 2780, sha256: "a62d79d801a82a1b78b71ed99b0fb2b85cc00c2cdf54cb8457d889bdcd31910a"}
+    - part: 5
+      seconds: 144
+      video: {key: isis/reading-broadcast-dis/isis-reading-broadcast-dis.part-5.690119c1e585.mp4, bytes: 5685795, sha256: "690119c1e58563e25a7a8d1d5e84bf90400f530d06909337e2ebb39b39cdbfe8"}
+      subtitles: {key: isis/reading-broadcast-dis/isis-reading-broadcast-dis.part-5.09a34e666ad6.vtt, bytes: 2194, sha256: "09a34e666ad660cd8415954948e84edc1bfece635b3e0dd971023b8194ff28d6"}
+    - part: 6
+      seconds: 142
+      video: {key: isis/reading-broadcast-dis/isis-reading-broadcast-dis.part-6.f7e00ded6317.mp4, bytes: 4529811, sha256: "f7e00ded631708449d1a1b506cc2bd1187209713e54fd12e262ad69529674e78"}
+      subtitles: {key: isis/reading-broadcast-dis/isis-reading-broadcast-dis.part-6.30ed62419012.vtt, bytes: 2181, sha256: "30ed62419012ba18e31f787c1990b6bce8a42d7ce7643c9b9d6fe0d86f42324a"}
+  isis-reading-ipv6-multi-topology:
+    - part: 1
+      seconds: 431
+      video: {key: isis/reading-ipv6-multi-topology/isis-reading-ipv6-multi-topology.part-1.e8246bd7269c.mp4, bytes: 14095395, sha256: "e8246bd7269c10b59d9ee750db56df75a90dfcb4df1b60dd16908f83b6dbd1c6"}
+      subtitles: {key: isis/reading-ipv6-multi-topology/isis-reading-ipv6-multi-topology.part-1.bd65bd4758de.vtt, bytes: 6638, sha256: "bd65bd4758de43ebba913237569022f65bd53be60ae328732a51178e94efc693"}
+    - part: 2
+      seconds: 351
+      video: {key: isis/reading-ipv6-multi-topology/isis-reading-ipv6-multi-topology.part-2.392b75a1ea9f.mp4, bytes: 11666093, sha256: "392b75a1ea9fa22be318ccb10f2d73fc032cadeba6bb9099060bbeb8fbd24b9a"}
+      subtitles: {key: isis/reading-ipv6-multi-topology/isis-reading-ipv6-multi-topology.part-2.3a5273c7c0a8.vtt, bytes: 4839, sha256: "3a5273c7c0a8db51de3661a247301b2542a4cc9a96f6f04a9f73adefb5514feb"}
+    - part: 3
+      seconds: 134
+      video: {key: isis/reading-ipv6-multi-topology/isis-reading-ipv6-multi-topology.part-3.0d3fa622b6fa.mp4, bytes: 4625596, sha256: "0d3fa622b6fa0a62c37ca8da5476dae61f3526e6ebddf01d8a81aa9088216c5f"}
+      subtitles: {key: isis/reading-ipv6-multi-topology/isis-reading-ipv6-multi-topology.part-3.140516ec7bde.vtt, bytes: 1910, sha256: "140516ec7bde0102f05c5e3d5812fff7434d58f3bdff89e267f61e58860db528"}
+  isis-reading-framing-adjacencies-lsps:
+    - part: 1
+      seconds: 297
+      video: {key: isis/reading-framing-adjacencies-lsps/isis-reading-framing-adjacencies-lsps.part-1.5e02127bcf63.mp4, bytes: 9918710, sha256: "5e02127bcf63c8f5988423231fffdde95a34ffea2570167bc9afa6619271a936"}
+      subtitles: {key: isis/reading-framing-adjacencies-lsps/isis-reading-framing-adjacencies-lsps.part-1.f3c86bf667c1.vtt, bytes: 4320, sha256: "f3c86bf667c1c9bd3329e34a0d7bc2ba7e35cb0110d3c7e60168b1a38f60df86"}
+    - part: 2
+      seconds: 217
+      video: {key: isis/reading-framing-adjacencies-lsps/isis-reading-framing-adjacencies-lsps.part-2.54679a5b2905.mp4, bytes: 7248265, sha256: "54679a5b2905613754fbda36b558317188611b0c3f03ccaecf602379cc399f60"}
+      subtitles: {key: isis/reading-framing-adjacencies-lsps/isis-reading-framing-adjacencies-lsps.part-2.22b457f573ca.vtt, bytes: 3204, sha256: "22b457f573ca0ad9ca5681d21b0c3911101ec03cb7b513b4c06effe4b2e872ea"}
+    - part: 3
+      seconds: 517
+      video: {key: isis/reading-framing-adjacencies-lsps/isis-reading-framing-adjacencies-lsps.part-3.de13405b5d88.mp4, bytes: 17928362, sha256: "de13405b5d886d17125a62303353f05d74084191fe11b0d37b2ad8fd181bbe80"}
+      subtitles: {key: isis/reading-framing-adjacencies-lsps/isis-reading-framing-adjacencies-lsps.part-3.9e1305119de7.vtt, bytes: 8156, sha256: "9e1305119de7e973120c671b8660e0c30cddbc0aa24dce7e29d5ae38ad160e4b"}
+    - part: 4
+      seconds: 377
+      video: {key: isis/reading-framing-adjacencies-lsps/isis-reading-framing-adjacencies-lsps.part-4.db3746ca9aaf.mp4, bytes: 12641721, sha256: "db3746ca9aaf37ba4261f28518a226cafba2731df93254844dcc1189b5a12300"}
+      subtitles: {key: isis/reading-framing-adjacencies-lsps/isis-reading-framing-adjacencies-lsps.part-4.11a7d19a99c8.vtt, bytes: 5597, sha256: "11a7d19a99c89d8367440c9e775d608775a8daee35e191ec3bf03015ac5b2f04"}
+    - part: 5
+      seconds: 156
+      video: {key: isis/reading-framing-adjacencies-lsps/isis-reading-framing-adjacencies-lsps.part-5.c90dc59a4a83.mp4, bytes: 5811083, sha256: "c90dc59a4a837c119db370224d2da485277d93ee9279847253b51501fbf3ce4b"}
+      subtitles: {key: isis/reading-framing-adjacencies-lsps/isis-reading-framing-adjacencies-lsps.part-5.f79e7b8b804e.vtt, bytes: 2516, sha256: "f79e7b8b804e9b2eaee58fee89739d57c990af97281039802eb0f4576f695385"}
+    - part: 6
+      seconds: 208
+      video: {key: isis/reading-framing-adjacencies-lsps/isis-reading-framing-adjacencies-lsps.part-6.8e5037152f56.mp4, bytes: 6812406, sha256: "8e5037152f568c26b16d19b9747cee1451a4d32a844955b4af41658a9a107b05"}
+      subtitles: {key: isis/reading-framing-adjacencies-lsps/isis-reading-framing-adjacencies-lsps.part-6.9ee03dbf9f53.vtt, bytes: 3048, sha256: "9ee03dbf9f53746fcddf6627d1c27deaf66cd39f248fb007d331aab16ad10318"}
+    - part: 7
+      seconds: 122
+      video: {key: isis/reading-framing-adjacencies-lsps/isis-reading-framing-adjacencies-lsps.part-7.cdc3af7d6b58.mp4, bytes: 4372427, sha256: "cdc3af7d6b58391e7080e2682a0a508e9183cfaec0a0fe329c5f15f5cb76eaf1"}
+      subtitles: {key: isis/reading-framing-adjacencies-lsps/isis-reading-framing-adjacencies-lsps.part-7.e93c8dd33a0a.vtt, bytes: 1710, sha256: "e93c8dd33a0a3a4c9bb56692ca0c188d8a38c401668946f331a16a5e22c90d0e"}
+  isis-reading-levels-hierarchy:
+    - part: 1
+      seconds: 235
+      video: {key: isis/reading-levels-hierarchy/isis-reading-levels-hierarchy.part-1.edd8da82df1c.mp4, bytes: 7821854, sha256: "edd8da82df1c6923c73e87132ce38c0cb2610c998644012b46bc9def808e6da5"}
+      subtitles: {key: isis/reading-levels-hierarchy/isis-reading-levels-hierarchy.part-1.15eea4c191f8.vtt, bytes: 3971, sha256: "15eea4c191f807fc526409b84f321ecd0f09be468d846f89abc0ab0231837d6a"}
+    - part: 2
+      seconds: 279
+      video: {key: isis/reading-levels-hierarchy/isis-reading-levels-hierarchy.part-2.a361a067b6a3.mp4, bytes: 9702965, sha256: "a361a067b6a3863c403c6d6205df59b9b0020f3a65ff66c41d5d6eee84b9c582"}
+      subtitles: {key: isis/reading-levels-hierarchy/isis-reading-levels-hierarchy.part-2.820b59f93102.vtt, bytes: 4077, sha256: "820b59f931026e8ba332c926749dd46db75fc8a831f7f42546fb6809cf0341c4"}
+    - part: 3
+      seconds: 283
+      video: {key: isis/reading-levels-hierarchy/isis-reading-levels-hierarchy.part-3.3dba49ef1bd4.mp4, bytes: 9630387, sha256: "3dba49ef1bd4d44ddc686924f7bc447f1a2a3561da80b4c1198193a708946ddd"}
+      subtitles: {key: isis/reading-levels-hierarchy/isis-reading-levels-hierarchy.part-3.86fe77d3e287.vtt, bytes: 4285, sha256: "86fe77d3e2873c7228a389d0acf14a8f47992eb539dc29ee0c90fa99173a2af6"}
+    - part: 4
+      seconds: 174
+      video: {key: isis/reading-levels-hierarchy/isis-reading-levels-hierarchy.part-4.67d9909a9109.mp4, bytes: 6100934, sha256: "67d9909a910987fe51106627ddd988d8e79f35d7d52524a1cac02952646f8fe6"}
+      subtitles: {key: isis/reading-levels-hierarchy/isis-reading-levels-hierarchy.part-4.57b66eac03c2.vtt, bytes: 2251, sha256: "57b66eac03c2f6172787df63355a8a6e3a3be369170946acbf3548bd3a37c54c"}
+    - part: 5
+      seconds: 98
+      video: {key: isis/reading-levels-hierarchy/isis-reading-levels-hierarchy.part-5.ecbae33ab2c6.mp4, bytes: 3846434, sha256: "ecbae33ab2c6ba9e07a0537e258f316eaa3868dcf29fe485188de415f0cd8442"}
+      subtitles: {key: isis/reading-levels-hierarchy/isis-reading-levels-hierarchy.part-5.d0977627e7ce.vtt, bytes: 1443, sha256: "d0977627e7ced8050d0adb960f20b05086e794accebef69c6966dbc6b7299cbb"}
+  isis-primer:
+    - part: 1
+      seconds: 83
+      video: {key: isis/primer/isis-primer.part-1.7354000449a6.mp4, bytes: 3058139, sha256: "7354000449a6459571da885156d4982aed2a3490e3d083626675232037fe3a1b"}
+      subtitles: {key: isis/primer/isis-primer.part-1.c89c005c9d48.vtt, bytes: 1518, sha256: "c89c005c9d48cc37412f441ec6257241f1505d8af7d0af17c580f82f910b516b"}
+    - part: 2
+      seconds: 94
+      video: {key: isis/primer/isis-primer.part-2.cd96b9a891ed.mp4, bytes: 3048466, sha256: "cd96b9a891ede83b7b2ab6907188c781482763ac2b1c070a9f5a5ef1736eac83"}
+      subtitles: {key: isis/primer/isis-primer.part-2.740258151e31.vtt, bytes: 1574, sha256: "740258151e3185989b0c2a645a4face753c27b2b8407b8f58f4b772e38bdd795"}
+    - part: 3
+      seconds: 147
+      video: {key: isis/primer/isis-primer.part-3.aa363c52034f.mp4, bytes: 5341151, sha256: "aa363c52034fa5ab468c7860cf5b01c373c01d7da01d909657d0fd935559efba"}
+      subtitles: {key: isis/primer/isis-primer.part-3.63691a91230b.vtt, bytes: 2421, sha256: "63691a91230bbfbfa41ddb83f894144526873af0a3d069533af5847c1d257c57"}
+    - part: 4
+      seconds: 162
+      video: {key: isis/primer/isis-primer.part-4.0e7f87f398db.mp4, bytes: 5396157, sha256: "0e7f87f398db5eb11d6dff446b032ece3bd24c047b8791a20fb6d59b34558319"}
+      subtitles: {key: isis/primer/isis-primer.part-4.2fee887d7865.vtt, bytes: 3012, sha256: "2fee887d7865bf3e835f3c9a9b1f9115fd77b38adffe2345903b8daeb2dc489d"}
+    - part: 5
+      seconds: 143
+      video: {key: isis/primer/isis-primer.part-5.b54e12bc397c.mp4, bytes: 4628635, sha256: "b54e12bc397ca74603fcb2b6dfc43ed28d2c8f9214c94956cc720e74409d6e4e"}
+      subtitles: {key: isis/primer/isis-primer.part-5.7b8207e8652f.vtt, bytes: 2277, sha256: "7b8207e8652fa61193cf8eefe867cff6586b52c7ed63b4be5872837c781e6cfa"}
+    - part: 6
+      seconds: 89
+      video: {key: isis/primer/isis-primer.part-6.95d815ace23e.mp4, bytes: 3123034, sha256: "95d815ace23e682137bee750b9a78ac3a340d34ba1ce5e2bd9604b649819eb6f"}
+      subtitles: {key: isis/primer/isis-primer.part-6.1099f099fa5d.vtt, bytes: 1435, sha256: "1099f099fa5d1b6e9a8fbe8903750d531f1de8f326d173af24ed9cc0fda7a369"}
+    - part: 7
+      seconds: 67
+      video: {key: isis/primer/isis-primer.part-7.5e42cd90b76e.mp4, bytes: 2379943, sha256: "5e42cd90b76e9b8b657ca98d637ecc98cd004a6595d88f4efab0b36e4257fa4e"}
+      subtitles: {key: isis/primer/isis-primer.part-7.753840aa7349.vtt, bytes: 1136, sha256: "753840aa7349f840e0b0abe35dc5ef556e370d5ec0a771a018fbe4362649ea3a"}
+    - part: 8
+      seconds: 186
+      video: {key: isis/primer/isis-primer.part-8.98f0d92448e4.mp4, bytes: 6105513, sha256: "98f0d92448e40c458d007641a51c43effe22ac6f7fd1e785036212c5529a2597"}
+      subtitles: {key: isis/primer/isis-primer.part-8.fb6e47e927e5.vtt, bytes: 2800, sha256: "fb6e47e927e5c3f8c85be12e4e80384588955b2ef19e9d59e74e14c1cc91a667"}
+    - part: 9
+      seconds: 120
+      video: {key: isis/primer/isis-primer.part-9.5a9b5ad82319.mp4, bytes: 4354221, sha256: "5a9b5ad82319258ab3d7f92af7a88278b8fde2caf74b34d08c1f5b107e3722f1"}
+      subtitles: {key: isis/primer/isis-primer.part-9.51094cd18ae6.vtt, bytes: 1899, sha256: "51094cd18ae65cc53d786bcadc16924ee3608f24a382e9f53e0d7295f35a674c"}
+    - part: 10
+      seconds: 74
+      video: {key: isis/primer/isis-primer.part-10.b714779e554a.mp4, bytes: 2625026, sha256: "b714779e554a1ab27330ec11f5332fb46bdfef2e2357f8b662f84b479bfdbe46"}
+      subtitles: {key: isis/primer/isis-primer.part-10.b692e07ed827.vtt, bytes: 1128, sha256: "b692e07ed827734f73b185d67d66d0bf56cb600d950c440268244f96f3017d3d"}
+    - part: 11
+      seconds: 49
+      video: {key: isis/primer/isis-primer.part-11.3d46fb0eae74.mp4, bytes: 1840675, sha256: "3d46fb0eae748814411af1b64405a4f6b70cf7622cc71d6ae86dfebf13e19c11"}
+      subtitles: {key: isis/primer/isis-primer.part-11.ffa19418ce20.vtt, bytes: 906, sha256: "ffa19418ce206123701213826a9690da96181ccd2c951b39659ac70cf64d8d6c"}
+    - part: 12
+      seconds: 83
+      video: {key: isis/primer/isis-primer.part-12.d150ddb3a545.mp4, bytes: 2534514, sha256: "d150ddb3a5459cba3562b01a67ade53936b19abebd38735dd0c469a570539830"}
+      subtitles: {key: isis/primer/isis-primer.part-12.0e17b5d8ac08.vtt, bytes: 1433, sha256: "0e17b5d8ac087fd1bab5711dcbcb2344c991dd4bdd2466d7b8867c826197fb42"}
+  bgp-reading-policy-and-communities:
+    - part: 1
+      seconds: 189
+      video: {key: bgp/reading-policy-and-communities/bgp-reading-policy-and-communities.part-1.e650275e4b6b.mp4, bytes: 5857520, sha256: "e650275e4b6bc021fd48551ff76dc42431c0119d1bcd52823fd27bbf2d3dd6f5"}
+      subtitles: {key: bgp/reading-policy-and-communities/bgp-reading-policy-and-communities.part-1.1549e551f1b9.vtt, bytes: 3306, sha256: "1549e551f1b94e6ef6fd8aa82af3c8123439b04f38d353102e9e92a9dada5a02"}
+    - part: 2
+      seconds: 504
+      video: {key: bgp/reading-policy-and-communities/bgp-reading-policy-and-communities.part-2.c3b2311886e4.mp4, bytes: 17148782, sha256: "c3b2311886e4ae938b1054f330743f280c9d62cc8526322146f4cb9e353698b4"}
+      subtitles: {key: bgp/reading-policy-and-communities/bgp-reading-policy-and-communities.part-2.a42df4e70332.vtt, bytes: 7485, sha256: "a42df4e7033231a0e3de4d8eef95acd4fca8fea5a5a9f5ae4e277fbedfb0b2f7"}
+    - part: 3
+      seconds: 318
+      video: {key: bgp/reading-policy-and-communities/bgp-reading-policy-and-communities.part-3.8ce66d325f86.mp4, bytes: 11243312, sha256: "8ce66d325f86394322e6f162914bae7108168a21552423bc08b1a540a6795546"}
+      subtitles: {key: bgp/reading-policy-and-communities/bgp-reading-policy-and-communities.part-3.81abbbc2a5c0.vtt, bytes: 5365, sha256: "81abbbc2a5c0a950b6de0327f720412387e94a7148a66f63a63044760d675085"}
+    - part: 4
+      seconds: 435
+      video: {key: bgp/reading-policy-and-communities/bgp-reading-policy-and-communities.part-4.5fe712ad6825.mp4, bytes: 14238152, sha256: "5fe712ad6825b11654cc5df87e0c3e6ce57ec163dbfb29f2ff0a361cf3b61f0d"}
+      subtitles: {key: bgp/reading-policy-and-communities/bgp-reading-policy-and-communities.part-4.64ef5b3d1fd3.vtt, bytes: 6288, sha256: "64ef5b3d1fd342e675f4c328cf901271848da6e5984b8a829a323250d5f7ff31"}
+    - part: 5
+      seconds: 159
+      video: {key: bgp/reading-policy-and-communities/bgp-reading-policy-and-communities.part-5.643e56cc86b3.mp4, bytes: 5581070, sha256: "643e56cc86b330fd3ce178d913f2ab60a71282bde814f61286708c47810dd98c"}
+      subtitles: {key: bgp/reading-policy-and-communities/bgp-reading-policy-and-communities.part-5.e20d7205338d.vtt, bytes: 2791, sha256: "e20d7205338dc5ed5597d1b9973fe72ef5a791fe66639df3f63b7f04b9a7f83d"}
+    - part: 6
+      seconds: 139
+      video: {key: bgp/reading-policy-and-communities/bgp-reading-policy-and-communities.part-6.22264b43f35f.mp4, bytes: 5148077, sha256: "22264b43f35f555859ef37489c33dd95e04976ba78ba1ccba73e2d5ea257538f"}
+      subtitles: {key: bgp/reading-policy-and-communities/bgp-reading-policy-and-communities.part-6.7b9cedf880ef.vtt, bytes: 2035, sha256: "7b9cedf880ef94ce444151bd63866eb8e700109cc85fbc4a1b2ce66ae960c727"}

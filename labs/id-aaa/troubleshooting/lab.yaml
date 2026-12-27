@@ -1,0 +1,65 @@
+title: "AAA troubleshooting"
+uid: 01MAKDC3KCQPVVF3DDDGZCHVG5
+level: advanced
+duration: 60
+tags: [identity, aaa, radius, freeradius, tacacs, tac-plus-ng, srlinux, 802.1x, troubleshooting]
+summary: "Work three tickets at the Harbor office, where FreeRADIUS and tac_plus-ng check every network login against the directory: one about logging in to the router, one about a contractor's desk port, and one about the SR Linux device. Read what each server logged, compare it with what the client sent, and find the one thing behind each."
+objectives:
+  - "Follow a login hop by hop with tcpdump, the server's log and its debug mode, and tell a silent drop from a reject"
+  - "Follow an 802.1X login from the switch's log to the RADIUS server's decision and the directory's groups"
+  - "Read tac_plus-ng's access and authorization logs to see how far a login got, and which party stopped it"
+  - "Fix each fault on the one machine that has it, and prove the fix from the machine that reported it"
+
+ipam:
+  - prefix: 10.60.0.0/24
+    use: lan
+    description: the server room, behind sw2
+    hosts:
+      - {ip: 10.60.0.1, node: r1, iface: eth2}
+      - {ip: 10.60.0.10, node: ldap1, iface: eth1}
+      - {ip: 10.60.0.11, node: radius1, iface: eth1}
+      - {ip: 10.60.0.12, node: radius2, iface: eth1}
+      - {ip: 10.60.0.13, node: tacacs1, iface: eth1}
+      - {ip: 10.60.0.20, node: noc1, iface: eth1}
+      - {ip: 10.60.0.30, node: dev1, iface: e1-1}
+  - prefix: 10.60.1.0/24
+    use: lan
+    description: switch management, untagged on the sw1 uplink
+    hosts:
+      - {ip: 10.60.1.1, node: r1, iface: eth1}
+      - {ip: 10.60.1.2, node: sw1, iface: br0}
+  - prefix: 10.60.10.0/24
+    use: lan
+    description: VLAN 10, staff desks
+    hosts:
+      - {ip: 10.60.10.1, node: r1, iface: eth1.10}
+      - {ip: 10.60.10.10, node: pc1, iface: eth1}
+  - prefix: 10.60.30.0/24
+    use: lan
+    description: VLAN 30, contractors' desks
+    hosts:
+      - {ip: 10.60.30.1, node: r1, iface: eth1.30}
+      - {ip: 10.60.30.10, node: pc1, iface: eth1}
+
+checks:
+  - name: "Ticket 1: alice and bob log in to r1 with their directory passwords again"
+    timeout: 90
+    node: noc1
+    via: sh
+    cmd: 'a=$(try-login alice Alice-2026 r1 "show running-config"); b=$(try-login bob Bob-2026 r1 "configure terminal"); echo "$a" | grep -q "hostname r1" && echo "$b" | grep -q "privilege 1 (viewer)" && echo correct || echo "not yet: alice got: $(echo $a | head -c 80); bob got: $(echo $b | head -c 80)"'
+    contains: correct
+    hint: "Follow one login hop by hop: does r1 send a request, does it reach radius1, does radius1's daemon see it (radius.log, freeradius -X), does an answer leave? The first hop that differs from the twin (radius-probe from sw1) is where to look."
+  - name: "Ticket 2: pc1, signed in as dave, is in the contractors' VLAN 30"
+    timeout: 90
+    node: pc1
+    via: sh
+    cmd: 'wpa_cli -i eth1 reauthenticate >/dev/null 2>&1; sleep 1; for i in $(seq 40); do wpa_cli -i eth1 status 2>/dev/null | grep -q "PAE state=AUTHENTICATED" && break; sleep 0.5; done; sleep 2; ip neigh flush dev eth1; v10=$(ping -c 2 -W 1 10.60.10.1 >/dev/null 2>&1 && echo yes || echo no); v30=$(ping -c 2 -W 1 10.60.30.1 >/dev/null 2>&1 && echo yes || echo no); [ "$v30" = yes ] && [ "$v10" = no ] && echo correct || echo "not yet: VLAN 10 gateway answers: $v10, VLAN 30 gateway answers: $v30"'
+    contains: correct
+    hint: "Start from what the switch was told (hostapd.log: Accept or Reject?), then ask the server why (radius.log, freeradius -X for one login). Compare each value the server tested with what the directory returns for dave."
+  - name: "Ticket 3: on dev1, alice may change the configuration and bob may look"
+    timeout: 90
+    node: noc1
+    via: sh
+    cmd: 'a=$(printf "enter candidate\nset / interface ethernet-1/1 description \"server room (sw2)\"\ncommit now\n" | try-login alice Alice-2026 dev1 -); b=$(try-login bob Bob-2026 dev1 "show version"); echo "$a" | grep -q "All changes have been committed" && echo "$b" | grep -q "Hostname" && echo correct || echo "not yet: alice: $(echo $a | tail -c 80) | bob: $(echo $b | head -c 60)"'
+    contains: correct
+    hint: "tacacs1's access and authorization logs (/var/log/tac_plus-ng/) say how far each login got. Read the last stage a login reached, then compare the data that stage tested with what the directory returns."

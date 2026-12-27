@@ -1,0 +1,96 @@
+title: "Git and review troubleshooting"
+uid: 01MA62YTGANQN8JD2V3A345RRH
+level: intermediate
+duration: 60
+tags: [automation, git, gitops, gitea, troubleshooting, merge, pre-commit, access-token, frr, bgp]
+summary: Work three tickets about the team's router repository, a push Gitea rejects, an office prefix that left the network with nobody asking, and a pre-commit hook that never stops a commit, by reading what Git and Gitea really answer, what each commit really changed, and what Git really runs.
+objectives:
+  - Tell which login Git sends, and read what the token behind it is allowed to do
+  - Find the commit that removed a line, including a merge commit, with git log -S and the diffs against each parent
+  - Restore a lost change through a pull request, with main still protected
+  - Find where Git looks for hooks, and confirm a hook runs with a commit it must refuse
+
+web:
+  - {node: git, port: 3000, label: Gitea}
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: management LAN through sw1 (ctl, git and the routers' management ports); not routed
+    hosts:
+      - {ip: 192.168.0.10, node: ctl, iface: eth1}
+      - {ip: 192.168.0.20, node: git, iface: eth1}
+      - {ip: 192.168.0.1, node: r1, iface: eth1, name: true}
+      - {ip: 192.168.0.2, node: r2, iface: eth1, name: true}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1–r2 link, eBGP AS65001–AS65002 with a TCP MD5 password
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback and BGP router ID, advertised in BGP
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback and BGP router ID, advertised in BGP
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+
+checks:
+  - name: "Baseline: r1's BGP session with r2 is Established"
+    node: r1
+    cmd: show bgp summary json
+    jq: '.ipv4Unicast.peers["10.0.1.1"].state'
+    equals: Established
+    wait: 60
+    hint: "BGP and the agents need a minute after the lab starts. Look at show bgp summary on r1."
+  - name: "Task 1: Git on ctl pushes a branch to Gitea with its stored login"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/routers 2>/dev/null || { echo "not yet"; exit 0; }; b=check-push-$$; if GIT_TERMINAL_PROMPT=0 git push -q origin "origin/main:refs/heads/$b" >/dev/null 2>&1; then GIT_TERMINAL_PROMPT=0 git push -q origin --delete "$b" >/dev/null 2>&1; echo correct; else echo "not yet: the push was refused"; fi'
+    contains: correct
+    hint: "Push a branch yourself and read every line Git prints. Which login does Git send to http://git:3000, and what may it do?"
+  - name: "Task 2: r1 learns both 10.2.2.0/24 and 10.2.3.0/24 from r2 in BGP"
+    node: r1
+    via: sh
+    cmd: 'j=$(vtysh -c "show ip route json"); for p in 10.2.2.0/24 10.2.3.0/24; do [ "$(printf "%s" "$j" | jq -r --arg p $p ''.[$p][0].protocol // empty'')" = bgp ] || { echo "not yet: no BGP route for $p"; exit 0; }; done; echo correct'
+    contains: correct
+    wait: 60
+    hint: "Which prefixes does r2's file on main announce? Has r2's agent applied main since your change?"
+  - name: "Task 2: main on Gitea announces both prefixes from r2 and still refuses direct pushes"
+    node: git
+    via: sh
+    cmd: 'B=/var/lib/gitea/data/gitea-repositories/netops/routers.git; f=$(runuser -u git -- git -C $B show main:hosts/r2.yaml 2>/dev/null); p=$(curl -sS -H "Authorization: token $(cat /root/.gitea-admin-token)" http://127.0.0.1:3000/api/v1/repos/netops/routers/branch_protections/main | jq -r ''"\(.enable_push) \(.enable_force_push)"''); printf "%s\n" "$f" | grep -qx "  - 10.2.2.0/24" && printf "%s\n" "$f" | grep -qx "  - 10.2.3.0/24" && [ "$p" = "false false" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "The fix goes the way every change goes: a branch, a pull request, alex's approval, a merge. main's rule stays as it is."
+  - name: "Task 3: a commit that changes hosts/ without rendering is refused on ctl, and a rendered one goes through"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/routers 2>/dev/null || { echo "not yet"; exit 0; }; w=$(mktemp -d)/w; git worktree add -q --detach "$w" origin/main >/dev/null 2>&1 || { echo "not yet"; exit 0; }; cd "$w"; c="git -c user.name=check -c user.email=check@netops.test commit -q -am"; sed -i "s|^originate:$|originate:\n  - 10.2.9.0/24|" hosts/r2.yaml; $c "check: data only" >/dev/null 2>&1; bad=$?; python3 tools/render.py >/dev/null; $c "check: data and render" >/dev/null 2>&1; good=$?; cd /root/routers; git worktree remove --force "$w"; git worktree prune; [ $good = 0 ] && [ $bad != 0 ] && echo correct || echo "not yet: unrendered commit exit $bad, rendered commit exit $good"'
+    contains: correct
+    hint: "pre-commit run --all-files and a real git commit should agree. When they don't, which file does Git run before a commit, and where does it look for it?"
+
+tests:
+  - name: "Push a test branch"
+    node: ctl
+    cmd: 'cd /root/routers && GIT_TERMINAL_PROMPT=0 git push origin origin/main:refs/heads/test-push-$$ && git push -q origin --delete test-push-$$; echo "exit status $?"'
+    description: Pushes main's commit to Gitea as a new branch with Git's stored login, then deletes it again.
+  - name: "What r2's agent did"
+    node: r2
+    cmd: 'tail -n 8 /var/log/gitops-agent.log; echo "applied: $(cat /run/gitops/applied 2>/dev/null || echo nothing yet)"'
+    description: The last lines of r2's GitOps agent log, and the commit of main it applied last.
+  - name: "BGP routes on r1"
+    node: r1
+    cmd: vtysh -c "show bgp ipv4 unicast"
+    description: Every prefix r1 has in BGP, its own and what r2 announces.
+  - name: "main's history on Gitea"
+    node: git
+    cmd: runuser -u git -- git -C /var/lib/gitea/data/gitea-repositories/netops/routers.git log --graph --oneline --decorate -12 main
+    description: The branch main as the Gitea server holds it, drawn as a graph.
+  - name: "Commit unrendered data, in a throwaway copy"
+    node: ctl
+    cmd: 'cd /root/routers && w=$(mktemp -d)/w && git worktree add -q --detach "$w" origin/main && cd "$w" && sed -i "s|^originate:$|originate:\n  - 10.2.9.0/24|" hosts/r2.yaml && git commit -am "test: data without render"; echo "exit status $?"; cd /root/routers && git worktree remove --force "$w"'
+    description: In a temporary worktree of main, adds a prefix to hosts/r2.yaml without rendering and commits it. The team expects the render hook to refuse it.

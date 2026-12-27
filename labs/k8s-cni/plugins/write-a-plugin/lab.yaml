@@ -1,0 +1,43 @@
+title: "Write a CNI plugin"
+uid: 01MAJKJXCAEKYN66PWAPCBDB2Y
+duration: 45
+summary: See a host-network pod run on a node with no network yet, then write a CNI plugin in bash - a veth per pod, a /32 address, a host route and a default route through a link-local gateway the host answers with proxy ARP - install it as n1's only network at CNI 1.1.0, and watch k3s's pods start on it, containerd ask it for STATUS, pods reach each other and a Service, and lose their interfaces again when they are deleted.
+objectives:
+  - Explain why a host-network pod that tolerates the not-ready taint runs on a node with no CNI network, as CNI agents do
+  - Handle the CNI operations VERSION, ADD, DEL, CHECK and STATUS in a plugin, and answer an error in the specification's format with the right code
+  - Build a pod's network from a plugin's ADD - a veth pair, the pod's address and routes, the host's route back - and print the result the runtime expects
+  - Install a plugin and a configuration list so that a node goes Ready and its pods start
+  - Show that DEL removes what ADD made, even when it runs twice
+
+checks:
+  - name: "Baseline: k3s answers on n1"
+    node: n1
+    via: sh
+    cmd: kubectl get node n1 --no-headers | awk '{print $1}'
+    regex: "^n1$"
+    baseline: true
+    hint: k3s takes under a minute to start; read /var/log/k3s.log on n1.
+  - name: "Task 1: pod agent runs on n1's own network, started before n1 went Ready"
+    node: n1
+    via: sh
+    cmd: 'p=$(kubectl get pod agent -o jsonpath="{.spec.hostNetwork} {.status.phase} {.status.podIP}" 2>/dev/null); s=$(kubectl get pod agent -o jsonpath="{.status.startTime}" 2>/dev/null); r=$(kubectl get node n1 -o jsonpath="{.status.conditions[?(@.type==\"Ready\")].status} {.status.conditions[?(@.type==\"Ready\")].lastTransitionTime}"); if [ -n "$s" ] && { [ "${r%% *}" != True ] || [[ ! "$s" > "${r#* }" ]]; }; then b=yes; else b=no; fi; echo "agent $p before-ready $b"'
+    regex: "^agent true Running 192\\.168\\.10\\.10 before-ready yes$"
+    hint: Create pod agent with hostNetwork true and a toleration with operator Exists before you write any file in /etc/cni/net.d; kubectl get pod agent -o wide shows where it runs.
+  - name: "Task 2: pyite-cni is n1's network at CNI 1.1.0, answers VERSION, STATUS and errors, and gave pod hello its address"
+    node: n1
+    via: sh
+    cmd: 'c=/etc/cni/net.d/10-pyite.conflist; p=/opt/cni/bin/pyite-cni; t=$(jq -r ".plugins[0].type" $c 2>/dev/null); v=$(jq -r ".cniVersion" $c 2>/dev/null); n=$(kubectl get node n1 --no-headers | awk "{print \$2}"); h=$(kubectl get pod hello -o jsonpath="{.status.phase} {.status.podIP}" 2>/dev/null); ip=${h#* }; f=$(grep -lx "$ip" /var/lib/pyite-cni/* 2>/dev/null | wc -l); sv=$(echo "{\"cniVersion\":\"$v\"}" | CNI_COMMAND=VERSION $p 2>/dev/null | jq -r --arg v "$v" "[.supportedVersions[] | select(. == \$v)] | length" 2>/dev/null); out=$(echo "{\"cniVersion\":\"$v\",\"name\":\"pyite\",\"type\":\"pyite-cni\"}" | CNI_COMMAND=ADD CNI_CONTAINERID=check-no-subnet CNI_NETNS=/var/run/netns/none CNI_IFNAME=eth0 $p 2>/dev/null); rc=$?; code=$(echo "$out" | jq -r .code 2>/dev/null); st=$(grep -c " STATUS " /var/log/pyite-cni.log 2>/dev/null); echo "type $t version $v node $n hello $h state $f supported $sv no-subnet $code rc $rc status $st"'
+    regex: "^type pyite-cni version 1\\.1\\.0 node Ready hello Running 10\\.42\\.0\\.\\d+ state 1 supported 1 no-subnet 7 rc 1 status [1-9]\\d*$"
+    hint: Install your plugin as an executable /opt/cni/bin/pyite-cni and list it first in /etc/cni/net.d/10-pyite.conflist (cniVersion 1.1.0, network pyite, subnet 10.42.0.0/24), then create pod hello. Read /var/log/pyite-cni.log and run the plugin by hand with CNI_COMMAND=VERSION.
+  - name: "Task 3: client reaches hello by its pod address and through Service hello"
+    node: n1
+    via: sh
+    cmd: ip=$(kubectl get pod hello -o jsonpath='{.status.podIP}'); kubectl exec client -- wget -qO- -T 3 http://$ip/; kubectl exec client -- wget -qO- -T 3 http://hello/
+    regex: "^hello\\nhello$"
+    hint: Pod-to-pod needs a route on n1 to each pod address and a pod's default route that n1 answers; CoreDNS needs both too, for the name hello.
+  - name: "Task 4: scratch's ADD and DEL are logged and nothing of it is left; DEL succeeds twice; every pod veth belongs to a running pod"
+    node: n1
+    via: sh
+    cmd: 'l=/var/log/pyite-cni.log; id=$(awk "\$2==\"ADD\" && \$4==\"default/scratch\" {i=\$3} END {print i}" $l 2>/dev/null); [ -n "$id" ] || id=none; d=$(awk -v i="$id" "\$2==\"DEL\" && \$3==i" $l | wc -l); sl=$(ls /var/lib/pyite-cni/$id 2>/dev/null | wc -l); vl=$(ip -o link show cni${id:0:11} 2>/dev/null | wc -l); g=$(kubectl get pod scratch 2>&1 | grep -c NotFound); tw=""; for _ in 1 2; do echo "{\"cniVersion\":\"1.1.0\",\"name\":\"pyite\",\"type\":\"pyite-cni\",\"subnet\":\"10.42.0.0/24\"}" | CNI_COMMAND=DEL CNI_CONTAINERID=made-up-check-id CNI_IFNAME=eth0 /opt/cni/bin/pyite-cni >/dev/null 2>&1; tw="$tw $?"; done; v=$(ip -o link show type veth | grep -c ": cni"); p=$(kubectl get pods -A --field-selector=status.phase=Running -o custom-columns=IP:.status.podIP --no-headers | grep -c "^10[.]42[.]0[.]"); a=$(ls /var/lib/pyite-cni | wc -l); echo "scratch-id ${#id} dels $d state-left $sl veth-left $vl gone $g del-twice$tw veths $v pods $p addresses $a"'
+    regex: "^scratch-id 64 dels [1-9]\\d* state-left 0 veth-left 0 gone 1 del-twice 0 0 veths ([1-9]\\d*) pods \\1 addresses \\1$"
+    hint: Start pod scratch, wait until it runs, then delete it. Your plugin must log the pod's name on ADD and DEL (grep default/scratch /var/log/pyite-cni.log), and its DEL must remove the host side of the veth and the state file, and succeed even when run twice.

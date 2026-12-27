@@ -1,0 +1,13 @@
+type: reading
+title: "The controller: intent, keys, and edges on their own"
+uid: 01MAJ9P88Z8BJ3G9WGF8DZ7DRR
+level: intermediate
+duration: 20
+tags: [sd-wan, controller, orchestrator, intent, ztp, headless, keys, bootstrap, sztp]
+summary: What an SD-WAN controller does (turns intent into each edge's configuration, hands out keys and routes, collects measurements), where path choice is made, what edges do when the controller is gone, and how zero-touch provisioning gets a new edge to trust the controller and be trusted.
+objectives:
+  - Name the controller's three jobs and say which ones an edge can't do without it
+  - Explain intent against configuration, and pull against push delivery
+  - Compare path choice made on each edge with path choice made centrally
+  - Explain what keeps working on a headless edge and what doesn't
+  - Explain the two directions of trust in zero-touch provisioning and why the bootstrap secret matters

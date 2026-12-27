@@ -1,0 +1,88 @@
+title: "Gateway API on a leaf-spine fabric"
+uid: 01MAKEKC38TQBQQYQMKER5Z0B5
+level: expert
+tags: [kubernetes, k3s, cilium, envoy, gateway-api, httproute, grpcroute, tlsroute, referencegrant, tls, sni, backendtlspolicy, lb-ipam, bgp, l2-announcements, arp, frr, datacenter]
+summary: Give a three-node k3s cluster routed by Cilium one shared entry point with the Kubernetes Gateway API - its address from Cilium's load balancer IP address management and announced to an FRR leaf-spine fabric over BGP (and a second address answered over L2 by ARP, for comparison), listeners per team with routes that attach only where they are allowed, a backend in another namespace through a ReferenceGrant, HTTPS ended at the Gateway TLS passed through to a pod, a certificate rotated in place, re-encryption to a backend with a BackendTLSPolicy, and routing by path, header, method, query, weight and gRPC method, with mirrored requests and timeouts.
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: leaf1 ↔ spine1
+    hosts:
+      - {ip: 10.0.1.0, node: leaf1, iface: eth1}
+      - {ip: 10.0.1.1, node: spine1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: leaf2 ↔ spine1
+    hosts:
+      - {ip: 10.0.2.0, node: leaf2, iface: eth1}
+      - {ip: 10.0.2.1, node: spine1, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: Router loopbacks (BGP router IDs)
+    hosts:
+      - {ip: 10.255.0.1, node: spine1, iface: lo}
+      - {ip: 10.255.0.11, node: leaf1, iface: lo}
+      - {ip: 10.255.0.12, node: leaf2, iface: lo}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Rack 1 server LAN (a bridge in leaf1)
+    hosts:
+      - {ip: 192.168.1.1, node: leaf1, iface: br0}
+      - {ip: 192.168.1.10, node: cp, iface: eth1}
+      - {ip: 192.168.1.11, node: w1, iface: eth1}
+      - {ip: 192.168.1.5, node: reg, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Rack 2 server LAN
+    hosts:
+      - {ip: 192.168.2.1, node: leaf2, iface: eth2}
+      - {ip: 192.168.2.12, node: w2, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: Users' LAN outside the cluster
+    hosts:
+      - {ip: 192.168.20.1, node: leaf2, iface: eth3}
+      - {ip: 192.168.20.100, node: client, iface: eth1}
+  - prefix: 192.168.1.200/29
+    use: other
+    description: LoadBalancer addresses on rack 1's LAN, answered over L2 by ARP (Cilium's pool rack1-lan; hello-lan is 192.168.1.200)
+  - prefix: 10.42.0.0/16
+    use: other
+    description: Pod network - each node gets a /24 of it from Kubernetes, and Cilium hands out its pods' addresses from it
+  - prefix: 10.43.0.0/16
+    use: other
+    description: Service network (ClusterIPs)
+  - prefix: 198.51.100.16/28
+    use: other
+    description: Gateway addresses (Cilium's LoadBalancer IP pool gateways); the shared Gateway is 198.51.100.20
+tests:
+  - name: "Gateways, routes and their status"
+    node: cp
+    cmd: kubectl get gatewayclass; echo; kubectl get gateway,httproute,grpcroute,tlsroute,referencegrant -A
+    description: Every Gateway with its address, and every route with the host names it serves.
+  - name: "The Gateway's Service"
+    node: cp
+    cmd: kubectl -n infra get svc -o wide
+    description: The LoadBalancer Service Cilium made for Gateway shared, with the address it got.
+  - name: "client fetches hello.example and shop.example"
+    node: client
+    cmd: "curl -s -m3 -H 'Host: hello.example' http://198.51.100.20/; echo; curl -s -m3 --cacert /opt/pyite/lab-ca/ca.crt --resolve shop.example:443:198.51.100.20 https://shop.example/"
+    description: What the echo server behind each host name answers, from outside the cluster.
+  - name: "50 requests to shop.example, by pod"
+    node: client
+    cmd: "for i in $(seq 50); do curl -s -m3 --cacert /opt/pyite/lab-ca/ca.crt --resolve shop.example:443:198.51.100.20 https://shop.example/ | grep -o '\"pod\": \"[a-z-]*-[a-z0-9]*-' ; done | sort | uniq -c"
+    description: How the Gateway spreads requests between web and web-canary once the route has weights.
+  - name: "BGP on leaf1"
+    node: leaf1
+    cmd: show bgp ipv4 unicast summary
+    description: leaf1's sessions with the spine and the rack 1 nodes (Cilium's BGP).
+  - name: "Gateway /32 on spine1"
+    node: spine1
+    cmd: show ip route 198.51.100.0/24 longer-prefixes
+    description: Which Gateway addresses the fabric carries, and the next hops.
+steps:   # course order (ADR-0017)
+  - lb-address
+  - roles
+  - tls
+  - matching

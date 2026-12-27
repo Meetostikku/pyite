@@ -1,0 +1,57 @@
+{
+  "prefix":"198.51.100.0/24",
+  "version":2,
+  "advertisedTo":{
+    "10.0.1.0":{
+      "hostname":"edge1"
+    },
+    "10.0.5.1":{
+      "hostname":"dst"
+    }
+  },
+  "pathCount":1,
+  "paths":[
+    {
+      "aspath":{
+        "string":"65300",
+        "segments":[
+          {
+            "type":"as-sequence",
+            "list":[
+              65300
+            ]
+          }
+        ],
+        "length":1
+      },
+      "origin":"IGP",
+      "metric":0,
+      "valid":true,
+      "version":2,
+      "bestpath":{
+        "overall":true,
+        "selectionReason":"First path received"
+      },
+      "lastUpdate":{
+        "epoch":1797219121,
+        "string":"Mon Dec 14 03:32:01 2026"
+      },
+      "nexthops":[
+        {
+          "ip":"10.0.5.1",
+          "hostname":"dst",
+          "afi":"ipv4",
+          "metric":0,
+          "accessible":true,
+          "used":true
+        }
+      ],
+      "peer":{
+        "peerId":"10.0.5.1",
+        "routerId":"10.255.0.5",
+        "hostname":"dst",
+        "type":"external"
+      }
+    }
+  ]
+}

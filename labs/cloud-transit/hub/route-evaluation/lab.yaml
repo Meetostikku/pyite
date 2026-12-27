@@ -1,0 +1,66 @@
+title: "Route evaluation: one prefix, several sources, one winner"
+uid: 01MAKD7074EFYCS2SV4059YQ4K
+duration: 60
+summary: Connect Pellmoor Freight's data center to the transit gateway with a VPN, and watch it announce two leftovers of a migration, the old summary of the shared services range and the subnet that has moved. Predict which route the hub uses for each, VPC-propagated, VPN-propagated or more specific, then check; fix the moved subnet with a static route, and clean up once the data center has had its change window.
+objectives:
+  - Predict which route a transit gateway route table uses when a VPC attachment and a VPN offer the same prefix, and check it in the hub's table
+  - Apply longest prefix match before the order of sources, and explain why a more specific VPN route takes traffic away from a VPC
+  - Use a static transit gateway route to override a propagated one, and say when to remove it
+  - Read where each route in a transit gateway route table comes from, in the API and on the hub
+
+checks:
+  - name: "Task 1: the VPN is up: two BGP sessions in tgw-rt, and the data center LAN learned over them"
+    node: hub
+    via: sh
+    cmd: 'ip route show vrf tgw-rt 192.168.10.0/24 | grep -c "proto bgp"; vtysh -c "show bgp vrf tgw-rt summary" | grep -cE "^169\.254\.10\.(2|6) .* [0-9]+ +[0-9]+ +N/A"'
+    contains: "1\n2"
+    wait: 60
+    timeout: 90
+    hint: "cloud-show vpn shows what the API holds: a customer gateway (Name tag dc, 198.51.100.10, AS 65010), a VPN connection on the transit gateway, and its attachment associated with tgw-rt and propagating to it. onprem's side is ready and starts by itself."
+  - name: "Task 2: cloudsync built a static route in tgw-rt for 10.3.1.0/24 to vpc-shared's attachment"
+    node: hub
+    via: sh
+    # the log keeps it after Task 3 removes the route again: every check is read with the whole solution applied
+    cmd: 'grep -cE "route vrf [0-9]+ 10\.3\.1\.0/24 +\(.*\(tgw-rt\): static route to tgw-attach" /var/log/cloudsync.log'
+    regex: '^[1-9]'
+    wait: 20
+    timeout: 60
+    hint: "An aws_ec2_transit_gateway_route in tgw-rt for 10.3.1.0/24, with vpc-shared's attachment as its target: aws_ec2_transit_gateway_vpc_attachment.vpc[\"shared\"].id. cloudsync.log on hub shows each command it ran."
+  - name: "Task 3: the data center announces only its LAN, and tgw-rt has no route of its own for 10.3.1.0/24"
+    node: hub
+    via: sh
+    cmd: 'for p in 10.3.0.0/16 10.3.1.0/24 192.168.10.0/24; do vtysh -c "show bgp vrf tgw-rt ipv4 unicast $p" 2>/dev/null | grep -qE "^ +65010( |$)" && echo "$p from the data center" || echo "$p not from the data center"; done; ip route show vrf tgw-rt 10.3.1.0/24 | wc -l'
+    regex: '^10\.3\.0\.0/16 not from the data center\n10\.3\.1\.0/24 not from the data center\n192\.168\.10\.0/24 from the data center\n0$'
+    wait: 40
+    timeout: 90
+    hint: "On onprem, the network statements for 10.3.0.0/16 and 10.3.1.0/24 go, with the old server's address and the blackhole route; on ctl, the static route goes once nothing else offers 10.3.1.0/24."
+  - name: "Task 3: prod1 fetches shared1's web page"
+    node: prod1
+    via: sh
+    cmd: 'curl -s -m 5 http://10.3.1.10/'
+    contains: "hello from shared1"
+    timeout: 30
+    baseline: true
+    hint: "With nothing more specific left, vpc-shared's propagated 10.3.0.0/16 carries the subnet. If the page doesn't come, trace from prod1 and read tgw-rt on hub."
+
+tests:
+  - name: "Every route for 10.3.0.0/16 and 10.3.1.0/24 on the hub"
+    node: hub
+    cmd: ip route show vrf tgw-rt 10.3.0.0/16; ip route show vrf tgw-rt 10.3.1.0/24; vtysh -c "show ip route vrf tgw-rt 10.3.1.10"
+    description: The routes in tgw-rt for the two prefixes, and the one FRR's table says a packet to 10.3.1.10 uses, with every candidate it knows.
+  - name: "What the data center announces"
+    node: hub
+    cmd: vtysh -c "show bgp vrf tgw-rt neighbors 169.254.10.2 routes"
+    description: The routes the hub accepted from the data center over tunnel 1, with their AS path.
+  - name: "tgw-rt as the API lists it (ctl)"
+    node: ctl
+    cmd: cloud-show routes tgw-rt
+    description: Each route in tgw-rt, static or propagated, with its target attachment.
+  - name: "Who answers on 10.3.1.10?"
+    node: prod1
+    cmd: ping -c 2 -W 1 10.3.1.10 | tail -2; curl -s -m 3 http://10.3.1.10/ || echo "no web page on port 80"
+    description: Pings and the web page from prod1 to 10.3.1.10, shared1's address, which the data center's old server also had.
+  - name: "The VPN's tunnels on onprem"
+    node: onprem
+    cmd: swanctl --list-sas 2>/dev/null | grep -E "ESTABLISHED|INSTALLED|CONNECTING" || echo "no IPsec security associations"; vtysh -c "show bgp summary"
+    description: Each IPsec security association onprem holds, and its BGP sessions to the cloud.

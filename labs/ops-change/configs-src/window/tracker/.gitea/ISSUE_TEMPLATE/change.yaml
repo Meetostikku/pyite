@@ -1,0 +1,89 @@
+name: Change request (normal change)
+about: A change to the network that sam reviews and priya approves before it runs in its window.
+title: "CHG-"
+labels: ["change"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Title: `CHG-<number> <what changes>`, for example `CHG-1001 core2: uplink to edge2 on the new port`.
+        Every field is read by the reviewer and the approver. Write each so a colleague who joins at 3 a.m. could run
+        the change, or stop it, from this page alone.
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What the change is for, and what happens if it is not made.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What changes
+      description: Which routers or services, and what on each. Link the pull request once it exists.
+    validations:
+      required: true
+  - type: dropdown
+    id: risk
+    attributes:
+      label: Risk
+      description: Impact if it goes wrong, how likely that is, and how easily it is undone, together.
+      options: ["low", "medium", "high"]
+    validations:
+      required: true
+  - type: textarea
+    id: blast
+    attributes:
+      label: Blast radius
+      description: The services whose dependencies include what you change (NetBox, the services' depends_on field), and who owns them.
+    validations:
+      required: true
+  - type: input
+    id: window
+    attributes:
+      label: Window
+      description: When it runs, in UTC (start and end).
+    validations:
+      required: true
+  - type: textarea
+    id: plan
+    attributes:
+      label: Plan
+      description: The steps in order, each with the command or the pull request it runs.
+    validations:
+      required: true
+  - type: textarea
+    id: precheck
+    attributes:
+      label: Pre-check
+      description: What you check before you start, and what must be true to go.
+    validations:
+      required: true
+  - type: textarea
+    id: trigger
+    attributes:
+      label: Rollback trigger
+      description: A measured condition, decided now, that makes you roll back without a discussion. Name the metric, the threshold and how long.
+    validations:
+      required: true
+  - type: textarea
+    id: rollback
+    attributes:
+      label: Rollback plan
+      description: How the change is undone, step by step, and how long that takes.
+    validations:
+      required: true
+  - type: textarea
+    id: postcheck
+    attributes:
+      label: Post-check
+      description: What you compare after the change, and what result closes it.
+    validations:
+      required: true
+  - type: textarea
+    id: comms
+    attributes:
+      label: Communication
+      description: Who is told, when, and how (before the window, at go, at the end, and if it rolls back).
+    validations:
+      required: true

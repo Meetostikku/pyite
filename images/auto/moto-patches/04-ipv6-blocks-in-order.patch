@@ -1,0 +1,22 @@
+moto 5.2.7: a VPC's Amazon-provided IPv6 block comes in order, not at random (Gitea #1581): the first VPC that
+asks gets 2400:6500:1::/56, the next 2400:6500:2::/56 (moto's own prefix, one counter per moto process), so a lab's
+VM addresses, checks and workbook can name them. Applied by images/auto/Dockerfile.
+
+--- a/moto/ec2/utils.py
++++ b/moto/ec2/utils.py
+@@ -305,10 +305,14 @@
+ 
+ def randor_ipv4_cidr() -> str:
+     return f"10.0.{random.randint(0, 255)}.{random.randint(0, 255)}/16"
++
++
++_IPV6_BLOCKS = [0]  # PYITE (Gitea #1581): blocks in order, so a lab's IPv6 addresses are known in advance
+ 
+ 
+ def random_ipv6_cidr() -> str:
+-    return f"2400:6500:{random_resource_id(4)}:{random_resource_id(2)}00::/56"
++    _IPV6_BLOCKS[0] += 1
++    return f"2400:6500:{_IPV6_BLOCKS[0]:x}::/56"
+ 
+ 
+ def random_subnet_cidr_reservation_id() -> str:

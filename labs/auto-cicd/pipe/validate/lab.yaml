@@ -1,0 +1,30 @@
+title: "Validate: FRR dry-runs every candidate, the plan kept as an artifact"
+uid: 01MA690KVXF08AK5AA6NT6VH2F
+duration: 45
+summary: Give the pipeline the staging deploy token as a Gitea Actions secret, add a validate stage in which FRR on the staging routers dry-runs each rendered configuration and the diff it would apply is kept as an artifact of the run, and see the pipeline stop a prefix that renders fine but FRR rejects.
+objectives:
+  - Store a credential as a Gitea Actions secret, pass it to the one step that needs it, and explain what the log masks and what it can't
+  - Explain the difference between linting the data and validating the configuration on the platform that will run it
+  - Read a router's dry run and its diff (lines to delete, lines to add), and keep it from the job as an artifact without an action
+  - Make validate a required check, and tell from a red pull request which stage stopped it and why
+checks:
+  - name: "Task 1: the repository has the secret STAGING_DEPLOY_TOKEN, and the token is in no file on main"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/routers; curl -sS -H "$A" $U/actions/secrets | jq -e ''map(.name) | index("STAGING_DEPLOY_TOKEN")'' >/dev/null 2>&1 && ! runuser -u git -- git -C /var/lib/gitea/data/gitea-repositories/netops/routers.git grep -q stg-lab-6f1c2e9a main -- 2>/dev/null && echo correct || echo "not yet"'
+    contains: correct
+    hint: "On ctl: curl GET /repos/netops/routers/actions/secrets lists the secrets' names (never their values)."
+  - name: "Task 2: main's pipeline has a validate job, and its last push run on main passed validate and kept an artifact named plan"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/routers; r=$(curl -sS -H "$A" "$U/actions/runs?branch=main&event=push&limit=1" | jq -r ".workflow_runs[0].id // empty"); [ -n "$r" ] && curl -sS -H "$A" "$U/actions/runs/$r/jobs" | jq -e ''[.jobs[] | select(.name == "validate" and .conclusion == "success")] | length == 1'' >/dev/null 2>&1 && curl -sS -H "$A" "$U/actions/runs/$r/artifacts" | jq -e ''[.artifacts[] | select(.name == "plan")] | length >= 1'' >/dev/null 2>&1 && echo correct || echo "not yet"'
+    contains: correct
+    wait: 90
+    hint: "pr runs on ctl shows each run's jobs; pr log <job> shows what validate's steps printed. GET /actions/runs/<run>/artifacts lists what a run kept."
+  - name: "Task 3: main needs pipeline / validate (pull_request) too, and your pull request from r1-bad-prefix passed lint and failed validate"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/routers; curl -sS -H "$A" $U/branch_protections/main | jq -e ''.enable_status_check and (.status_check_contexts | index("pipeline / validate (pull_request)")) and (.status_check_contexts | index("pipeline / lint (pull_request)"))'' >/dev/null 2>&1 && s=$(curl -sS -H "$A" "$U/pulls?state=open&limit=50" | jq -r ''[.[] | select(.head.label == "r1-bad-prefix")][0].head.sha // empty'') && [ -n "$s" ] && curl -sS -H "$A" "$U/commits/$s/statuses?limit=50" | jq -e ''(sort_by(-.id) | unique_by(.context) | map({(.context): .status}) | add) as $c | $c["pipeline / lint (pull_request)"] == "success" and $c["pipeline / validate (pull_request)"] == "failure"'' >/dev/null 2>&1 && echo correct || echo "not yet"'
+    contains: correct
+    wait: 90
+    hint: "pr checks <number> on ctl lists each check on the pull request; the failed job's log names the line FRR refused."

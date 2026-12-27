@@ -1,0 +1,80 @@
+title: "Signing out everywhere"
+uid: 01MAKAQ99FGQD87N3P3CJQBS06
+duration: 45
+summary: 'Give app1 a Sign out that ends the session at Keycloak too (RP-initiated logout), and a back-channel logout address so that a session ended at Keycloak ends at app1; sign out of the SAML app2 everywhere (single logout); disable a contractor who has left; find out what signing out does not undo, an access token already handed to api1; and give api1 a second door that asks Keycloak about every token (introspection).'
+objectives:
+  - 'Say the difference between RP-initiated, front-channel and back-channel logout in OpenID Connect'
+  - 'Register a back-channel logout URI for a client, see Keycloak''s back-channel POST in app1''s log, and say what the logout token in it carries'
+  - 'Disable a user at the identity provider and say what that stops and what it does not'
+  - 'Sign out from an app with RP-initiated logout, and from a SAML app with single logout'
+  - 'Say why a bearer access token stays good after logout until it expires, and what keeps that window short'
+  - 'Check tokens with introspection (RFC 7662), and say what it costs and what caching does to it'
+
+checks:
+  - name: "Task 1: alice's Sign out on app1 ends her session at Keycloak too, and Keycloak sends her back to app1"
+    node: ws1
+    via: sh
+    cmd: 'rm -f /tmp/chk-l.json; pyite-sso-walk --user alice --password Alice-2026 --totp-file /root/alice.totp --jar /tmp/chk-l.json http://sso-web--app1--80.localhost:8081/whoami 2>&1 | tail -1 | grep -q "user: alice" || { echo "not yet: alice could not sign in to app1"; rm -f /tmp/chk-l.json; exit 0; }; o=$(pyite-sso-walk --jar /tmp/chk-l.json "http://sso-web--app1--80.localhost:8081/redirect_uri?logout=http%3A%2F%2Fsso-web--app1--80.localhost%3A8081%2F" 2>&1); a=$(pyite-sso-walk --jar /tmp/chk-l.json http://sso-web--app2--80.localhost:8081/whoami 2>&1); rm -f /tmp/chk-l.json; echo "$o" | grep -q "openid-connect/logout" || { echo "not yet: app1 did not send alice to Keycloak''s end_session_endpoint"; exit 0; }; echo "$a" | grep -q "page: the sign-in form" && echo correct || echo "not yet: after Sign out, Keycloak still had a session for alice (app2 let her in): $(echo "$o" | grep "^final" | cut -c1-120)"'
+    contains: correct
+    hint: 'On idp: attributes."post.logout.redirect.uris" on app1''s client, the address app1 asks to come back to (http://sso-web--app1--80.localhost:8081/). Sign out on app1 is its redirect URI with ?logout=<that address, URL-encoded>.'
+  - name: "Task 2: when Keycloak signs alice out, app1's session for her ends too"
+    node: ws1
+    via: sh
+    cmd: 'rm -f /root/ck.json; pyite-sso-walk --user alice --password Alice-2026 --totp-file /root/alice.totp --jar /root/ck.json http://sso-web--app1--80.localhost:8081/whoami 2>&1 | tail -1 | grep -q "user: alice" || { echo "not yet: alice could not sign in to app1"; exit 0; }; t=$(curl -s -d grant_type=password -d client_id=admin-cli -d username=admin -d password=Admin-Lab-2026 http://idp:8080/realms/master/protocol/openid-connect/token | jq -r .access_token); uid=$(curl -s -H "Authorization: Bearer $t" "http://idp:8080/admin/realms/harbor/users?username=alice&exact=true" | jq -r ".[0].id"); curl -s -o /dev/null -X POST -H "Authorization: Bearer $t" http://idp:8080/admin/realms/harbor/users/$uid/logout; sleep 2; o=$(pyite-sso-walk --jar /root/ck.json http://sso-web--app1--80.localhost:8081/whoami 2>&1); echo "$o" | grep -q "page: the sign-in form" && echo correct || echo "not yet: after Keycloak signed alice out, app1 still answered: $(echo "$o" | tail -1 | cut -c1-100)"'
+    contains: correct
+    hint: 'On the app1 client: backchannel.logout.url http://app1/redirect_uri?logout=backchannel (Keycloak reaches app1 by its lab name), backchannel.logout.session.required true. mod_auth_openidc answers back-channel logout at its redirect URI.'
+  - name: "Task 3: app2's home page has a Sign out link to mellon's logout endpoint"
+    node: app2
+    via: sh
+    cmd: 'grep -q "href=\"[^\"]*/mellon/logout?ReturnTo=" /var/www/app2/index.html && echo correct || echo "not yet: /var/www/app2/index.html has no link to /mellon/logout?ReturnTo=…"'
+    contains: correct
+    hint: 'A link on /var/www/app2/index.html to /mellon/logout?ReturnTo=<an address on app2>; mod_auth_mellon needs ReturnTo.'
+  - name: "Task 3: signing out of app2 ends alice's sessions at app2, at Keycloak and at app1"
+    node: ws1
+    via: sh
+    cmd: 'rm -f /tmp/chk-s.json; pyite-sso-walk --user alice --password Alice-2026 --totp-file /root/alice.totp --jar /tmp/chk-s.json --then http://sso-web--app2--80.localhost:8081/whoami http://sso-web--app1--80.localhost:8081/whoami 2>&1 | grep -c "^final: 200.*user: alice" | grep -q 2 || { echo "not yet: alice could not sign in to app1 and app2"; rm -f /tmp/chk-s.json; exit 0; }; pyite-sso-walk --jar /tmp/chk-s.json "http://sso-web--app2--80.localhost:8081/mellon/logout?ReturnTo=http://sso-web--app2--80.localhost:8081/" >/dev/null 2>&1; sleep 2; a2=$(pyite-sso-walk --jar /tmp/chk-s.json http://sso-web--app2--80.localhost:8081/whoami 2>&1); a1=$(pyite-sso-walk --jar /tmp/chk-s.json http://sso-web--app1--80.localhost:8081/whoami 2>&1); rm -f /tmp/chk-s.json; echo "$a2" | grep -q "page: the sign-in form" || { echo "not yet: after signing out of app2, app2 still let alice in"; exit 0; }; echo "$a1" | grep -q "page: the sign-in form" && echo correct || echo "not yet: after signing out of app2, app1 still let alice in"'
+    contains: correct
+    hint: 'mod_auth_mellon sends a signed LogoutRequest to Keycloak, which ends the session and tells app1 over the back channel (Task 2).'
+  - name: "Task 4: dave, who has left, is disabled and can't sign in"
+    node: ws1
+    via: sh
+    cmd: 'o=$(pyite-sso-walk --user dave --password Dave-2026 http://sso-web--app1--80.localhost:8081/whoami 2>&1); echo "$o" | grep -qi "disabled" && echo correct || echo "not yet: dave''s sign-in ended with: $(echo "$o" | tail -1 | cut -c1-100)"'
+    contains: correct
+    hint: 'kcadm.sh update users/<dave''s id> -r harbor -s enabled=false, then kcadm.sh create users/<id>/logout -r harbor for any session he still has.'
+  - name: "Task 5: api1's second door (port 81) asks Keycloak about each token and refuses alice's as soon as she is signed out; port 80 still takes it"
+    node: ws1
+    via: sh
+    cmd: 'pyite-sso-walk --user alice --password Alice-2026 --totp-file /root/alice.totp --token-out /tmp/chk-ti http://sso-web--app1--80.localhost:8081/whoami >/dev/null 2>&1; T=$(cat /tmp/chk-ti 2>/dev/null); rm -f /tmp/chk-ti; [ -n "$T" ] || { echo "not yet: no access token for alice"; exit 0; }; b=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $T" http://api1:81/orders); [ "$b" = 200 ] || { echo "not yet: before the logout api1:81 answered $b"; exit 0; }; t=$(curl -s -d grant_type=password -d client_id=admin-cli -d username=admin -d password=Admin-Lab-2026 http://idp:8080/realms/master/protocol/openid-connect/token | jq -r .access_token); uid=$(curl -s -H "Authorization: Bearer $t" "http://idp:8080/admin/realms/harbor/users?username=alice&exact=true" | jq -r ".[0].id"); curl -s -o /dev/null -X POST -H "Authorization: Bearer $t" http://idp:8080/admin/realms/harbor/users/$uid/logout; sleep 1; a=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $T" http://api1:81/orders); l=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $T" http://api1/orders); [ "$a" = 401 ] || { echo "not yet: after the logout api1:81 answered $a (a cached answer?)"; exit 0; }; [ "$l" = 200 ] && echo correct || echo "not yet: api1 port 80 should still check locally and answer 200, it answered $l"'
+    contains: correct
+    hint: 'On api1: Listen 81 and a second VirtualHost *:81 with OIDCOAuthIntrospectionEndpoint (the realm''s token/introspect), OIDCOAuthClientID api1, OIDCOAuthClientSecret, OIDCOAuthTokenIntrospectionInterval -1 and Require claim aud:api1 on /orders. On idp, api1''s client needs a secret you know.'
+
+views:
+  - runs:
+      note: "After Task 5. Each run signs alice in to app1 and app2 and keeps her access token, has Keycloak sign her out, then asks app1, app2 and api1 (port 80 checks tokens itself, port 81 asks Keycloak) three times over 20 seconds whether she is still in. Pin a run, take app1's back-channel logout address away with the lever, run again and compare."
+      measured_on: "pyite-sso-walk on ws1 with one cookie jar, curl to api1 with one token; Keycloak's admin interface signs alice out"
+      levers:
+        - id: backchannel
+          label: app1's back-channel logout address
+          node: idp
+          default: "set"
+          tip: "Keycloak posts a signed logout token to this address when a session ends at Keycloak. Without it, app1 keeps its own session cookie until that runs out."
+          choices:
+            - value: "set"
+              label: "http://app1/redirect_uri?logout=backchannel"
+              cmd: >-
+                id=$(kcadm.sh get clients -r harbor -q clientId=app1 --fields id --format csv --noquotes);
+                kcadm.sh update clients/$id -r harbor -s 'attributes."backchannel.logout.url"=http://app1/redirect_uri?logout=backchannel'
+            - value: "none"
+              label: "No address"
+              cmd: >-
+                id=$(kcadm.sh get clients -r harbor -q clientId=app1 --fields id --format csv --noquotes);
+                kcadm.sh update clients/$id -r harbor -s 'attributes."backchannel.logout.url"='
+      run:
+        node: ws1
+        label: "alice in app1, app2 and api1; Keycloak signs her out; who still lets her in, second by second"
+        cmd: >-
+          rm -f /root/run.json; A1=http://sso-web--app1--80.localhost:8081; A2=http://sso-web--app2--80.localhost:8081;
+          pyite-sso-walk --user alice --password Alice-2026 --totp-file /root/alice.totp --jar /root/run.json --token-out /root/run-tok --then $A2/whoami $A1/whoami >/dev/null 2>&1; T=$(cat /root/run-tok 2>/dev/null);
+          t=$(curl -s -d grant_type=password -d client_id=admin-cli -d username=admin -d password=Admin-Lab-2026 http://idp:8080/realms/master/protocol/openid-connect/token | jq -r .access_token); uid=$(curl -s -H "Authorization: Bearer $t" "http://idp:8080/admin/realms/harbor/users?username=alice&exact=true" | jq -r ".[0].id"); curl -s -o /dev/null -X POST -H "Authorization: Bearer $t" http://idp:8080/admin/realms/harbor/users/$uid/logout; s=$(date +%s); echo "Keycloak signed alice out";
+          w() { pyite-sso-walk --jar /root/run.json $1/whoami 2>&1 | grep -q "^final: 200.*user: alice" && echo in || echo out; };
+          for n in 0 1 2; do echo "t+$(( $(date +%s) - s ))s: app1 $(w $A1), app2 $(w $A2), api1 $(curl -s -o /dev/null -w %{http_code} -H "Authorization: Bearer $T" http://api1/orders), api1:81 $(curl -s -o /dev/null -w %{http_code} -H "Authorization: Bearer $T" http://api1:81/orders)"; [ $n = 2 ] || sleep 10; done; rm -f /root/run-tok; true

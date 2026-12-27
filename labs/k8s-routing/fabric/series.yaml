@@ -1,0 +1,74 @@
+title: "Calico on a leaf-spine fabric"
+uid: 01MAJWRATWZPXWDJMN9CH9KY8T
+level: advanced
+tags: [linux, kubernetes, k3s, calico, bird, felix, bgp, ipip, vxlan, encapsulation, ipam, route-reflector, frr, datacenter, leaf-spine]
+summary: Install Calico on a three-node k3s cluster in two racks of an FRR leaf-spine fabric, from a lab registry node and with no internet, and follow how it routes pods - /26 blocks per node and their blackhole routes, IP-in-IP, VXLAN, CrossSubnet and no encapsulation at all, each node peering over BGP with its own leaf so the fabric itself carries every pod block, and a route reflector in place of the full node mesh.
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: leaf1 ↔ spine1
+    hosts:
+      - {ip: 10.0.1.0, node: leaf1, iface: eth1}
+      - {ip: 10.0.1.1, node: spine1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: leaf2 ↔ spine1
+    hosts:
+      - {ip: 10.0.2.0, node: leaf2, iface: eth1}
+      - {ip: 10.0.2.1, node: spine1, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: Router loopbacks (BGP router IDs)
+    hosts:
+      - {ip: 10.255.0.1, node: spine1, iface: lo}
+      - {ip: 10.255.0.11, node: leaf1, iface: lo}
+      - {ip: 10.255.0.12, node: leaf2, iface: lo}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Rack 1 server LAN (a bridge in leaf1)
+    hosts:
+      - {ip: 192.168.1.1, node: leaf1, iface: br0}
+      - {ip: 192.168.1.10, node: cp, iface: eth1}
+      - {ip: 192.168.1.11, node: w1, iface: eth1}
+      - {ip: 192.168.1.5, node: reg, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Rack 2 server LAN
+    hosts:
+      - {ip: 192.168.2.1, node: leaf2, iface: eth2}
+      - {ip: 192.168.2.12, node: w2, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: Users' LAN outside the cluster
+    hosts:
+      - {ip: 192.168.20.1, node: leaf2, iface: eth3}
+      - {ip: 192.168.20.100, node: client, iface: eth1}
+  - prefix: 10.42.0.0/16
+    use: other
+    description: Pod network (Calico's IP pool), handed out in /26 blocks, one or more per node
+  - prefix: 10.43.0.0/16
+    use: other
+    description: Service network (ClusterIPs)
+tests:
+  - name: "Cluster nodes and pods"
+    node: cp
+    cmd: kubectl get nodes -o wide; echo; kubectl get pods -A -o wide
+    description: Which node each pod runs on and the address it got from Calico.
+  - name: "Calico's blocks"
+    node: cp
+    cmd: kubectl get blockaffinities.crd.projectcalico.org -o custom-columns=NODE:.spec.node,CIDR:.spec.cidr,STATE:.spec.state; echo; ip route
+    description: The /26 blocks each node owns, and cp's routes to them.
+  - name: "BGP on leaf1"
+    node: leaf1
+    cmd: show bgp ipv4 unicast summary
+    description: leaf1's BGP sessions, with the spine and (once you peer them) the rack's nodes.
+  - name: "Pod blocks on spine1"
+    node: spine1
+    cmd: show ip route 10.42.0.0/16 longer-prefixes
+    description: Which pod blocks the fabric itself carries, and where it sends them.
+steps:   # course order (ADR-0017)
+  - install
+  - encap
+  - route-reflector
+  - bgp-tor

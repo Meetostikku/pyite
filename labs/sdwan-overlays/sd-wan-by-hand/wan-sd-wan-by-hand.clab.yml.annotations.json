@@ -1,0 +1,87 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "pc1",
+      "position": {
+        "x": 60,
+        "y": 200
+      }
+    },
+    {
+      "id": "edge1",
+      "position": {
+        "x": 230,
+        "y": 200
+      }
+    },
+    {
+      "id": "mpls",
+      "position": {
+        "x": 420,
+        "y": 90
+      }
+    },
+    {
+      "id": "inet",
+      "position": {
+        "x": 420,
+        "y": 310
+      }
+    },
+    {
+      "id": "edge2",
+      "position": {
+        "x": 610,
+        "y": 200
+      }
+    },
+    {
+      "id": "srv",
+      "position": {
+        "x": 780,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 960,
+        "y": 90
+      },
+      "script": "sudo labctl check wan-sd-wan-by-hand",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 960,
+        "y": 150
+      },
+      "script": "sudo labctl solve wan-sd-wan-by-hand",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 960,
+        "y": 210
+      },
+      "script": "sudo labctl reset wan-sd-wan-by-hand",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

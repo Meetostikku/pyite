@@ -1,0 +1,46 @@
+title: "The resolver every VPC has, and a private zone"
+uid: 01MAKDE6M2ADS538Z0PJV4S9T3
+duration: 45
+summary: Find the resolver a VPC gives every VM at its base address plus two and at 169.254.169.253, make a private hosted zone with OpenTofu that answers only in the VPC it is associated with, and bring a second VPC in by turning on its DNS hostnames and associating the zone with it.
+objectives:
+  - Name the two addresses of a VPC's built-in resolver and say why a VM needs no setting to use them
+  - Make a private hosted zone and a record with OpenTofu, and predict which VPCs get the private answer
+  - Explain the two VPC DNS attributes a private zone needs, and associate a zone with a second VPC
+checks:
+  - name: "Baseline: lan1 reaches app1 through the VPN"
+    node: lan1
+    via: sh
+    cmd: 'curl -s -m 5 http://10.20.1.10/'
+    contains: "hello from app1"
+    timeout: 60
+    hint: "The VPN was built in cloud-hybrid and starts up with the lab. Give it a minute: ping 10.20.1.10 from lan1, and swanctl --list-sas on onprem1."
+  - name: "Task 1: the private zone cloud.corp.example, associated with vpc-app, holds api -> 10.20.1.10"
+    node: ctl
+    via: sh
+    cmd: 'cloud-show dns'
+    regex: 'zone cloud\.corp\.example\. \S+ private, associated with vpc-app[^\n]*\n  api\.cloud\.corp\.example\. A 10\.20\.1\.10'
+    timeout: 30
+    hint: "cloud-show dns lists what the API holds. A private hosted zone is an aws_route53_zone with a vpc block; the record is an aws_route53_record in that zone."
+  - name: "Task 1: app1 gets 10.20.1.10 for api.cloud.corp.example at both resolver addresses"
+    node: app1
+    via: sh
+    cmd: 'for s in 10.20.0.2 169.254.169.253; do dig +short +time=2 +tries=2 @$s api.cloud.corp.example A; done | tr "\n" " "'
+    contains: "10.20.1.10 10.20.1.10"
+    wait: 30
+    timeout: 60
+    hint: "Ask each address with dig @10.20.0.2 and dig @169.254.169.253. If the zone is in cloud-show dns but app1 gets nothing, look at rsa's /var/log/cloudsync.log (rsa is vpc-app's resolver)."
+  - name: "Task 2: vpc-data has DNS hostnames on"
+    node: ctl
+    via: sh
+    cmd: 'cloud-show vpc'
+    regex: 'vpc-data \S+: enableDnsSupport true, enableDnsHostnames true'
+    timeout: 30
+    hint: "cloud-show vpc prints both DNS attributes of each VPC. A private zone needs both set to true; network.tf sets one of them false for vpc-data."
+  - name: "Task 2: db1 in vpc-data gets 10.20.1.10 for api.cloud.corp.example"
+    node: db1
+    via: sh
+    cmd: 'dig +short +time=2 +tries=2 api.cloud.corp.example A'
+    contains: "10.20.1.10"
+    wait: 30
+    timeout: 60
+    hint: "A zone answers only in the VPCs it is associated with. An aws_route53_zone_association adds a VPC to a zone made elsewhere; the zone itself then needs lifecycle { ignore_changes = [vpc] }."

@@ -1,0 +1,14 @@
+type: reading
+title: "A change as a reviewed diff: why infrastructure goes through Git"
+uid: 01MA606CED57PN0AN363451Q3D
+level: intermediate
+duration: 35
+tags: [automation, git, gitops, gitea, pull-request, review, protected-branch, hooks, pre-commit, secrets]
+summary: Why a network change should arrive as a diff someone else has read, not as commands typed at night; what a forge such as Gitea adds to Git (pull requests, reviews, protected branches); who may approve and why approvals go stale; what the history proves after an incident and how a revert undoes a change; client-side hooks against server-side checks; and what to do, in order, when a secret has been committed.
+objectives:
+  - Explain what a reviewed diff records that a change typed on a router doesn't, and write a commit message that says why
+  - Follow a pull request from the pushed branch to the merge, and say what a reviewer's comment, request for changes and approval each do
+  - Choose the protected-branch rules that stop a direct push to main, an unreviewed merge and an approval that no longer matches the code
+  - Use the history after an incident to find which change, who approved it, and undo it with a revert instead of rewriting main
+  - Say why a pre-commit hook helps but can't enforce a rule, and which server-side check does
+  - Put the response to a leaked secret in the right order (rotate, rewrite, force-push, re-clone, prevent) and say why deleting the file is not enough

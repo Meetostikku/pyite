@@ -1,0 +1,31 @@
+title: "Command: ask, decide, delegate, mitigate"
+uid: 01MAKDFKTWR9B1QC4GWT9YNTK7
+troubleshooting: drill   # an incident drill: faults sealed, no play steps, process quizzes allowed (#1854, ICD §6.7)
+duration: 40
+summary: As incident commander, ask the operations lead for the network's state in the ticket, ask what changed, choose a mitigation that gets customers back before the cause is known, have the operations lead carry it out, and record it in the timeline.
+objectives:
+  - Run the response from the ticket as commander, asking the operations lead instead of changing the network yourself
+  - Tell mitigation from repair, and choose a mitigation by what it risks and how fast it undoes
+  - See the customers' probes recover, and record the mitigation with its time
+checks:
+  - name: "Task 1: you asked sam for the network's state in the ticket, and he answered"
+    node: git
+    via: sh
+    cmd: inc-check asked
+    contains: "inc-check: pass"
+    wait: 60
+    hint: "Comment /ask sam status on the incident (inc say '/ask sam status')."
+  - name: "Task 2: the shop answers every probe from both customers again"
+    node: git
+    via: sh
+    cmd: inc-check restored
+    contains: "inc-check: pass"
+    wait: 90
+    hint: "/ask sam rollback? and the two options it gives; then tell sam which one."
+  - name: "Task 3: the mitigation is in the timeline, with its time"
+    node: git
+    via: sh
+    cmd: inc-check mitigation
+    contains: "inc-check: pass"
+    wait: 60
+    hint: "inc tl --at with the time sam reported it done, written after his report."

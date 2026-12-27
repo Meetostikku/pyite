@@ -1,0 +1,30 @@
+/* ```quiz cards (ICD §6.7, quiz.js): "Check your understanding" at the close of a Part. Colours come from
+   the theme variables in style.css, so light and dark need nothing extra; right/wrong match the check-in. */
+.qz { position: relative; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 12px; margin: 16px 0; background: var(--bg); }
+.qz-t { font-size: calc(11px * var(--ui-scale, 1)); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+.qz-q { margin: 6px 0 8px; line-height: 1.45; font-weight: 600; }
+.qz-item { margin: 6px 0; }
+.qz-c { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; padding: 7px 10px; line-height: 1.4;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; font: inherit; }
+.qz-c:hover { border-color: var(--accent); }
+.qz-c:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.qz-l { flex: none; width: 1.4em; height: 1.4em; border-radius: 50%; border: 1px solid var(--line); color: var(--muted);
+  display: inline-flex; align-items: center; justify-content: center; font-size: .85em; font-weight: 600; }
+.qz-tx { flex: 1; }
+.qz-mk { flex: none; font-weight: 700; }
+.qz .qz-c.right { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, var(--panel)); }
+.qz-c.right .qz-l, .qz-c.right .qz-mk { color: var(--ok); border-color: var(--ok); }
+.qz .qz-c.wrong { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, var(--panel)); }
+.qz-c.wrong .qz-l, .qz-c.wrong .qz-mk { color: var(--bad); border-color: var(--bad); }
+.qz-c.ruled { opacity: .8; }
+.qz-why { margin: 4px 0 2px 2.4em; padding-left: 10px; border-left: 2px solid var(--line); line-height: 1.45; font-size: .95em; }
+.qz-item:has(.right) .qz-why { border-left-color: var(--ok); }
+.qz-item:has(.wrong) .qz-why { border-left-color: var(--bad); }
+.qz-why::before { font-weight: 600; margin-right: 4px; }
+.qz-item:has(.right) .qz-why::before { content: "Right:"; color: var(--ok); }
+.qz-item:has(.wrong) .qz-why::before, .qz-item:has(.ruled) .qz-why::before { content: "Not this one:"; color: var(--muted); }
+.qz-item:has(.wrong) .qz-why::before { color: var(--bad); }
+.qz-live { position: absolute;   /* inside its .qz: anchored to the workbook view it stretched it, a second scrollbar (#95) */  width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.qz-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.qz.err { border-left-color: var(--bad); }
+.qz code { background: var(--code); padding: 1px 4px; border-radius: 4px; }

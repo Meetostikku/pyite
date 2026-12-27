@@ -1,0 +1,51 @@
+title: "The AWS side as code: a module, remote state and a change made in the console"
+uid: 01MAKD7K35QZ3EHQE03Y74NBD7
+duration: 50
+summary: Move the AWS side's OpenTofu state into an S3 bucket on the lab's API with a lock file, turn the VPC into a module without destroying anything, call it a second time from a dev root with a state of its own, then let a colleague open a port in the console and use a plan to find the change and take it back out.
+objectives:
+  - Keep OpenTofu's state in a remote backend with locking, and say what goes wrong when two people keep their own
+  - Refactor resources into a module with moved blocks so that the plan changes addresses, not infrastructure
+  - Give a second environment its own root and state object, and say what one bad apply can reach in each
+  - Find a change made outside the code with tofu plan, name the resource it belongs to, and decide whether to keep or revert it
+checks:
+  - name: "Task 1: the AWS side's state is in the bucket kestrel-tofu-state, key prod/aws-side.tfstate, through an s3 backend with a lock file, and the bucket keeps old versions"
+    node: ctl
+    via: sh
+    cmd: 'jq -r ".backend.type, .backend.config.use_lockfile" /root/cloud/.terraform/terraform.tfstate 2>/dev/null; /opt/pyite/venv/bin/python3 -c "import boto3; s=boto3.client(\"s3\", endpoint_url=\"http://api:5000\", region_name=\"us-east-1\", aws_access_key_id=\"pyite\", aws_secret_access_key=\"pyite\"); print(\" \".join(o[\"Key\"] for o in s.list_objects_v2(Bucket=\"kestrel-tofu-state\").get(\"Contents\", []))); print(\"versioning\", s.get_bucket_versioning(Bucket=\"kestrel-tofu-state\").get(\"Status\", \"off\"))" 2>/dev/null || echo "no bucket kestrel-tofu-state"'
+    regex: '^s3\ntrue\n.*prod/aws-side\.tfstate.*\nversioning Enabled$'
+    timeout: 60
+    hint: "A backend block goes in a terraform block, and tofu init -migrate-state moves the state there. The bucket must exist first: OpenTofu can't keep the state of the bucket that holds its state in that bucket, so it has its own small root. use_lockfile = true turns on the lock object, and an aws_s3_bucket_versioning resource the bucket's versioning."
+  - name: "Task 2: the VPC's resources live in module.app, and a plan shows no changes"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/cloud && tofu state list 2>/dev/null | grep -cE "^module\.app\.aws_(vpc|subnet|security_group|network_interface|route_table|route_table_association)\."; timeout 150 tofu plan -detailed-exitcode -input=false -no-color -lock-timeout=30s >/dev/null 2>&1; echo "plan exit $?"'
+    regex: '^6\nplan exit 0$'
+    timeout: 180
+    hint: "tofu state list shows each resource's address. If the plan wants to destroy and create, OpenTofu doesn't know the old address is the new one: a moved block per resource tells it."
+  - name: "Task 3: dev has its own state object, dev/aws-side.tfstate, holding only module.app's six resources in us-west-2, and its plan shows no changes"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/dev 2>/dev/null || { echo "no /root/dev"; exit 0; }; jq -r .backend.config.key .terraform/terraform.tfstate 2>/dev/null; tofu state list 2>/dev/null | grep -c "^module\.app\."; tofu state list 2>/dev/null | grep -vc "^module\.app\."; /opt/pyite/venv/bin/python3 -c "import boto3; e=boto3.client(\"ec2\", endpoint_url=\"http://api:5000\", region_name=\"us-west-2\", aws_access_key_id=\"pyite\", aws_secret_access_key=\"pyite\"); print(\" \".join(v[\"CidrBlock\"] for v in e.describe_vpcs(Filters=[{\"Name\": \"tag:Name\", \"Values\": [\"vpc-dev\"]}])[\"Vpcs\"]) or \"no vpc-dev in us-west-2\")"; timeout 150 tofu plan -detailed-exitcode -input=false -no-color -lock-timeout=30s >/dev/null 2>&1; echo "plan exit $?"'
+    regex: '^dev/aws-side\.tfstate\n6\n0\n10\.21\.0\.0/16\nplan exit 0$'
+    timeout: 180
+    hint: "A root of its own in /root/dev: the provider file with region us-west-2, the backend file with key dev/aws-side.tfstate, and one module block whose source is ../cloud/modules/spoke-vpc. tofu init, then tofu apply, in /root/dev."
+  - name: "Task 4: you named the resource the console change belongs to, and the code is in force again"
+    node: ctl
+    via: sh
+    cmd: 'tr -d " \n" < /root/answers/drift 2>/dev/null; echo; cloud-show sg | grep -c "tcp 22-22"; cd /root/cloud && timeout 150 tofu plan -detailed-exitcode -input=false -no-color -lock-timeout=30s >/dev/null 2>&1; echo "plan exit $?"'
+    regex: '^module\.app\.aws_security_group\.vm\n0\nplan exit 0$'
+    timeout: 180
+    hint: "Run the test A colleague opens SSH in the console, then tofu plan on ctl: the resource it wants to update in place is the one the console changed. Write its full address, as the plan prints it, into /root/answers/drift on ctl."
+tests:
+  - name: "A colleague opens SSH in the console"
+    node: ctl
+    cmd: cloud-console open-ssh
+    description: Someone adds an inbound rule to app1's security group straight through the API, not through your code.
+  - name: "What the API holds: security groups and route tables"
+    node: ctl
+    cmd: cloud-show sg; cloud-show rt
+    description: Every security group with its rules, and every VPC route table with its routes, as the API has them now.
+  - name: "The state bucket's objects"
+    node: ctl
+    cmd: /opt/pyite/venv/bin/python3 -c 'import boto3; s=boto3.client("s3", endpoint_url="http://api:5000", region_name="us-east-1", aws_access_key_id="pyite", aws_secret_access_key="pyite"); [print(o["Key"], o["Size"], o["LastModified"]) for o in s.list_objects_v2(Bucket="kestrel-tofu-state").get("Contents", [])]'
+    description: What the bucket kestrel-tofu-state holds, with each object's size and time.

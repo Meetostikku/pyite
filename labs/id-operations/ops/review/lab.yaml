@@ -1,0 +1,40 @@
+title: "An access review: who really has access"
+uid: 01MAQFE2A3TF1HM3JHDXEY45TJ
+duration: 70
+summary: 'Before the year ends, the office reviews who can reach its most powerful groups. Expand each group the way the systems do, through groups inside groups, find the accounts nobody uses and the passwords that never expire, compare what the directory says with what Keycloak and the TACACS+ server decide, and remove what no owner approves, without locking out the people who should stay.'
+objectives:
+  - 'List the effective members of a group, through every group inside it, with the in-chain matching rule (LDAP_MATCHING_RULE_IN_CHAIN)'
+  - 'Compare what the directory, Keycloak and the TACACS+ server each decide about one person''s groups'
+  - 'Find dormant accounts with lastLogonTimestamp, and accounts whose password never expires with a bitwise filter on userAccountControl'
+  - 'Write review decisions with an owner per group, and remove what is not approved'
+
+checks:
+  - name: "Task 1: you found the person who is in netadmins only through another group"
+    node: dc1
+    via: sh
+    cmd: 'a=$(tr -d " \n" < /root/review/nested 2>/dev/null | tr A-Z a-z); [ -n "$a" ] || { echo "not yet: /root/review/nested should hold one user name"; exit 0; }; [ "$a" = "$(cat /var/lib/pyite-office/nested 2>/dev/null)" ] && echo correct || echo "not yet: $a is not in netadmins through another group"'
+    contains: correct
+    hint: 'samba-tool group listmembers netadmins shows the direct members, groups too. ldbsearch with the filter (memberOf:1.2.840.113556.1.4.1941:=CN=netadmins,OU=Staff,DC=ad,DC=harbor,DC=test) shows every member, through every group.'
+  - name: "Task 2: you found the dormant administrator, and the accounts whose password never expires"
+    node: dc1
+    via: sh
+    cmd: 'd=$(tr -d " \n" < /root/review/dormant 2>/dev/null | tr A-Z a-z); [ "$d" = "$(cat /var/lib/pyite-office/dormant 2>/dev/null)" ] || { echo "not yet: /root/review/dormant should name the enabled account in a privileged group that has not signed in for 90 days"; exit 0; }; f=$(ldbsearch -H /var/lib/samba/private/sam.ldb -b DC=ad,DC=harbor,DC=test "(&(objectClass=user)(userAccountControl:1.2.840.113556.1.4.803:=65536))" sAMAccountName 2>/dev/null | sed -n "s/^sAMAccountName: //p" | tr A-Z a-z | sort); n=$(tr A-Z a-z < /root/review/never-expires 2>/dev/null | tr -d " " | grep -v "^$" | sort -u); for x in $(cat /var/lib/pyite-office/dormant /var/lib/pyite-office/leftover) svc-keycloak svc-radius svc-tacacs; do echo "$n" | grep -qx "$x" || { echo "not yet: /root/review/never-expires is missing one (one name per line)"; exit 0; }; done; for x in $n; do echo "$f" | grep -qxF "$x" || { echo "not yet: $x has no DONT_EXPIRE_PASSWORD flag"; exit 0; }; done; echo correct'
+    contains: correct
+    hint: 'lastLogonTimestamp on each account in a privileged group (samba-tool user show NAME --attributes=lastLogonTimestamp). For the flag: ldbsearch with (userAccountControl:1.2.840.113556.1.4.803:=65536), one sAMAccountName per line into /root/review/never-expires.'
+  - name: "Task 3: netadmins reaches only bob, Domain Admins only Administrator, and the unowned accounts are disabled"
+    node: dc1
+    via: sh
+    cmd: 'B=DC=ad,DC=harbor,DC=test; e() { ldbsearch -H /var/lib/samba/private/sam.ldb -b $B "(&(objectClass=user)(memberOf:1.2.840.113556.1.4.1941:=$1))" sAMAccountName 2>/dev/null | sed -n "s/^sAMAccountName: //p" | sort | tr "\n" " "; }; n=$(e CN=netadmins,OU=Staff,$B); [ "$n" = "bob " ] || { echo "not yet: netadmins reaches: $n"; exit 0; }; a=$(e "CN=Domain Admins,CN=Users,$B"); [ "$a" = "Administrator " ] || { echo "not yet: Domain Admins reaches: $a"; exit 0; }; for x in $(cat /var/lib/pyite-office/dormant /var/lib/pyite-office/leftover); do u=$(samba-tool user show $x --attributes=userAccountControl | sed -n "s/^userAccountControl: //p"); [ $(( u & 2 )) = 2 ] || { echo "not yet: an account with no owner is still enabled"; exit 0; }; done; [ -s /root/review/decisions ] && echo correct || echo "not yet: write the decisions to /root/review/decisions"'
+    contains: correct
+    hint: 'Take the project group out of netadmins (samba-tool group removemembers netadmins GROUP), the old administrator out of Domain Admins, and disable the accounts nobody owns. Write one line per decision to /root/review/decisions.'
+  - name: "Task 3: bob still logs in to r1 and signs in to app1"
+    baseline: true
+    node: ws1
+    via: sh
+    cmd: 'A=${PYITE_WEB_ORIGIN_APP1_80:-http://iam-ops--app1--80.localhost:8081}; try-login bob Bob-2026 r1 "show version" | grep -q Hostname || { echo "not yet: bob cannot log in to r1"; exit 0; }; pyite-sso-walk --user bob --password Bob-2026 $A/admin/ 2>&1 | tail -1 | grep -q "admin pages" && echo correct || echo "not yet: bob cannot open app1''s admin pages"'
+    contains: correct
+    wait: 30
+    hint: 'A review removes what no owner approves; bob is approved in ops and netadmins.'
+
+views:
+  - timeline: ldap

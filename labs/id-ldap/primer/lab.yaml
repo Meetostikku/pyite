@@ -1,0 +1,14 @@
+type: reading
+title: "Who are you, and what may you do? The identity map"
+uid: 01MAJ9XZDS3XJB38Y2FM0GDD5H
+level: intermediate
+duration: 55
+tags: [identity, directory, ldap, openldap, kerberos, realm, active-directory, identity-provider, sso, oidc, saml, radius, tacacs, aaa, freeipa, result-codes, bind, sasl, ssf, root-dse, operational-attributes, paged-results, cache]
+summary: The map for the whole Identity area - what a directory, a realm, a domain, an identity provider and an AAA server each are, how a sign-in on a Linux server, a web application and a router each reaches the same account, why caches keep a leaver in for a while - and the LDAP conversation underneath it all - operations, result codes, binds and their strength, the root DSE, operational attributes, and size limits and paging.
+objectives:
+  - Tell authentication from authorization, and name the system that answers each for a server, a web application and a router
+  - Say in one sentence each what a directory, a Kerberos realm, an Active Directory domain, an identity provider and an AAA server are, and which module runs each
+  - Explain why one account in one place makes a leaver's access end everywhere, and which caches and lifetimes delay it
+  - Name LDAP's operations, read a result code with its matched DN and diagnostic message, and tell a server's answer from the client library's negative codes
+  - Tell anonymous, unauthenticated, simple and SASL binds apart, and read a connection's security strength factor in slapd's log
+  - Use the root DSE, operational attributes, size limits and paged results to see what a server holds, who changed an entry, and why a search stops at 500

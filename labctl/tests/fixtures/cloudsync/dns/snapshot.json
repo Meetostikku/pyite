@@ -1,0 +1,1536 @@
+{
+ "addresses": [],
+ "customer_gateways": [],
+ "eigws": [],
+ "endpoint_services": [],
+ "enis": [
+  {
+   "AvailabilityZone": "us-east-1a",
+   "Description": "",
+   "Groups": [
+    {
+     "GroupId": "sg-da725ee25f7be015c",
+     "GroupName": "default"
+    }
+   ],
+   "InterfaceType": "interface",
+   "Ipv6Addresses": [],
+   "MacAddress": "02:00:00:4d:04:76",
+   "NetworkInterfaceId": "eni-38cd95fd54a56d56c",
+   "OwnerId": "123456789012",
+   "PrivateDnsName": "ip-10-20-1-10.ec2.internal",
+   "PrivateIpAddress": "10.20.1.10",
+   "PrivateIpAddresses": [
+    {
+     "Primary": true,
+     "PrivateDnsName": "ip-10-20-1-10.ec2.internal",
+     "PrivateIpAddress": "10.20.1.10"
+    }
+   ],
+   "RequesterId": "AIDAIT2UOQQY3AUEMOTO",
+   "RequesterManaged": false,
+   "SourceDestCheck": true,
+   "Status": "available",
+   "SubnetId": "subnet-b0411db36feb0e50b",
+   "TagSet": [
+    {
+     "Key": "pyite:node",
+     "Value": "app1"
+    }
+   ],
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "AvailabilityZone": "us-east-1a",
+   "Description": "",
+   "Groups": [
+    {
+     "GroupId": "sg-58d51b350f6c63a96",
+     "GroupName": "default"
+    }
+   ],
+   "InterfaceType": "interface",
+   "Ipv6Addresses": [],
+   "MacAddress": "02:00:00:2f:6a:78",
+   "NetworkInterfaceId": "eni-eaba31c63e864feee",
+   "OwnerId": "123456789012",
+   "PrivateIpAddress": "10.30.1.10",
+   "PrivateIpAddresses": [
+    {
+     "Primary": true,
+     "PrivateIpAddress": "10.30.1.10"
+    }
+   ],
+   "RequesterId": "AIDAIT2UOQQY3AUEMOTO",
+   "RequesterManaged": false,
+   "SourceDestCheck": true,
+   "Status": "available",
+   "SubnetId": "subnet-333e52cce85f882ba",
+   "TagSet": [
+    {
+     "Key": "pyite:node",
+     "Value": "db1"
+    }
+   ],
+   "VpcId": "vpc-5721f39c5e23d2edc"
+  },
+  {
+   "AvailabilityZone": "us-east-1a",
+   "Description": "Route 53 Resolver: rslvr-out-07ec94f1cb5919a30:rni-a2d5c3f6133d9daae",
+   "Groups": [
+    {
+     "GroupId": "sg-903f2d4574417d507",
+     "GroupName": "dns"
+    }
+   ],
+   "InterfaceType": "interface",
+   "Ipv6Addresses": [],
+   "MacAddress": "02:00:00:ac:8e:4c",
+   "NetworkInterfaceId": "eni-b6923782715e8ab04",
+   "OwnerId": "123456789012",
+   "PrivateDnsName": "ip-10-20-2-20.ec2.internal",
+   "PrivateIpAddress": "10.20.2.20",
+   "PrivateIpAddresses": [
+    {
+     "Primary": true,
+     "PrivateDnsName": "ip-10-20-2-20.ec2.internal",
+     "PrivateIpAddress": "10.20.2.20"
+    }
+   ],
+   "RequesterId": "AIDAIT2UOQQY3AUEMOTO",
+   "RequesterManaged": false,
+   "SourceDestCheck": true,
+   "Status": "available",
+   "SubnetId": "subnet-b907d4aa15a44c6a9",
+   "TagSet": [],
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "AvailabilityZone": "us-east-1b",
+   "Description": "Route 53 Resolver: rslvr-out-07ec94f1cb5919a30:rni-21eddcb816133d2c4",
+   "Groups": [
+    {
+     "GroupId": "sg-903f2d4574417d507",
+     "GroupName": "dns"
+    }
+   ],
+   "InterfaceType": "interface",
+   "Ipv6Addresses": [],
+   "MacAddress": "02:00:00:1c:06:ad",
+   "NetworkInterfaceId": "eni-6ae8c641c562c03f2",
+   "OwnerId": "123456789012",
+   "PrivateDnsName": "ip-10-20-3-20.ec2.internal",
+   "PrivateIpAddress": "10.20.3.20",
+   "PrivateIpAddresses": [
+    {
+     "Primary": true,
+     "PrivateDnsName": "ip-10-20-3-20.ec2.internal",
+     "PrivateIpAddress": "10.20.3.20"
+    }
+   ],
+   "RequesterId": "AIDAIT2UOQQY3AUEMOTO",
+   "RequesterManaged": false,
+   "SourceDestCheck": true,
+   "Status": "available",
+   "SubnetId": "subnet-3d41da5f66c086bd2",
+   "TagSet": [],
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "AvailabilityZone": "us-east-1a",
+   "Description": "Route 53 Resolver: rslvr-in-a2dd18e80103e6c86:rni-825744fef4b1bd74b",
+   "Groups": [
+    {
+     "GroupId": "sg-903f2d4574417d507",
+     "GroupName": "dns"
+    }
+   ],
+   "InterfaceType": "interface",
+   "Ipv6Addresses": [],
+   "MacAddress": "02:00:00:22:3e:0e",
+   "NetworkInterfaceId": "eni-046f779301811d764",
+   "OwnerId": "123456789012",
+   "PrivateDnsName": "ip-10-20-2-10.ec2.internal",
+   "PrivateIpAddress": "10.20.2.10",
+   "PrivateIpAddresses": [
+    {
+     "Primary": true,
+     "PrivateDnsName": "ip-10-20-2-10.ec2.internal",
+     "PrivateIpAddress": "10.20.2.10"
+    }
+   ],
+   "RequesterId": "AIDAIT2UOQQY3AUEMOTO",
+   "RequesterManaged": false,
+   "SourceDestCheck": true,
+   "Status": "available",
+   "SubnetId": "subnet-b907d4aa15a44c6a9",
+   "TagSet": [],
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "AvailabilityZone": "us-east-1b",
+   "Description": "Route 53 Resolver: rslvr-in-a2dd18e80103e6c86:rni-d650eaeb8963d4f9d",
+   "Groups": [
+    {
+     "GroupId": "sg-903f2d4574417d507",
+     "GroupName": "dns"
+    }
+   ],
+   "InterfaceType": "interface",
+   "Ipv6Addresses": [],
+   "MacAddress": "02:00:00:d7:ec:0d",
+   "NetworkInterfaceId": "eni-615caa2de9086ab60",
+   "OwnerId": "123456789012",
+   "PrivateDnsName": "ip-10-20-3-4.ec2.internal",
+   "PrivateIpAddress": "10.20.3.4",
+   "PrivateIpAddresses": [
+    {
+     "Primary": true,
+     "PrivateDnsName": "ip-10-20-3-4.ec2.internal",
+     "PrivateIpAddress": "10.20.3.4"
+    }
+   ],
+   "RequesterId": "AIDAIT2UOQQY3AUEMOTO",
+   "RequesterManaged": false,
+   "SourceDestCheck": true,
+   "Status": "available",
+   "SubnetId": "subnet-3d41da5f66c086bd2",
+   "TagSet": [],
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "AvailabilityZone": "us-east-1a",
+   "Description": "",
+   "Groups": [
+    {
+     "GroupId": "sg-da725ee25f7be015c",
+     "GroupName": "default"
+    }
+   ],
+   "InterfaceType": "interface",
+   "Ipv6Addresses": [],
+   "MacAddress": "02:00:00:92:90:cb",
+   "NetworkInterfaceId": "eni-b76e675eddf07d106",
+   "OwnerId": "123456789012",
+   "PrivateDnsName": "ip-10-20-4-4.ec2.internal",
+   "PrivateIpAddress": "10.20.4.4",
+   "PrivateIpAddresses": [
+    {
+     "Primary": true,
+     "PrivateDnsName": "ip-10-20-4-4.ec2.internal",
+     "PrivateIpAddress": "10.20.4.4"
+    }
+   ],
+   "RequesterId": "AIDAIT2UOQQY3AUEMOTO",
+   "RequesterManaged": false,
+   "SourceDestCheck": true,
+   "Status": "available",
+   "SubnetId": "subnet-da177d5f00b1a8d39",
+   "TagSet": [],
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  }
+ ],
+ "flow_logs": [],
+ "hosted_zones": [
+  {
+   "CallerReference": "cloud.corp.examplevpc-c23f03fb24c237bbb",
+   "Config": {
+    "PrivateZone": true
+   },
+   "Id": "/hostedzone/AM9MCRYBZMUIFVGM51E06E",
+   "Name": "cloud.corp.example.",
+   "Records": [
+    {
+     "Name": "cloud.corp.example.",
+     "ResourceRecords": [
+      {
+       "Value": "ns-2048.awsdns-64.com"
+      },
+      {
+       "Value": "ns-2049.awsdns-65.net"
+      },
+      {
+       "Value": "ns-2050.awsdns-66.org"
+      },
+      {
+       "Value": "ns-2051.awsdns-67.co.uk"
+      }
+     ],
+     "TTL": 172800,
+     "Type": "NS"
+    },
+    {
+     "Name": "cloud.corp.example.",
+     "ResourceRecords": [
+      {
+       "Value": "{'Value': 'ns-2048.awsdns-64.com. hostmaster.example.com. 1 7200 900 1209600 86400'}"
+      }
+     ],
+     "TTL": 900,
+     "Type": "SOA"
+    },
+    {
+     "Name": "api.cloud.corp.example.",
+     "ResourceRecords": [
+      {
+       "Value": "10.20.1.10"
+      }
+     ],
+     "TTL": 300,
+     "Type": "A"
+    },
+    {
+     "Name": "www.cloud.corp.example.",
+     "ResourceRecords": [
+      {
+       "Value": "api.cloud.corp.example"
+      }
+     ],
+     "TTL": 300,
+     "Type": "CNAME"
+    }
+   ],
+   "ResourceRecordSetCount": 4,
+   "VPCs": [
+    {
+     "VPCId": "vpc-c23f03fb24c237bbb",
+     "VPCRegion": "us-east-1"
+    },
+    {
+     "VPCId": "vpc-5721f39c5e23d2edc",
+     "VPCRegion": "us-east-1"
+    }
+   ]
+  },
+  {
+   "CallerReference": "example.comvpc-c23f03fb24c237bbb",
+   "Config": {
+    "PrivateZone": true
+   },
+   "Id": "/hostedzone/E3934NAKYN7FSZCQK3VPKK",
+   "Name": "example.com.",
+   "Records": [
+    {
+     "Name": "example.com.",
+     "ResourceRecords": [
+      {
+       "Value": "ns-2048.awsdns-64.com"
+      },
+      {
+       "Value": "ns-2049.awsdns-65.net"
+      },
+      {
+       "Value": "ns-2050.awsdns-66.org"
+      },
+      {
+       "Value": "ns-2051.awsdns-67.co.uk"
+      }
+     ],
+     "TTL": 172800,
+     "Type": "NS"
+    },
+    {
+     "Name": "example.com.",
+     "ResourceRecords": [
+      {
+       "Value": "{'Value': 'ns-2048.awsdns-64.com. hostmaster.example.com. 1 7200 900 1209600 86400'}"
+      }
+     ],
+     "TTL": 900,
+     "Type": "SOA"
+    },
+    {
+     "Name": "portal.example.com.",
+     "ResourceRecords": [
+      {
+       "Value": "10.20.1.10"
+      }
+     ],
+     "TTL": 300,
+     "Type": "A"
+    }
+   ],
+   "ResourceRecordSetCount": 3,
+   "VPCs": [
+    {
+     "VPCId": "vpc-c23f03fb24c237bbb",
+     "VPCRegion": "us-east-1"
+    }
+   ]
+  },
+  {
+   "CallerReference": "example.comNone",
+   "Config": {
+    "PrivateZone": false
+   },
+   "Id": "/hostedzone/4WBHXPT3U2H46A8Z42MKS2",
+   "Name": "example.com.",
+   "Records": [
+    {
+     "Name": "example.com.",
+     "ResourceRecords": [
+      {
+       "Value": "ns-2048.awsdns-64.com"
+      },
+      {
+       "Value": "ns-2049.awsdns-65.net"
+      },
+      {
+       "Value": "ns-2050.awsdns-66.org"
+      },
+      {
+       "Value": "ns-2051.awsdns-67.co.uk"
+      }
+     ],
+     "TTL": 172800,
+     "Type": "NS"
+    },
+    {
+     "Name": "example.com.",
+     "ResourceRecords": [
+      {
+       "Value": "{'Value': 'ns-2048.awsdns-64.com. hostmaster.example.com. 1 7200 900 1209600 86400'}"
+      }
+     ],
+     "TTL": 900,
+     "Type": "SOA"
+    },
+    {
+     "Name": "portal.example.com.",
+     "ResourceRecords": [
+      {
+       "Value": "203.0.113.80"
+      }
+     ],
+     "TTL": 300,
+     "Type": "A"
+    }
+   ],
+   "ResourceRecordSetCount": 3,
+   "VPCs": []
+  }
+ ],
+ "igws": [],
+ "instances": [],
+ "load_balancers": [],
+ "mirror_filters": [],
+ "mirror_sessions": [],
+ "mirror_targets": [],
+ "nat_gateways": [],
+ "network_acls": [
+  {
+   "Associations": [
+    {
+     "NetworkAclAssociationId": "aclassoc-cc49580b78947c835",
+     "NetworkAclId": "acl-394bd932cffc995a7",
+     "SubnetId": "subnet-2fe81f3024db5f16d"
+    },
+    {
+     "NetworkAclAssociationId": "aclassoc-7105920965ec8969e",
+     "NetworkAclId": "acl-394bd932cffc995a7",
+     "SubnetId": "subnet-f38ab88acf2811589"
+    },
+    {
+     "NetworkAclAssociationId": "aclassoc-8359517971e97c846",
+     "NetworkAclId": "acl-394bd932cffc995a7",
+     "SubnetId": "subnet-3768a7c54c8c8ec28"
+    },
+    {
+     "NetworkAclAssociationId": "aclassoc-a8e39559f042321b7",
+     "NetworkAclId": "acl-394bd932cffc995a7",
+     "SubnetId": "subnet-dfc83405f85187247"
+    },
+    {
+     "NetworkAclAssociationId": "aclassoc-5d593a2e77f490ca2",
+     "NetworkAclId": "acl-394bd932cffc995a7",
+     "SubnetId": "subnet-a31bcaaef43cacee2"
+    },
+    {
+     "NetworkAclAssociationId": "aclassoc-0a59072e601710e01",
+     "NetworkAclId": "acl-394bd932cffc995a7",
+     "SubnetId": "subnet-693535e51dcdd13b2"
+    }
+   ],
+   "Entries": [
+    {
+     "CidrBlock": "0.0.0.0/0",
+     "Egress": true,
+     "Protocol": "-1",
+     "RuleAction": "allow",
+     "RuleNumber": 100
+    },
+    {
+     "CidrBlock": "0.0.0.0/0",
+     "Egress": true,
+     "Protocol": "-1",
+     "RuleAction": "deny",
+     "RuleNumber": 32767
+    },
+    {
+     "CidrBlock": "0.0.0.0/0",
+     "Egress": false,
+     "Protocol": "-1",
+     "RuleAction": "allow",
+     "RuleNumber": 100
+    },
+    {
+     "CidrBlock": "0.0.0.0/0",
+     "Egress": false,
+     "Protocol": "-1",
+     "RuleAction": "deny",
+     "RuleNumber": 32767
+    }
+   ],
+   "IsDefault": true,
+   "NetworkAclId": "acl-394bd932cffc995a7",
+   "OwnerId": "123456789012",
+   "Tags": [],
+   "VpcId": "vpc-db691e789380fd710"
+  },
+  {
+   "Associations": [
+    {
+     "NetworkAclAssociationId": "aclassoc-05e60db6ab26ddeb4",
+     "NetworkAclId": "acl-db3764756895ea8b3",
+     "SubnetId": "subnet-b0411db36feb0e50b"
+    },
+    {
+     "NetworkAclAssociationId": "aclassoc-2086a41bfb5a18780",
+     "NetworkAclId": "acl-db3764756895ea8b3",
+     "SubnetId": "subnet-b907d4aa15a44c6a9"
+    },
+    {
+     "NetworkAclAssociationId": "aclassoc-8ecdbf187cc0e30ae",
+     "NetworkAclId": "acl-db3764756895ea8b3",
+     "SubnetId": "subnet-3d41da5f66c086bd2"
+    },
+    {
+     "NetworkAclAssociationId": "aclassoc-5fd2620899982ca22",
+     "NetworkAclId": "acl-db3764756895ea8b3",
+     "SubnetId": "subnet-da177d5f00b1a8d39"
+    }
+   ],
+   "Entries": [
+    {
+     "CidrBlock": "0.0.0.0/0",
+     "Egress": true,
+     "Protocol": "-1",
+     "RuleAction": "allow",
+     "RuleNumber": 100
+    },
+    {
+     "CidrBlock": "0.0.0.0/0",
+     "Egress": true,
+     "Protocol": "-1",
+     "RuleAction": "deny",
+     "RuleNumber": 32767
+    },
+    {
+     "CidrBlock": "0.0.0.0/0",
+     "Egress": false,
+     "Protocol": "-1",
+     "RuleAction": "allow",
+     "RuleNumber": 100
+    },
+    {
+     "CidrBlock": "0.0.0.0/0",
+     "Egress": false,
+     "Protocol": "-1",
+     "RuleAction": "deny",
+     "RuleNumber": 32767
+    }
+   ],
+   "IsDefault": true,
+   "NetworkAclId": "acl-db3764756895ea8b3",
+   "OwnerId": "123456789012",
+   "Tags": [],
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "Associations": [
+    {
+     "NetworkAclAssociationId": "aclassoc-b0bc06b7c4c73dcc2",
+     "NetworkAclId": "acl-58389862ccc39824f",
+     "SubnetId": "subnet-333e52cce85f882ba"
+    }
+   ],
+   "Entries": [
+    {
+     "CidrBlock": "0.0.0.0/0",
+     "Egress": true,
+     "Protocol": "-1",
+     "RuleAction": "allow",
+     "RuleNumber": 100
+    },
+    {
+     "CidrBlock": "0.0.0.0/0",
+     "Egress": true,
+     "Protocol": "-1",
+     "RuleAction": "deny",
+     "RuleNumber": 32767
+    },
+    {
+     "CidrBlock": "0.0.0.0/0",
+     "Egress": false,
+     "Protocol": "-1",
+     "RuleAction": "allow",
+     "RuleNumber": 100
+    },
+    {
+     "CidrBlock": "0.0.0.0/0",
+     "Egress": false,
+     "Protocol": "-1",
+     "RuleAction": "deny",
+     "RuleNumber": 32767
+    }
+   ],
+   "IsDefault": true,
+   "NetworkAclId": "acl-58389862ccc39824f",
+   "OwnerId": "123456789012",
+   "Tags": [],
+   "VpcId": "vpc-5721f39c5e23d2edc"
+  }
+ ],
+ "peerings": [],
+ "prefix_lists": [
+  {
+   "AddressFamily": "IPv4",
+   "Entries": [
+    {
+     "Cidr": "52.216.0.0/15",
+     "Description": "default"
+    },
+    {
+     "Cidr": "3.5.0.0/19",
+     "Description": "default"
+    },
+    {
+     "Cidr": "54.231.0.0/16",
+     "Description": "default"
+    }
+   ],
+   "OwnerId": "AWS",
+   "PrefixListArn": "arn:aws:ec2:us-east-1:AWS:prefix-list/pl-aa93e20906c38fb1a",
+   "PrefixListId": "pl-aa93e20906c38fb1a",
+   "PrefixListName": "com.amazonaws.us-east-1.s3",
+   "State": "create-complete",
+   "Tags": []
+  },
+  {
+   "AddressFamily": "IPv4",
+   "Entries": [
+    {
+     "Cidr": "3.218.182.0/24",
+     "Description": "default"
+    },
+    {
+     "Cidr": "3.218.180.0/23",
+     "Description": "default"
+    },
+    {
+     "Cidr": "52.94.0.0/22",
+     "Description": "default"
+    },
+    {
+     "Cidr": "52.119.224.0/20",
+     "Description": "default"
+    }
+   ],
+   "OwnerId": "AWS",
+   "PrefixListArn": "arn:aws:ec2:us-east-1:AWS:prefix-list/pl-9d16c11bca29d59ba",
+   "PrefixListId": "pl-9d16c11bca29d59ba",
+   "PrefixListName": "com.amazonaws.us-east-1.dynamodb",
+   "State": "create-complete",
+   "Tags": []
+  },
+  {
+   "AddressFamily": "IPv4",
+   "Entries": [
+    {
+     "Cidr": "13.124.199.0/24",
+     "Description": "default"
+    },
+    {
+     "Cidr": "130.176.0.0/18",
+     "Description": "default"
+    },
+    {
+     "Cidr": "15.158.0.0/16",
+     "Description": "default"
+    },
+    {
+     "Cidr": "18.68.0.0/16",
+     "Description": "default"
+    },
+    {
+     "Cidr": "204.246.166.0/24",
+     "Description": "default"
+    },
+    {
+     "Cidr": "205.251.218.0/24",
+     "Description": "default"
+    },
+    {
+     "Cidr": "3.172.0.0/18",
+     "Description": "default"
+    },
+    {
+     "Cidr": "54.239.208.0/21",
+     "Description": "default"
+    },
+    {
+     "Cidr": "64.252.64.0/18",
+     "Description": "default"
+    },
+    {
+     "Cidr": "70.132.0.0/18",
+     "Description": "default"
+    }
+   ],
+   "OwnerId": "AWS",
+   "PrefixListArn": "arn:aws:ec2:us-east-1:AWS:prefix-list/pl-5d6b6d0f1aff0c00d",
+   "PrefixListId": "pl-5d6b6d0f1aff0c00d",
+   "PrefixListName": "com.amazonaws.global.cloudfront.origin-facing",
+   "State": "create-complete",
+   "Tags": []
+  },
+  {
+   "AddressFamily": "IPv4",
+   "Entries": [
+    {
+     "Cidr": "3.2.16.0/20",
+     "Description": "default"
+    }
+   ],
+   "OwnerId": "AWS",
+   "PrefixListArn": "arn:aws:ec2:us-east-1:AWS:prefix-list/pl-06b4d89376193688b",
+   "PrefixListId": "pl-06b4d89376193688b",
+   "PrefixListName": "com.amazonaws.global.groundstation",
+   "State": "create-complete",
+   "Tags": []
+  },
+  {
+   "AddressFamily": "IPv4",
+   "Entries": [
+    {
+     "Cidr": "169.254.171.0/24",
+     "Description": "default"
+    }
+   ],
+   "OwnerId": "AWS",
+   "PrefixListArn": "arn:aws:ec2:us-east-1:AWS:prefix-list/pl-fde76d935c98c2f31",
+   "PrefixListId": "pl-fde76d935c98c2f31",
+   "PrefixListName": "com.amazonaws.us-east-1.vpc-lattice",
+   "State": "create-complete",
+   "Tags": []
+  },
+  {
+   "AddressFamily": "IPv6",
+   "Entries": [
+    {
+     "Cidr": "fd00:ec2:80::/64",
+     "Description": "default"
+    }
+   ],
+   "OwnerId": "AWS",
+   "PrefixListArn": "arn:aws:ec2:us-east-1:AWS:prefix-list/pl-53b5bac3ef1bf1124",
+   "PrefixListId": "pl-53b5bac3ef1bf1124",
+   "PrefixListName": "com.amazonaws.us-east-1.ipv6.vpc-lattice",
+   "State": "create-complete",
+   "Tags": []
+  }
+ ],
+ "resolver_endpoints": [
+  {
+   "Arn": "arn:aws:route53resolver:us-east-1:123456789012:resolver-endpoint/rslvr-in-a2dd18e80103e6c86",
+   "CreationTime": "2026-12-24T07:17:52.304510+00:00",
+   "CreatorRequestId": "i",
+   "Direction": "INBOUND",
+   "HostVPCId": "vpc-c23f03fb24c237bbb",
+   "Id": "rslvr-in-a2dd18e80103e6c86",
+   "IpAddressCount": 2,
+   "IpAddresses": [
+    {
+     "CreationTime": "2026-12-24T07:17:52.304510+00:00",
+     "Ip": "10.20.2.10",
+     "IpId": "rni-825744fef4b1bd74b",
+     "ModificationTime": "2026-12-24T07:17:52.304519+00:00",
+     "Status": "ATTACHED",
+     "StatusMessage": "This IP address is operational.",
+     "SubnetId": "subnet-b907d4aa15a44c6a9"
+    },
+    {
+     "CreationTime": "2026-12-24T07:17:52.304510+00:00",
+     "Ip": "10.20.3.4",
+     "IpId": "rni-d650eaeb8963d4f9d",
+     "ModificationTime": "2026-12-24T07:17:52.304519+00:00",
+     "Status": "ATTACHED",
+     "StatusMessage": "This IP address is operational.",
+     "SubnetId": "subnet-3d41da5f66c086bd2"
+    }
+   ],
+   "ModificationTime": "2026-12-24T07:17:52.304519+00:00",
+   "Name": "in-app",
+   "SecurityGroupIds": [
+    "sg-903f2d4574417d507"
+   ],
+   "Status": "OPERATIONAL",
+   "StatusMessage": "[Trace id: 1-66bff591-3f15296a0d1548b849958610] Successfully created Resolver Endpoint"
+  },
+  {
+   "Arn": "arn:aws:route53resolver:us-east-1:123456789012:resolver-endpoint/rslvr-out-07ec94f1cb5919a30",
+   "CreationTime": "2026-12-24T07:17:52.298778+00:00",
+   "CreatorRequestId": "o",
+   "Direction": "OUTBOUND",
+   "HostVPCId": "vpc-c23f03fb24c237bbb",
+   "Id": "rslvr-out-07ec94f1cb5919a30",
+   "IpAddressCount": 2,
+   "IpAddresses": [
+    {
+     "CreationTime": "2026-12-24T07:17:52.298778+00:00",
+     "Ip": "10.20.2.20",
+     "IpId": "rni-a2d5c3f6133d9daae",
+     "ModificationTime": "2026-12-24T07:17:52.298786+00:00",
+     "Status": "ATTACHED",
+     "StatusMessage": "This IP address is operational.",
+     "SubnetId": "subnet-b907d4aa15a44c6a9"
+    },
+    {
+     "CreationTime": "2026-12-24T07:17:52.298778+00:00",
+     "Ip": "10.20.3.20",
+     "IpId": "rni-21eddcb816133d2c4",
+     "ModificationTime": "2026-12-24T07:17:52.298786+00:00",
+     "Status": "ATTACHED",
+     "StatusMessage": "This IP address is operational.",
+     "SubnetId": "subnet-3d41da5f66c086bd2"
+    }
+   ],
+   "ModificationTime": "2026-12-24T07:17:52.298786+00:00",
+   "Name": "out-app",
+   "SecurityGroupIds": [
+    "sg-903f2d4574417d507"
+   ],
+   "Status": "OPERATIONAL",
+   "StatusMessage": "[Trace id: 1-a9b52617-61ec843e368cd29f88b41ce6] Successfully created Resolver Endpoint"
+  }
+ ],
+ "resolver_rule_associations": [
+  {
+   "Id": "rslvr-rrassoc-72071dd0d5db358e8",
+   "ResolverRuleId": "rslvr-rr-8f612859089766efd",
+   "Status": "COMPLETE",
+   "StatusMessage": "",
+   "VPCId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "Id": "rslvr-rrassoc-2fe79dbb5547ae138",
+   "ResolverRuleId": "rslvr-rr-d04932d31d0083fbb",
+   "Status": "COMPLETE",
+   "StatusMessage": "",
+   "VPCId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "Id": "rslvr-rrassoc-364466cddeb9478b9",
+   "ResolverRuleId": "rslvr-rr-8f612859089766efd",
+   "Status": "COMPLETE",
+   "StatusMessage": "",
+   "VPCId": "vpc-5721f39c5e23d2edc"
+  }
+ ],
+ "resolver_rules": [
+  {
+   "Arn": "arn:aws:route53resolver:us-east-1:123456789012:resolver-rule/rslvr-rr-d04932d31d0083fbb",
+   "CreationTime": "2026-12-24T07:17:52.313816+00:00",
+   "CreatorRequestId": "s",
+   "DomainName": "cloud.corp.example.",
+   "Id": "rslvr-rr-d04932d31d0083fbb",
+   "ModificationTime": "2026-12-24T07:17:52.313823+00:00",
+   "Name": "cloud",
+   "OwnerId": "123456789012",
+   "RuleType": "SYSTEM",
+   "ShareStatus": "NOT_SHARED",
+   "Status": "COMPLETE",
+   "StatusMessage": "[Trace id: 1-268d1db3-4809defeb42444d9cc34e3a4] Successfully created Resolver Rule",
+   "TargetIps": []
+  },
+  {
+   "Arn": "arn:aws:route53resolver:us-east-1:123456789012:resolver-rule/rslvr-rr-8f612859089766efd",
+   "CreationTime": "2026-12-24T07:17:52.309636+00:00",
+   "CreatorRequestId": "f",
+   "DomainName": "corp.example.",
+   "Id": "rslvr-rr-8f612859089766efd",
+   "ModificationTime": "2026-12-24T07:17:52.309641+00:00",
+   "Name": "corp",
+   "OwnerId": "123456789012",
+   "ResolverEndpointId": "rslvr-out-07ec94f1cb5919a30",
+   "RuleType": "FORWARD",
+   "ShareStatus": "NOT_SHARED",
+   "Status": "COMPLETE",
+   "StatusMessage": "[Trace id: 1-82d7a4f4-06d3de1cbce7cecb0f6865de] Successfully created Resolver Rule",
+   "TargetIps": [
+    {
+     "Ip": "192.168.20.53",
+     "Port": 53
+    }
+   ]
+  }
+ ],
+ "route_tables": [
+  {
+   "Associations": [
+    {
+     "AssociationState": {
+      "State": "associated"
+     },
+     "Main": true,
+     "RouteTableAssociationId": "rtbassoc-581349c2cdd87726b",
+     "RouteTableId": "rtb-28136eae8aa5ebf32"
+    }
+   ],
+   "OwnerId": "123456789012",
+   "RouteTableId": "rtb-28136eae8aa5ebf32",
+   "Routes": [
+    {
+     "DestinationCidrBlock": "172.31.0.0/16",
+     "GatewayId": "local",
+     "Origin": "CreateRouteTable",
+     "State": "active"
+    }
+   ],
+   "Tags": [],
+   "VpcId": "vpc-db691e789380fd710"
+  },
+  {
+   "Associations": [
+    {
+     "AssociationState": {
+      "State": "associated"
+     },
+     "Main": true,
+     "RouteTableAssociationId": "rtbassoc-94355ca8b113d08fe",
+     "RouteTableId": "rtb-82546d16e7197663b"
+    }
+   ],
+   "OwnerId": "123456789012",
+   "RouteTableId": "rtb-82546d16e7197663b",
+   "Routes": [
+    {
+     "DestinationCidrBlock": "10.20.0.0/16",
+     "GatewayId": "local",
+     "Origin": "CreateRouteTable",
+     "State": "active"
+    }
+   ],
+   "Tags": [],
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "Associations": [
+    {
+     "AssociationState": {
+      "State": "associated"
+     },
+     "Main": true,
+     "RouteTableAssociationId": "rtbassoc-cd73a9f2f157b25e5",
+     "RouteTableId": "rtb-785f8243a7b20e069"
+    }
+   ],
+   "OwnerId": "123456789012",
+   "RouteTableId": "rtb-785f8243a7b20e069",
+   "Routes": [
+    {
+     "DestinationCidrBlock": "10.30.0.0/16",
+     "GatewayId": "local",
+     "Origin": "CreateRouteTable",
+     "State": "active"
+    }
+   ],
+   "Tags": [],
+   "VpcId": "vpc-5721f39c5e23d2edc"
+  },
+  {
+   "Associations": [
+    {
+     "AssociationState": {
+      "State": "associated"
+     },
+     "Main": false,
+     "RouteTableAssociationId": "rtbassoc-7a5432ee759ec9d5d",
+     "RouteTableId": "rtb-d710ddd78fc750d80",
+     "SubnetId": "subnet-b0411db36feb0e50b"
+    },
+    {
+     "AssociationState": {
+      "State": "associated"
+     },
+     "Main": false,
+     "RouteTableAssociationId": "rtbassoc-d6d69dd5fd65110f9",
+     "RouteTableId": "rtb-d710ddd78fc750d80",
+     "SubnetId": "subnet-b907d4aa15a44c6a9"
+    },
+    {
+     "AssociationState": {
+      "State": "associated"
+     },
+     "Main": false,
+     "RouteTableAssociationId": "rtbassoc-d577d6d10ee50da55",
+     "RouteTableId": "rtb-d710ddd78fc750d80",
+     "SubnetId": "subnet-3d41da5f66c086bd2"
+    },
+    {
+     "AssociationState": {
+      "State": "associated"
+     },
+     "Main": false,
+     "RouteTableAssociationId": "rtbassoc-d633e5a7915832751",
+     "RouteTableId": "rtb-d710ddd78fc750d80",
+     "SubnetId": "subnet-da177d5f00b1a8d39"
+    }
+   ],
+   "OwnerId": "123456789012",
+   "RouteTableId": "rtb-d710ddd78fc750d80",
+   "Routes": [
+    {
+     "DestinationCidrBlock": "10.20.0.0/16",
+     "GatewayId": "local",
+     "Origin": "CreateRouteTable",
+     "State": "active"
+    },
+    {
+     "DestinationPrefixListId": "pl-aa93e20906c38fb1a",
+     "GatewayId": "vpce-42c677958ee8ec9e9",
+     "Origin": "CreateRoute",
+     "State": "active"
+    }
+   ],
+   "Tags": [
+    {
+     "Key": "Name",
+     "Value": "rt-app"
+    }
+   ],
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  }
+ ],
+ "security_groups": [
+  {
+   "Description": "default VPC security group",
+   "GroupId": "sg-53f53c81ac52214dc",
+   "GroupName": "default",
+   "IpPermissions": [],
+   "IpPermissionsEgress": [
+    {
+     "IpProtocol": "-1",
+     "IpRanges": [
+      {
+       "CidrIp": "0.0.0.0/0"
+      }
+     ],
+     "Ipv6Ranges": [],
+     "PrefixListIds": [],
+     "UserIdGroupPairs": []
+    }
+   ],
+   "OwnerId": "123456789012",
+   "SecurityGroupArn": "arn:aws:ec2:us-east-1:123456789012:security-group/sg-53f53c81ac52214dc",
+   "Tags": [],
+   "VpcId": "vpc-db691e789380fd710"
+  },
+  {
+   "Description": "default VPC security group",
+   "GroupId": "sg-da725ee25f7be015c",
+   "GroupName": "default",
+   "IpPermissions": [],
+   "IpPermissionsEgress": [
+    {
+     "IpProtocol": "-1",
+     "IpRanges": [
+      {
+       "CidrIp": "0.0.0.0/0"
+      }
+     ],
+     "Ipv6Ranges": [],
+     "PrefixListIds": [],
+     "UserIdGroupPairs": []
+    }
+   ],
+   "OwnerId": "123456789012",
+   "SecurityGroupArn": "arn:aws:ec2:us-east-1:123456789012:security-group/sg-da725ee25f7be015c",
+   "Tags": [],
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "Description": "dns",
+   "GroupId": "sg-903f2d4574417d507",
+   "GroupName": "dns",
+   "IpPermissions": [],
+   "IpPermissionsEgress": [
+    {
+     "IpProtocol": "-1",
+     "IpRanges": [
+      {
+       "CidrIp": "0.0.0.0/0"
+      }
+     ],
+     "Ipv6Ranges": [],
+     "PrefixListIds": [],
+     "UserIdGroupPairs": []
+    }
+   ],
+   "OwnerId": "123456789012",
+   "SecurityGroupArn": "arn:aws:ec2:us-east-1:123456789012:security-group/sg-903f2d4574417d507",
+   "Tags": [],
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "Description": "default VPC security group",
+   "GroupId": "sg-58d51b350f6c63a96",
+   "GroupName": "default",
+   "IpPermissions": [],
+   "IpPermissionsEgress": [
+    {
+     "IpProtocol": "-1",
+     "IpRanges": [
+      {
+       "CidrIp": "0.0.0.0/0"
+      }
+     ],
+     "Ipv6Ranges": [],
+     "PrefixListIds": [],
+     "UserIdGroupPairs": []
+    }
+   ],
+   "OwnerId": "123456789012",
+   "SecurityGroupArn": "arn:aws:ec2:us-east-1:123456789012:security-group/sg-58d51b350f6c63a96",
+   "Tags": [],
+   "VpcId": "vpc-5721f39c5e23d2edc"
+  }
+ ],
+ "subnets": [
+  {
+   "AssignIpv6AddressOnCreation": false,
+   "AvailabilityZone": "us-east-1a",
+   "AvailabilityZoneId": "use1-az6",
+   "AvailableIpAddressCount": 4091,
+   "CidrBlock": "172.31.0.0/20",
+   "DefaultForAz": true,
+   "Ipv6CidrBlockAssociationSet": [],
+   "Ipv6Native": false,
+   "MapPublicIpOnLaunch": true,
+   "OwnerId": "123456789012",
+   "PrivateDnsNameOptionsOnLaunch": {
+    "EnableResourceNameDnsAAAARecord": false,
+    "EnableResourceNameDnsARecord": false,
+    "HostnameType": "ip-name"
+   },
+   "State": "available",
+   "SubnetArn": "arn:aws:ec2:us-east-1:123456789012:subnet/subnet-2fe81f3024db5f16d",
+   "SubnetId": "subnet-2fe81f3024db5f16d",
+   "Tags": [],
+   "VpcId": "vpc-db691e789380fd710"
+  },
+  {
+   "AssignIpv6AddressOnCreation": false,
+   "AvailabilityZone": "us-east-1a",
+   "AvailabilityZoneId": "use1-az6",
+   "AvailableIpAddressCount": 250,
+   "CidrBlock": "10.20.1.0/24",
+   "DefaultForAz": false,
+   "Ipv6CidrBlockAssociationSet": [],
+   "Ipv6Native": false,
+   "MapPublicIpOnLaunch": false,
+   "OwnerId": "123456789012",
+   "PrivateDnsNameOptionsOnLaunch": {
+    "EnableResourceNameDnsAAAARecord": false,
+    "EnableResourceNameDnsARecord": false,
+    "HostnameType": "ip-name"
+   },
+   "State": "available",
+   "SubnetArn": "arn:aws:ec2:us-east-1:123456789012:subnet/subnet-b0411db36feb0e50b",
+   "SubnetId": "subnet-b0411db36feb0e50b",
+   "Tags": [
+    {
+     "Key": "Name",
+     "Value": "app"
+    }
+   ],
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "AssignIpv6AddressOnCreation": false,
+   "AvailabilityZone": "us-east-1a",
+   "AvailabilityZoneId": "use1-az6",
+   "AvailableIpAddressCount": 249,
+   "CidrBlock": "10.20.2.0/24",
+   "DefaultForAz": false,
+   "Ipv6CidrBlockAssociationSet": [],
+   "Ipv6Native": false,
+   "MapPublicIpOnLaunch": false,
+   "OwnerId": "123456789012",
+   "PrivateDnsNameOptionsOnLaunch": {
+    "EnableResourceNameDnsAAAARecord": false,
+    "EnableResourceNameDnsARecord": false,
+    "HostnameType": "ip-name"
+   },
+   "State": "available",
+   "SubnetArn": "arn:aws:ec2:us-east-1:123456789012:subnet/subnet-b907d4aa15a44c6a9",
+   "SubnetId": "subnet-b907d4aa15a44c6a9",
+   "Tags": [
+    {
+     "Key": "Name",
+     "Value": "res-a"
+    }
+   ],
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "AssignIpv6AddressOnCreation": false,
+   "AvailabilityZone": "us-east-1a",
+   "AvailabilityZoneId": "use1-az6",
+   "AvailableIpAddressCount": 250,
+   "CidrBlock": "10.20.4.0/24",
+   "DefaultForAz": false,
+   "Ipv6CidrBlockAssociationSet": [],
+   "Ipv6Native": false,
+   "MapPublicIpOnLaunch": false,
+   "OwnerId": "123456789012",
+   "PrivateDnsNameOptionsOnLaunch": {
+    "EnableResourceNameDnsAAAARecord": false,
+    "EnableResourceNameDnsARecord": false,
+    "HostnameType": "ip-name"
+   },
+   "State": "available",
+   "SubnetArn": "arn:aws:ec2:us-east-1:123456789012:subnet/subnet-da177d5f00b1a8d39",
+   "SubnetId": "subnet-da177d5f00b1a8d39",
+   "Tags": [
+    {
+     "Key": "Name",
+     "Value": "endpoints"
+    }
+   ],
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "AssignIpv6AddressOnCreation": false,
+   "AvailabilityZone": "us-east-1a",
+   "AvailabilityZoneId": "use1-az6",
+   "AvailableIpAddressCount": 250,
+   "CidrBlock": "10.30.1.0/24",
+   "DefaultForAz": false,
+   "Ipv6CidrBlockAssociationSet": [],
+   "Ipv6Native": false,
+   "MapPublicIpOnLaunch": false,
+   "OwnerId": "123456789012",
+   "PrivateDnsNameOptionsOnLaunch": {
+    "EnableResourceNameDnsAAAARecord": false,
+    "EnableResourceNameDnsARecord": false,
+    "HostnameType": "ip-name"
+   },
+   "State": "available",
+   "SubnetArn": "arn:aws:ec2:us-east-1:123456789012:subnet/subnet-333e52cce85f882ba",
+   "SubnetId": "subnet-333e52cce85f882ba",
+   "Tags": [
+    {
+     "Key": "Name",
+     "Value": "data"
+    }
+   ],
+   "VpcId": "vpc-5721f39c5e23d2edc"
+  },
+  {
+   "AssignIpv6AddressOnCreation": false,
+   "AvailabilityZone": "us-east-1b",
+   "AvailabilityZoneId": "use1-az1",
+   "AvailableIpAddressCount": 4091,
+   "CidrBlock": "172.31.16.0/20",
+   "DefaultForAz": true,
+   "Ipv6CidrBlockAssociationSet": [],
+   "Ipv6Native": false,
+   "MapPublicIpOnLaunch": true,
+   "OwnerId": "123456789012",
+   "PrivateDnsNameOptionsOnLaunch": {
+    "EnableResourceNameDnsAAAARecord": false,
+    "EnableResourceNameDnsARecord": false,
+    "HostnameType": "ip-name"
+   },
+   "State": "available",
+   "SubnetArn": "arn:aws:ec2:us-east-1:123456789012:subnet/subnet-f38ab88acf2811589",
+   "SubnetId": "subnet-f38ab88acf2811589",
+   "Tags": [],
+   "VpcId": "vpc-db691e789380fd710"
+  },
+  {
+   "AssignIpv6AddressOnCreation": false,
+   "AvailabilityZone": "us-east-1b",
+   "AvailabilityZoneId": "use1-az1",
+   "AvailableIpAddressCount": 249,
+   "CidrBlock": "10.20.3.0/24",
+   "DefaultForAz": false,
+   "Ipv6CidrBlockAssociationSet": [],
+   "Ipv6Native": false,
+   "MapPublicIpOnLaunch": false,
+   "OwnerId": "123456789012",
+   "PrivateDnsNameOptionsOnLaunch": {
+    "EnableResourceNameDnsAAAARecord": false,
+    "EnableResourceNameDnsARecord": false,
+    "HostnameType": "ip-name"
+   },
+   "State": "available",
+   "SubnetArn": "arn:aws:ec2:us-east-1:123456789012:subnet/subnet-3d41da5f66c086bd2",
+   "SubnetId": "subnet-3d41da5f66c086bd2",
+   "Tags": [
+    {
+     "Key": "Name",
+     "Value": "res-b"
+    }
+   ],
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "AssignIpv6AddressOnCreation": false,
+   "AvailabilityZone": "us-east-1c",
+   "AvailabilityZoneId": "use1-az2",
+   "AvailableIpAddressCount": 4091,
+   "CidrBlock": "172.31.32.0/20",
+   "DefaultForAz": true,
+   "Ipv6CidrBlockAssociationSet": [],
+   "Ipv6Native": false,
+   "MapPublicIpOnLaunch": true,
+   "OwnerId": "123456789012",
+   "PrivateDnsNameOptionsOnLaunch": {
+    "EnableResourceNameDnsAAAARecord": false,
+    "EnableResourceNameDnsARecord": false,
+    "HostnameType": "ip-name"
+   },
+   "State": "available",
+   "SubnetArn": "arn:aws:ec2:us-east-1:123456789012:subnet/subnet-3768a7c54c8c8ec28",
+   "SubnetId": "subnet-3768a7c54c8c8ec28",
+   "Tags": [],
+   "VpcId": "vpc-db691e789380fd710"
+  },
+  {
+   "AssignIpv6AddressOnCreation": false,
+   "AvailabilityZone": "us-east-1d",
+   "AvailabilityZoneId": "use1-az4",
+   "AvailableIpAddressCount": 4091,
+   "CidrBlock": "172.31.48.0/20",
+   "DefaultForAz": true,
+   "Ipv6CidrBlockAssociationSet": [],
+   "Ipv6Native": false,
+   "MapPublicIpOnLaunch": true,
+   "OwnerId": "123456789012",
+   "PrivateDnsNameOptionsOnLaunch": {
+    "EnableResourceNameDnsAAAARecord": false,
+    "EnableResourceNameDnsARecord": false,
+    "HostnameType": "ip-name"
+   },
+   "State": "available",
+   "SubnetArn": "arn:aws:ec2:us-east-1:123456789012:subnet/subnet-dfc83405f85187247",
+   "SubnetId": "subnet-dfc83405f85187247",
+   "Tags": [],
+   "VpcId": "vpc-db691e789380fd710"
+  },
+  {
+   "AssignIpv6AddressOnCreation": false,
+   "AvailabilityZone": "us-east-1e",
+   "AvailabilityZoneId": "use1-az3",
+   "AvailableIpAddressCount": 4091,
+   "CidrBlock": "172.31.64.0/20",
+   "DefaultForAz": true,
+   "Ipv6CidrBlockAssociationSet": [],
+   "Ipv6Native": false,
+   "MapPublicIpOnLaunch": true,
+   "OwnerId": "123456789012",
+   "PrivateDnsNameOptionsOnLaunch": {
+    "EnableResourceNameDnsAAAARecord": false,
+    "EnableResourceNameDnsARecord": false,
+    "HostnameType": "ip-name"
+   },
+   "State": "available",
+   "SubnetArn": "arn:aws:ec2:us-east-1:123456789012:subnet/subnet-a31bcaaef43cacee2",
+   "SubnetId": "subnet-a31bcaaef43cacee2",
+   "Tags": [],
+   "VpcId": "vpc-db691e789380fd710"
+  },
+  {
+   "AssignIpv6AddressOnCreation": false,
+   "AvailabilityZone": "us-east-1f",
+   "AvailabilityZoneId": "use1-az5",
+   "AvailableIpAddressCount": 4091,
+   "CidrBlock": "172.31.80.0/20",
+   "DefaultForAz": true,
+   "Ipv6CidrBlockAssociationSet": [],
+   "Ipv6Native": false,
+   "MapPublicIpOnLaunch": true,
+   "OwnerId": "123456789012",
+   "PrivateDnsNameOptionsOnLaunch": {
+    "EnableResourceNameDnsAAAARecord": false,
+    "EnableResourceNameDnsARecord": false,
+    "HostnameType": "ip-name"
+   },
+   "State": "available",
+   "SubnetArn": "arn:aws:ec2:us-east-1:123456789012:subnet/subnet-693535e51dcdd13b2",
+   "SubnetId": "subnet-693535e51dcdd13b2",
+   "Tags": [],
+   "VpcId": "vpc-db691e789380fd710"
+  }
+ ],
+ "target_groups": [],
+ "tgw_attachments": [],
+ "tgw_peerings": [],
+ "tgw_route_tables": [],
+ "tgw_vpc_attachments": [],
+ "tgws": [],
+ "vpc_dns_attributes": [
+  {
+   "EnableDnsHostnames": true,
+   "EnableDnsSupport": true,
+   "VpcId": "vpc-db691e789380fd710"
+  },
+  {
+   "EnableDnsHostnames": true,
+   "EnableDnsSupport": true,
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "EnableDnsHostnames": false,
+   "EnableDnsSupport": true,
+   "VpcId": "vpc-5721f39c5e23d2edc"
+  }
+ ],
+ "vpc_endpoints": [
+  {
+   "CreationTimestamp": "2026-12-24 07:17:52+00:00",
+   "DnsEntries": [
+    {
+     "DnsName": "vpce-90570051597f5e85b-b4a16cb0.com.amazonaws.us-east-1.monitoring",
+     "HostedZoneId": "79021D11E5E67"
+    }
+   ],
+   "Groups": [
+    {
+     "GroupId": "sg-903f2d4574417d507",
+     "GroupName": "dns"
+    }
+   ],
+   "NetworkInterfaceIds": [
+    "eni-b76e675eddf07d106"
+   ],
+   "OwnerId": "123456789012",
+   "PolicyDocument": "{\"Version\": \"2008-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": \"*\", \"Action\": \"*\", \"Resource\": \"*\"}]}",
+   "PrivateDnsEnabled": true,
+   "RouteTableIds": [],
+   "ServiceName": "com.amazonaws.us-east-1.monitoring",
+   "State": "available",
+   "SubnetIds": [
+    "subnet-da177d5f00b1a8d39"
+   ],
+   "Tags": [
+    {
+     "Key": "Name",
+     "Value": "monitoring-if"
+    }
+   ],
+   "VpcEndpointId": "vpce-90570051597f5e85b",
+   "VpcEndpointType": "Interface",
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "CreationTimestamp": "2026-12-24 07:17:52+00:00",
+   "DnsEntries": [],
+   "Groups": [],
+   "NetworkInterfaceIds": [],
+   "OwnerId": "123456789012",
+   "PolicyDocument": "{\"Version\": \"2008-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": \"*\", \"Action\": \"*\", \"Resource\": \"*\"}]}",
+   "PrivateDnsEnabled": true,
+   "RouteTableIds": [
+    "rtb-d710ddd78fc750d80"
+   ],
+   "ServiceName": "com.amazonaws.us-east-1.s3",
+   "State": "available",
+   "SubnetIds": [],
+   "Tags": [
+    {
+     "Key": "Name",
+     "Value": "s3-gw"
+    }
+   ],
+   "VpcEndpointId": "vpce-42c677958ee8ec9e9",
+   "VpcEndpointType": "Gateway",
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  }
+ ],
+ "vpcs": [
+  {
+   "CidrBlock": "172.31.0.0/16",
+   "CidrBlockAssociationSet": [
+    {
+     "AssociationId": "vpc-cidr-assoc-051c77cd150f5e95b",
+     "CidrBlock": "172.31.0.0/16",
+     "CidrBlockState": {
+      "State": "associated"
+     }
+    }
+   ],
+   "DhcpOptionsId": "default",
+   "InstanceTenancy": "default",
+   "Ipv6CidrBlockAssociationSet": [],
+   "IsDefault": true,
+   "OwnerId": "123456789012",
+   "State": "available",
+   "Tags": [],
+   "VpcId": "vpc-db691e789380fd710"
+  },
+  {
+   "CidrBlock": "10.20.0.0/16",
+   "CidrBlockAssociationSet": [
+    {
+     "AssociationId": "vpc-cidr-assoc-a2544f519caa096b9",
+     "CidrBlock": "10.20.0.0/16",
+     "CidrBlockState": {
+      "State": "associated"
+     }
+    }
+   ],
+   "DhcpOptionsId": "default",
+   "InstanceTenancy": "default",
+   "Ipv6CidrBlockAssociationSet": [],
+   "IsDefault": false,
+   "OwnerId": "123456789012",
+   "State": "available",
+   "Tags": [
+    {
+     "Key": "Name",
+     "Value": "vpc-app"
+    }
+   ],
+   "VpcId": "vpc-c23f03fb24c237bbb"
+  },
+  {
+   "CidrBlock": "10.30.0.0/16",
+   "CidrBlockAssociationSet": [
+    {
+     "AssociationId": "vpc-cidr-assoc-058cc3526b89df304",
+     "CidrBlock": "10.30.0.0/16",
+     "CidrBlockState": {
+      "State": "associated"
+     }
+    }
+   ],
+   "DhcpOptionsId": "default",
+   "InstanceTenancy": "default",
+   "Ipv6CidrBlockAssociationSet": [],
+   "IsDefault": false,
+   "OwnerId": "123456789012",
+   "State": "available",
+   "Tags": [
+    {
+     "Key": "Name",
+     "Value": "vpc-data"
+    }
+   ],
+   "VpcId": "vpc-5721f39c5e23d2edc"
+  }
+ ],
+ "vpn_connections": []
+}

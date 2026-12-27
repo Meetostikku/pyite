@@ -1,0 +1,3 @@
+tc qdisc del dev eth1 root 2>/dev/null
+tc qdisc del dev eth2 root 2>/dev/null
+true

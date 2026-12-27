@@ -1,0 +1,114 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "mallory",
+      "position": {
+        "x": 80,
+        "y": 120
+      }
+    },
+    {
+      "id": "c2",
+      "position": {
+        "x": 80,
+        "y": 300
+      }
+    },
+    {
+      "id": "fw1",
+      "position": {
+        "x": 280,
+        "y": 210
+      }
+    },
+    {
+      "id": "srv1",
+      "position": {
+        "x": 480,
+        "y": 90
+      }
+    },
+    {
+      "id": "ids",
+      "position": {
+        "x": 480,
+        "y": 230
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 420,
+        "y": 360
+      }
+    },
+    {
+      "id": "siem",
+      "position": {
+        "x": 620,
+        "y": 330
+      }
+    },
+    {
+      "id": "mon1",
+      "position": {
+        "x": 620,
+        "y": 440
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 800,
+        "y": 90
+      },
+      "script": "sudo labctl check soc-incident",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 800,
+        "y": 150
+      },
+      "script": "sudo labctl solve soc-incident",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 800,
+        "y": 210
+      },
+      "script": "sudo labctl reset soc-incident",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 800,
+        "y": 270
+      },
+      "script": "sudo labctl next soc-incident",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

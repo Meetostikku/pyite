@@ -1,0 +1,787 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "fe-spine1",
+      "position": {
+        "x": 282,
+        "y": 108
+      }
+    },
+    {
+      "id": "fe-spine2",
+      "position": {
+        "x": 808,
+        "y": 108
+      }
+    },
+    {
+      "id": "fe-leaf1",
+      "position": {
+        "x": 125,
+        "y": 202
+      }
+    },
+    {
+      "id": "fe-leaf2",
+      "position": {
+        "x": 335,
+        "y": 202
+      }
+    },
+    {
+      "id": "fe-leaf3",
+      "position": {
+        "x": 545,
+        "y": 202
+      }
+    },
+    {
+      "id": "fe-leaf4",
+      "position": {
+        "x": 755,
+        "y": 202
+      }
+    },
+    {
+      "id": "fe-leaf5",
+      "position": {
+        "x": 965,
+        "y": 202
+      }
+    },
+    {
+      "id": "storage-leaf1",
+      "position": {
+        "x": 1205,
+        "y": 202
+      }
+    },
+    {
+      "id": "storage-leaf2",
+      "position": {
+        "x": 1415,
+        "y": 202
+      }
+    },
+    {
+      "id": "border1",
+      "position": {
+        "x": 1720,
+        "y": 205
+      }
+    },
+    {
+      "id": "border2",
+      "position": {
+        "x": 2040,
+        "y": 205
+      }
+    },
+    {
+      "id": "corp",
+      "position": {
+        "x": 1880,
+        "y": 205
+      }
+    },
+    {
+      "id": "ss11",
+      "position": {
+        "x": 226,
+        "y": 550
+      }
+    },
+    {
+      "id": "ss12",
+      "position": {
+        "x": 639,
+        "y": 550
+      }
+    },
+    {
+      "id": "ss21",
+      "position": {
+        "x": 1051,
+        "y": 550
+      }
+    },
+    {
+      "id": "ss22",
+      "position": {
+        "x": 1464,
+        "y": 550
+      }
+    },
+    {
+      "id": "ss31",
+      "position": {
+        "x": 1876,
+        "y": 550
+      }
+    },
+    {
+      "id": "ss32",
+      "position": {
+        "x": 2289,
+        "y": 550
+      }
+    },
+    {
+      "id": "ss41",
+      "position": {
+        "x": 2701,
+        "y": 550
+      }
+    },
+    {
+      "id": "ss42",
+      "position": {
+        "x": 3114,
+        "y": 550
+      }
+    },
+    {
+      "id": "p1-spine1",
+      "position": {
+        "x": 102,
+        "y": 770
+      }
+    },
+    {
+      "id": "p1-spine2",
+      "position": {
+        "x": 268,
+        "y": 770
+      }
+    },
+    {
+      "id": "p1-spine3",
+      "position": {
+        "x": 432,
+        "y": 770
+      }
+    },
+    {
+      "id": "p1-spine4",
+      "position": {
+        "x": 598,
+        "y": 770
+      }
+    },
+    {
+      "id": "p2-spine1",
+      "position": {
+        "x": 762,
+        "y": 770
+      }
+    },
+    {
+      "id": "p2-spine2",
+      "position": {
+        "x": 928,
+        "y": 770
+      }
+    },
+    {
+      "id": "p2-spine3",
+      "position": {
+        "x": 1092,
+        "y": 770
+      }
+    },
+    {
+      "id": "p2-spine4",
+      "position": {
+        "x": 1258,
+        "y": 770
+      }
+    },
+    {
+      "id": "p3-spine1",
+      "position": {
+        "x": 1422,
+        "y": 770
+      }
+    },
+    {
+      "id": "p3-spine2",
+      "position": {
+        "x": 1588,
+        "y": 770
+      }
+    },
+    {
+      "id": "p3-spine3",
+      "position": {
+        "x": 1752,
+        "y": 770
+      }
+    },
+    {
+      "id": "p3-spine4",
+      "position": {
+        "x": 1918,
+        "y": 770
+      }
+    },
+    {
+      "id": "p4-spine1",
+      "position": {
+        "x": 2082,
+        "y": 770
+      }
+    },
+    {
+      "id": "p4-spine2",
+      "position": {
+        "x": 2248,
+        "y": 770
+      }
+    },
+    {
+      "id": "p4-spine3",
+      "position": {
+        "x": 2412,
+        "y": 770
+      }
+    },
+    {
+      "id": "p4-spine4",
+      "position": {
+        "x": 2578,
+        "y": 770
+      }
+    },
+    {
+      "id": "p5-spine1",
+      "position": {
+        "x": 2742,
+        "y": 770
+      }
+    },
+    {
+      "id": "p5-spine2",
+      "position": {
+        "x": 2908,
+        "y": 770
+      }
+    },
+    {
+      "id": "p5-spine3",
+      "position": {
+        "x": 3072,
+        "y": 770
+      }
+    },
+    {
+      "id": "p5-spine4",
+      "position": {
+        "x": 3238,
+        "y": 770
+      }
+    },
+    {
+      "id": "p1-rail1",
+      "position": {
+        "x": 61,
+        "y": 990
+      }
+    },
+    {
+      "id": "p1-rail2",
+      "position": {
+        "x": 144,
+        "y": 990
+      }
+    },
+    {
+      "id": "p1-rail3",
+      "position": {
+        "x": 226,
+        "y": 990
+      }
+    },
+    {
+      "id": "p1-rail4",
+      "position": {
+        "x": 309,
+        "y": 990
+      }
+    },
+    {
+      "id": "p1-rail5",
+      "position": {
+        "x": 391,
+        "y": 990
+      }
+    },
+    {
+      "id": "p1-rail6",
+      "position": {
+        "x": 474,
+        "y": 990
+      }
+    },
+    {
+      "id": "p1-rail7",
+      "position": {
+        "x": 556,
+        "y": 990
+      }
+    },
+    {
+      "id": "p1-rail8",
+      "position": {
+        "x": 639,
+        "y": 990
+      }
+    },
+    {
+      "id": "p2-rail1",
+      "position": {
+        "x": 721,
+        "y": 990
+      }
+    },
+    {
+      "id": "p2-rail2",
+      "position": {
+        "x": 804,
+        "y": 990
+      }
+    },
+    {
+      "id": "p2-rail3",
+      "position": {
+        "x": 886,
+        "y": 990
+      }
+    },
+    {
+      "id": "p2-rail4",
+      "position": {
+        "x": 969,
+        "y": 990
+      }
+    },
+    {
+      "id": "p2-rail5",
+      "position": {
+        "x": 1051,
+        "y": 990
+      }
+    },
+    {
+      "id": "p2-rail6",
+      "position": {
+        "x": 1134,
+        "y": 990
+      }
+    },
+    {
+      "id": "p2-rail7",
+      "position": {
+        "x": 1216,
+        "y": 990
+      }
+    },
+    {
+      "id": "p2-rail8",
+      "position": {
+        "x": 1299,
+        "y": 990
+      }
+    },
+    {
+      "id": "p3-rail1",
+      "position": {
+        "x": 1381,
+        "y": 990
+      }
+    },
+    {
+      "id": "p3-rail2",
+      "position": {
+        "x": 1464,
+        "y": 990
+      }
+    },
+    {
+      "id": "p3-rail3",
+      "position": {
+        "x": 1546,
+        "y": 990
+      }
+    },
+    {
+      "id": "p3-rail4",
+      "position": {
+        "x": 1629,
+        "y": 990
+      }
+    },
+    {
+      "id": "p3-rail5",
+      "position": {
+        "x": 1711,
+        "y": 990
+      }
+    },
+    {
+      "id": "p3-rail6",
+      "position": {
+        "x": 1794,
+        "y": 990
+      }
+    },
+    {
+      "id": "p3-rail7",
+      "position": {
+        "x": 1876,
+        "y": 990
+      }
+    },
+    {
+      "id": "p3-rail8",
+      "position": {
+        "x": 1959,
+        "y": 990
+      }
+    },
+    {
+      "id": "p4-rail1",
+      "position": {
+        "x": 2041,
+        "y": 990
+      }
+    },
+    {
+      "id": "p4-rail2",
+      "position": {
+        "x": 2124,
+        "y": 990
+      }
+    },
+    {
+      "id": "p4-rail3",
+      "position": {
+        "x": 2206,
+        "y": 990
+      }
+    },
+    {
+      "id": "p4-rail4",
+      "position": {
+        "x": 2289,
+        "y": 990
+      }
+    },
+    {
+      "id": "p4-rail5",
+      "position": {
+        "x": 2371,
+        "y": 990
+      }
+    },
+    {
+      "id": "p4-rail6",
+      "position": {
+        "x": 2454,
+        "y": 990
+      }
+    },
+    {
+      "id": "p4-rail7",
+      "position": {
+        "x": 2536,
+        "y": 990
+      }
+    },
+    {
+      "id": "p4-rail8",
+      "position": {
+        "x": 2619,
+        "y": 990
+      }
+    },
+    {
+      "id": "p5-rail1",
+      "position": {
+        "x": 2701,
+        "y": 990
+      }
+    },
+    {
+      "id": "p5-rail2",
+      "position": {
+        "x": 2784,
+        "y": 990
+      }
+    },
+    {
+      "id": "p5-rail3",
+      "position": {
+        "x": 2866,
+        "y": 990
+      }
+    },
+    {
+      "id": "p5-rail4",
+      "position": {
+        "x": 2949,
+        "y": 990
+      }
+    },
+    {
+      "id": "p5-rail5",
+      "position": {
+        "x": 3031,
+        "y": 990
+      }
+    },
+    {
+      "id": "p5-rail6",
+      "position": {
+        "x": 3114,
+        "y": 990
+      }
+    },
+    {
+      "id": "p5-rail7",
+      "position": {
+        "x": 3196,
+        "y": 990
+      }
+    },
+    {
+      "id": "p5-rail8",
+      "position": {
+        "x": 3279,
+        "y": 990
+      }
+    },
+    {
+      "id": "storage1",
+      "position": {
+        "x": 1150,
+        "y": 290
+      }
+    },
+    {
+      "id": "storage2",
+      "position": {
+        "x": 1260,
+        "y": 300
+      }
+    },
+    {
+      "id": "storage3",
+      "position": {
+        "x": 1345,
+        "y": 290
+      }
+    },
+    {
+      "id": "storage4",
+      "position": {
+        "x": 1425,
+        "y": 300
+      }
+    },
+    {
+      "id": "scheduler",
+      "position": {
+        "x": 1490,
+        "y": 285
+      }
+    },
+    {
+      "id": "researcher",
+      "position": {
+        "x": 1880,
+        "y": 290
+      }
+    },
+    {
+      "id": "p1-gpu1",
+      "position": {
+        "x": 325,
+        "y": 1075
+      }
+    },
+    {
+      "id": "p1-gpu2",
+      "position": {
+        "x": 415,
+        "y": 1095
+      }
+    },
+    {
+      "id": "p1-gpu3",
+      "position": {
+        "x": 505,
+        "y": 1075
+      }
+    },
+    {
+      "id": "p1-gpu4",
+      "position": {
+        "x": 595,
+        "y": 1095
+      }
+    },
+    {
+      "id": "p2-gpu1",
+      "position": {
+        "x": 935,
+        "y": 1075
+      }
+    },
+    {
+      "id": "p2-gpu2",
+      "position": {
+        "x": 1025,
+        "y": 1095
+      }
+    },
+    {
+      "id": "p2-gpu3",
+      "position": {
+        "x": 1115,
+        "y": 1075
+      }
+    },
+    {
+      "id": "p2-gpu4",
+      "position": {
+        "x": 1205,
+        "y": 1095
+      }
+    },
+    {
+      "id": "p3-gpu1",
+      "position": {
+        "x": 1545,
+        "y": 1075
+      }
+    },
+    {
+      "id": "p3-gpu2",
+      "position": {
+        "x": 1635,
+        "y": 1095
+      }
+    },
+    {
+      "id": "p3-gpu3",
+      "position": {
+        "x": 1725,
+        "y": 1075
+      }
+    },
+    {
+      "id": "p3-gpu4",
+      "position": {
+        "x": 1815,
+        "y": 1095
+      }
+    },
+    {
+      "id": "p4-gpu1",
+      "position": {
+        "x": 2155,
+        "y": 1075
+      }
+    },
+    {
+      "id": "p4-gpu2",
+      "position": {
+        "x": 2245,
+        "y": 1095
+      }
+    },
+    {
+      "id": "p4-gpu3",
+      "position": {
+        "x": 2335,
+        "y": 1075
+      }
+    },
+    {
+      "id": "p4-gpu4",
+      "position": {
+        "x": 2425,
+        "y": 1095
+      }
+    },
+    {
+      "id": "p5-gpu1",
+      "position": {
+        "x": 2765,
+        "y": 1075
+      }
+    },
+    {
+      "id": "p5-gpu2",
+      "position": {
+        "x": 2855,
+        "y": 1095
+      }
+    },
+    {
+      "id": "p5-gpu3",
+      "position": {
+        "x": 2945,
+        "y": 1075
+      }
+    },
+    {
+      "id": "p5-gpu4",
+      "position": {
+        "x": 3035,
+        "y": 1095
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 3459,
+        "y": 108
+      },
+      "script": "sudo labctl check big-ai-data-center",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 3459,
+        "y": 168
+      },
+      "script": "sudo labctl solve big-ai-data-center",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 3459,
+        "y": 228
+      },
+      "script": "sudo labctl reset big-ai-data-center",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

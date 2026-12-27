@@ -1,0 +1,48 @@
+title: "NetworkPolicy: a firewall that follows labels"
+uid: 01MA3N5Z14WE8QGJBBB904FTXH
+duration: 45
+summary: Lock a database pod down so only frontend pods reach it, limit what the frontend may send, read the iptables chains and ipsets k3s's policy controller (kube-router) writes for each policy, then close a whole namespace with a default deny and open it again rule by rule, by namespace and by address range.
+objectives:
+  - Isolate a pod with an ingress NetworkPolicy and find the rules and ipsets the policy controller writes
+  - Write an egress NetworkPolicy and explain why it must allow the Domain Name System (DNS)
+  - Start a namespace from a default-deny policy, allow DNS for all its pods, and allow one other namespace in with a namespaceSelector
+  - Allow egress to an address range with ipBlock and cut a hole in it with except
+
+checks:
+  - name: "Task 1: fe reaches db by name; cli resolves db but its connection is refused"
+    node: cp
+    via: sh
+    cmd: "kubectl get networkpolicy db-allow-frontend -o name && kubectl exec fe -- wget -qO- -T2 http://db/ && kubectl exec cli -- nslookup db.default.svc.cluster.local | grep -c '^Address: 10\\.43\\.'; kubectl exec cli -- wget -qO- -T2 http://db/ 2>&1 | grep -o 'Connection refused'"
+    regex: "networkpolicy\\S*/db-allow-frontend\\ndb\\n1\\nConnection refused$"
+    hint: Pod db (app=db) on w2 behind Service db, pod fe (role=frontend) on w1, and NetworkPolicy db-allow-frontend allowing ingress to app=db on TCP 80 only from role=frontend pods.
+  - name: "Task 2: fe still reaches db and resolves web, but its connection to web is refused while cli's works"
+    node: cp
+    via: sh
+    cmd: "kubectl get networkpolicy fe-egress -o name && kubectl exec fe -- wget -qO- -T2 http://db/ && kubectl exec fe -- nslookup web.default.svc.cluster.local | grep -c '^Address: 10\\.43\\.'; kubectl exec fe -- wget -qO- -T2 http://web/ 2>&1 | grep -o 'Connection refused'; kubectl exec cli -- wget -qO- -T2 http://web/"
+    regex: "networkpolicy\\S*/fe-egress\\ndb\\n1\\nConnection refused\\nweb-\\S+$"
+    hint: NetworkPolicy fe-egress on role=frontend pods, egress only to app=db on TCP 80 and to the kube-dns pods in kube-system on port 53.
+  - name: "Task 3: namespace ledger denies by default, yet its pods resolve names; books can't reach web and visitor can't reach books"
+    node: cp
+    via: sh
+    cmd: "kubectl -n ledger get networkpolicy default-deny -o jsonpath='{.spec.podSelector} {.spec.policyTypes}{\"\\n\"}'; kubectl -n ledger exec books -- nslookup web.default.svc.cluster.local | grep -c '^Address: 10\\.43\\.'; kubectl -n ledger exec books -- wget -qO- -T2 http://web.default/ 2>&1 | grep -o 'Connection refused'; kubectl exec cli -- wget -qO- -T2 http://web/; kubectl -n guest exec visitor -- nslookup books.ledger.svc.cluster.local | grep -c '^Address: 10\\.43\\.'; kubectl -n guest exec visitor -- wget -qO- -T2 http://books.ledger/ 2>&1 | grep -o 'Connection refused'; kubectl -n ledger exec books -- wget -qO- -T2 http://127.0.0.1/"
+    regex: "^\\{\\} \\[\"Ingress\",\"Egress\"\\]\\n1\\nConnection refused\\nweb-\\S+\\n1\\nConnection refused\\nbooks$"
+    hint: "Namespaces ledger (pod books, app=books, on w2, behind Service books) and guest (pod visitor on w1); in ledger, default-deny selects every pod for Ingress and Egress, and allow-dns lets every pod reach the kube-dns pods on port 53."
+  - name: "Task 4: pods in namespace default reach books; visitor in guest is still refused"
+    node: cp
+    via: sh
+    cmd: "kubectl -n ledger get networkpolicy books-from-default -o jsonpath='{.spec.ingress[0].from[0].namespaceSelector.matchLabels}{\"\\n\"}'; kubectl exec cli -- wget -qO- -T2 http://books.ledger/; kubectl -n guest exec visitor -- wget -qO- -T2 http://books.ledger/ 2>&1 | grep -o 'Connection refused'"
+    regex: "^\\{\"kubernetes.io/metadata.name\":\"default\"\\}\\nbooks\\nConnection refused$"
+    hint: "NetworkPolicy books-from-default in ledger: ingress to app=books on TCP 80 from a namespaceSelector on kubernetes.io/metadata.name: default."
+  - name: "Task 5: books reaches the backup server on rack 1's LAN but not client, which cli still reaches"
+    node: cp
+    via: sh
+    cmd: "kubectl -n ledger get networkpolicy books-egress-lan -o jsonpath='{.spec.egress[0].to[0].ipBlock.cidr} except {.spec.egress[0].to[0].ipBlock.except[0]}{\"\\n\"}'; kubectl -n ledger exec books -- wget -qO- -T2 http://192.168.1.11:8080/; kubectl -n ledger exec books -- wget -qO- -T2 http://192.168.20.100:8080/ 2>&1 | grep -o 'Connection refused'; kubectl exec cli -- wget -qO- -T2 http://192.168.20.100:8080/"
+    regex: "^192\\.168\\.0\\.0/16 except 192\\.168\\.20\\.0/24\\nbackup\\nConnection refused\\nclient$"
+    hint: "NetworkPolicy books-egress-lan in ledger: egress from app=books on TCP 8080 to ipBlock 192.168.0.0/16 except 192.168.20.0/24; pod backup (hostNetwork, w1) serves port 8080, and client serves port 8080 too."
+
+tests:
+  - name: "fe and cli each try db"
+    node: cp
+    cmd: |-
+      for p in fe cli; do printf '%s: ' $p; kubectl exec $p -- wget -qO- -T2 http://db/ 2>&1 | head -1; done
+    description: One HTTP request from each pod to Service db.

@@ -1,0 +1,14 @@
+type: reading
+title: "Designing a directory: trees, schema, filters and access rules"
+uid: 01MAJ9XZDWC7DTX2V9RTZ0EAGG
+level: intermediate
+duration: 60
+tags: [identity, ldap, openldap, dit, dn, schema, objectclass, inetorgperson, posixaccount, oid, uidnumber, filter, scope, referral, acl, olcaccess, userpassword, memberof, dynlist, refint, tls, starttls, ssf, service-account, syncrepl, replication, multi-provider, loglevel, index, cn=monitor, accesslog, slapcat, sssd, sssctl]
+summary: How to lay out a directory tree that survives people changing jobs, how object classes and your own OIDs decide what an entry may hold, how to hand out Unix numbers and keep groups, how to write a search filter, how OpenLDAP reads its access rules and how to write least-privilege ones, how TLS, a minimum strength and one account per program protect the wire, how replication keeps a copy in step, and how to run the directory and its SSSD clients day to day.
+objectives:
+  - Choose a tree shape, an RDN and uidNumber ranges that survive moves and never collide, and define a custom attribute under an enterprise OID
+  - Read which attributes an object class requires and allows, and tell memberUid groups from member DN groups with memberOf from memberof or dynlist
+  - Write LDAP filters and pick a scope, and explain what a referral tells a client
+  - Read OpenLDAP's first-match access rules, and write least-privilege ones, such as a helpdesk that resets passwords without reading hashes
+  - Explain how TLS with certificate checks, a minimum strength and one service account per program protect the wire, and how replication keeps a read-only copy in step
+  - Run a directory day to day: log levels, indexes, cn=Monitor, change logs and slapcat backups, and the SSSD settings and sssctl commands of its clients

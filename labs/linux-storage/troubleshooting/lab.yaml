@@ -1,0 +1,81 @@
+title: "Storage troubleshooting"
+uid: 01MA3N5Z0BNZVQTE0MBY6W3TJZ
+level: intermediate
+duration: 60
+tags: [linux, troubleshooting, storage, nfs, fstab, systemd, df, du, lsof, lvm, resize2fs]
+ipam:
+  - prefix: 192.168.29.0/24
+    use: lan
+    description: office LAN, nas1 ↔ srv1
+    hosts: [{ip: 192.168.29.10, node: nas1, iface: eth1}, {ip: 192.168.29.21, node: srv1, iface: eth1}]
+summary: Work three tickets on the office server - a share that didn't come back after a restart, a disk that is full although no file on it is big, and a volume that was extended but is still full - from the symptom to the cause, with a method for each.
+objectives:
+  - Read a failed mount from systemd and the client's error, and follow it to the server's side
+  - Explain a disk that df calls full and du calls nearly empty, and free the space without losing the service
+  - Compare each storage layer's idea of a volume's size, from the disk to the file system, and fix the layer that is behind
+  - Fix each fault without opening access wider or deleting more than the ticket asks
+
+checks:
+  - name: "Ticket 1: /mnt/projects is nas1's projects share, mounted by its systemd unit"
+    node: srv1
+    via: sh
+    cmd: '[ "$(findmnt -n -o SOURCE,FSTYPE /mnt/projects | tr -s " ")" = "nas1:/projects nfs4" ] && systemctl is-active -q mnt-projects.mount && grep -q "Office plan" /mnt/projects/plan.txt && echo correct || echo "not yet: $(systemctl is-active mnt-projects.mount)"'
+    contains: correct
+    hint: "systemctl --failed lists what didn't start. systemctl status and journalctl -u show the unit's own words; the client's error names whose side refused."
+  - name: "Ticket 1: the share comes back when both servers restart"
+    node: nas1
+    via: sh
+    cmd: 'systemctl is-enabled -q nfs-server && systemctl is-active -q nfs-server && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Fixing it by hand is half of it: the ticket is about a restart. What does each side do on its own at boot?"
+  - name: "Ticket 2: /srv/data has room again"
+    node: srv1
+    via: sh
+    cmd: 'p=$(df --output=pcent /srv/data | tail -1 | tr -dc 0-9); [ "$p" -lt 50 ] && echo correct || echo "not yet: /srv/data is $p% full"'
+    contains: correct
+    hint: "df counts the blocks the file system has given out; du adds up the files it can find by name. When they disagree, what holds blocks without a name?"
+  - name: "Ticket 3: new scans fit in /srv/archive again"
+    node: srv1
+    via: sh
+    cmd: 'l=$(lvs --noheadings --units m --nosuffix -o lv_size vgarch/archive | tr -d " " | cut -d. -f1); f=$(df -B1M --output=size /srv/archive | tail -1 | tr -d " "); [ "$f" -gt $((l - 128)) ] && echo correct || echo "not yet: volume $l MiB, file system $f MiB"'
+    contains: correct
+    hint: "Ask each layer how big it thinks the archive is: lsblk, pvs, lvs and df. Which one is behind the others?"
+  - name: "Baseline: the report service is still running"
+    baseline: true
+    node: srv1
+    via: sh
+    cmd: systemctl is-active reportd
+    contains: active
+    hint: "The reports must keep coming: free the space without stopping the service for good."
+  - name: "Baseline: projects is shared with the office network only"
+    baseline: true
+    node: nas1
+    via: sh
+    cmd: 'grep -E "^/srv/nfs/projects[[:space:]]" /etc/exports | tr -s " \t" " " || echo "not in /etc/exports"'
+    contains: "/srv/nfs/projects 192.168.29.0/24(rw"
+    hint: "The share is for the office, 192.168.29.0/24. Don't open it to every address."
+  - name: "Baseline: every archived scan is still there"
+    baseline: true
+    node: srv1
+    via: sh
+    cmd: 'ls /srv/archive/scans-20*.tar 2>/dev/null | wc -l'
+    contains: "8"
+    hint: "The scans are the archive. Grow the room; don't delete scans to make it."
+
+tests:
+  - name: "What failed to start"
+    node: srv1
+    cmd: systemctl --failed --no-pager; echo; systemctl status mnt-projects.mount --no-pager -l | tail -8
+    description: The units systemd marks as failed, and the last lines of the projects mount unit.
+  - name: "What nas1 exports"
+    node: nas1
+    cmd: exportfs -v; echo; cat /etc/exports
+    description: The shares the NFS server is serving now, with their clients and options, and the file they come from.
+  - name: "Space on srv1"
+    node: srv1
+    cmd: df -h /srv/data /srv/archive; echo; du -sh /srv/data /srv/archive
+    description: What the file systems say is used, next to what the files add up to.
+  - name: "The archive, layer by layer"
+    node: srv1
+    cmd: lsblk /dev/sdc /dev/sdd; echo; pvs; echo; lvs vgarch; echo; df -h /srv/archive
+    description: The archive's size as the disks, LVM and the file system each see it.

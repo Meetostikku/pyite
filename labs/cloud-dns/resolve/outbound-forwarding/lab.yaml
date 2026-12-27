@@ -1,0 +1,141 @@
+title: "From the cloud to the data center: an outbound endpoint and rules"
+uid: 01MAKDE6NVP9KNNQ5T0PQXE0XN
+duration: 55
+summary: Let vpc-app's VMs resolve the data center's names — give the cloud a route to the data center's DNS server, create an outbound resolver endpoint with two addresses and a forwarding rule for corp.example with OpenTofu, let the data center's server accept the endpoint's queries, keep one subdomain at home with a system rule, and find and fix a security group change that makes every forwarded query time out.
+objectives:
+  - Explain the path of a forwarded query, from the VM through the VPC resolver and the outbound endpoint to the data center's server, and the route each leg needs
+  - Create an outbound endpoint, a forwarding rule and its association with OpenTofu
+  - Read the data center server's log to see which address the cloud's queries come from, and let only those in
+  - Predict which rule wins for a subdomain, and keep a subdomain with the VPC resolver with a system rule
+  - Tell a timeout from a refusal, read the outbound endpoint's security group from OpenTofu's state, and fix it in code
+checks:
+  - name: "Task 1: the transit gateway has a route to the data center's DNS subnet 192.168.20.0/24"
+    node: hub
+    via: sh
+    cmd: 'ip route show vrf tgw-rt 192.168.20.0/24'
+    contains: "169.254.10."
+    wait: 40
+    timeout: 60
+    hint: "ip route show vrf tgw-rt on hub lists what the cloud can reach in the data center. Its routes come from onprem1 over BGP: which prefixes does onprem1 announce (show bgp ipv4 unicast on onprem1)?"
+  - name: "Task 2: an outbound endpoint out-app on 10.20.2.20 and 10.20.3.20, and a forward rule for corp.example to 192.168.20.53 associated with vpc-app"
+    node: ctl
+    via: sh
+    cmd: 'cloud-show dns'
+    regex: 'endpoint out-app \S+ outbound in vpc-app: 10\.20\.2\.20, 10\.20\.3\.20\n(.*\n)*rule \S+ forward corp\.example\.? -> 192\.168\.20\.53, associated with vpc-app'
+    timeout: 30
+    hint: "Three resources: aws_route53_resolver_endpoint (direction OUTBOUND, one ip_address block per subnet, a security group), aws_route53_resolver_rule (rule_type FORWARD, target_ip) and aws_route53_resolver_rule_association."
+  - name: "Task 3: dcdns lets exactly the outbound endpoint's two addresses ask, as /32s"
+    node: dcdns
+    via: sh
+    cmd: 'grep -hE "^[[:space:]]*access-control:[[:space:]]*10\." /etc/unbound/conf.d/*.conf | awk "{print \$2, \$3}" | sort | tr "\n" " "'
+    regex: '^10\.20\.2\.20/32 allow 10\.20\.3\.20/32 allow $'
+    timeout: 30
+    hint: "tcpdump -ni eth1 udp port 53 on dcdns shows where the cloud's queries come from and what dcdns answers. Unbound refuses a client unless an access-control line allows its address; add yours in a file under /etc/unbound/conf.d/ and run unbound-control reload. Allow each endpoint address as a /32, nothing wider."
+  - name: "Task 3: app1 gets 192.168.10.20 for db.corp.example"
+    node: app1
+    via: sh
+    cmd: 'dig +short +time=3 +tries=2 db.corp.example A'
+    regex: '^192\.168\.10\.20$'
+    wait: 40
+    timeout: 60
+    hint: "Follow the query: cloud-show dns (the rule and its association), hub's route to 192.168.20.0/24, then tcpdump -ni eth1 udp port 53 on dcdns (did it arrive, from which address, was it REFUSED?)."
+  - name: "Task 4: a system rule for cloud.corp.example, associated with vpc-app"
+    node: ctl
+    via: sh
+    cmd: 'cloud-show dns'
+    regex: 'rule \S+ system cloud\.corp\.example\.?, associated with vpc-app'
+    timeout: 30
+    hint: "A forwarding rule covers its domain and every subdomain. A rule of type SYSTEM, with no target, for the subdomain hands it back to the VPC resolver."
+  - name: "Task 4: app1 gets both names: api.cloud.corp.example from the cloud, db.corp.example from the data center"
+    node: app1
+    via: sh
+    cmd: 'for n in api.cloud.corp.example db.corp.example; do dig +short +time=3 +tries=2 $n A; done | tr "\n" " "'
+    contains: "10.20.1.10 192.168.10.20"
+    wait: 40
+    timeout: 60
+    hint: "With only the corp.example rule, api.cloud.corp.example goes to the data center, which has never heard of it. What makes the VPC resolver answer a subdomain itself?"
+  - name: "Task 5: dns-out has the security team's HTTPS rule to 192.168.20.53"
+    node: ctl
+    via: sh
+    cmd: '/opt/pyite/venv/bin/python3 -c "import boto3; e = boto3.client(''ec2'', endpoint_url=''http://10.250.0.5:5000'', region_name=''us-east-1'', aws_access_key_id=''pyite'', aws_secret_access_key=''pyite''); g = e.describe_security_groups(Filters=[{''Name'': ''group-name'', ''Values'': [''dns-out'']}])[''SecurityGroups''][0]; [print(p[''IpProtocol''], p.get(''FromPort''), r[''CidrIp'']) for p in sorted(g[''IpPermissionsEgress''], key=lambda x: (x[''IpProtocol''], x.get(''FromPort'') or 0)) for r in p.get(''IpRanges'', [])]"'
+    regex: '(?m)^tcp 443 192\.168\.20\.53/32$'
+    timeout: 30
+    hint: "Write dns-out_override.tf exactly as the change request has it and apply: the plan changes one resource, aws_security_group.dns_out."
+  - name: "Task 6: dns-out allows UDP and TCP 53 to 192.168.20.53 again"
+    node: ctl
+    via: sh
+    cmd: '/opt/pyite/venv/bin/python3 -c "import boto3; e = boto3.client(''ec2'', endpoint_url=''http://10.250.0.5:5000'', region_name=''us-east-1'', aws_access_key_id=''pyite'', aws_secret_access_key=''pyite''); g = e.describe_security_groups(Filters=[{''Name'': ''group-name'', ''Values'': [''dns-out'']}])[''SecurityGroups''][0]; [print(p[''IpProtocol''], p.get(''FromPort''), r[''CidrIp'']) for p in sorted(g[''IpPermissionsEgress''], key=lambda x: (x[''IpProtocol''], x.get(''FromPort'') or 0)) for r in p.get(''IpRanges'', [])]"'
+    regex: '(?m)^tcp 53 192\.168\.20\.53/32\n(.*\n)*udp 53 192\.168\.20\.53/32$'
+    timeout: 30
+    hint: "tofu state show aws_security_group.dns_out prints the group as it is now. An override file's egress blocks replace all of the original's: the override must carry every rule the group needs."
+  # public DNS answers NXDOMAIN for corp.example too (before Task 2), but with no SOA: only dcdns's NXDOMAIN carries
+  # corp.example's SOA, dcdns.corp.example., in its authority section
+  - name: "Task 6: app1 gets an answer from the data center again, for a name no cache holds: NXDOMAIN with corp.example's SOA from dcdns"
+    node: app1
+    via: sh
+    cmd: 'dig +time=5 +tries=1 "check$(date +%s).corp.example" A | grep -oE "status: [A-Z]+|^corp\.example\.[[:space:]].*IN[[:space:]]+SOA[[:space:]]+dcdns\.corp\.example\."'
+    regex: '^status: NXDOMAIN\ncorp\.example\.\s.*IN\s+SOA\s+dcdns\.corp\.example\.$'
+    wait: 40
+    timeout: 60
+    hint: "A timeout, not REFUSED and not NXDOMAIN, means the query never got an answer. dcdns's tcpdump shows whether it arrived at all; if not, which filter sits between the outbound endpoint and the data center?"
+
+# the viewer's Experiments tab: every DNS lookup as a ladder, and a run (PLAN §8: cache and a delay on the
+# data center's link; labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+views:
+  - timeline: dns
+  - runs:
+      workload: probes
+      seconds: 6
+      measured_on: "app1 asking its VPC resolver (10.20.0.2) for db.corp.example, five times, one second apart"
+      note: "Nothing is set for you: the run measures the lab as it is now. Before Task 3 every lookup fails. Pin a run, change a lever, run again."
+      levers:
+        - id: cache
+          label: "The VPC resolver's cache"
+          node: rsa
+          default: keep
+          tip: "Emptied first sends SIGHUP to vpc-app's Unbound instances on rsa (the resolver and out-app's forwarder), which reload and start with an empty cache"
+          choices:
+            - {value: keep, label: "Kept"}
+            - value: empty
+              label: "Emptied first"
+              cmd: "for p in /run/unbound-vpc-app*.pid; do kill -HUP $(cat $p); done; sleep 1"
+        - id: delay
+          label: "Delay on the data center's DNS link"
+          node: dcdns
+          range: [0, 200]
+          step: 10
+          unit: ms
+          default: 0
+          tip: "netem on dcdns's eth1: every packet dcdns sends, its answers to the cloud included, waits this long"
+          cmd: "tc qdisc replace dev eth1 root netem delay {v}ms"
+      probes:
+        - id: ask
+          label: "app1 asks for db.corp.example"
+          node: app1
+          cmd: "dig +tries=1 +time=3 db.corp.example"
+          every: 1
+          count: 5
+          ok: {match: "status: NOERROR"}
+          metrics:
+            query_ms: {regex: "Query time: (\\d+) msec"}
+            ttl: {regex: "^db\\.corp\\.example\\.\\s+(\\d+)"}
+      tiles:
+        - {id: first, label: "First answer", probe: ask, metric: query_ms, value: first, unit: ms, better: lower,
+           tip: "dig's Query time for the first of the five lookups"}
+        - {id: cached, label: "The four after it", probe: ask, metric: query_ms, value: avg, skip: 1, unit: ms, better: lower,
+           tip: "The average Query time of lookups two to five"}
+        - {id: ttl0, label: "TTL of the first answer", probe: ask, metric: ttl, value: first, unit: s,
+           tip: "How long the resolver may keep the answer. dcdns's zone sets 300 s: less means it came from a cache"}
+        - {id: answered, label: "Answered", probe: ask, value: ok_count,
+           tip: "Lookups that came back with status NOERROR"}
+      chart: {kind: series, title: "Each lookup's Query time", probe: ask, metrics: [query_ms], unit: ms, labels: ["Query time"]}
+      verdict:
+        - if: "answered < 5"
+          say: "Only {answered} of 5 lookups got an answer."
+          why: ["Open the probe below to read dig's last output: SERVFAIL after Task 2 means dcdns refused the endpoint; a timeout means no route."]
+        - if: "ttl0 < 300"
+          say: "Every answer came from the VPC resolver's cache, the first one too: {first}."
+          why: ["Empty the cache first to see the trip to the data center."]
+        - if: "first > 2 * cached"
+          say: "The first answer crossed the VPN to dcdns and took {first}; the four after it came from the VPC resolver's cache in {cached}."
+        - say: "The first answer took {first}, the four after it {cached} on average."

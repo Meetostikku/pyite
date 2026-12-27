@@ -1,0 +1,30 @@
+title: "Drift: comparing NetBox with the live network, and fixing the right side"
+uid: 01MA61SK5KJP9B5B7Z9WCYP3JJ
+duration: 30
+summary: Write a drift report that compares every address NetBox records with the addresses each router really has, then settle each difference in the right direction, removing an unapproved address from the router and recording an approved change in the design and NetBox, until the report shows no drift.
+objectives:
+  - Compare intended state from NetBox with actual state read from the routers
+  - Decide for each difference whether the network or NetBox is wrong, from the change records
+  - Fix the network when it strayed from an approved design, and fix the design when an approved change wasn't recorded
+  - Show that intended and actual state agree again
+checks:
+  - name: "Task 1: report-1.txt lists both addresses that are on a router but not in NetBox"
+    node: ctl
+    via: sh
+    cmd: 'f=/root/sot/reconcile/report-1.txt; grep -qx "r1 lo 10.255.1.53/32: on the router, not in NetBox" $f 2>/dev/null && grep -qx "r3 lo 10.255.0.99/32: on the router, not in NetBox" $f && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run python3 drift.py | tee report-1.txt in /root/sot/reconcile. Nothing printed? Check that ssh 192.168.0.3 ip -j addr show works from ctl."
+  - name: "Task 2: r3's loopback has its designed address and no other"
+    node: r3
+    via: sh
+    cmd: 'echo "lo: $(ip -4 -o addr show dev lo | awk "{print \$4}" | grep -v "^127" | sort | tr "\n" " ")"'
+    contains: "lo: 10.255.0.3/32 "
+    not_contains: 10.255.0.99
+    hint: "Which change record covers 10.255.0.99/32? If none does, which side is wrong: NetBox or r3?"
+  - name: "Task 3: NetBox records 10.255.1.53/32 on r1 lo for CHG-0457, and drift.py finds no drift"
+    node: ctl
+    via: sh
+    cmd: '. /root/sot/netbox.env; export PATH=/opt/pyite/venv/bin:$PATH; curl -s -m 10 -H "Authorization: Bearer $NETBOX_TOKEN" "$NETBOX_URL/api/ipam/ip-addresses/?address=10.255.1.53/32" | jq -r ".results[] | \"\(.assigned_object.device.name) \(.assigned_object.name) \(.description)\""; cd /root/sot/reconcile 2>/dev/null && timeout 90 python3 drift.py'
+    regex: '^r1 lo .*CHG-0457.*\n(.*\n)*no drift'
+    timeout: 90
+    hint: "Did gen_design.py stop with an error? Every address must sit in a prefix of the plan. Then run load.yml and drift.py again."

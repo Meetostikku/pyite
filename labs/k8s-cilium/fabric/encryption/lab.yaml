@@ -1,0 +1,120 @@
+title: "WireGuard between the nodes"
+uid: 01MAKD6Q0R8CSBCB7T6BH05NSP
+duration: 30
+summary: Capture pod traffic between the racks in the clear, turn on Cilium's WireGuard encryption, read each node's keys and peers, capture the same traffic again as UDP to port 51871 between the nodes, and find what encryption costs the pods' maximum packet size.
+objectives:
+  - Show from a capture on the fabric what an observer between the racks can read of plain pod traffic
+  - Turn on WireGuard with Helm and read its state - the cilium_wg0 device, its port, its peers, each node's public key
+  - Show from a second capture that pod traffic between nodes now travels as WireGuard, and that traffic within one node doesn't
+  - Measure the largest packet a pod can send across the racks without fragmentation, before and after
+
+views:
+  - runs:   # Part 4, "Runs: WireGuard off and on, compared" (labctl/pyite/probes.py, WORKBOOK_ICD "Set up, measure, put back")
+      workload: probes
+      seconds: 40
+      measured_on: "pod a (w1) fetching web's 1 MiB file five times from a web pod on w2; spine1's eth1 captured meanwhile"
+      levers:
+        - id: wg
+          label: "WireGuard between the nodes"
+          default: "on"
+          tip: "The run upgrades the release with or without wireguard.yaml (every other state file stays), waits for the agents, then puts the release back as it was"
+          choices:
+            - {value: "off", label: "Off"}
+            - {value: "on", label: "On"}
+      setup:
+        - node: cp
+          cmd: "kubectl -n kube-system get cm cilium-config -o jsonpath='{.data.enable-wireguard}' >/root/.runs-wg-before 2>/dev/null; true"
+        - node: cp
+          when: {wg: ["on"]}
+          timeout: 180
+          cmd: "helm upgrade cilium /opt/pyite/charts/cilium-1.20.6.tgz -n kube-system -f /opt/pyite/cilium-values.yaml -f /opt/pyite/cilium/maglev.yaml -f /opt/pyite/cilium/geneve.yaml -f /opt/pyite/cilium/native.yaml -f /root/k8s/hubble-metrics.yaml -f /opt/pyite/cilium/wireguard.yaml >/dev/null"
+        - node: cp
+          when: {wg: ["off"]}
+          timeout: 180
+          cmd: "helm upgrade cilium /opt/pyite/charts/cilium-1.20.6.tgz -n kube-system -f /opt/pyite/cilium-values.yaml -f /opt/pyite/cilium/maglev.yaml -f /opt/pyite/cilium/geneve.yaml -f /opt/pyite/cilium/native.yaml -f /root/k8s/hubble-metrics.yaml >/dev/null"
+        - {node: cp, cmd: "sleep 10; kubectl -n kube-system rollout status ds/cilium --timeout=5s", ready: 600}
+        - node: cp
+          when: {wg: ["on"]}
+          ready: 180
+          cmd: "for n in w1 w2; do p=$(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=$n -o name); kubectl -n kube-system exec $p -c cilium-agent -- cilium-dbg status | grep -qE '^Encryption:.*Wireguard.*Peers: 2' || exit 1; done"
+        - node: cp
+          when: {wg: ["off"]}
+          ready: 180
+          cmd: "for n in w1 w2; do p=$(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=$n -o name); kubectl -n kube-system exec $p -c cilium-agent -- cilium-dbg status | grep -qE '^Encryption:\\s+Disabled' || exit 1; done"
+      settle: 10
+      restore:
+        - node: cp
+          timeout: 600
+          cmd: "w=; [ \"$(cat /root/.runs-wg-before 2>/dev/null)\" = true ] && w='-f /opt/pyite/cilium/wireguard.yaml'; helm upgrade cilium /opt/pyite/charts/cilium-1.20.6.tgz -n kube-system -f /opt/pyite/cilium-values.yaml -f /opt/pyite/cilium/maglev.yaml -f /opt/pyite/cilium/geneve.yaml -f /opt/pyite/cilium/native.yaml -f /root/k8s/hubble-metrics.yaml $w >/dev/null && sleep 10 && kubectl -n kube-system rollout status ds/cilium --timeout=540s >/dev/null"
+      captures:
+        - {id: wire, label: "spine1 eth1, pod traffic or WireGuard", node: spine1, iface: eth1, filter: "(tcp and src net 10.42.0.0/16 and dst net 10.42.0.0/16) or udp port 51871"}
+        - {id: plain, label: "spine1 eth1, plain pod TCP", node: spine1, iface: eth1, filter: "tcp and src net 10.42.0.0/16 and dst net 10.42.0.0/16"}
+        - {id: enc, label: "spine1 eth1, WireGuard", node: spine1, iface: eth1, filter: "udp port 51871"}
+      probes:
+        - id: fetch
+          label: "pod a fetches web's /big five times"
+          node: cp
+          at: 2
+          timeout: 120
+          cmd: "kubectl exec a -- sh -c 'n=0; for i in 1 2 3 4 5; do c=$(wget -qO- -T 10 http://web/big | wc -c); n=$((n+c)); done; echo payload=$n'"
+          metrics:
+            payload: {regex: "payload=(\\d+)"}
+        - id: route
+          label: "w1's cilium_wg0 device"
+          node: w1
+          at: end
+          cmd: "ip link show cilium_wg0 2>/dev/null || echo 'no cilium_wg0 on w1'"
+          metrics:
+            mtu: {regex: "mtu (\\d+)"}
+      tiles:
+        - {id: payload, label: "Payload fetched", probe: fetch, metric: payload, value: first, scale: 0.000001, unit: MB,
+           tip: "Bytes of web's /big that pod a received, five times 1 MiB"}
+        - {id: wire_b, label: "On spine1's link", probe: wire, metric: bytes, value: first, scale: 0.000001, unit: MB, better: lower,
+           tip: "Frame bytes on spine1 eth1 that were pod TCP in the clear or WireGuard, both directions"}
+        - {id: overhead, label: "Wire bytes per payload byte", ratio_of: [wire_b, payload], better: lower,
+           tip: "What crossing the fabric cost per byte the pod received: headers, acknowledgements and, with WireGuard, its wrapping"}
+        - {id: plain_pk, label: "Plain pod packets", probe: plain, metric: packets, value: first, better: lower,
+           tip: "Packets on spine1 eth1 with two pod addresses readable: what an observer between the racks could read"}
+        - {id: enc_pk, label: "WireGuard packets", probe: enc, metric: packets, value: first,
+           tip: "UDP to or from port 51871 on spine1 eth1"}
+        - {id: mtu, label: "w1's cilium_wg0 MTU", probe: route, metric: mtu, value: last, unit: "",
+           tip: "eth1's 9500 minus the 95 bytes Cilium reserves for WireGuard's wrapping; empty when w1 has no cilium_wg0"}
+      chart: {kind: bars, title: "Payload and what crossed spine1", tiles: [payload, wire_b]}
+      verdict:
+        - if: "payload < 5"
+          say: "pod a fetched only {payload} of the 5 MB."
+          why: ["Open the fetch probe below: a fetch that timed out means the agents hadn't finished restarting when the window opened."]
+        - if: "plain_pk == 0 and enc_pk > 0"
+          say: "Nothing readable crossed spine1: {enc_pk} WireGuard packets, {overhead} wire bytes per payload byte, cilium_wg0 MTU {mtu}."
+          why: ["Each pod packet went into cilium_wg0 and crossed the fabric as UDP 51871 between the node addresses."]
+        - if: "plain_pk > 0 and enc_pk == 0"
+          say: "{plain_pk} pod packets crossed spine1 in the clear: {overhead} wire bytes per payload byte."
+          why: ["Without WireGuard the pod packets leave eth1 as they are, natively routed, with both pod addresses readable."]
+        - say: "{plain_pk} plain pod packets and {enc_pk} WireGuard packets crossed spine1; {overhead} wire bytes per payload byte."
+
+checks:
+  - name: "Baseline: pod a (w1) reaches pod b (w2)"
+    node: cp
+    via: sh
+    cmd: kubectl exec a -- ping -c 2 -W 2 $(kubectl get pod b -o jsonpath='{.status.podIP}') | grep -c 'bytes from'
+    regex: '^2$'
+    baseline: true
+    hint: This step starts from hubble solved, natively routed; read cilium bgp peers and ip route on the nodes.
+  - name: "Task 1: a capture of plain pod ICMP between the racks is saved on spine1"
+    node: spine1
+    via: sh
+    cmd: tcpdump -nr /root/plain.pcap 'icmp and src net 10.42.0.0/16 and dst net 10.42.0.0/16' 2>/dev/null | wc -l
+    regex: '^[1-9]\d*$'
+    hint: On spine1, tcpdump -ni eth1 -c 4 -w /root/plain.pcap icmp while pod a pings pod b.
+  - name: "Task 2: WireGuard is on, and w1's agent has the other two nodes as peers"
+    node: cp
+    via: sh
+    cmd: p=$(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=w1 -o name); kubectl -n kube-system exec $p -c cilium-agent -- cilium-dbg status | grep -E '^Encryption:'
+    regex: 'Wireguard.*cilium_wg0.*Peers: 2'
+    hint: helm upgrade with the files of every state so far plus /opt/pyite/cilium/wireguard.yaml, then restart the cilium DaemonSet.
+  - name: "Task 3: the second capture has WireGuard on UDP 51871 and no pod ICMP"
+    node: spine1
+    via: sh
+    cmd: tcpdump -nr /root/wg.pcap 'udp port 51871' 2>/dev/null | wc -l; tcpdump -nr /root/wg.pcap 'icmp and src net 10.42.0.0/16 and dst net 10.42.0.0/16' 2>/dev/null | wc -l
+    regex: '^[1-9]\d*\n0$'
+    hint: On spine1, tcpdump -ni eth1 -c 4 -w /root/wg.pcap 'udp port 51871 or icmp' while pod a pings pod b.

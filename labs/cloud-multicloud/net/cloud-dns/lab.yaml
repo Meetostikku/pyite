@@ -1,0 +1,77 @@
+title: "Names between clouds: DNS straight across the tunnels, and only the paths you meant"
+uid: 01MAQFRHJQESJG0C77ZBFXCSHY
+duration: 50
+summary: Let azvm resolve app1.aws.kestrel.internal and app1 resolve azvm.azure.kestrel.internal with no stop in the data center — an inbound Resolver endpoint and a private zone in OpenTofu on the AWS side, a forwarding ruleset and endpoints built by hand on the Azure side, and the same the other way — then give each VPN a transit gateway route table of its own so the data center and Azure stop reaching each other through AWS.
+objectives:
+  - Explain why each cloud's private names are answered only inside it, and what an inbound and an outbound endpoint add
+  - Build the path from Azure to AWS (a forwarding rule to an inbound endpoint) and back (a Resolver rule to Azure's inbound endpoint), and follow one query across the tunnels
+  - Say which address each query comes from, and write the security group and access rules for exactly that address
+  - Explain how one shared transit gateway route table lets two VPNs reach each other, and separate them with one route table per VPN
+checks:
+  - name: "Task 1: an inbound Resolver endpoint in-azure on 10.20.2.10 and 10.20.3.10 in vpc-app, and the private zone aws.kestrel.internal"
+    node: ctl
+    via: sh
+    cmd: 'cloud-show dns'
+    regex: 'zone aws\.kestrel\.internal\. \(private hosted zone \S+\): app1\.aws\.kestrel\.internal\. A 10\.20\.1\.10(.|\n)*inbound endpoint \S+ \(in-azure\): 10\.20\.2\.10, 10\.20\.3\.10'
+    timeout: 30
+    hint: "An aws_route53_zone with a vpc block, an A record for app1, and an aws_route53_resolver_endpoint with direction INBOUND and one ip_address in each of res-a and res-b. A private zone is served only while the VPC has both enable_dns_support and enable_dns_hostnames on."
+  - name: "Task 1: azvm gets 10.20.1.10 for app1.aws.kestrel.internal from Azure DNS"
+    node: azvm
+    via: sh
+    cmd: 'dig +short +time=3 +tries=2 app1.aws.kestrel.internal A'
+    regex: '^10\.20\.1\.10$'
+    wait: 40
+    timeout: 60
+    hint: "azvm asks 168.63.129.16 on azdns. A forward-zone for the AWS zone, in a file under /etc/unbound/dnspr-hub/, then azdns-apply. No answer at all? The inbound endpoint's security group lets in only the address the query really comes from."
+  - name: "Task 2: app1 gets 10.30.1.10 for azvm.azure.kestrel.internal from its VPC's resolver"
+    node: app1
+    via: sh
+    cmd: 'dig +short +time=3 +tries=2 @10.20.0.2 azvm.azure.kestrel.internal A'
+    regex: '^10\.30\.1\.10$'
+    wait: 40
+    timeout: 60
+    hint: "The VPC's resolver needs a FORWARD rule for the Azure zone, through an outbound endpoint, associated with vpc-app. The rule's target must answer: on azdns, an interface line for the inbound endpoint's address and access-control lines for the addresses the AWS side asks from."
+  - name: "Task 3: each VPN is associated with a route table of its own, which only vpc-app propagates into, and a plan shows no changes"
+    node: ctl
+    via: sh
+    cmd: 'cloud-show vpn | grep -o "associated with [^;]*; propagates to .*" | sort | tr "\n" "|"; echo; cd /root/cloud && timeout 150 tofu plan -detailed-exitcode -input=false -no-color -lock-timeout=30s >/dev/null 2>&1; echo "plan exit $?"'
+    regex: '^associated with tgw-rt-azure; propagates to tgw-rt\|associated with tgw-rt-dc; propagates to tgw-rt\|\nplan exit 0$'
+    timeout: 180
+    hint: "Two aws_ec2_transit_gateway_route_table resources named tgw-rt-dc and tgw-rt-azure, a propagation of vpc-app's attachment into each, and each VPN's association pointed at its own table instead of tgw-rt."
+  - name: "Task 3: azgw learns vpc-app's range over BGP and not the data center's"
+    node: azgw
+    via: sh
+    cmd: 'r=$(ip -4 route show proto bgp | cut -d" " -f1); a=no; d=no; echo "$r" | grep -qx 10.20.0.0/16 && a=yes; echo "$r" | grep -q "^192\.168\." && d=yes; echo "vpc-app $a, data center $d"'
+    regex: '^vpc-app yes, data center no$'
+    wait: 40
+    timeout: 60
+    hint: "The routes azgw learns are the ones in the route table its VPN attachment is associated with. Which attachments propagate into that table?"
+  - name: "Task 3: lan1 still reaches app1, and no longer reaches azvm"
+    node: lan1
+    via: sh
+    cmd: 'ping -c 2 -W 1 10.20.1.10 >/dev/null && echo "app1 answers" || echo "app1 does not answer"; ping -c 2 -W 1 10.30.1.10 >/dev/null && echo "azvm answers" || echo "azvm does not answer"'
+    regex: '^app1 answers\nazvm does not answer$'
+    wait: 40
+    timeout: 60
+    hint: "If azvm still answers, onprem1 still has a route to 10.30.0.0/16: ip route show proto bgp on onprem1 says which one."
+tests:
+  - name: "azvm resolves app1.aws.kestrel.internal"
+    node: azvm
+    cmd: dig +time=3 +tries=1 app1.aws.kestrel.internal A | grep -E "status:|IN\s+A|SERVER:"
+    description: azvm asks Azure DNS (168.63.129.16) for app1's name in the AWS private zone.
+  - name: "app1 resolves azvm.azure.kestrel.internal"
+    node: app1
+    cmd: dig +time=3 +tries=1 @10.20.0.2 azvm.azure.kestrel.internal A | grep -E "status:|IN\s+A|SERVER:"
+    description: app1 asks its VPC's resolver (10.20.0.2) for azvm's name in the Azure private zone.
+  - name: "What the AWS side's resolver holds"
+    node: ctl
+    cmd: cloud-show dns
+    description: vpc-app's private zones, Resolver endpoints and rules, as cloudsync builds them on vrouter.
+  - name: "azdns's query log"
+    node: azdns
+    cmd: tail -n 12 /var/log/unbound.log
+    description: The last queries Azure DNS answered or forwarded, with who asked.
+  - name: "What the data center learns"
+    node: onprem1
+    cmd: ip -4 route show proto bgp
+    description: The routes onprem1 learns over its VPN from the transit gateway, with the tunnel each one uses.

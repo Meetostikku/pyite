@@ -1,0 +1,160 @@
+# Check-in for cloud-transit, Transit at scale (docs/CHECKIN_DESIGN.md). The first option is the right one;
+# the UI shuffles. Every question was checked against the reading it names (Dec 23).
+module: cloud-transit
+ask: 8
+pass: 6
+questions:
+  - q: 'Why does a new VPC attachment on a fresh transit gateway reach every other VPC with no extra configuration?'
+    options:
+      - 'It is associated with the default route table and propagates into it, as every other attachment does'
+      - 'A transit gateway forwards between all attachments until you add a filter'
+      - 'The VPC''s own route table learns the other VPCs'' ranges from the hub'
+    lab: cloud-transit-primer
+    why: 'By default the default route table is both the association and the propagation table, so one table looks up every attachment''s packets and holds every VPC''s range.'
+  - q: 'prod and dev are associated with rt-spokes; only shared propagates into it. Why can''t prod reach dev?'
+    options:
+      - 'rt-spokes has no route to dev''s range, so a packet from prod to dev matches nothing'
+      - 'A filter on the hub blocks traffic between attachments in the same table'
+      - 'dev doesn''t propagate into its own associated table'
+    lab: cloud-transit-primer
+    why: 'Isolation on a hub is a missing route in the table the source''s attachment is associated with, not a filter.'
+  - q: 'A static 0.0.0.0/0 to an egress VPC is added to rt-spokes, and prod can suddenly reach dev through it. What restores the isolation and keeps shared (10.3.0.0/16) reachable?'
+    options:
+      - 'A blackhole route for 10.0.0.0/8 in rt-spokes'
+      - 'A blackhole route for 0.0.0.0/0 in rt-spokes'
+      - 'Removing shared''s propagation into rt-spokes'
+    lab: cloud-transit-primer
+    why: 'The /8 blackhole is more specific than the default route, so dev''s addresses are dropped; shared''s propagated /16 is more specific still, so it keeps winning.'
+  - q: 'In an Azure hub VNet with Route Server and an NVA, which way does a packet from a VM in spoke 1 to a VM in spoke 2 travel?'
+    options:
+      - 'From the VM straight to the NVA, which routes it to spoke 2; Route Server only exchanges routes'
+      - 'From the VM to Route Server, which forwards it to the NVA'
+      - 'Directly between the two spokes, because Route Server makes peering transitive'
+    lab: cloud-transit-primer
+    why: 'Microsoft''s FAQ says data goes directly between VMs and the NVA; Route Server learns routes from the NVA over BGP and programs them into the VMs.'
+  - q: 'You want prod and dev to reach shared but not each other on a Google Cloud NCC hub. Which design fits?'
+    options:
+      - 'A star-topology hub with shared in the center group and prod and dev in the edge group'
+      - 'A mesh-topology hub with a blackhole route between prod and dev'
+      - 'Change an existing mesh hub to star after the spokes are attached'
+    lab: cloud-transit-primer
+    why: 'In star topology edge spokes reach only center spokes; the topology is chosen when the hub is created and can''t be changed afterward.'
+  - q: 'tofu apply succeeds and moto lists the new transit gateway route, but the hub''s VRF doesn''t have it. Where do you look?'
+    options:
+      - 'At cloudsync and the hub''s agent: /var/log/cloudsync.log on the hub shows the commands it ran'
+      - 'At moto''s forwarding table'
+      - 'At the OpenTofu state, because the apply must have failed'
+    lab: cloud-transit-primer
+    why: 'moto only stores objects and moves no packets; cloudsync turns them into Linux routes and the agent applies and logs them.'
+  - q: 'A transit gateway table has 10.50.0.0/16 from a Direct Connect gateway and 10.50.1.0/24 from a VPN. Where does a packet for 10.50.1.7 go?'
+    options:
+      - 'To the VPN: the most specific route is chosen before sources are compared'
+      - 'To Direct Connect, because Direct Connect gateway-propagated routes outrank VPN-propagated ones'
+      - 'Across both, with equal-cost multipath'
+    lab: cloud-transit-reading-route-order
+    why: 'AWS evaluates the most specific route for the destination first; the source order only breaks ties between identical prefixes.'
+  - q: 'On a transit gateway, 10.50.0.0/16 is a static route to a VPN and is also propagated from a Direct Connect gateway. Traffic takes the VPN though the circuit is up. Why?'
+    options:
+      - 'Static routes rank first for the same prefix, and the propagated route isn''t even shown while the static one exists'
+      - 'VPN routes always win on a transit gateway'
+      - 'The Direct Connect gateway''s route has a longer AS path'
+    lab: cloud-transit-reading-route-order
+    why: 'AWS puts static routes first in its order; when a static and a propagated route share a destination, the propagated one is left out until the static route is removed.'
+  - q: 'Two VPN attachments advertise 10.50.0.0/16 with equal AS path lengths. One sends no MED, the other sends MED 120. Which does the transit gateway prefer?'
+    options:
+      - 'The one with no MED, because AWS assigns it 100 on a VPN attachment and lower MED wins'
+      - 'The one with MED 120, because it sent an explicit value'
+      - 'Neither consistently: AWS doesn''t guarantee an order between VPN routes'
+    lab: cloud-transit-reading-route-order
+    why: 'With equal AS paths the lower MED wins, and a route advertised to a VPN attachment without a MED gets 100. The no-guarantee caveat applies only when all the attributes are equal.'
+  - q: 'The hub table shows only the Direct Connect route for a prefix. Does that prove the VPN isn''t advertising it?'
+    options:
+      - 'No: a transit gateway shows only the preferred route, and the VPN route appears when the Direct Connect one is withdrawn'
+      - 'Yes: every learned route is listed'
+      - 'Yes, unless the VPN tunnels are down'
+    lab: cloud-transit-reading-route-order
+    why: 'AWS documents that the backup route is displayed only once the preferred route is no longer advertised.'
+  - q: 'A VPC with range 10.0.0.0/16 gets 10.0.5.0/24 propagated from its virtual private gateway. Does traffic from the VPC to 10.0.5.9 take the VPN?'
+    options:
+      - 'No: on a VPC route table a propagated route that overlaps the local route loses to it, even when more specific'
+      - 'Yes: the /24 is more specific than the local /16'
+      - 'Yes, but only if route propagation is turned on for the subnet''s table'
+    lab: cloud-transit-reading-route-order
+    why: 'The local route is the one exception to longest prefix in a VPC table; AWS''s VPN guide says it is preferred over overlapping propagated routes.'
+  - q: 'A team moves a VPN with a static route for 10.50.0.0/16 from a virtual private gateway to a transit gateway; Direct Connect advertises the same prefix. What happens to the path?'
+    options:
+      - 'The VPN becomes preferred: on a transit gateway the static route ranks first, while a virtual private gateway puts Direct Connect BGP routes first'
+      - 'Nothing changes: both put Direct Connect first'
+      - 'Traffic is shared across the VPN and Direct Connect'
+    lab: cloud-transit-reading-route-order
+    why: 'The two lists differ: the virtual private gateway ranks Direct Connect BGP above VPN static routes, and the transit gateway ranks static routes above every propagated route.'
+  - q: 'prod reaches shared through the hub, but shared''s VPC table still has 10.1.0.0/16 to an old peering next to 10.0.0.0/8 to the transit gateway. Which way do shared''s replies to prod go?'
+    options:
+      - 'Over the old peering: the /16 is longer than the /8 in shared''s own VPC table'
+      - 'Through the hub, because the request came that way'
+      - 'Through the hub, because transit gateway routes outrank peering routes'
+    lab: cloud-transit-reading-route-order
+    why: 'Each direction is decided by its own tables; in shared''s VPC table longest prefix picks the peering route before the hub is consulted.'
+  - q: 'tgw-rt has 10.3.0.0/16 propagated from vpc-shared; the data center''s VPN also propagates 10.3.0.0/16 and 10.3.1.0/24. Where does a packet for 10.3.1.10 go?'
+    options:
+      - 'To the data center: the /24 is the longest match, so the source order never comes into it'
+      - 'To vpc-shared: VPC-propagated routes rank above VPN-propagated routes'
+      - 'To both, with equal-cost multipath'
+    lab: cloud-transit-hub-route-evaluation
+    why: 'Longest prefix match runs first; the order of sources only decides between routes with the same prefix, as for 10.3.0.0/16.'
+  - q: 'prod and dev are associated with rt-spokes, which learns only shared''s range. Someone adds a static 0.0.0.0/0 to the egress VPC in rt-spokes. Why add a blackhole for 10.0.0.0/8 as well?'
+    options:
+      - 'Without it, packets from prod to dev match the default route and can reach dev through the egress VPC'
+      - 'A transit gateway needs a blackhole route before it accepts a default route'
+      - 'The blackhole stops shared''s replies from using the default route'
+    lab: cloud-transit-hub-segmentation
+    why: 'The default route matches every destination with no better route, including dev''s range; the /8 blackhole is more specific, and shared''s /16 more specific still.'
+  - q: 'Every spoke''s Internet traffic goes through one egress VPC''s NAT gateway. Which route in the egress VPC brings the replies back to the spokes?'
+    options:
+      - 'A route for the spokes'' ranges (10.0.0.0/8) to the transit gateway, in the NAT gateway''s subnet route table'
+      - 'A default route to the internet gateway, in the attachment subnet''s table'
+      - 'None: the NAT gateway sends replies back on the connection''s own path, whatever the tables say'
+    lab: cloud-transit-hub-centralized-egress
+    why: 'After the NAT gateway translates a reply back to the spoke''s address, the NAT gateway''s subnet route table decides where it goes; without a route to the transit gateway it has none.'
+  - q: 'Two transit gateways in different Regions are peered. A VPC in the second Region doesn''t appear in the first hub''s route table. What is missing?'
+    options:
+      - 'A static route to the peering attachment: routes are not propagated across a transit gateway peering'
+      - 'A propagation of the peering attachment into the first hub''s table'
+      - 'Nothing: the routes arrive by BGP once the peering is accepted'
+    lab: cloud-transit-hub-inter-region-peering
+    why: 'AWS documents static routes only for transit gateway peering attachments; each side needs its own static routes pointing at the peering attachment.'
+  - q: 'In the Azure hub VNet lab, the NVA announces both spokes'' ranges to the Route Server stand-in, and the spokes learn them. Which way does a packet from vm1 to vm2 travel?'
+    options:
+      - 'From vm1 to the NVA, and from the NVA to vm2: Route Server only exchanges routes'
+      - 'From vm1 to Route Server, which forwards it to the NVA'
+      - 'Directly between the two spokes, because the routes made the peering transitive'
+    lab: cloud-transit-hub-hub-vnet-nva
+    why: 'Route Server is not in the data path; it programs the NVA''s routes, and packets go to the NVA as the next hop.'
+  - q: 'From one spoke, a VPC answers and another, built by the same code, doesn''t. Where do you start?'
+    options:
+      - 'For each direction, the hub table the packet is looked up in, and whether that table holds a route for its destination'
+      - 'The security groups of the VM that answers'
+      - 'The VPN''s BGP sessions'
+    lab: cloud-transit-troubleshooting
+    why: 'A flow needs a route in the table of the attachment each direction arrives from; comparing what the two destinations have there narrows it to one table.'
+  - q: 'Two NVAs announce the same spoke ranges to Azure Route Server with the same AS path, and both are stateful firewalls. About half the connections between the spokes fail. What does Microsoft name as the fix for this design?'
+    options:
+      - 'Source NAT on the NVAs, so each reply returns to the NVA that saw the request'
+      - 'Turning off ECMP in Route Server'
+      - 'A user-defined route on the RouteServerSubnet'
+    lab: cloud-transit-hub-nva-ecmp
+    why: 'With ECMP each VM picks an NVA per flow, so a request and its reply can take different NVAs; the Azure Architecture Center says traffic symmetry requires SNAT with Route Server.'
+  - q: 'In AWS, a prefix list reference of type Blackhole in rt-spokes holds your internal ranges. You add 100.64.0.0/10 to the prefix list. What else must change in rt-spokes?'
+    options:
+      - 'Nothing: each entry of a referenced prefix list is a route in the table'
+      - 'A new blackhole route for 100.64.0.0/10'
+      - 'The reference must be deleted and created again'
+    lab: cloud-transit-hub-segmentation
+    why: 'AWS represents every entry of the referenced list as a route; the lab writes one route per entry only because its API lacks references.'
+  - q: 'A VPC attachment names subnets in AZ a and AZ b. VMs in AZ c have a route to the transit gateway. Do they reach it?'
+    options:
+      - 'No: only resources in Availability Zones where the attachment has a subnet can reach the transit gateway'
+      - 'Yes: the route table decides, not the attachment'
+      - 'Yes, through a random zone where the attachment is present'
+    lab: cloud-transit-primer
+    why: 'The attachment places a network interface in one subnet per zone; a zone without one has no way into the hub, whatever its route table says.'

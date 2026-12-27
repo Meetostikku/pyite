@@ -1,0 +1,34 @@
+title: "How bash expands a line: globs, braces and quotes"
+uid: 01MA3N5Z06FKE83PPW5VNCQKS9
+duration: 45
+summary: Let bash turn a pattern into file names, a brace list into many names, and learn exactly which quotes stop which expansion, so names with spaces and dollar signs do what you mean.
+objectives:
+  - Select files with a glob (*, ?, [...]) and see the names bash passes to the command
+  - Make many directories at once with brace expansion
+  - Work with names that contain spaces and brackets, and keep a $ literal with single quotes
+
+checks:
+  - name: "Task 1: /srv/album holds exactly the 2025 JPEG photos from /srv/photos"
+    node: srv1
+    via: sh
+    cmd: 'cd /srv/album 2>/dev/null && [ "$(ls | wc -l)" = 9 ] && [ "$(ls 2025-??-??.jpg 2>/dev/null | wc -l)" = 9 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "echo /srv/photos/YOUR-PATTERN prints the names a glob matches, before you copy anything. ls /srv/album shows what is there now."
+  - name: "Task 2: /srv/projects has docs, src and tests folders for alpha, beta and gamma"
+    node: srv1
+    via: sh
+    cmd: 'n=0; for p in alpha beta gamma; do for d in docs src tests; do [ -d /srv/projects/$p/$d ] && n=$((n+1)); done; done; [ $n = 9 ] && echo correct || echo "not yet: $n of 9"'
+    contains: correct
+    hint: "echo /srv/projects/{alpha,beta}/{docs,src} shows what braces expand to. mkdir -p makes parents as needed."
+  - name: "Task 3: the meeting notes in /srv/inbox are named meeting-notes.txt"
+    node: srv1
+    via: sh
+    cmd: '[ -f /srv/inbox/meeting-notes.txt ] && [ ! -e "/srv/inbox/meeting notes (draft).txt" ] && grep -q "Notes from the meeting" /srv/inbox/meeting-notes.txt && echo correct || echo "not yet"'
+    contains: correct
+    hint: "ls /srv/inbox shows the name. Tab completion writes the quotes or backslashes for you."
+  - name: "Task 4: /root/answers/price says exactly: Cost: $5 per user"
+    node: srv1
+    via: sh
+    cmd: '[ "$(cat /root/answers/price 2>/dev/null)" = "Cost: \$5 per user" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "cat /root/answers/price shows what bash actually wrote. Which kind of quote leaves a $ alone?"

@@ -1,0 +1,80 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "pc1",
+      "position": {
+        "x": 60,
+        "y": 220
+      }
+    },
+    {
+      "id": "alice",
+      "position": {
+        "x": 220,
+        "y": 220
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 380,
+        "y": 220
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 540,
+        "y": 220
+      }
+    },
+    {
+      "id": "pbx",
+      "position": {
+        "x": 700,
+        "y": 220
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 880,
+        "y": 220
+      },
+      "script": "sudo labctl check voip-voice-vlan",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 880,
+        "y": 280
+      },
+      "script": "sudo labctl solve voip-voice-vlan",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 880,
+        "y": 340
+      },
+      "script": "sudo labctl reset voip-voice-vlan",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

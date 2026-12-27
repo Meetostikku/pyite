@@ -1,0 +1,14 @@
+type: reading
+title: "AAA servers and the directory"
+uid: 01MAKDC39DY4CVG20PT1H289QM
+level: advanced
+duration: 55
+tags: [identity, aaa, radius, tacacs, freeradius, tac-plus-ng, ldap, directory, management-privilege-level, dynamic-vlan, pap, eap-ttls, mschapv2, failover, status-server, message-authenticator, blastradius, radsec, mfa, access-challenge, break-glass, srlinux, active-directory, ntlm-auth, nps, proxy, radius-accounting, dtls, radius-1.1, tacacs-tls, totp]
+summary: Why RADIUS and TACACS+ servers read the office directory instead of keeping their own users - the AAA server as a translator from directory groups to privilege levels, VLANs and roles, why a bind to an LDAP directory needs the password itself (PAP, or EAP-TTLS with PAP inside) while Active Directory can check MS-CHAP for you, what a second server and the client's timeout cost a login and what a directory outage behind both does, how BlastRADIUS forges an Accept and who must check Message-Authenticator to stop it, RadSec, DTLS and RADIUS/1.1, command and RADIUS accounting, what a second factor through Access-Challenge can and can't protect, and the break-glass account for when no server answers.
+objectives:
+  - Explain why an AAA server should read users and groups from the directory, and how it turns a group into a reply attribute (Management-Privilege-Level, the RFC 3580 VLAN attributes, TACACS+ priv-lvl)
+  - Say which login methods a directory bind can check, why EAP-TTLS with PAP inside works against OpenLDAP where PEAP with MS-CHAP version 2 does not, and how a domain controller checks MS-CHAP for a RADIUS server joined to Active Directory
+  - Work out what a failover costs a login from the client's server list, timeout and tries (and the RFC 5080 schedule), say how a client or proxy stops asking a dead server, and predict what a device does when the directory behind live RADIUS servers is down
+  - Explain how BlastRADIUS forges an Accept, what the server's and the client's Message-Authenticator checks each stop, and what RadSec, RADIUS over DTLS and RADIUS/1.1 change
+  - Tell per-session from per-command TACACS+ authorization, read a command accounting record, and say what RADIUS accounting records
+  - Say what a second factor through Access-Challenge protects against and what it doesn't, and design a break-glass account that works only when no server answers

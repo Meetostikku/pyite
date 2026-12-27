@@ -1,0 +1,85 @@
+title: "One failure, one page: routes, grouping and inhibition"
+uid: 01MAKFDMXNH8Z70WMXMC56ERYQ
+duration: 45
+summary: "Add the network's own alerts for a link and a BGP session, with a runbook link in every alert including the SLO's, route by severity and group by service, test the tree with amtool config routes test, then inhibit the BGP and SLO alerts while the link-down alert for their path fires, pull path B's cable and count the pages."
+objectives:
+  - Put a runbook link in every alert's annotations, and say what a runbook must answer first
+  - Route alerts by severity and group them by service, and test the tree with amtool config routes test
+  - Explain why group_wait gives a failure's cause time to arrive before the first message goes out
+  - Write an inhibition rule so a cause silences its consequences, and measure the pages one cable pull sends with it and without it
+checks:
+  - name: "Task 1: LinkDown and BGPPeerDown are loaded, and every alert has a runbook link"
+    node: monitor
+    via: sh
+    wait: 20
+    cmd: |
+      curl -s http://127.0.0.1:9090/api/v1/rules | jq -r '[.data.groups[].rules[] | select(.type == "alerting")] |
+        "\(map(.name) | unique | join(" ")) runbooks=\(all(.[]; (.annotations.runbook_url // "") != ""))"'
+    regex: '^BGPPeerDown LinkDown Web1Availability runbooks=true$'
+    hint: "promtool check rules /etc/prometheus/rules/*.yml, then prom-reload. The SLO's alerts get their runbook_url from the alerting: annotations in /etc/sloth/web1.yml: generate the rules again after changing it."
+  - name: "Task 2: alerts are grouped by service, wait 10 s, and route by severity"
+    node: monitor
+    via: sh
+    wait: 20
+    cmd: |
+      curl -s http://127.0.0.1:9093/api/v2/status | jq -r .config.original |
+        python3 -c 'import sys, yaml; r = yaml.safe_load(sys.stdin)["route"]; print(r.get("group_by"), r.get("group_wait"))'
+      amtool config routes test --config.file=/etc/alertmanager/alertmanager.yml severity=page service=web1
+      amtool config routes test --config.file=/etc/alertmanager/alertmanager.yml severity=ticket service=web1
+    regex: "^\\['service'\\] 10s\\noncall-phone\\nticket-queue$"
+    hint: "amtool check-config /etc/alertmanager/alertmanager.yml, then am-reload: the check reads what Alertmanager has loaded. amtool config routes show draws the tree."
+  - name: "Task 3: one pull of path B's cable sent one kind of page: LinkDown"
+    node: monitor
+    via: sh
+    wait: 60
+    cmd: pages since pull
+    regex: 'page: [1-9][0-9]* firing, first [0-9.]+ s after the mark \(LinkDown\)$'
+    hint: "pages mark pull, then pull r2–r3 (on r2: ip link set eth1 down, and up again a minute later). curl -s http://127.0.0.1:9093/api/v2/status | jq .config.original shows whether the inhibit rule is loaded; prom 'ALERTS' shows what fired."
+views:
+  - runs:   # Part 3: one cable pull, inhibition on or off (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 90
+      measured_on: "monitor's Alertmanager and pager, every 3 s for 90 s"
+      note: "Off runs Alertmanager on a copy of your configuration without its inhibit_rules; On (and Reset) runs it on your file again. Each run pulls r2–r3 at r2 10 s in, for 40 s."
+      levers:
+        - id: inhibit
+          label: Inhibition
+          node: monitor
+          default: "on"
+          choices:
+            - {value: "on", label: "On", cmd: "am-inhibit on"}
+            - {value: "off", label: "Off", cmd: "am-inhibit off"}
+      steps:
+        - {id: mark, at: 0, node: monitor, label: "pager's log marked", cmd: "pages mark run inhibit={inhibit}"}
+        - {id: pull, at: 10, node: r2, label: "r2–r3 pulled", cmd: "ip link set eth1 down; sleep 40; ip link set eth1 up"}
+      probes:
+        - id: am
+          label: "Alertmanager's alerts"
+          node: monitor
+          every: 3
+          cmd: "curl -s http://127.0.0.1:9093/api/v2/alerts | jq -r '\"active=\\([.[] | select(.status.state == \"active\")] | length) inhibited=\\([.[] | select(.status.inhibitedBy | length > 0)] | length)\"'"
+          metrics:
+            active: {regex: "active=(\\d+)"}
+            inhibited: {regex: "inhibited=(\\d+)"}
+        - id: sent
+          label: "what pager received"
+          node: monitor
+          at: end
+          cmd: "pages since run; tail -n 40 /var/log/pages.jsonl | grep -c '\"to\": \"page\", \"status\": \"firing\"'"
+          metrics:
+            pages: {regex: "page: (\\d+) firing"}
+            tickets: {regex: "ticket: (\\d+) firing"}
+            linkdown: {count: "page: .*LinkDown"}
+      tiles:
+        - {id: pages, label: "Page alerts sent", probe: sent, metric: pages, value: last, better: lower}
+        - {id: tickets, label: "Ticket alerts sent", probe: sent, metric: tickets, value: last}
+        - {id: active, label: "Alerts raised, at most", probe: am, metric: active, value: max}
+        - {id: inhibited, label: "Inhibited, at most", probe: am, metric: inhibited, value: max}
+      chart: {kind: series, title: "Alertmanager's alerts during the pull", probe: am, metrics: [active, inhibited], labels: ["raised (not inhibited)", "inhibited"]}
+      verdict:
+        - if: "inhibited > 0"
+          say: "One cable, {active} alerts raised at most, {inhibited} of them inhibited: pager got {pages} page alerts."
+          why: ["LinkDown fired, so the BGPPeerDown and Web1Availability alerts with the same service label were held back. The page names the cause, with its runbook.",
+                "group_wait (10 s) let LinkDown arrive before the group's first message went out."]
+        - say: "One cable, {pages} page alerts sent and none inhibited."
+          why: ["Without the inhibition, every alert in the group goes into the message: the link, the BGP session and web1's SLO. Each is true, and two of them say nothing the first doesn't."]

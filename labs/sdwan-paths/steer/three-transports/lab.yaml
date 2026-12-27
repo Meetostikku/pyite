@@ -1,0 +1,105 @@
+title: "Three transports: LTE as the last resort"
+uid: 01MAKDWNXTA4T5H7DG4F2V6BEY
+duration: 40
+summary: Add a metered LTE link to the branch as a third transport that only voice may use, cut the private WAN, then make the branch's broadband lossy, and watch voice go to LTE only when nothing else meets its limits while bulk stays off the metered link, and come back when the lines recover.
+objectives:
+  - Add a metered transport to the intent and explain how the controller treats it (probing, last resort)
+  - Predict, from a class's preference list and limits, which path it takes as paths fail one by one
+  - Show that a class without the metered transport in its list never uses it
+checks:
+  - name: "Task 1: br1 has a tunnel over LTE, and probes it"
+    node: br1
+    via: sh
+    cmd: sdwan-agent paths
+    regex: 'wgl-hq\s+46\s+[1-9]'
+    wait: 60
+    hint: "sdwan-ctl render br1 on ctl: does br1 get a wgl-hq tunnel? It needs lte under transports and in both sites' wan, then sdwan-ctl publish."
+  - name: "Task 2: with the private WAN cut, the controller moved br1's voice to the Internet tunnel"
+    node: ctl
+    via: sh
+    # only once Task 1's intent, with LTE, is published; then the log since that publish
+    cmd: grep -q 'lte' /var/lib/sdwan/published.yaml && sdwan-ctl log | awk '/published version/ { since = "" } { since = since $0 "\n" } END { printf "%s", since }'
+    contains: "br1 voice: mpls -> inet (mpls: "
+    wait: 60
+    hint: "ip link show eth2 on mpls: is the private WAN's line to br1 down? sdwan-ctl log on ctl, after your last publish."
+  - name: "Task 3: voice moved to LTE, and bulk never did"
+    node: ctl
+    via: sh
+    cmd: sdwan-ctl log | awk '/published version/ { since = "" } { since = since $0 "\n" } END { printf "%s", since }'
+    regex: '\A(?![\s\S]*br1 bulk: \S+ -> lte)[\s\S]*br1 voice: inet -> lte'
+    wait: 90
+    hint: "tc qdisc show dev eth3 on br1: is its broadband line losing packets? sdwan-ctl paths br1 on ctl: which path meets voice's limits?"
+  - name: "Task 4: the lines recovered, and voice came back to the private WAN after its hold time"
+    node: ctl
+    via: sh
+    cmd: sdwan-ctl log | awk '/published version/ { since = "" } { since = since $0 "\n" } END { printf "%s", since }'
+    regex: 'br1 voice: inet -> lte[\s\S]*(br1|hq) voice: \S+ -> mpls \(mpls meets the limits again for 30 s\)'   # br1 may leave LTE at once on a broken limit; hq waits on clean inet (#1935)
+    wait: 90
+    hint: "Is eth2 on mpls up again, and the loss off br1's eth3? Voice waits for 30 clean seconds on the private WAN."
+views:
+  - runs:   # Explore: how often to probe a metered link (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 45
+      measured_on: "ctl's view of br1 (sdwan-ctl paths br1) every second, and br1's own probe counts (sdwan-agent paths) every 5 s"
+      note: "Use after Task 4. The levers cut the private WAN, make br1's broadband lossy and set how often LTE is probed; Reset puts the lines back and LTE at one probe a second."
+      levers:
+        - id: every
+          label: "LTE probed every"
+          node: ctl
+          default: "1"
+          tip: "metered_every in the intent's probe line: seconds between test packets on a metered transport, per class mark"
+          choices:
+            - {value: "0.2", label: "0.2 s", cmd: "sed -i -E 's/^probe: \\{[^}]*\\}/probe: {every: 0.1, window: 10, metered_every: 0.2}/' /etc/sdwan/intent.yaml && sdwan-ctl publish >/dev/null"}
+            - {value: "1", label: "1 s", cmd: "sed -i -E 's/^probe: \\{[^}]*\\}/probe: {every: 0.1, window: 10, metered_every: 1}/' /etc/sdwan/intent.yaml && sdwan-ctl publish >/dev/null"}
+            - {value: "3", label: "3 s", cmd: "sed -i -E 's/^probe: \\{[^}]*\\}/probe: {every: 0.1, window: 10, metered_every: 3}/' /etc/sdwan/intent.yaml && sdwan-ctl publish >/dev/null"}
+        - id: mpls
+          label: "Private WAN to br1"
+          node: mpls
+          default: up
+          choices:
+            - {value: up, label: "Up", cmd: "ip link set eth2 up"}
+            - {value: down, label: "Cut", cmd: "ip link set eth2 down"}
+        - id: loss
+          label: "Loss on br1's broadband"
+          node: br1
+          range: [0, 20]
+          step: 5
+          unit: "%"
+          default: 0
+          tip: "netem on br1's eth3: this share of what br1 sends to the Internet is dropped"
+          cmd: "if [ {v} -gt 0 ]; then tc qdisc replace dev eth3 root netem loss {v}%; else tc qdisc del dev eth3 root 2>/dev/null; fi; true"
+      probes:
+        - id: view
+          label: "ctl's view of br1"
+          node: ctl
+          cmd: "sdwan-ctl paths br1"
+          every: 1
+          until: ok
+          ok: {match: "class voice: via lte"}
+        - id: agent
+          label: "br1's probes"
+          node: br1
+          cmd: "sdwan-agent paths"
+          every: 5
+          metrics:
+            lte: {regex: "wgl-hq\\s+46\\s+(\\d+)"}
+            inet: {regex: "wgi-hq\\s+46\\s+(\\d+)"}
+      tiles:
+        - {id: to_lte, label: "Voice on LTE after", probe: view, value: first_ok, unit: s, better: lower,
+           tip: "Seconds from the start of the run until ctl chose LTE for br1's voice"}
+        - {id: lte_n, label: "LTE probes in the window", probe: agent, metric: lte, value: last,
+           tip: "Voice-mark test packets br1 has from the last 10 s on wgl-hq (sdwan-ctl decides only when every stream has at least 5)"}
+        - {id: inet_n, label: "Internet probes in the window", probe: agent, metric: inet, value: last}
+        - {id: lossv, label: "Loss", value: lever, lever: loss, show: false}
+      chart: {kind: series, title: "Test packets in the 10 s window, per tunnel", probe: agent, metrics: [lte, inet]}
+      verdict:
+        - if: "to_lte is present"
+          say: "Voice went to LTE {to_lte} into the run, with LTE probed every {lever.every} s: {lte_n} test packets in the window."
+          why: ["Nothing ahead of LTE met voice's limits. Slower LTE probes cost less money and leave fewer packets to judge by; compare a pinned run at another interval."]
+        - if: "to_lte is missing and lte_n < 5"
+          say: "Voice never went to LTE: the window held only {lte_n} LTE test packets, too few for the controller to judge the path."
+          why: ["sdwan-ctl waits while any of an edge's probe streams has fewer than 5 test packets in the window (it takes that for a stream just started), so with LTE probed this rarely it stopped deciding br1's voice at all. A cheap probe rate has a floor."]
+        - if: "to_lte is missing and lossv == 0"
+          say: "Voice didn't need LTE: br1's broadband loses nothing."
+          why: ["Cut the private WAN and set some loss on the broadband."]
+        - say: "Voice stayed off LTE; {lte_n} LTE test packets were in the window."

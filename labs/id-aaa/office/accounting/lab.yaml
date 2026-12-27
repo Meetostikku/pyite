@@ -1,0 +1,26 @@
+title: "Accounting: who was on which port, and ending a session now"
+uid: 01MAQFAWDAEQXTHB9C3WVT95VH
+duration: 45
+tags: [identity, aaa, radius, accounting, freeradius, hostapd, 802.1x, coa, disconnect, rfc5176]
+summary: 'Turn on RADIUS accounting for sw1''s desk port, so radius1 keeps a Start, Interim-Update and Stop record of every session, with the person''s name rather than anonymous; answer "who was on eth2, from when to when" from the records; then move carol to another group and end her session at once with a Disconnect-Request (RFC 5176) instead of waiting for her next login.'
+objectives:
+  - 'Explain what RADIUS accounting records (RFC 2866): Start, Interim-Update, Stop, and the Acct-Session-Id that ties them together'
+  - 'Make an EAP-TTLS session''s records carry the inner name, by returning User-Name in the Access-Accept (RFC 2865 §5.1)'
+  - 'Answer who was on a port, and when, from FreeRADIUS''s detail files'
+  - 'Send a Disconnect-Request (RFC 5176) to end a session, so a group change takes effect now'
+
+checks:
+  - name: "Task 1: radius1 has an accounting Start from sw1 for carol on eth2"
+    wait: 45
+    node: radius1
+    via: sh
+    cmd: 'f=$(ls /var/log/freeradius/radacct/10.60.1.2/detail-* 2>/dev/null | tail -1); [ -n "$f" ] || { echo "not yet: no accounting records from sw1 (10.60.1.2) in /var/log/freeradius/radacct"; exit 0; }; awk "/^\$/{if (s ~ /Start/ && u ~ /carol/ && p ~ /eth2/) ok=1; s=u=p=\"\"} /Acct-Status-Type/{s=\$3} /User-Name/{u=\$3} /NAS-Port-Id/{p=\$3} END{if (s ~ /Start/ && u ~ /carol/ && p ~ /eth2/) ok=1; print ok ? \"correct\" : \"not yet\"}" $f | grep -q correct && echo correct || echo "not yet: no Start record with User-Name carol and NAS-Port-Id eth2 in $f (users seen: $(grep -h User-Name $f | sort -u | tr -s " \t" " " | head -c 80))"'
+    contains: correct
+    hint: 'sw1''s hostapd.conf: acct_server_addr, acct_server_port 1813, acct_server_shared_secret, and radius_acct_req_attr=87:s:eth2; restart hostapd and let pc1 log in again (wpa_cli reauthenticate). radius1: in inner-tunnel''s post-auth, copy the inner User-Name into outer.session-state, so the Access-Accept names carol.'
+  - name: "Task 2: carol is in staff, and pc1's new login put it in VLAN 10"
+    wait: 45
+    node: pc1
+    via: sh
+    cmd: 'ip neigh flush dev eth1; v10=$(ping -c 2 -W 1 10.60.10.1 >/dev/null 2>&1 && echo yes || echo no); v30=$(ping -c 2 -W 1 10.60.30.1 >/dev/null 2>&1 && echo yes || echo no); [ "$v10" = yes ] && [ "$v30" = no ] && echo correct || echo "not yet: VLAN 10 gateway answers: $v10, VLAN 30 gateway answers: $v30"'
+    contains: correct
+    hint: 'ldap1: carol from contractors to staff. radius1: radclient … 10.60.1.2:3799 disconnect, naming her laptop''s Calling-Station-Id (sw1 listens since Task 1). pc1: log in again with wpa_cli reauthenticate.'

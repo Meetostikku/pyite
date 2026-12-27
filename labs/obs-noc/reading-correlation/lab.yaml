@@ -1,0 +1,14 @@
+type: reading
+title: "Joining the signals: time, labels and a timeline back to the first cause"
+uid: 01MAJKX5YQ2RN151Z2687NYWH3
+level: advanced
+duration: 30
+tags: [observability, correlation, ntp, clocks, timestamps, labels, alertmanager, inhibition, timeline, incident, noc]
+summary: "How to join metrics, logs, flow records, telemetry and alerts about one outage: time as the join key (NTP, its offset and accuracy, and whose clock stamps each signal), labels shared across metrics and logs, alerts that know the topology so one failure pages once, and a timeline built from the page back to the first cause."
+objectives:
+  - Explain how NTP measures a clock's offset, and what limits its accuracy
+  - Say whose clock stamps each signal, and what that does to a timeline
+  - Spot a timeline that a wrong clock has put out of order
+  - Choose labels that let one query move from a metric to the matching logs
+  - Write an inhibition rule that mutes downstream alerts while the cause alert fires
+  - Build a timeline from a page back to the first cause, and tell cause from consequence

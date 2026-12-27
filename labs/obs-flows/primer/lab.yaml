@@ -1,0 +1,13 @@
+type: reading
+title: "Flow records: who talked to whom, and how much"
+uid: 01MAJM9SXDEB2VP5NQ36A6JYB3
+level: intermediate
+duration: 25
+tags: [flows, netflow, ipfix, sflow, flow-cache, exporter, collector, templates, sampling, softflowd, nfdump, observability]
+summary: "What a flow is and the key fields that define it, how a router's flow cache turns packets into records, how records reach a collector, NetFlow v5 and v9 against IPFIX and why templates matter, sFlow's packet sampling and counters against a flow cache, and what flow records can and can't answer."
+objectives:
+  - Say what a flow is, and tell its key fields from the values it measures
+  - Explain how a flow cache builds a record and when the record leaves it
+  - Compare NetFlow v5, NetFlow v9 and IPFIX, and say what a template adds
+  - Tell sFlow's packet sampling from a flow cache, and when each fits
+  - Choose questions that flow records answer, and name what they can't

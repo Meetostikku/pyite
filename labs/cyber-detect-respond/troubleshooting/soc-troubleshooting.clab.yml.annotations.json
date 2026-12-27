@@ -1,0 +1,108 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "mallory",
+      "position": {
+        "x": 80,
+        "y": 90
+      }
+    },
+    {
+      "id": "c2",
+      "position": {
+        "x": 80,
+        "y": 250
+      }
+    },
+    {
+      "id": "fw1",
+      "position": {
+        "x": 320,
+        "y": 250
+      }
+    },
+    {
+      "id": "srv1",
+      "position": {
+        "x": 560,
+        "y": 90
+      }
+    },
+    {
+      "id": "ids",
+      "position": {
+        "x": 560,
+        "y": 250
+      }
+    },
+    {
+      "id": "siem",
+      "position": {
+        "x": 560,
+        "y": 410
+      }
+    },
+    {
+      "id": "scan1",
+      "position": {
+        "x": 320,
+        "y": 470
+      }
+    },
+    {
+      "id": "app1",
+      "position": {
+        "x": 80,
+        "y": 420
+      }
+    },
+    {
+      "id": "app2",
+      "position": {
+        "x": 80,
+        "y": 560
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 740,
+        "y": 90
+      },
+      "script": "sudo labctl check soc-troubleshooting",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 740,
+        "y": 150
+      },
+      "script": "sudo labctl solve soc-troubleshooting",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 740,
+        "y": 210
+      },
+      "script": "sudo labctl reset soc-troubleshooting",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

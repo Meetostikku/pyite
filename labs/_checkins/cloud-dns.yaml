@@ -1,0 +1,209 @@
+# Check-in for cloud-dns, Hybrid DNS and private access (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+# Every question was checked against the reading or lab it names (Dec 23–24).
+module: cloud-dns
+ask: 8
+pass: 6
+questions:
+  - q: An AWS VPC uses 10.10.0.0/16. A VM in it is set to use the VPC's own DNS server. Which addresses reach that resolver?
+    options:
+      - 10.10.0.2 and 169.254.169.253
+      - 10.10.0.1 and 10.10.0.53
+      - 168.63.129.16 only
+    lab: cloud-dns-primer
+    why: AWS puts the VPC resolver at the primary range plus two and at the link-local 169.254.169.253; 168.63.129.16 is Azure's.
+  - q: A security group on app1 denies all outbound UDP port 53. What happens to app1's lookups through the VPC resolver?
+    options:
+      - They still work, because traffic to the VPC resolver isn't filtered by security groups or network ACLs
+      - They fail until the rule is removed
+      - They fall back to TCP port 53 and work slowly
+    lab: cloud-dns-primer
+    why: AWS states that security groups and network ACLs can't filter traffic to or from its DNS server.
+  - q: A private hosted zone example.com is associated with VPC A only. A VM in VPC B asks for shop.example.com. What does it get?
+    options:
+      - Whatever public DNS says, because the private zone answers only in associated VPCs
+      - The private record, because the zone is in the same account
+      - SERVFAIL, because the zone exists but isn't associated
+    lab: cloud-dns-primer
+    why: The resolver uses a private zone only for associated VPCs (and inbound endpoints); everyone else resolves the name publicly.
+  - q: Inside a VPC, www.example.com returns NXDOMAIN, but from home it resolves. A private zone example.com is associated with the VPC. Why?
+    options:
+      - The private zone matches the name and has no www record, and the resolver doesn't fall back to public DNS
+      - The VPC has no route to the Internet for DNS
+      - The public zone blocks queries from cloud addresses
+    lab: cloud-dns-primer
+    why: In split horizon the matching private zone answers alone; a missing record is NXDOMAIN unless public DNS fallback is turned on.
+  - q: VPC A has a forwarding rule for corp.example and a system rule for cloud.corp.example. Who answers api.cloud.corp.example?
+    options:
+      - The VPC resolver itself, because the system rule is the more specific match
+      - The data center's server, because corp.example's rule covers every subdomain
+      - Public DNS, because system rules hand queries to the Internet resolver
+    lab: cloud-dns-primer
+    why: Forwarding rules cover a domain and its subdomains, the most specific rule wins, and a system rule keeps its subdomain in the VPC resolver.
+  - q: VPC A has both a private hosted zone corp.example and a forwarding rule for corp.example to the data center. Where does a query for db.corp.example go?
+    options:
+      - To the data center, because the rule takes precedence over the private zone
+      - To the private zone, because local zones always win
+      - To both, and the first answer is used
+    lab: cloud-dns-primer
+    why: AWS documents that a Resolver rule for the same domain name takes precedence over a private hosted zone.
+  - q: Why does a data center send its queries for cloud names to an inbound endpoint, not to the VPC's base + 2 address?
+    options:
+      - The VPC resolver serves only clients inside the VPC; the endpoint gives the data center an ordinary address in a subnet
+      - Base + 2 answers only public names
+      - Base + 2 accepts only TCP queries
+    lab: cloud-dns-primer
+    why: AWS doesn't support forwarding to base + 2 from on-premises; the inbound endpoint's interfaces pass queries to the resolver.
+  - q: The inbound endpoint is in VPC A, and the private zone cloud.corp.example is associated with VPC B only. What does an office laptop get for api.cloud.corp.example?
+    options:
+      - Not the private answer, because the query is answered for VPC A, which isn't associated with the zone
+      - The private answer, because inbound endpoints see every private zone in the account
+      - A referral to VPC B's resolver
+    lab: cloud-dns-primer
+    why: A query through an inbound endpoint sees the private zones associated with the endpoint's VPC.
+  - q: A Google Cloud forwarding zone sends corp.example to an on-premises server over Cloud VPN. The server logs the queries, but lookups time out. What is missing?
+    options:
+      - A route on-premises to 35.199.192.0/19 back through the tunnel of the VPC that sent the query
+      - A firewall rule allowing the VM's own address to the server
+      - A public address on the on-premises server
+    lab: cloud-dns-primer
+    why: Cloud DNS sends forwarded queries from 35.199.192.0/19, and the server must reply to that range over the same VPC's tunnel or attachment.
+  - q: In Azure DNS Private Resolver, two forwarding rules match a query, corp.example and dev.corp.example. Which is used for build.dev.corp.example?
+    options:
+      - dev.corp.example, the longest suffix
+      - corp.example, the first rule in the ruleset
+      - Neither; Azure DNS answers when rules overlap
+    lab: cloud-dns-primer
+    why: Microsoft documents that when several rules match, the longest suffix is used.
+  - q: An interface endpoint with private DNS is created for a service in VPC A. What does a VM in VPC A get when it looks up the service's usual public name?
+    options:
+      - The endpoint's private addresses in its own subnets, from a private zone AWS manages
+      - The service's public addresses, and the route table sends them to the endpoint
+      - An NXDOMAIN until the application is changed to the endpoint's own name
+    lab: cloud-dns-primer
+    why: Private DNS creates a hidden private hosted zone that points the service's default name at the endpoint's network interfaces.
+  - q: How does a gateway endpoint for Amazon S3 change what a VM in an associated subnet does?
+    options:
+      - It adds a route for the service's prefix list to the endpoint; DNS answers don't change
+      - It adds a private zone that points the S3 name at an address in the subnet
+      - It replaces the subnet's default route with the endpoint
+    lab: cloud-dns-primer
+    why: A gateway endpoint works by routing; longest prefix match makes its prefix-list route win over 0.0.0.0/0 for that service in the region.
+  - q: In this module's labs, what keeps a private zone's answers inside the VPCs it is associated with?
+    options:
+      - Each VPC has its own resolver node, and cloudsync loads a zone only into the resolvers of associated VPCs
+      - moto, which refuses DNS queries from unassociated VPCs
+      - nftables rules on the VPC router that drop DNS from other VPCs
+    lab: cloud-dns-primer
+    why: cloudsync reads the zones and their VPC associations from moto and configures rsa and rsb accordingly; moto never sees DNS traffic.
+  - q: A private zone is associated with vpc-data, but db1 in vpc-data still gets the public answer. vpc-data was made with OpenTofu's defaults. What is the likely cause?
+    options:
+      - enable_dns_hostnames is false, and a private zone needs both DNS attributes true
+      - enable_dns_support is false by default, so the resolver doesn't answer
+      - The zone must be associated before the VPC is created
+    lab: cloud-dns-resolve-vpc-resolver
+    why: enableDnsHostnames defaults to false for a VPC you create (enableDnsSupport to true), and private hosted zones need both set to true.
+  - q: A VM in a VPC asks 169.254.169.253, an address in none of its subnets. Who answers?
+    options:
+      - The same VPC resolver that answers at the VPC's base + 2
+      - Nobody, because link-local addresses can't be routed
+      - The instance metadata service
+    lab: cloud-dns-resolve-vpc-resolver
+    why: AWS documents the Route 53 VPC Resolver at 169.254.169.253 and at the primary range plus two; both reach the same resolver.
+  - q: vpc-app has a private zone example.com with only portal. The public example.com also has www. What does app1 in vpc-app get for www.example.com, with no fallback set?
+    options:
+      - NXDOMAIN, because the matching private zone answers alone
+      - The public address, because the resolver retries public DNS
+      - SERVFAIL, because the two zones conflict
+    lab: cloud-dns-resolve-split-horizon
+    why: If the name doesn't exist in the matching private zone, the resolver returns NXDOMAIN and doesn't retry public DNS unless public DNS fallback is on.
+  - q: The outbound endpoint forwards db.corp.example to the data center's server, which logs the query and sends REFUSED. What do you change?
+    options:
+      - Allow the outbound endpoint's addresses on the data center's server
+      - Add a route on the transit gateway to the data center's server
+      - Associate the forwarding rule with a second VPC
+    lab: cloud-dns-resolve-outbound-forwarding
+    why: The query arrived, so the path works; REFUSED means the server won't answer that client. Forwarded queries come from the outbound endpoint's addresses.
+  - q: A forwarding rule sends corp.example to the data center. How do you keep cloud.corp.example with the VPC resolver?
+    options:
+      - A system rule for cloud.corp.example, associated with the VPC
+      - A second forwarding rule for cloud.corp.example to base + 2
+      - Nothing; a private zone always beats a rule
+    lab: cloud-dns-resolve-outbound-forwarding
+    why: Forwarding rules cover every subdomain; a system rule makes the VPC resolver resolve that subdomain itself. AWS advises against forwarding to base + 2.
+  - q: The data center's server forwards cloud.corp.example to the inbound endpoint, but its queries time out. The endpoint's security group allows only TCP port 53 from the server. What is missing?
+    options:
+      - UDP port 53 from the server, as AWS asks for both
+      - An outbound endpoint in the same VPC
+      - A route to 35.199.192.0/19
+    lab: cloud-dns-resolve-inbound-endpoint
+    why: An inbound endpoint's security group must allow inbound TCP and UDP on port 53; most queries use UDP.
+  - q: An interface endpoint with private DNS exists in vpc-app. What does a server in the data center get for the service's name, through its normal DNS?
+    options:
+      - The public answer, because the private DNS name applies only inside the VPC
+      - The endpoint's address in vpc-app, because private DNS is global
+      - NXDOMAIN, because the name is now private
+    lab: cloud-dns-resolve-private-endpoints
+    why: Private DNS answers inside the VPC; the data center only sees it if it forwards that name to an inbound endpoint.
+  - q: After a gateway endpoint for S3 is added to a subnet's route table, what does dig show on a VM in that subnet for the S3 name?
+    options:
+      - The same public addresses as before; only the route changed
+      - An address inside the subnet
+      - A CNAME to the endpoint's own name
+    lab: cloud-dns-resolve-private-endpoints
+    why: A gateway endpoint adds a prefix-list route; it doesn't change DNS.
+  - q: Office lookups of a cloud name hang, and the cloud resolver's log shows the same query arriving again and again from the data center's server. What is the likely design error?
+    options:
+      - The cloud forwards that name to the data center, which forwards it back to the cloud
+      - The inbound endpoint has only one address
+      - The private zone has too short a TTL
+    lab: cloud-dns-troubleshooting
+    why: Two resolvers forwarding the same name to each other loop until they time out; a system rule or a narrower rule breaks the circle.
+  - q: A central networking account owns the forwarding rule for corp.example and shares it with a workload account through AWS RAM. What can the workload account do with it?
+    options:
+      - Associate it with its own VPCs, but not change or delete it
+      - Change its target addresses for its own VPCs only
+      - Nothing until it copies the rule into its own account
+    lab: cloud-dns-primer
+    why: A shared Resolver rule can be associated with the consumer's VPCs; only the owning account can change or delete it.
+  - q: A hub VPC holds the interface endpoints for many spoke VPCs. Why is private DNS turned off on those endpoints?
+    options:
+      - The zone AWS makes for private DNS works only in the endpoint's own VPC, so a zone of your own, associated with every spoke, answers the service's name instead
+      - Private DNS costs extra per spoke
+      - Spokes can't reach an endpoint's address over a transit gateway
+    lab: cloud-dns-primer
+    why: AWS's hybrid DNS whitepaper says the managed private hosted zone only works within the endpoint's VPC; a private hosted zone of your own can be associated with the spokes.
+  - q: An EC2 instance runs its own DNS forwarder and starts dropping lookups to the VPC resolver under heavy load, while its network is far from full. What limit fits?
+    options:
+      - 1,024 packets per second per network interface to the VPC resolver's link-local services
+      - 1,024 queries per second per VPC
+      - The security group's connection tracking limit for UDP 53
+    lab: cloud-dns-primer
+    why: AWS limits each network interface to 1,024 packets per second to Amazon-provided DNS and other link-local services, and the limit can't be raised.
+  - q: A company publishes its own service to customers' VPCs through AWS PrivateLink. What stands behind its endpoint service?
+    options:
+      - A Network Load Balancer, with connection requests the provider can choose to accept
+      - A NAT gateway in each customer VPC
+      - A public hosted zone that customers associate with their VPCs
+    lab: cloud-dns-primer
+    why: An endpoint service fronts a Network Load Balancer; the provider allows principals and can require acceptance of each endpoint connection.
+  - q: Resolver query logging is on for vpc-app. A server in the data center asks its own DNS server for a cloud name, and that server forwards it to vpc-app's inbound endpoint. Whose address is the record's srcaddr?
+    options:
+      - The data center DNS server's, with the inbound endpoint's ID in srcids
+      - The data center server's own address, carried through the forwarder
+      - The inbound endpoint's own address
+    lab: cloud-dns-resolve-query-logging
+    why: The resolver sees only who sent it the query; a forwarder in between hides the original client, so its own log holds that half of the trail.
+  - q: A VM asks for the same name twice within the answer's TTL. How many query log records does Route 53 Resolver write?
+    options:
+      - One; the repeat is answered from the cache and not logged
+      - Two, one per query
+      - None until the TTL expires
+    lab: cloud-dns-resolve-query-logging
+    why: AWS logs only unique queries, not those VPC Resolver answers from its cache.
+  - q: A new private zone answers NXDOMAIN for its own name, and the query log record for that name carries a srcids.resolver_endpoint starting rslvr-out-. What does that prove?
+    options:
+      - A forwarding rule won and sent the query out of the VPC, so the private zone was never asked
+      - The private zone isn't associated with the VPC
+      - The outbound endpoint's security group blocked the answer
+    lab: cloud-dns-resolve-query-logging
+    why: The field names the outbound endpoint that passed the query on; a rule takes precedence over a private zone, which a system rule can undo for the subdomain.

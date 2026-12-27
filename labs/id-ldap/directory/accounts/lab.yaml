@@ -1,0 +1,61 @@
+title: "Accounts over their lifetime: password policy, lockout and leavers"
+uid: 01MAQEY7FSVWXDRT9VDYP53VWJ
+duration: 75
+summary: Give the directory a password policy with OpenLDAP's ppolicy overlay, watch three wrong passwords lock an account and let the helpdesk unlock it, change a password from a server with passwd through SSSD, checked on the server and on the directory, and switch a leaver off instead of deleting him.
+objectives:
+  - Load the ppolicy overlay and write a policy entry, and say what each of its attributes does
+  - Read the lock and failure attributes ppolicy keeps on an entry, and give the helpdesk a rule to unlock accounts and nothing more
+  - Change a password with passwd through PAM and SSSD, and read who refuses a weak, a reused or a short password
+  - Disable a leaver with pwdAccountLockedTime, and make SSSD refuse a locked account with ldap_access_order = ppolicy
+
+checks:
+  - name: "Task 1: ldap1 runs ppolicy with cn=default as the policy for everyone"
+    node: ldap1
+    via: sh
+    cmd: 'ldapsearch -Q -LLL -o ldif-wrap=no -Y EXTERNAL -H ldapi:/// -b "olcDatabase={1}mdb,cn=config" "(objectClass=olcPPolicyConfig)" olcPPolicyDefault 2>/dev/null | grep -q "^olcPPolicyDefault: cn=default,ou=policies,dc=harbor,dc=test" && echo correct || echo "not yet: no ppolicy overlay with that default on the database"'
+    contains: correct
+    hint: "An overlay is an entry under its database, and its module must be loaded first, as with syncprov."
+  - name: "Task 1: the default policy locks after 3 failures and remembers 5 passwords"
+    node: ws1
+    via: sh
+    cmd: 'r=$(ldapsearch -LLL -x -ZZ -H ldap://ldap1.harbor.test -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026 -b cn=default,ou=policies,dc=harbor,dc=test -s base pwdMaxFailure pwdLockout pwdInHistory pwdMinLength 2>/dev/null); for a in "pwdMaxFailure: 3" "pwdLockout: TRUE" "pwdInHistory: 5" "pwdMinLength: 12"; do echo "$r" | grep -qx "$a" || { echo "not yet: the policy has no $a"; exit 0; }; done; echo correct'
+    contains: correct
+    hint: "pwdPolicy is an auxiliary class: the entry needs a structural class as well, one that slapd knows and that allows cn."
+  - name: "Task 2: carol (helpdesk) removed the lock from bob's entry"
+    node: ldap1
+    via: sh
+    cmd: |-
+      journalctl -u slapd --no-pager -o cat 2>/dev/null | awk '/ BIND dn="uid=carol,ou=people,dc=harbor,dc=test" mech=SIMPLE/ {c[$1]=1} / MOD dn="uid=bob,ou=people,dc=harbor,dc=test"/ {m[$1]=1} / MOD attr=.*pwdAccountLockedTime/ && ($1 in c) && ($1 in m) {f=1} END {print (f ? "correct" : "not yet: no change to pwdAccountLockedTime of bob by carol")}'
+    contains: correct
+    hint: "Unlocking is deleting pwdAccountLockedTime. carol needs a rule that lets the helpdesk write it, before the rule for everything in ou=people."
+  - name: "Task 2: bob signs in again with his own password"
+    node: ldap1
+    via: sh
+    cmd: |-
+      export LDAPTLS_CACERT=/etc/pyite/ca/ca.crt
+      journalctl -u slapd --no-pager -o cat 2>/dev/null | awk '/ BIND dn="uid=carol,ou=people,dc=harbor,dc=test" mech=SIMPLE/ {c[$1]=1} / MOD dn="uid=bob,ou=people,dc=harbor,dc=test"/ {m[$1]=1} / MOD attr=.*pwdAccountLockedTime/ && ($1 in c) && ($1 in m) {f=1} END {exit !f}' || { echo "not yet: nobody has unlocked bob"; exit 0; }
+      ldapsearch -LLL -x -ZZ -H ldap://ldap1.harbor.test -D cn=admin,dc=harbor,dc=test -w Admin-2026 -b uid=bob,ou=people,dc=harbor,dc=test -s base pwdAccountLockedTime 2>/dev/null </dev/null | grep -q "^pwdAccountLockedTime" && { echo "not yet: bob is locked"; exit 0; }
+      ldapwhoami -x -ZZ -H ldap://ldap1.harbor.test -D uid=bob,ou=people,dc=harbor,dc=test -w Bob-2026 >/dev/null 2>&1 </dev/null && echo correct || echo "not yet: bob cannot bind"
+    contains: correct
+    hint: "ldapsearch as the administrator with pwdAccountLockedTime pwdFailureTime after the filter shows the lock."
+  - name: "Task 3: dave changed his own password, twice, to Gull-Rock-2026"
+    node: ws1
+    via: sh
+    cmd: 'r=$(ldapsearch -LLL -x -ZZ -H ldap://ldap1.harbor.test -D cn=admin,dc=harbor,dc=test -w Admin-2026 -b uid=dave,ou=people,dc=harbor,dc=test -s base modifiersName pwdHistory pwdAccountLockedTime 2>/dev/null); [ "$(echo "$r" | grep -c "^pwdHistory:")" -ge 2 ] || { echo "not yet: dave has fewer than two old passwords in his history"; exit 0; }; echo "$r" | grep -q "^pwdAccountLockedTime: 000001010000Z" && { echo correct; exit 0; }; echo "$r" | grep -q "^modifiersName: uid=dave,ou=people,dc=harbor,dc=test" || { echo "not yet: dave did not make the change himself"; exit 0; }; ldapwhoami -x -ZZ -H ldap://ldap1.harbor.test -D uid=dave,ou=people,dc=harbor,dc=test -w Gull-Rock-2026 >/dev/null 2>&1 && echo correct || echo "not yet: Gull-Rock-2026 does not work for dave"'
+    contains: correct
+    hint: "Sign in to srv1 as dave and run passwd, or use runuser -u dave -- passwd as root on srv1. SSSD sends the change as dave."
+  - name: "Task 4: dave is switched off on ldap1, and his entry is still there"
+    node: ws1
+    via: sh
+    cmd: 'r=$(ldapsearch -LLL -x -ZZ -H ldap://ldap1.harbor.test -D cn=admin,dc=harbor,dc=test -w Admin-2026 -b uid=dave,ou=people,dc=harbor,dc=test -s base uidNumber pwdAccountLockedTime 2>/dev/null); echo "$r" | grep -q "uidNumber: 10004" || { echo "not yet: dave has no entry"; exit 0; }; echo "$r" | grep -q "^pwdAccountLockedTime: 000001010000Z" && echo correct || echo "not yet: dave is not locked for good"'
+    contains: correct
+    hint: "000001010000Z in pwdAccountLockedTime locks an account until someone removes it."
+  - name: "Task 4: srv1 refuses a locked account before any password, and still lets alice in"
+    node: srv1
+    via: sh
+    cmd: 'grep -Eq "^[[:space:]]*ldap_access_order[[:space:]]*=.*ppolicy" /etc/sssd/sssd.conf || { echo "not yet: srv1 has no ppolicy access rule"; exit 0; }; sssctl user-checks dave -s sshd -a acct 2>&1 | grep -q "pam_acct_mgmt: Success" && { echo "not yet: srv1 still lets dave in"; exit 0; }; sssctl user-checks alice -s sshd -a acct 2>&1 | grep -q "pam_acct_mgmt: Success" && echo correct || echo "not yet: srv1 refuses alice too"'
+    contains: correct
+    hint: "access_provider = ldap with ldap_access_order = ppolicy, and ldap_pwdlockout_dn naming the policy: without it the check refuses everyone."
+
+views:
+  - timeline: ldap

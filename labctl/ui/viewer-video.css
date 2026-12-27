@@ -1,0 +1,56 @@
+/* The big-lab viewer's video mode (viewer-video.js, ?video=1): 1920x1080, controls hidden, type large.
+   The map on the left; on the right the hop (its name, the packet as it arrived and left, the lookup);
+   the story heading and the caption across the bottom; the intro and "watch for" cards over the map. */
+body.video { --ui-scale: 1.55; overflow: hidden; }
+body.video .vw { grid-template-columns: 1fr; grid-template-rows: 1fr; height: calc(100vh - 150px); }
+body.video .vw > header, body.video #vSide, body.video #vControls, body.video .maptools,
+body.video .faultbar, body.video .vlay-wrap, body.video #vFlowBox, body.video .vlay-vnote, body.video .fxcard, body.video .tip, body.video .legend, body.video #vLegend { display: none !important; }
+body.video #vMain { grid-template-rows: 1fr; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
+body.video #vMap { grid-column: 1; grid-row: 1; }
+body.video #vHop { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; gap: 0; border-left: 1px solid var(--line); }
+body.video #vHop > div { border-right: none; border-bottom: 1px solid var(--line); padding: 10px 22px; overflow: hidden; }
+body.video #vHop > div:nth-child(3) { order: -1; flex: none; }   /* the hop's name first */
+body.video #vHop > div:nth-child(1) { flex: none; }
+body.video #vHop > div:nth-child(2) { flex: 1 1 auto; border-bottom: none; }
+body.video #vHop .hopsay, body.video #vHop .steps, body.video #vHop .hh + .steps, body.video #vHop .nexti .muted,
+body.video #vHop .fields, body.video #vHop .ltabs, body.video #vHop .live { display: none; }
+body.video #vHop div:nth-child(3) > .hh { display: none; }
+body.video #vHop .hopname { font-size: 30px; font-weight: 700; }
+body.video #vHop .hopname .muted { display: block; font-size: 22px; font-weight: 400; margin-top: 2px; }
+body.video #vHop .nexti { font-size: 21px; margin-top: 6px; }
+body.video #vHop .hh { font-size: 17px; margin-bottom: 10px; }
+body.video .insp { grid-template-columns: 1fr; gap: 12px; }
+body.video .insp .col h5 { font-size: 16px; }
+body.video .lyr { font-size: 19px; padding: 4px 12px; margin-bottom: 4px; }
+body.video .lyr .op { font-size: 14px; }
+body.video .lyr .note { font-size: 15px; }
+body.video #vHop .why code { font-size: 19px; }
+body.video #vHop .why .shows { font-size: 18px; margin: 4px 0 8px; }
+body.video #vHop .why pre { font-size: 16px; line-height: 1.35; max-height: none; overflow: hidden; white-space: pre; }
+body.video #vHop .why pre mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--ink); border-radius: 3px; }
+body.video #vHop .why pre .vmore { color: var(--muted); }
+body.video #vHop .why + .why { display: none; }   /* one lookup at a time */
+body.video .nd text { font-size: 15px; }
+
+/* the bottom bar: the story heading over the caption */
+#vVideo .vbar { position: fixed; left: 0; right: 0; bottom: 0; height: 150px; display: flex; flex-direction: column; justify-content: center;
+  padding: 0 48px; background: var(--panel); border-top: 1px solid var(--line); box-sizing: border-box; }
+#vVideo .vstory { font-size: 26px; font-weight: 700; color: var(--accent); margin-bottom: 6px; }
+#vVideo .vstory::before { content: "▌"; margin-right: 6px; }
+#vVideo .vcap { font-size: 30px; line-height: 1.3; color: var(--ink); }
+/* the intro and "watch for" cards, over the dimmed map with the path drawn */
+#vVideo .vcard { position: fixed; left: 6%; top: 9%; width: 52%; padding: 40px 48px; border-radius: 14px; z-index: 5;
+  background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--line); box-shadow: 0 20px 60px rgba(0, 0, 0, .45); }
+#vVideo .vcard .vk { font-size: 20px; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); font-weight: 700; }
+#vVideo .vcard h1 { font-size: 44px; line-height: 1.15; margin: 10px 0 18px; }
+#vVideo .vcard p { font-size: 28px; line-height: 1.4; margin: 0; color: var(--ink); }
+body.vcarded #vHop { opacity: .25; }
+body.vcarded #vMap { filter: brightness(.7); }
+body.video #vWorld.ease { transition: transform 1.3s ease-in-out; }
+body.video .lyr .real { font-size: 14px; }
+body.video #vHop .why.vnone { display: none; }
+/* a chapter of several flows: one watch-for card, each flow's paragraph lit while it is spoken */
+#vVideo .vcard.multi p { font-size: 23px; }
+#vVideo .vcard.multi p span { display: block; margin-top: 14px; opacity: .45; transition: opacity .3s; }
+#vVideo .vcard.multi p span.on { opacity: 1; }
+body.video .insp .col.vsame { display: none; }

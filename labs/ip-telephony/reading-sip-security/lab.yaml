@@ -1,0 +1,18 @@
+type: reading
+title: "SIP security: TLS, SRTP, toll fraud, scanning, hijack and STIR/SHAKEN"
+uid: 01MA3N5YYHJ8KEG9J3210G5D8A
+level: intermediate
+duration: 55
+tags: [sip-security, tls, srtp, sdes, dtls-srtp, toll-fraud, scanning, hijack, stir-shaken, rfc3711, rfc4568, rfc8224, sips, rfc5630, digest, rfc7616, rfc8760, rfc8225, rfc8588, passport]
+summary: How to encrypt SIP signaling (TLS) and media (SRTP via SDES or DTLS-SRTP), why Digest auth fails over UDP, how SIP scanning, registration hijack and toll fraud work, and how STIR/SHAKEN authenticates caller ID across carriers.
+objectives:
+  - Explain what SIP over TLS (port 5061) protects and why it is hop-by-hop rather than end-to-end
+  - Compare SDES (RFC 4568) and DTLS-SRTP (RFC 5763/5764) for exchanging Secure RTP (SRTP) keys
+  - Explain why MD5 Digest authentication over cleartext UDP is vulnerable to offline cracking
+  - Trace a SIP scanning sweep, a registration hijack and a toll-fraud attack, and name the controls that stop each
+  - Outline how STIR/SHAKEN (PASSporT and Attestation levels A, B and C) authenticates caller ID across untrusted carriers
+  - State what a sips: URI demands of every hop (RFC 5630) and how it differs from SIP over TLS
+  - Walk through a Digest challenge and response (HA1, HA2, nonce, nc, cnonce) and the SHA-256 rules of RFC 8760
+  - Explain SRTP key derivation, the rollover counter, the authentication tag and the replay list (RFC 3711)
+  - Describe the DTLS-SRTP setup roles, fingerprint check and exporter keys (RFC 5763, RFC 5764, RFC 8842)
+  - Read a SHAKEN PASSporT and list the checks and failure codes of a verification service (RFC 8224, RFC 8588)

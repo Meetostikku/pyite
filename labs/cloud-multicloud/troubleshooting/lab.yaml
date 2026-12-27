@@ -1,0 +1,205 @@
+title: "Multicloud troubleshooting: a name, a route table and a security group"
+uid: 01MAKD7K4HZKMBSGHGBWM2QZ4X
+level: advanced
+duration: 60
+tags: [cloud, aws, azure, google-cloud, multicloud, troubleshooting, dns, unbound, nsd, conditional-forwarding, dns-private-resolver, route-table, security-group, transit-gateway, site-to-site-vpn, opentofu, moto]
+summary: Work three tickets from Kestrel Water's two clouds and data center, after a meter database was added in AWS for an analytics service in Azure, a name that Azure's side can't resolve, a database the data center's monitoring never reaches, and a connection from Azure that times out, by following each query and each packet hop by hop, both ways, to the one setting that explains it.
+# Memory: 14 small containers, no guest VMs: the series cloud-multicloud-net's 11 plus db1, dns1 and azdns (host).
+# Size S. The healthy network is the end of cloud-multicloud-net-cloud-to-cloud and -mtu-path (both VPNs up, the
+# 1360 clamp on azgw), with the data team's subnet data and db1, dns1's zone and Azure's DNS on azdns.
+objectives:
+  - Follow a DNS query from a VM through a conditional forwarder to the authoritative server, and test each hop on its own
+  - Follow a reply, not only a request, back across two clouds, and find which cloud object decided each hop
+  - Tell a refused connection from a dropped one, and find the filter on the path that decides a connection
+  - Fix each cloud fault in the OpenTofu code, not around it, and confirm that a plan shows no changes
+
+ipam:
+  - prefix: 10.250.0.0/24
+    use: lan
+    description: the AWS side's control network through ctrl (OpenTofu to the API, the API to the cloud routers); no customer traffic
+    hosts:
+      - {ip: 10.250.0.5, node: api, iface: eth1}
+      - {ip: 10.250.0.10, node: ctl, iface: eth1}
+      - {ip: 10.250.0.21, node: vrouter, iface: eth3}
+      - {ip: 10.250.0.23, node: hub, iface: eth3}
+  - prefix: 10.20.1.0/24
+    use: lan
+    description: vpc-app's subnet app (the VPC is 10.20.0.0/16, MTU 9001 inside it); the VPC router answers for .1
+    hosts:
+      - {ip: 10.20.1.10, node: app1, iface: eth1}
+  - prefix: 10.20.2.0/24
+    use: lan
+    description: vpc-app's subnet data, the meter database's (CHG-2502); the VPC router answers for .1
+    hosts:
+      - {ip: 10.20.2.20, node: db1, iface: eth1}
+  - prefix: 10.255.1.0/31
+    use: p2p
+    description: vpc-app's transit gateway attachment, MTU 8500 (no addresses in a real cloud)
+    hosts:
+      - {ip: 10.255.1.0, node: vrouter, iface: eth2}
+      - {ip: 10.255.1.1, node: hub, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: the Internet to the AWS side's VPN endpoints; cloudsync places each tunnel's outside address on hub's eth2 (.11 and .13 for the data center, .21 and .23 for Azure)
+    hosts:
+      - {ip: 203.0.113.1, node: inet, iface: eth1}
+  - prefix: 198.51.100.0/31
+    use: p2p
+    description: the data center's Internet uplink
+    hosts:
+      - {ip: 198.51.100.0, node: inet, iface: eth2}
+      - {ip: 198.51.100.1, node: onprem1, iface: eth1}
+  - prefix: 198.51.100.10/32
+    use: loopback
+    description: the data center's customer gateway address
+    hosts:
+      - {ip: 198.51.100.10, node: onprem1, iface: lo}
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: the data center LAN
+    hosts:
+      - {ip: 192.168.10.1, node: onprem1, iface: eth2}
+      - {ip: 192.168.10.10, node: lan1, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: the data center's DNS servers' subnet
+    hosts:
+      - {ip: 192.168.20.1, node: onprem1, iface: eth3}
+      - {ip: 192.168.20.53, node: dns1, iface: eth1}
+  - prefix: 192.0.2.0/31
+    use: p2p
+    description: Azure's VPN gateway to the Internet
+    hosts:
+      - {ip: 192.0.2.0, node: inet, iface: eth3}
+      - {ip: 192.0.2.1, node: azgw, iface: eth1}
+  - prefix: 192.0.2.10/32
+    use: loopback
+    description: the public address of Azure's VPN gateway, instance 0 (built by hand)
+    hosts:
+      - {ip: 192.0.2.10, node: azgw, iface: lo}
+  - prefix: 10.30.1.0/24
+    use: lan
+    description: vnet-hub's subnet workload (the virtual network is 10.30.0.0/16); 10.30.1.1 is the default gateway Azure reserves
+    hosts:
+      - {ip: 10.30.1.1, node: azgw, iface: eth2}
+      - {ip: 10.30.1.10, node: azvm, iface: eth1}
+  - prefix: 10.30.2.0/24
+    use: lan
+    description: vnet-hub's subnet dns-outbound, given over to the private resolver's outbound endpoint (built by hand); 10.30.2.1 is the default gateway Azure reserves
+    hosts:
+      - {ip: 10.30.2.1, node: azgw, iface: eth3}
+      - {ip: 10.30.2.4, node: azdns, iface: eth1}
+  - prefix: 168.63.129.16/32
+    use: loopback
+    description: the address where Azure answers the DNS queries of VMs that use Azure-provided DNS; azdns plays it
+    hosts:
+      - {ip: 168.63.129.16, node: azdns, iface: lo}
+  - prefix: 169.254.10.0/29
+    use: p2p
+    description: the data center VPN's inside addresses (/30 each), chosen by cloudsync and shown by vpn-config
+    note: true
+  - prefix: 169.254.21.0/30
+    use: p2p
+    description: the Azure VPN's tunnel 1 inside range (AWS .1, Azure .2), in the range Azure accepts for BGP addresses
+    note: true
+  - prefix: 169.254.22.0/30
+    use: p2p
+    description: the Azure VPN's tunnel 2 inside range (AWS .1, Azure .2)
+    note: true
+
+checks:
+  - name: "Baseline: azvm fetches app1's web page"
+    node: azvm
+    via: sh
+    cmd: 'curl -s -m 5 http://10.20.1.10/'
+    contains: "hello from app1"
+    baseline: true
+    wait: 90
+    timeout: 30
+    hint: "azvm reaches AWS through the tunnels between the clouds: are both up on azgw (swanctl --list-sas), with a BGP session in each (show bgp ipv4 unicast summary)?"
+  - name: "Task 1: azvm resolves db.kestrel.internal"
+    node: azvm
+    via: sh
+    cmd: 'dig +short +time=3 +tries=2 db.kestrel.internal A'
+    regex: '^10\.20\.2\.20$'
+    wait: 30
+    timeout: 30
+    hint: "A query from azvm makes several hops before an answer comes back. Ask each server on the way the same question yourself (dig @<server>), starting with the one that holds the zone, and read what each resolver is told to do with the name."
+  - name: "Task 2: lan1 in the data center gets replies from db1"
+    node: lan1
+    via: sh
+    cmd: 'ping -c 3 -W 1 10.20.2.20 | grep -oE "[0-9]+ (packets )?received"'
+    regex: '^[1-3] (packets )?received$'
+    wait: 30
+    timeout: 30
+    hint: "Follow the echo request to db1 and the reply back, hop by hop (tcpdump on db1's port, ip route get on the routers). For each hop in the cloud, ask which table decided it: cloud-show on ctl shows what the API holds."
+  - name: "Task 2: the fix is in the code on ctl, and a plan shows no changes"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/cloud && timeout 150 tofu plan -detailed-exitcode -input=false -no-color -lock-timeout=30s >/dev/null 2>&1; echo "plan exit $?"; cloud-show subnets | grep -c "^data .* rt-data$"'
+    regex: '^plan exit 0\n1$'
+    timeout: 180
+    hint: "cloud-show subnets and cloud-show rt show what the API holds, tofu plan what the code would change. Change the code, then apply it."
+  - name: "Task 3: azvm connects to the database at db.kestrel.internal, port 5432"
+    node: azvm
+    via: sh
+    cmd: 'timeout 6 socat -u TCP:db.kestrel.internal:5432,connect-timeout=4 - 2>&1'
+    contains: "meterdb on db1: ready"
+    wait: 30
+    timeout: 30
+    hint: "Ping and a TCP connection to the same address can meet different rules. Compare what reaches db1's port (tcpdump on vrouter's eth4) with what leaves azvm, and ask each object on the way about this exact connection: protocol, port and source."
+  - name: "Task 3: this fix is in the code on ctl too, and a plan shows no changes"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/cloud && timeout 150 tofu plan -detailed-exitcode -input=false -no-color -lock-timeout=30s >/dev/null 2>&1; echo "plan exit $?"; cloud-show allows db tcp 5432 10.30.1.10 | cut -d: -f1'
+    regex: '^plan exit 0\nallowed$'
+    timeout: 180
+    hint: "cloud-show sg lists every rule with its source; cloud-show allows answers for one connection. Change the code, then apply it."
+
+tests:
+  - name: "azvm resolves db.kestrel.internal"
+    node: azvm
+    cmd: dig +time=3 +tries=1 db.kestrel.internal A | grep -E "status:|^db|SERVER|timed out"
+    description: The DNS answer azvm gets from 168.63.129.16, Azure's DNS (azdns here), with its status.
+  - name: "dns1 answers for kestrel.internal (asked from azdns)"
+    node: azdns
+    cmd: dig +time=2 +tries=1 -b 10.30.2.4 @192.168.20.53 db.kestrel.internal A | grep -E "status:|^db|flags:|timed out"
+    description: The data center's DNS server asked directly from the outbound endpoint's address, across both VPNs.
+  - name: "What Azure's DNS did with the last queries"
+    node: azdns
+    cmd: tail -n 15 /var/log/unbound.log
+    description: Unbound's log on azdns, each query and reply (and any failure) with the client's address.
+  - name: "lan1 reaches app1 and db1"
+    node: lan1
+    cmd: ping -c 2 -W 1 10.20.1.10 | tail -2; ping -c 2 -W 1 10.20.2.20 | tail -2
+    description: From the data center to both VMs in vpc-app.
+  - name: "db1 traces back to lan1"
+    node: db1
+    cmd: traceroute -n -q1 -w1 192.168.10.10
+    trace: true
+    description: The reply direction, from the database to the data center, hop by hop.
+  - name: "azvm traces to db1"
+    node: azvm
+    cmd: traceroute -n -q1 -w1 10.20.2.20
+    trace: true
+    description: The hops from Azure to the database, across the tunnels between the clouds.
+  - name: "azvm opens port 5432 on db1"
+    node: azvm
+    cmd: timeout 6 socat -u TCP:10.20.2.20:5432,connect-timeout=4 - 2>&1 || echo "no connection within 4 s"
+    description: A TCP connection from the analytics VM to the database's port, by address.
+  - name: "The VPC's route tables and subnets (ctl)"
+    node: ctl
+    cmd: cloud-show rt; cloud-show subnets
+    description: Every VPC route table with its routes and associations, and the route table each subnet uses.
+  - name: "The security groups (ctl)"
+    node: ctl
+    cmd: cloud-show sg
+    description: Every security group with its inbound and outbound rules.
+  - name: "The transit gateway's route table tgw-rt"
+    node: hub
+    cmd: ip route show vrf tgw-rt
+    description: Every route in tgw-rt, the hub's VRF for the route table of that name, with each next hop.
+  - name: "What cloudsync did on vpc-app's router"
+    node: vrouter
+    cmd: tail -n 25 /var/log/cloudsync.log
+    description: The node agent's last commands on the VPC router, each with the API object it comes from.

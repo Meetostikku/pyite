@@ -1,0 +1,15 @@
+type: reading
+title: "Choosing a path: the decision loop"
+uid: 01MAJ9PFXCTTRHX4AC19XTKW8B
+level: advanced
+duration: 35
+tags: [sd-wan, path-selection, sla, probes, control-loop, flapping, hysteresis, reordering, herd, bfd, mos, e-model, self-induced-congestion]
+summary: Path selection as a control loop (measure, smooth, decide, act), what each step chooses, how a call's loss becomes an R-factor and MOS (ITU-T G.107), why BFD answers 'alive?' and probes answer 'good enough?', and the four ways the loop goes wrong (too slow, flapping, moving the wrong flows, crowding the path it moved to, at one site or many), each with the defense this module teaches.
+objectives:
+  - Describe path selection as a loop of four steps and say what each step has to choose
+  - Explain why a loop that reacts faster also flaps more, and what damping costs
+  - Explain why steering single packets instead of whole flows hurts TCP
+  - Explain how moving traffic onto a path can congest it, at one site and when many edges with the same policy move together
+  - Estimate a call's R-factor and MOS from the loss a softphone reports, with the ITU-T G.107 E-model
+  - Tell apart a liveness check (BFD) from service-level probes, and say what each can and cannot see
+  - Map each failure to the lesson or lab in this module that answers it

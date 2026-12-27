@@ -1,0 +1,49 @@
+#!/opt/pyite/venv/bin/python3
+"""chg-watch: the change window's rollback trigger, watched (ctl, lab module ops-change).
+
+  chg-watch [--loss PCT] [--for SECONDS] [--once]
+
+Every 5 seconds: for each customer (cust1 behind isp1, cust2 behind isp2), the loss of the probe "shop" (web1 or
+web2 answered) over the last SECONDS (default 30), from probe-history's record. When either customer's loss is over
+PCT (default 1) it prints TRIGGER with the value and the time: the measured condition a change request names as its
+rollback trigger. --once prints one line and exits (0: under the trigger, 3: over it, 4: a customer has no probe
+results in the window, so nothing was measured). Ctrl-C ends it.
+"""
+import argparse
+import sys
+import time
+
+sys.path.insert(0, "/opt/copperleaf/tools")
+import probelib  # noqa: E402
+
+ap = argparse.ArgumentParser(prog="chg-watch")
+ap.add_argument("--loss", type=float, default=1.0, help="loss in percent that fires the trigger (default 1)")
+ap.add_argument("--for", dest="secs", type=int, default=30, help="the window, in seconds (default 30)")
+ap.add_argument("--once", action="store_true")
+a = ap.parse_args()
+try:
+    while True:
+        now = time.time()
+        rs = probelib.rows(since=now - a.secs - 1)
+        parts, fired, blind = [], [], []
+        for c in ("cust1", "cust2"):
+            f, p, pct = probelib.loss(rs, c)
+            parts.append(f"{c} {pct:5.1f}% ({f}/{p})")
+            if pct > a.loss:
+                fired.append(f"{c} {pct}%")
+            if p == 0:
+                blind.append(c)
+        stamp = time.strftime("%H:%M:%SZ", time.gmtime(now))
+        line = f"{stamp}  shop loss over the last {a.secs}s: " + "   ".join(parts)
+        if fired:
+            line += f"   TRIGGER: over {a.loss}% ({', '.join(fired)})"
+        print(line, flush=True)
+        if a.once:
+            if blind and not fired:
+                print(f"chg-watch: no probe results from {', '.join(blind)} in the last {a.secs}s "
+                      "(is probe-history running? systemctl status probe-history)", file=sys.stderr)
+                sys.exit(4)
+            sys.exit(3 if fired else 0)
+        time.sleep(5)
+except KeyboardInterrupt:
+    pass

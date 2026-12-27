@@ -1,0 +1,17 @@
+title: "BGP"
+uid: 01MA3N5YXD4CFDBVYW3KJRM945
+track: bgp
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-sessions-and-ribs
+  - ebgp-fundamentals
+  - reading-ibgp-and-best-path
+  - ibgp-route-reflection
+  - best-path
+  - reading-policy-and-communities
+  - policy-communities
+  - reading-mpbgp-and-convergence
+  - ipv6-mpbgp
+  - convergence
+  - troubleshooting
+aliases: [08-bgp]   # the module's key before ADR-0017 (check-ins, links, test-labs)

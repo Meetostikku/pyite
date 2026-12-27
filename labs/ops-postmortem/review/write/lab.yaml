@@ -1,0 +1,33 @@
+title: "Write it blameless: from sam's draft to contributing factors"
+uid: 01MAKE0AR550JAJMC2KCN7D3VV
+duration: 35
+summary: Fill in the rest of the postmortem from the template (summary, impact from the probes, trigger, detection, resolution, what went well and wrong, where we got lucky), turn the draft sam posted, which blames "the engineer who pushed the change", into contributing factors tied to the timeline, and make the blameless-language lint pass.
+objectives:
+  - Tell the trigger of an outage from the conditions that let it hurt
+  - Rewrite a sentence that names a person as the cause into the condition that made the slip possible
+  - Tie each contributing factor to the timeline entry where it shows
+  - Use a lint for what it can catch (sections, blaming patterns) and know what it can't judge
+
+checks:
+  - name: "Task 1: the postmortem's sections are filled in, and its Trigger is CHG-1014"
+    node: mon
+    via: sh
+    cmd: >-
+      pm-check write | grep -q 'missing section\|is empty' && echo "not yet: $(pm-check write | grep -m3 'missing section\|is empty' | tr '\n' ' ')" || { pm-check write | grep -q "Trigger section" && echo "not yet: the Trigger doesn't name CHG-1014" || echo correct; }
+    contains: correct
+    wait: 90
+    hint: "python3 tools/pm-lint.py postmortems/CHG-1014.md in /root/ops on ctl lists the sections that are missing or empty."
+  - name: "Task 2: at least three contributing factors, each tied to a timeline key"
+    node: mon
+    via: sh
+    cmd: >-
+      pm-check write | grep -q 'contributing factor\|timeline key' && echo "not yet: $(pm-check write | grep -m3 'contributing factor\|timeline key' | tr '\n' ' ')" || echo correct
+    contains: correct
+    hint: "Each bullet under ## Contributing factors ends with (timeline: <key>), a key from the Timeline table."
+  - name: "Task 3: pm-lint passes: no blaming language left"
+    node: mon
+    via: sh
+    cmd: >-
+      pm-check write
+    contains: correct
+    hint: "pm-lint prints the line and the words it caught. Say what the system let happen, not who did what."

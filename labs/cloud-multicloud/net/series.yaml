@@ -1,0 +1,147 @@
+title: "Two clouds and a data center: VPN between clouds, packet size and the AWS side as code"
+uid: 01MAKD7JYTWMP7C0T073QTE7G8
+level: advanced
+tags: [cloud, aws, azure, google-cloud, multicloud, site-to-site-vpn, ipsec, ikev2, strongswan, bgp, transit-gateway, apipa, mtu, mss-clamping, pmtud, opentofu, remote-state, drift, moto]
+summary: Join Kestrel Water's AWS-style cloud to an Azure-style hub virtual network with two IPsec tunnels and BGP, follow which side learns which prefixes with the data center behind the AWS side, find why large transfers from AWS to Azure hang and fix them the way Azure's gateway does, then turn the AWS side into an OpenTofu module with remote state and let a plan find a change made in the console.
+# Memory: 12 small containers, no guest VMs: FRR x4 (the transit gateway, the Internet, the data center's router,
+# Azure's gateway), host x6 (azdns plays Azure's DNS), pyite/auto x2 (ctl with OpenTofu, api with moto and cloudsync). Size S.
+
+ipam:
+  - prefix: 10.250.0.0/24
+    use: lan
+    description: the AWS side's control network through ctrl (OpenTofu to the API, the API to the cloud routers); no customer traffic
+    hosts:
+      - {ip: 10.250.0.5, node: api, iface: eth1}
+      - {ip: 10.250.0.10, node: ctl, iface: eth1}
+      - {ip: 10.250.0.21, node: vrouter, iface: eth3}
+      - {ip: 10.250.0.23, node: hub, iface: eth3}
+  - prefix: 10.20.1.0/24
+    use: lan
+    description: vpc-app's subnet app (the VPC is 10.20.0.0/16, MTU 9001 inside it); the VPC router answers for .1
+    hosts:
+      - {ip: 10.20.1.10, node: app1, iface: eth1}
+  - prefix: 10.255.1.0/31
+    use: p2p
+    description: vpc-app's transit gateway attachment, MTU 8500 (no addresses in a real cloud)
+    hosts:
+      - {ip: 10.255.1.0, node: vrouter, iface: eth2}
+      - {ip: 10.255.1.1, node: hub, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: the Internet to the AWS side's VPN endpoints; cloudsync places each tunnel's outside address on hub's eth2 (.11 and .13 for the data center, .21 and .23 for Azure)
+    hosts:
+      - {ip: 203.0.113.1, node: inet, iface: eth1}
+  - prefix: 198.51.100.0/31
+    use: p2p
+    description: the data center's Internet uplink
+    hosts:
+      - {ip: 198.51.100.0, node: inet, iface: eth2}
+      - {ip: 198.51.100.1, node: onprem1, iface: eth1}
+  - prefix: 198.51.100.10/32
+    use: loopback
+    description: the data center's customer gateway address
+    hosts:
+      - {ip: 198.51.100.10, node: onprem1, iface: lo}
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: the data center LAN
+    hosts:
+      - {ip: 192.168.10.1, node: onprem1, iface: eth2}
+      - {ip: 192.168.10.10, node: lan1, iface: eth1}
+  - prefix: 192.0.2.0/31
+    use: p2p
+    description: Azure's VPN gateway to the Internet
+    hosts:
+      - {ip: 192.0.2.0, node: inet, iface: eth3}
+      - {ip: 192.0.2.1, node: azgw, iface: eth1}
+  - prefix: 192.0.2.10/32
+    use: loopback
+    description: the public address of Azure's VPN gateway, instance 0 (built by hand)
+    hosts:
+      - {ip: 192.0.2.10, node: azgw, iface: lo}
+  - prefix: 10.30.1.0/24
+    use: lan
+    description: vnet-hub's subnet workload (the virtual network is 10.30.0.0/16); 10.30.1.1 is the default gateway Azure reserves
+    hosts:
+      - {ip: 10.30.1.1, node: azgw, iface: eth2}
+      - {ip: 10.30.1.10, node: azvm, iface: eth1}
+  - prefix: 10.30.2.0/24
+    use: lan
+    description: vnet-hub's subnet dns-outbound, delegated to the DNS private resolver dnspr-hub; its outbound endpoint is 10.30.2.4
+    hosts:
+      - {ip: 10.30.2.1, node: azgw, iface: eth3}
+      - {ip: 10.30.2.4, node: azdns, iface: eth1}
+  - prefix: 10.30.3.0/24
+    use: lan
+    description: vnet-hub's subnet dns-inbound, delegated to dnspr-hub; its inbound endpoint 10.30.3.4 is added in cloud-multicloud-net-cloud-dns (on azdns's eth1, the same link)
+    hosts:
+      - {ip: 10.30.3.1, node: azgw, iface: eth3}
+  - prefix: 168.63.129.16/32
+    use: loopback
+    description: the address where Azure answers a VM's DNS queries (Azure DNS), played by azdns
+    hosts:
+      - {ip: 168.63.129.16, node: azdns, iface: lo}
+  - prefix: 10.20.2.0/24
+    use: lan
+    description: vpc-app's subnet res-a, added in cloud-multicloud-net-cloud-dns for the Resolver endpoints' first addresses (10.20.2.10 inbound, 10.20.2.20 outbound), which live on vrouter's dummy rslv0
+    note: true
+  - prefix: 10.20.3.0/24
+    use: lan
+    description: vpc-app's subnet res-b, for the endpoints' second addresses (10.20.3.10 inbound, 10.20.3.20 outbound)
+    note: true
+  - prefix: 169.254.10.0/29
+    use: p2p
+    description: the data center VPN's inside addresses (/30 each), chosen by cloudsync and shown by vpn-config
+    note: true
+  - prefix: 169.254.21.0/30
+    use: p2p
+    description: the Azure VPN's tunnel 1 inside range (AWS .1, Azure .2), in the range Azure accepts for BGP addresses
+    note: true
+  - prefix: 169.254.22.0/30
+    use: p2p
+    description: the Azure VPN's tunnel 2 inside range (AWS .1, Azure .2)
+    note: true
+
+tests:
+  - name: "azvm reaches app1 (ping and the web page)"
+    node: azvm
+    cmd: ping -c 2 -W 1 10.20.1.10 | tail -2; curl -s -m 3 http://10.20.1.10/ || echo "no answer on port 80"
+    description: From the VM in Azure to the VM in AWS, across the tunnels between the clouds.
+  - name: "azvm fetches app1's 2 MB report"
+    node: azvm
+    cmd: curl -s -o /dev/null -m 10 -w 'got %{size_download} of 2000000 bytes in %{time_total} s\n' http://10.20.1.10/report.bin
+    description: A large transfer from AWS to Azure, with a 10-second limit.
+  - name: "lan1 reaches app1 and azvm"
+    node: lan1
+    cmd: ping -c 2 -W 1 10.20.1.10 | tail -2; ping -c 2 -W 1 10.30.1.10 | tail -2
+    description: From the data center to each cloud's VM. After cloud-multicloud-net-cloud-dns Task 3, only app1 should answer.
+  - name: "azvm traces to app1"
+    node: azvm
+    cmd: traceroute -n -q1 -w1 10.20.1.10
+    trace: true
+    description: The hops a packet takes from Azure to AWS.
+  - name: "The transit gateway's route table tgw-rt"
+    node: hub
+    cmd: ip route show vrf tgw-rt
+    description: Every route in tgw-rt, the hub's VRF for the route table of that name, with each next hop.
+  - name: "BGP on the transit gateway"
+    node: hub
+    cmd: vtysh -c "show bgp vrf tgw-rt summary"
+    description: The hub's BGP sessions in tgw-rt (both VPNs' tunnels), with their state.
+  - name: "BGP and tunnels on Azure's gateway"
+    node: azgw
+    cmd: swanctl --list-sas 2>/dev/null | grep -E "ESTABLISHED|INSTALLED|CONNECTING" || echo "no IPsec security associations"; vtysh -c "show bgp ipv4 unicast summary"
+    description: Each IPsec security association (SA) azgw holds, and its BGP sessions.
+  - name: "What the API holds (ctl)"
+    node: ctl
+    cmd: cloud-show vpn; cloud-show rt
+    description: The VPN connections with their attachments, and the VPC route tables.
+  - name: "What cloudsync did on the hub"
+    node: hub
+    cmd: tail -n 25 /var/log/cloudsync.log
+    description: The node agent's last commands on the transit gateway, each with the API object it comes from.
+steps:   # course order (ADR-0017)
+  - cloud-to-cloud
+  - mtu-path
+  - as-code
+  - cloud-dns

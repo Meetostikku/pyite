@@ -1,0 +1,16 @@
+type: reading
+title: "Single sign-on: one sign-in for many apps"
+uid: 01MAKC96DPCSPGT8RA3ZYVTBE8
+level: intermediate
+duration: 55
+tags: [identity, sso, keycloak, identity-provider, relying-party, service-provider, federation, openid-connect, oidc, saml, session, front-channel, back-channel, redirect-uri, audience, ldap, mfa, totp, webauthn, phishing-resistance, step-up, identity-brokering, ldap-sync, kerberos, spnego, tls, reverse-proxy, events, audit, brute-force, backup]
+summary: Why web apps hand sign-in to one identity provider, and how that works - the identity provider and the apps that rely on it, the trust between them (whose key each side holds), the identity provider's session against each app's own, the browser's front channel against the servers' back channel, why exact redirect addresses and audiences matter, OpenID Connect and SAML side by side, where the office directory fits, why a one-time code still falls to a look-alike page while WebAuthn does not, and what running the identity provider takes (TLS, its address behind a proxy, a closed admin console, saved events, brute-force lockout and backups).
+objectives:
+  - Say what problem single sign-on solves, and name the identity provider and the relying party or service provider in a sign-in
+  - Explain which key an app must hold to trust what the identity provider says, and where it gets it
+  - Tell the identity provider's session from each app's own session, and say what each cookie is for
+  - Tell front-channel messages (carried by the browser) from back-channel ones (server to server), with one example of each from the lab
+  - Explain why an identity provider sends codes only to an exact, registered redirect address, and why an API checks a token's audience
+  - Compare OpenID Connect and SAML, place the directory behind the identity provider, and say why WebAuthn resists phishing where a one-time code does not
+  - Say what happens to a person's sign-ins and existing sessions when they leave the directory
+  - Name what an identity provider needs in production (TLS, a fixed hostname, an internal admin console, saved events, brute-force lockout, backups) and read the lab's Keycloak settings for each

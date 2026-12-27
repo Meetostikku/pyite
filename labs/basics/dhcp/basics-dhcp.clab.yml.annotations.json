@@ -1,0 +1,94 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "pc1",
+      "position": {
+        "x": 60,
+        "y": 90
+      }
+    },
+    {
+      "id": "pc2",
+      "position": {
+        "x": 60,
+        "y": 250
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 230,
+        "y": 170
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 420,
+        "y": 170
+      }
+    },
+    {
+      "id": "sw2",
+      "position": {
+        "x": 610,
+        "y": 170
+      }
+    },
+    {
+      "id": "dhcp",
+      "position": {
+        "x": 780,
+        "y": 90
+      }
+    },
+    {
+      "id": "pc3",
+      "position": {
+        "x": 780,
+        "y": 250
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 960,
+        "y": 90
+      },
+      "script": "sudo labctl check basics-dhcp",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 960,
+        "y": 150
+      },
+      "script": "sudo labctl solve basics-dhcp",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 960,
+        "y": 210
+      },
+      "script": "sudo labctl reset basics-dhcp",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

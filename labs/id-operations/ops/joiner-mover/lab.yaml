@@ -1,0 +1,46 @@
+title: "Joiners and movers: access by role, and a date it ends"
+uid: 01MAQFE29Q6SHA16DMJMQYEZY4
+duration: 60
+summary: 'Today''s list from human resources has a new hire, a contractor and a person who changes teams. Create the accounts from the list with the groups of each role, give the contractor an expiry date so access ends when the contract does, and move carol from the help desk to ops, taking the old groups away first. Then prove, at app1, srv1 and Keycloak, that each person reaches what the role allows and nothing more.'
+objectives:
+  - 'Turn a list from human resources into domain accounts, with access given by role groups, not one by one'
+  - 'Set an account expiry date for a contractor, and read accountExpires back'
+  - 'Move a person between teams: take the old role''s groups away first, then give the new ones'
+  - 'Prove what a person reaches, at each system: a fresh sign-in at app1, SSSD''s view on srv1, and the old session that keeps the old groups'
+
+checks:
+  - name: "Task 1: erin, the new hire, is in the domain with the groups of her role, helpdesk, and nothing else"
+    node: dc1
+    via: sh
+    cmd: 'samba-tool user show erin >/dev/null 2>&1 || { echo "not yet: there is no account erin"; exit 0; }; u=$(samba-tool user show erin --attributes=userAccountControl | sed -n "s/^userAccountControl: //p"); [ $(( u & 2 )) = 0 ] || { echo "not yet: erin is disabled"; exit 0; }; g=$(samba-tool user show erin --attributes=memberOf 2>/dev/null | sed -n "s/^memberOf: CN=\\([^,]*\\),.*/\\1/p" | sort | tr "\n" " "); [ "$g" = "helpdesk staff " ] && echo correct || echo "not yet: erin is in: ${g:-no group} (her role, helpdesk, means staff and helpdesk)"'
+    contains: correct
+    hint: 'samba-tool user create erin PASSWORD --userou=OU=Staff --given-name=Erin --surname=Harbor --mail-address=erin@harbor.test, then samba-tool group addmembers for each group of the role. samba-tool user show erin --attributes=memberOf shows the result.'
+  - name: "Task 1: erin opens the helpdesk queue on app1, and not the admin pages"
+    node: ws1
+    via: sh
+    cmd: 'A=${PYITE_WEB_ORIGIN_APP1_80:-http://iam-ops--app1--80.localhost:8081}; h=$(pyite-sso-walk --user erin --password Erin-2026 $A/helpdesk/ 2>&1 | tail -1); echo "$h" | grep -q "helpdesk queue" || { echo "not yet: erin got $(echo "$h" | cut -c1-90)"; exit 0; }; pyite-sso-walk --user erin --password Erin-2026 $A/admin/ 2>&1 | tail -1 | grep -q "admin pages" && echo "not yet: erin opens the admin pages, which are for ops" || echo correct'
+    contains: correct
+    wait: 30
+    hint: 'pyite-sso-walk --user erin --password Erin-2026 $PYITE_WEB_ORIGIN_APP1_80/helpdesk/ on ws1. Keycloak reads her groups from dc1 at each sign-in.'
+  - name: "Task 2: frank, the contractor, is in contractors only, and his account expires on the day his contract ends"
+    node: dc1
+    via: sh
+    cmd: 'samba-tool user show frank >/dev/null 2>&1 || { echo "not yet: there is no account frank"; exit 0; }; g=$(samba-tool user show frank --attributes=memberOf 2>/dev/null | sed -n "s/^memberOf: CN=\\([^,]*\\),.*/\\1/p" | sort | tr "\n" " "); [ "$g" = "contractors " ] || { echo "not yet: frank is in: ${g:-no group}"; exit 0; }; e=$(samba-tool user show frank --attributes=accountExpires | sed -n "s/^accountExpires: //p"); case "$e" in ""|0|9223372036854775807) echo "not yet: frank''s account never expires (accountExpires ${e:-not set})"; exit 0;; esac; d=$(awk -F, "\$1==\"join\" && \$2==\"frank\" {print \$6}" /root/hr/today.csv); x=$(( e / 10000000 - 11644473600 )); w=$(date -u -d "$d" +%s); [ $(( x - w )) -ge -172800 ] && [ $(( x - w )) -le 172800 ] && echo correct || echo "not yet: frank''s account expires on $(date -u -d @$x +%F), the contract ends on $d"'
+    contains: correct
+    hint: 'The ends column of /root/hr/today.csv on dc1. samba-tool user setexpiry frank --days=N counts N days from now; samba-tool user show frank --attributes=accountExpires reads it back.'
+  - name: "Task 3: carol moved: she is in ops and staff, no longer in helpdesk, in the domain and on srv1"
+    node: srv1
+    via: sh
+    cmd: 'g=$(samba-tool user show carol -H ldap://dc1.ad.harbor.test -U administrator%Harbor-Admin-2026 --attributes=memberOf 2>/dev/null | sed -n "s/^memberOf: CN=\\([^,]*\\),.*/\\1/p" | sort | tr "\n" " "); [ "$g" = "ops staff " ] || { echo "not yet: in the domain carol is in: ${g:-unknown}"; exit 0; }; i=$(id carol@ad.harbor.test 2>/dev/null); echo "$i" | grep -q "(ops@ad.harbor.test)" && ! echo "$i" | grep -q "(helpdesk@ad.harbor.test)" && echo correct || echo "not yet: srv1 still sees carol as: $(echo "$i" | grep -o "groups=.*" | cut -c1-120)"'
+    contains: correct
+    hint: 'On dc1: samba-tool group removemembers helpdesk carol, then addmembers ops carol. On srv1, SSSD keeps its copy of her groups until it expires: sss_cache -u carol@ad.harbor.test, then id carol@ad.harbor.test.'
+  - name: "Task 3: a fresh sign-in gives carol the admin pages, and no longer the helpdesk queue"
+    node: ws1
+    via: sh
+    cmd: 'A=${PYITE_WEB_ORIGIN_APP1_80:-http://iam-ops--app1--80.localhost:8081}; pyite-sso-walk --user carol --password Carol-2026 $A/admin/ 2>&1 | tail -1 | grep -q "admin pages" || { echo "not yet: carol does not open the admin pages"; exit 0; }; pyite-sso-walk --user carol --password Carol-2026 $A/helpdesk/ 2>&1 | tail -1 | grep -q "helpdesk queue" && echo "not yet: carol still opens the helpdesk queue" || echo correct'
+    contains: correct
+    wait: 30
+    hint: 'A new sign-in reads her groups from dc1 again. Change the groups on dc1 first.'
+
+views:
+  - timeline: ldap

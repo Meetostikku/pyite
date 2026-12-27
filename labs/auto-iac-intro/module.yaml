@@ -1,0 +1,12 @@
+title: "Ansible and OpenTofu, first steps"
+uid: 01MAB7YN4M7N5FACAR13EZFG86
+track: auto   # the series kept its ids (auto-iac-*) when it moved here from the automation module
+# the home page's Automation group (labs/areas.yaml): Ansible inventory, templates, idempotence and roles,
+# then OpenTofu plan, apply and state, on three FRR routers; auto-ansible and auto-opentofu build on it
+# (Automation)
+after: auto-python
+requires: [automation]   # what a learner should know first, in any area (#1478): shown, never a gate
+labs:   # course order (ADR-0017)
+  - iac-primer
+  - iac
+  - iac-troubleshooting

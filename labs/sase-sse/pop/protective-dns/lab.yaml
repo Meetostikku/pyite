@@ -1,0 +1,52 @@
+title: "Protective DNS at the point of presence: a resolver with a policy"
+uid: 01MAQET8JXXC0016K2M31Q73EB
+duration: 40
+summary: Give branch 2 the PoP's own DNS resolver, Unbound, then write the company's DNS policy as a Response Policy Zone that answers a look-alike sign-in site with the PoP's block page and a malware site with "no such name", read the resolver's log line for each block, and close the two ways around it a till could take, asking another DNS server and connecting to an address directly.
+objectives:
+  - Run a recursive resolver at the PoP and point a branch at it, and read its query log
+  - Write a Response Policy Zone with query name triggers, and say what each of its actions answers
+  - Read the resolver's log line for a blocked name, field by field
+  - Say what DNS filtering can't see, and force a branch's DNS to the PoP with a firewall rule
+checks:
+  - name: "Task 1: pc2 asks the PoP's resolver, and it answers"
+    node: pc2
+    via: sh
+    cmd: grep '^nameserver' /etc/resolv.conf; dig +short +time=2 +tries=1 www.news.example
+    regex: 'nameserver 10\.255\.53\.2\s+192\.0\.2\.11\s*$'
+    hint: "On pdns1: is unbound running (pgrep -a unbound), and what does tail /var/log/unbound.log say? On pop1: nft list chain inet fwaas site_br2"
+  - name: "Task 1: pdns1's log names pc2 and the name it asked for"
+    node: pdns1
+    via: sh
+    cmd: grep 'www.news.example' /var/log/unbound.log | tail -n 3
+    contains: "info: 10.2.0.10 www.news.example. A IN"
+    hint: "unbound-checkconf on pdns1: is log-queries on, and does logfile name /var/log/unbound.log?"
+  - name: "Task 2: the policy answers the look-alike with the block page and the malware site with NXDOMAIN; other names still resolve"
+    node: pc2
+    via: sh
+    cmd: "dig +short +time=2 +tries=1 harbor-login.example; dig +time=2 +tries=1 dl.badware.example | grep -o 'status: [A-Z]*'; dig +short +time=2 +tries=1 www.news.example"
+    regex: '\A198\.51\.100\.2\s+status: NXDOMAIN\s+192\.0\.2\.11\s*\Z'
+    hint: "unbound-checkconf on pdns1, then grep rpz /var/log/unbound.log: did Unbound load the zone, and is respip in module-config?"
+  - name: "Task 2: pc2 opening the look-alike gets the PoP's block page"
+    node: pc2
+    via: sh
+    cmd: curl -s -m5 http://harbor-login.example/
+    contains: "Blocked by Harbor Freight Lines' DNS policy"
+    hint: "dig +short harbor-login.example on pc2: which address does it get?"
+  - name: "Task 2: pdns1 logged each block with the policy's name"
+    node: pdns1
+    via: sh
+    cmd: "grep 'rpz: applied' /var/log/unbound.log | tail -n 4"
+    regex: '(?s)(\[harbor-dns-policy\].*harbor-login\.example.*\[harbor-dns-policy\].*badware\.example|\[harbor-dns-policy\].*badware\.example.*\[harbor-dns-policy\].*harbor-login\.example)'
+    hint: "grep rpz /etc/unbound/unbound.conf.d/*.conf on pdns1: rpz-log and rpz-log-name"
+  - name: "Task 3: pc2 can't ask another DNS server any more, and still resolves through the PoP"
+    node: pc2
+    via: sh
+    cmd: dig +time=2 +tries=1 @192.0.2.53 dl.badware.example >/dev/null 2>&1; echo "direct rc=$?"; dig +short +time=2 +tries=1 www.news.example
+    regex: 'direct rc=9\s+192\.0\.2\.11\s*$'
+    hint: "nft -a list chain inet fwaas site_br2 on pop1: which rule does a query to 192.0.2.53 meet first?"
+  - name: "Task 3: pop1 counts the DNS it dropped"
+    node: pop1
+    via: sh
+    cmd: nft list counter inet fwaas br2_dns_bypass
+    regex: 'packets [1-9]'
+    hint: "nft list counters table inet fwaas on pop1, after pc2 has tried another server"

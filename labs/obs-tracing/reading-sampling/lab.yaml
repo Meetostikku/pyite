@@ -1,0 +1,12 @@
+type: reading
+title: "Keeping some traces: head sampling, tail sampling and exemplars"
+uid: 01MAKGXCP6DQR7AVEZ73WFHEDR
+level: intermediate
+duration: 30
+tags: [tracing, opentelemetry, sampling, head-sampling, tail-sampling, collector, exemplars, openmetrics, prometheus, burn-rate, observability]
+summary: "Why tracing deployments keep only some traces; head sampling in the SDK, decided from the trace ID and carried to every service by the sampled flag; tail sampling in the Collector, with error, latency and probabilistic policies, and what it costs; exemplars that link a metric's measurement to its trace, and from there to the logs; and the burn-rate alert the labs follow to them."
+objectives:
+  - Choose between head and tail sampling for a service, and say what each keeps and costs
+  - Explain why parent-based samplers keep traces whole across services
+  - Read a tail sampler's policies and its counters, and say why all spans of a trace must reach one Collector
+  - Read an exemplar in the OpenMetrics format and follow it to its trace

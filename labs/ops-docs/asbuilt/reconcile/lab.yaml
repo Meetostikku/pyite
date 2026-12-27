@@ -1,0 +1,54 @@
+title: 'NetBox against the network: which side is wrong, and fixing it there'
+uid: 01MAKD9A5NZAPD1KA5BDE8WKQ6
+duration: 50
+summary: Run the reconcile on a fresh discovery and read its three lists and the interface differences; the core1-core2
+  link was moved in CHG-0931 and NetBox never followed, so fix NetBox through its API with a change-log message naming the
+  change; edge2's eth4 description disagrees with its cable, so fix the router through a pull request in netops/network
+  and deploy it; end with an empty report; then compare each device's
+  software with NetBox's platforms, record the routers' releases in a custom field and fix the platform that is wrong.
+objectives:
+- 'Read a reconcile report: in both, NetBox only, discovered only, not checked, and interface differences'
+- Decide from evidence (LLDP, the change record, the journal) which side of a difference is wrong
+- Fix NetBox through the API with a changelog_message that names the change, and find it in NetBox's change log
+- Fix the network through a reviewed pull request and a deploy, never by hand alone
+- Compare what each device reports it runs with NetBox's platforms, and record releases in a custom field
+checks:
+- name: 'Baseline: NetBox holds Copperleaf''s data'
+  node: ctl
+  via: sh
+  cmd: test -s /run/pyite-nb-seeded && echo correct
+  contains: correct
+  baseline: true
+  wait: 90
+  timeout: 20
+- name: 'Task 1: /root/docs/reconcile-before.txt is the report before any fix'
+  node: ctl
+  via: sh
+  cmd: docs-check reconcile-report
+  contains: correct
+  timeout: 240
+  hint: docs-collect, then docs-reconcile > /root/docs/reconcile-before.txt, before you change anything.
+- name: 'Task 2: NetBox has the core1-core2 cable on eth3, with its addresses and descriptions, and CHG-0931 in its change
+    log'
+  node: ctl
+  via: sh
+  cmd: docs-check reconcile-netbox
+  contains: correct
+  timeout: 120
+  hint: 'Look at core1''s interfaces in NetBox: which one holds 10.0.0.4/31 and the cable? Then the cable''s Changelog tab:
+    does a change carry a message naming CHG-0931?'
+- name: 'Task 3: edge2 eth4 says edge1 on the router and in netops/network, through a merged pull request; the reconcile
+    is empty'
+  node: ctl
+  via: sh
+  cmd: docs-check reconcile-router
+  contains: correct
+  timeout: 300
+  hint: Is the pull request merged, and did you run nw-deploy edge2 afterward? Then docs-collect and docs-reconcile again.
+- name: 'Task 4: NetBox has software_version on devices with each router''s release, and the netbox node is on an Ubuntu platform'
+  node: ctl
+  via: sh
+  cmd: docs-check reconcile-versions
+  contains: correct
+  timeout: 180
+  hint: 'Run python3 /root/docs/versions.py, then open core1 in NetBox: does Software version say what ssh core1 "vtysh -c ''show version''" says?'

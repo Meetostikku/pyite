@@ -1,0 +1,42 @@
+set / system name host-name srl2
+set / system grpc-server default admin-state enable
+set / system grpc-server default network-instance default
+set / system grpc-server default port 57400
+set / system grpc-server default services [ gnmi ]
+set / system grpc-server default tls-profile clab-profile
+set / interface ethernet-1/2 admin-state enable
+set / interface ethernet-1/2 description "srv1's LAN"
+set / interface ethernet-1/2 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 address 192.168.2.1/24
+set / interface ethernet-1/1 admin-state enable
+set / interface ethernet-1/1 description "to r1"
+set / interface ethernet-1/1 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 address 10.0.2.1/31
+set / interface ethernet-1/3 admin-state enable
+set / interface ethernet-1/3 description "telemetry LAN to collector"
+set / interface ethernet-1/3 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/3 subinterface 0 ipv4 address 172.16.2.1/24
+set / interface system0 admin-state enable
+set / interface system0 subinterface 0 ipv4 admin-state enable
+set / interface system0 subinterface 0 ipv4 address 10.255.0.2/32
+set / network-instance default type default
+set / network-instance default interface ethernet-1/1.0
+set / network-instance default interface ethernet-1/2.0
+set / network-instance default interface ethernet-1/3.0
+set / network-instance default interface system0.0
+set / routing-policy prefix-set lan prefix 192.168.2.0/24 mask-length-range 24..24
+set / routing-policy policy export-lan statement 10 match prefix prefix-set lan
+set / routing-policy policy export-lan statement 10 action policy-result accept
+set / routing-policy policy export-lan default-action policy-result reject
+set / routing-policy policy import-all default-action policy-result accept
+set / network-instance default protocols bgp admin-state enable
+set / network-instance default protocols bgp autonomous-system 65002
+set / network-instance default protocols bgp router-id 10.255.0.2
+set / network-instance default protocols bgp afi-safi ipv4-unicast admin-state enable
+set / network-instance default protocols bgp group ebgp export-policy [ export-lan ]
+set / network-instance default protocols bgp group ebgp import-policy [ import-all ]
+set / network-instance default protocols bgp group ebgp timers hold-time 9
+set / network-instance default protocols bgp group ebgp timers keepalive-interval 3
+set / network-instance default protocols bgp neighbor 10.0.2.0 peer-group ebgp
+set / network-instance default protocols bgp neighbor 10.0.2.0 peer-as 65000
+set / network-instance default protocols bgp neighbor 10.0.2.0 description r1

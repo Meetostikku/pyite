@@ -1,0 +1,157 @@
+title: "When a tunnel's path goes silent: DPD, the BGP hold time and BFD"
+uid: 01MAJZ9ZFBY7149K3S93ZBZ9V6
+duration: 60
+summary: Make tunnel 1 the active tunnel and tunnel 2 the standby, silence tunnel 1's path through the Internet while lan1 pings app1, and measure how long each end takes to move to tunnel 2 with the timers as they are; then tune the data center's side, dead peer detection with a tunnel that follows it and a shorter BGP hold time, and compare the runs. See why BFD is not one of the choices on a cloud VPN.
+objectives:
+  - Make one tunnel of a cloud VPN active and the other standby with local preference and AS path prepending
+  - Measure how long each end of a VPN takes to move to the second tunnel when the first tunnel's path goes silent
+  - Explain what dead peer detection notices, what its action does, and why it moves only your end's traffic
+  - Lower the BGP hold time from the customer's side and explain how the two ends agree on it
+  - Explain why a cloud VPN offers no BFD, while a private circuit does
+
+checks:
+  - name: "Task 1: onprem1 sends to the cloud by tunnel 1 only, and the cloud sends back by tunnel 1 only"
+    node: onprem1
+    via: sh
+    cmd: 'ip route show 10.20.0.0/16; vtysh -c "show bgp ipv4 unicast 10.20.0.0/16" | grep -cE "^ +64512 64512 64512|localpref 50"'
+    regex: '^10\.20\.0\.0/16 (nhid \d+ )?via 169\.254\.10\.1 dev tunnel1 proto bgp[^\n]*\n[1-9]'
+    wait: 20
+    timeout: 60
+    hint: "Two routes to 10.20.0.0/16 make an equal-cost pair: make the one learned over tunnel 2 worse. Local preference decides your way out; for the way back, the cloud compares AS paths, and you can only change what you announce."
+  - name: "Task 1: the transit gateway's route to the data center goes by tunnel 1 only"
+    node: hub
+    via: sh
+    cmd: 'ip route show vrf tgw-rt 192.168.10.0/24'
+    regex: '^192\.168\.10\.0/24 (nhid \d+ )?via 169\.254\.10\.2 dev vpn0t1 proto bgp'
+    wait: 20
+    timeout: 60
+    hint: "The cloud uses both tunnels while the two routes it learns are equally good. Make the one you announce over tunnel 2 longer."
+  - name: "Task 2: onprem1 checks the cloud after 2 s of silence, retries 1 s apart, restarts for ever and runs the tunnel hook"
+    node: onprem1
+    via: sh
+    cmd: 'swanctl --list-conns 2>/dev/null | grep -c "dpd delay 2s"; grep -cE "^ *(updown = /etc/swanctl/tunnel-updown\.sh|keyingtries = 0)$" /etc/swanctl/conf.d/cloud.conf; cat /etc/strongswan.d/*.conf | grep -cE "^ *(retransmit_timeout = 1|retransmit_base = 1|retransmit_tries = 2|user = root)$"; [ -x /etc/swanctl/tunnel-updown.sh ] && awk "/^Uid/{print \"uid\", \$2}" /proc/$(cat /var/run/charon.pid)/status'
+    contains: "2\n4\n4\nuid 0"
+    timeout: 30
+    hint: "dpd_delay and keyingtries belong to each IKE connection, updown to each child; the retransmissions and the user charon runs as are charon's own, in strongswan.d. swanctl --list-conns shows the DPD delay charon has loaded: a restarted charon reads it all."
+  - name: "Task 3: both BGP sessions are Established with a hold time of 9 s and keepalives every 3 s"
+    node: onprem1
+    via: sh
+    cmd: 'for n in 169.254.10.1 169.254.10.5; do vtysh -c "show bgp neighbors $n json" | grep -cE "\"bgpState\":\"Established\"|\"bgpTimerHoldTimeMsecs\":9000,?$|\"bgpTimerKeepAliveIntervalMsecs\":3000,?$"; done'
+    contains: "3\n3"
+    wait: 40
+    timeout: 60
+    hint: "neighbor <address> timers <keepalive> <hold>. A session keeps the hold time it agreed when it opened: reset it to agree again, one tunnel at a time."
+  - name: "Task 3: lan1 fetches app1's web page through the VPN"
+    node: lan1
+    via: sh
+    cmd: 'curl -s -m 5 http://10.20.1.10/'
+    contains: "hello from app1"
+    timeout: 30
+    baseline: true
+    hint: "Both tunnels up, both sessions Established? swanctl --list-sas and show bgp summary on onprem1."
+
+tests:
+  - name: "onprem1's way to the cloud"
+    node: onprem1
+    cmd: ip route show 10.20.0.0/16; vtysh -c "show bgp ipv4 unicast 10.20.0.0/16"
+    description: The route onprem1 uses to the VPC, and every path BGP learned for it, with its local preference and AS path.
+  - name: "The cloud's way back to the data center"
+    node: hub
+    cmd: ip route show vrf tgw-rt 192.168.10.0/24; vtysh -c "show bgp vrf tgw-rt ipv4 unicast 192.168.10.0/24"
+    description: The transit gateway's route to the data center LAN, and the paths it chose from.
+  - name: "BGP timers on onprem1"
+    node: onprem1
+    cmd: vtysh -c "show bgp neighbors 169.254.10.1" | grep -iE "BGP state|hold time|keepalive"; vtysh -c "show bgp neighbors 169.254.10.5" | grep -iE "BGP state|hold time|keepalive"
+    description: For each tunnel's session, its state and the hold time and keepalive interval it agreed with the cloud.
+  - name: "DPD settings onprem1 has loaded"
+    node: onprem1
+    cmd: swanctl --list-conns | grep -E "^tunnel|dpd"; grep -E "dpd|keyingtries|updown" /etc/swanctl/conf.d/cloud.conf
+    description: Each tunnel's IKE connection with its dead peer detection delay, and the configuration lines for the restart and the hook run when a child SA goes up or down.
+  - name: "The tunnels on onprem1"
+    node: onprem1
+    cmd: ip -br link show type xfrm; swanctl --list-sas 2>/dev/null | grep -E "ESTABLISHED|INSTALLED|CONNECTING" || echo "no IPsec security associations"
+    description: The two XFRM interfaces with their state, and each IKE and child security association (SA).
+  - name: "lan1 pings app1"
+    node: lan1
+    cmd: ping -c 5 -i 0.5 -W 1 10.20.1.10
+    description: Five pings from the data center LAN to the VM in the VPC.
+
+views:
+  - tabs: [cloud-routes]   # provider tabs (ADR-0020): as the series (a step's views replace the series')
+  - runs:   # Parts 1-3, "Measure it": one silent path, timed from both ends (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 42
+      note: "Each run silences tunnel 1's path 3 s in (inet1 drops IKE and ESP between the two tunnel 1 endpoints; every link stays up) and gives it back at 40 s. Nothing is set for you: the run measures the lab as it is now. Pin a run, change a setting in the next Task, run again."
+      measured_on: "lan1 pinging app1 once a second, onprem1's route to 10.20.0.0/16 and the transit gateway's route to 192.168.10.0/24, read once a second"
+      steps:
+        - id: silence
+          at: 3
+          node: inet1
+          label: "tunnel 1's path goes silent"
+          cmd: "nft add table ip fault; nft 'add chain ip fault path1 { type filter hook forward priority -10; policy accept; }'; nft add rule ip fault path1 ip protocol esp drop; nft add rule ip fault path1 udp dport '{ 500, 4500 }' drop"
+        - id: heal
+          at: 40
+          node: inet1
+          label: "tunnel 1's path is back"
+          cmd: "nft delete table ip fault"
+      probes:
+        - id: timers
+          label: "onprem1's agreed hold time and DPD delay"
+          node: onprem1
+          cmd: "vtysh -c 'show bgp neighbors 169.254.10.1 json'; swanctl --list-conns | grep -m1 'dpd delay'"
+          metrics:
+            hold_s: {regex: "\"bgpTimerHoldTimeMsecs\":(\\d+)", scale: 0.001}
+            dpd_s: {regex: "dpd delay (\\d+)s"}
+        - id: ping
+          label: "lan1 pings app1"
+          node: lan1
+          cmd: "ping -c 1 -W 1 10.20.1.10"
+          at: 4
+          every: 1
+        - id: dc
+          label: "onprem1's route to the cloud is on tunnel 2"
+          node: onprem1
+          cmd: "ip route show 10.20.0.0/16"
+          every: 1
+          ok: {match: "dev tunnel2"}
+        - id: cloud
+          label: "the transit gateway's route to the data center is on tunnel 2"
+          node: hub
+          cmd: "ip route show vrf tgw-rt 192.168.10.0/24"
+          every: 1
+          ok: {match: "dev vpn0t2"}
+        - id: back
+          label: "tunnel 1 carries both ways again"
+          node: onprem1
+          at: end
+          timeout: 60
+          cmd: "for i in $(seq 55); do ip route show 10.20.0.0/16 | grep -q 'dev tunnel1' && break; [ $i = 15 ] && { swanctl --list-sas --ike tunnel1 2>/dev/null | grep -q INSTALLED || swanctl --initiate --child tunnel1 --timeout 10 >/dev/null 2>&1; vtysh -c 'show bgp neighbors 169.254.10.1 json' | grep -q '\"bgpState\":\"Established\"' || vtysh -c 'clear ip bgp 169.254.10.1' >/dev/null; }; sleep 1; done; ip route show 10.20.0.0/16"
+          ok: {match: "dev tunnel1"}
+      tiles:
+        - {id: hold, label: "Hold time agreed", probe: timers, metric: hold_s, value: first, unit: s,
+           tip: "The hold time onprem1's session over tunnel 1 agreed with the cloud: the lower of the two ends' values"}
+        - {id: dpd, label: "DPD delay", probe: timers, metric: dpd_s, value: first, unit: s,
+           tip: "How long onprem1 waits without a packet from the cloud before it checks that the cloud is still there"}
+        - {id: dc_moved, label: "onprem1 on tunnel 2 after", probe: dc, value: first_ok, since: silence, unit: s, better: lower,
+           tip: "From the moment the path went silent to the first second onprem1's route to 10.20.0.0/16 pointed into tunnel 2"}
+        - {id: cloud_moved, label: "The cloud on tunnel 2 after", probe: cloud, value: first_ok, since: silence, unit: s, better: lower,
+           tip: "From the moment the path went silent to the first second the transit gateway's route to 192.168.10.0/24 pointed into tunnel 2"}
+        - {id: answered, label: "Pings answered again after", probe: ping, value: first_ok, since: silence, unit: s, better: lower,
+           tip: "From the moment the path went silent to lan1's first answered ping (one a second, from 1 s after it)"}
+        - {id: lost, label: "Pings lost", probe: ping, value: fail_count, better: lower,
+           tip: "lan1 sends one ping a second and waits 1 s for each answer"}
+        - {id: back_s, label: "Tunnel 1 back in use after the path", probe: back, metric: elapsed_ms, value: first, scale: 0.001, unit: s,
+           tip: "After the path came back at 40 s: how long until onprem1 sent by tunnel 1 again (the run helps a session that waits for its retry timer after 15 s)"}
+      chart: {kind: bars, title: "Seconds from the silence to tunnel 2", tiles: [dc_moved, cloud_moved, answered]}
+      verdict:
+        - if: "dc_moved is missing or cloud_moved is missing"
+          say: "Traffic hadn't moved to tunnel 2 by the end of the window."
+          why: ["onprem1 on tunnel 2: {dc_moved}; the cloud on tunnel 2: {cloud_moved}. Is tunnel 2 up with its BGP session Established, and did Task 1 make tunnel 1 the active one? Open the probes below for the last route each end had."]
+        - if: "pinned.answered > 2 * answered"
+          say: "Pings came back after {answered} this time, against {pinned.answered} in the pinned run."
+          why: ["onprem1 moved after {dc_moved} (pinned: {pinned.dc_moved}), the cloud after {cloud_moved} (pinned: {pinned.cloud_moved}). The hold time agreed was {hold}, against {pinned.hold}: the cloud's end can only learn of the silence from BGP, and it waits for the hold time both ends agreed."]
+        - if: "2 * dc_moved < cloud_moved"
+          say: "onprem1 moved to tunnel 2 after {dc_moved}, but the cloud kept sending into tunnel 1 until {cloud_moved}: lan1's pings came back after {answered}."
+          why: ["onprem1's dead peer detection (a check after {dpd} of silence) took tunnel 1 down, and with it its BGP session, on onprem1 only. The cloud's end waited for the BGP hold time, {hold}: a ping needs both ways."]
+        - say: "Both ends moved to tunnel 2, onprem1 after {dc_moved} and the cloud after {cloud_moved}; lan1's pings came back after {answered}, with {lost} lost."
+          why: ["Both waited for BGP: no keepalive came through tunnel 1, and each end declared the session dead when the hold time, {hold}, ran out since the last keepalive it had heard."]

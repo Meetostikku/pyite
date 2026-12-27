@@ -1,0 +1,123 @@
+title: "Incident: the store, on two clusters"
+uid: 01MAKG3H48G67TXKMPK4P6NFVS
+troubleshooting: drill   # an incident drill: faults sealed, no play steps, process quizzes allowed (#1854, ICD §6.7)
+level: expert
+duration: 75
+tags: [kubernetes, k3s, troubleshooting, flannel, kube-proxy, metallb, traefik, cilium, envoy, hubble, gateway-api, bgp, frr, datacenter]
+summary: One ticket about the store, served by two clusters on one fabric, one built on k3s's defaults and one on Cilium; work it with the triage method, layer by layer, until the page, its image and its price all come back.
+objectives:
+  - Work one user's ticket through the triage order until every symptom is gone, fixing each cause where it lives
+  - Use each layer's own evidence, on the cluster it belongs to, to tell a fault from its symptoms
+  - Confirm each fix from the side that reported the ticket, and that earlier fixes still hold
+
+web:
+  - {node: b-cp, service: kube-system/hubble-ui, port: 80, label: Hubble UI}
+
+checks:
+  - name: "Baseline: cluster A's two nodes are Ready"
+    node: a-cp
+    via: sh
+    cmd: "kubectl get nodes --no-headers | awk '$2==\"Ready\"' | wc -l"
+    regex: "^2$"
+    baseline: true
+    hint: "k3s takes a minute or two to start; read /var/log/k3s.log on a-cp and a-w."
+  - name: "Baseline: cluster B's two nodes are Ready"
+    node: b-cp
+    via: sh
+    cmd: "kubectl get nodes --no-headers | awk '$2==\"Ready\"' | wc -l"
+    regex: "^2$"
+    baseline: true
+    hint: "Nodes go Ready once Cilium runs on them; b-cp installs it in the background, see /var/log/pyite-setup.log."
+  - name: "Baseline: the store's page answers through cluster A's Gateway"
+    node: client
+    via: sh
+    cmd: "curl -s -m 10 -H 'Host: store.example' http://198.51.100.10/"
+    regex: "^shop A$"
+    baseline: true
+    wait: 90
+    hint: "a-cp sets up MetalLB, Traefik and the shop in the background; its log is /var/log/pyite-setup.log."
+  - name: "Baseline: the pricing team's monitor reports ok"
+    node: b-cp
+    via: sh
+    cmd: "kubectl -n pricing exec deploy/probe -- cat /tmp/status"
+    regex: "^ok$"
+    baseline: true
+    wait: 90
+    hint: "b-cp sets up Cilium and the pricing service in the background; its log is /var/log/pyite-setup.log."
+  - name: "Baseline: the pricing pod stays closed to other teams' pods"
+    node: b-cp
+    via: sh
+    # a fresh pod in another namespace (busybox is already on the nodes) must not get the price; an error
+    # before the pod runs prints "closed" too, so the first line proves the pod ran; wget's own error goes to
+    # /dev/null (pod logs merge stderr: "wget: download timed out" broke the line on a slow machine)
+    cmd: "n=chk$(date +%s); kubectl -n default run $n --image=busybox:1.36.1 --restart=Never --quiet --command -- sh -c 'echo ran; wget -q -T 3 -O - http://pricing.pricing/price/1 2>/dev/null && echo open || echo closed' >/dev/null && kubectl -n default wait --for=jsonpath={.status.phase}=Succeeded pod/$n --timeout=60s >/dev/null; kubectl -n default logs $n 2>/dev/null | tr '\n' ' '; kubectl -n default delete pod $n --wait=false >/dev/null 2>&1"
+    regex: "^ran closed ?$"
+    baseline: true
+    timeout: 90
+    wait: 90
+    hint: "Whatever you change for the Gateway, a pod of another team must still not reach the pricing pod."
+  - name: "Baseline: the shop's Deployment keeps its pod settings"
+    node: a-cp
+    via: sh
+    cmd: "kubectl -n store get deploy shop -o jsonpath='{.spec.template.spec.hostAliases}|{.spec.template.spec.dnsPolicy}|{.spec.template.spec.dnsConfig}|{.spec.template.spec.hostNetwork}'"
+    regex: "^\\|ClusterFirst\\|\\|$"
+    baseline: true
+    wait: 90
+    hint: "Leave the store team's Deployment as it is; fix the cause where it lives."
+  - name: "Task 1: the product image downloads in full from the users' LAN"
+    node: client
+    via: sh
+    # the image, and the path MTU across the fabric to a-w: a fix that hides the symptom inside a cluster
+    # leaves the second one at 1500. tracepath probes the path itself, so a path MTU of 1500 that the
+    # client's kernel cached from a Frag-needed reply while the fault was there doesn't fail it
+    cmd: "s=$(curl -s -m 20 -o /dev/null -w '%{size_download}' -H 'Host: store.example' http://198.51.100.10/img/big); p=$(tracepath -n 192.168.2.12 2>&1 | sed -n 's/^ *Resume: pmtu \\([0-9]*\\).*/\\1/p'); echo \"$s pmtu=$p\""
+    regex: "^1048576 pmtu=9500$"
+    hint: "Compare a request that works with one that doesn't, capture on both sides of each hop along the path, and find the first place where they part."
+  - name: "Task 2: pricing answers through cluster B's Gateway"
+    node: client
+    via: sh
+    cmd: "curl -s -m 10 -H 'Host: pricing.example' http://198.51.100.20/price/1"
+    regex: "^12$"
+    hint: "List what differs between the monitor's request and a user's request through the Gateway, and ask the layer that owns each difference."
+  - name: "Task 3: the store's product page shows a price"
+    node: client
+    via: sh
+    cmd: "curl -s -m 15 -H 'Host: store.example' http://198.51.100.10/cgi-bin/page"
+    regex: "price: [0-9]"
+    hint: "Follow the shop pod's own request for its price, starting with the first thing it has to do."
+  - name: "Task 3: the shop pod's lookup matches the pricing service's address"
+    node: a-cp
+    via: sh
+    cmd: "kubectl -n store exec deploy/shop -- nslookup -type=a pricing.example 2>/dev/null | awk '/^Address/ && !/#53|:53/ {print $2}' | sort -u | tr '\\n' ' '"
+    regex: "^198\\.51\\.100\\.20 $"
+    hint: "Ask from the pod, the way the shop's own request asks, and compare with the address you reached in Part 2."
+
+tests:
+  - name: "The store's product page"
+    node: client
+    cmd: "curl -s -m 15 -H 'Host: store.example' http://198.51.100.10/cgi-bin/page"
+    description: The page a user opens, with its price.
+  - name: "The product image"
+    node: client
+    cmd: "curl -s -m 20 -o /dev/null -w '%{size_download} bytes in %{time_total} s\\n' -H 'Host: store.example' http://198.51.100.10/img/big"
+    description: The 1 MiB image a user's browser fetches for the page.
+  - name: "Pricing through cluster B's Gateway"
+    node: client
+    cmd: "curl -s -m 10 -H 'Host: pricing.example' http://198.51.100.20/price/1"
+    description: The price of product 1, asked the way the shop asks it, but from the users' LAN.
+  - name: "BGP on leaf1"
+    node: leaf1
+    cmd: show bgp ipv4 unicast summary
+    description: leaf1's sessions with the spine, a-cp (MetalLB) and b-cp (Cilium).
+  - name: "BGP on leaf2"
+    node: leaf2
+    cmd: show bgp ipv4 unicast summary
+    description: leaf2's sessions with the spine, a-w (MetalLB) and b-w (Cilium).
+  - name: "Cluster A's pods"
+    node: a-cp
+    cmd: kubectl get pods -A -o wide
+    description: Where cluster A's pods run, and their addresses.
+  - name: "Cluster B's pods"
+    node: b-cp
+    cmd: kubectl get pods -A -o wide
+    description: Where cluster B's pods run, and their addresses.

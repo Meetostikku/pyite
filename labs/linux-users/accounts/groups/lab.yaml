@@ -1,0 +1,35 @@
+title: "Primary and supplementary groups"
+uid: 01MA3N5Z0DGNCXC3S0AK9JGZ63
+duration: 40
+summary: Make a group for a team, add people to it without taking them out of their other groups, let a team member manage the group, and see when a new membership takes effect and which group a new file gets.
+objectives:
+  - Tell a user's primary group from their supplementary groups, in /etc/passwd, /etc/group and id
+  - Make a group and add members with usermod -aG, and say what -G without -a does
+  - Make a member the group's administrator with gpasswd, so they can add and remove members
+  - Explain why a running shell keeps its old groups, and choose a file's group with newgrp
+
+checks:
+  - name: "Task 1: the group finance exists and owns /srv/finance"
+    node: srv1
+    via: sh
+    cmd: 'getent group finance >/dev/null && [ "$(stat -c %G /srv/finance)" = finance ] && echo correct || echo "not yet: /srv/finance group is $(stat -c %G /srv/finance)"'
+    contains: correct
+    hint: "getent group finance says whether it exists; groupadd makes it, and chgrp gives the folder to it."
+  - name: "Task 2: alice and carol are in finance, and alice is still in projects"
+    node: srv1
+    via: sh
+    cmd: 'a=" $(id -nG alice) "; c=" $(id -nG carol) "; case "$a" in *" finance "*) ;; *) echo "not yet: alice is in$a"; exit 0;; esac; case "$a" in *" projects "*) ;; *) echo "not yet: alice lost projects"; exit 0;; esac; case "$c" in *" finance "*) echo correct;; *) echo "not yet: carol is in$c";; esac'
+    contains: correct
+    hint: "id -nG NAME lists every group of a user. usermod -G replaces the list; which option makes it add instead?"
+  - name: "Task 3: carol administers finance, and dave is a member"
+    node: srv1
+    via: sh
+    cmd: 'l=$(getent gshadow finance); case ",$(echo "$l" | cut -d: -f3)," in *,carol,*) ;; *) echo "not yet: finance has no administrator carol"; exit 0;; esac; case ",$(echo "$l" | cut -d: -f4)," in *,dave,*) echo correct;; *) echo "not yet: dave is not a member";; esac'
+    contains: correct
+    hint: "getent gshadow finance shows the administrators (field 3) and members (field 4). gpasswd -A sets administrators; an administrator runs gpasswd -a."
+  - name: "Task 4: /srv/finance/q1-report.txt belongs to alice and to the group finance"
+    node: srv1
+    via: sh
+    cmd: '[ "$(stat -c %U:%G /srv/finance/q1-report.txt 2>/dev/null)" = alice:finance ] && echo correct || echo "not yet: $(stat -c %U:%G /srv/finance/q1-report.txt 2>&1)"'
+    contains: correct
+    hint: "ls -l /srv/finance shows each file's owner and group. A new file gets the group its creator's shell runs with: id shows it, and newgrp changes it."

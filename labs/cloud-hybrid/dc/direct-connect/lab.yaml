@@ -1,0 +1,42 @@
+title: "A Direct Connect circuit: one VLAN and one BGP session per virtual interface"
+uid: 01MAJZCQNV1ZJD4YNR5Y7YA506
+duration: 50
+summary: Build the data center's side of two Direct Connect transit virtual interfaces from the cloud's VIF files, an 802.1Q subinterface and an MD5-protected eBGP session on each, add BFD with the cloud side's numbers, and watch the transit gateway move its route to the data center from the VPN to the circuits.
+objectives:
+  - Explain what a connection, a virtual interface and a Direct Connect gateway are, and why each virtual interface is its own VLAN
+  - Build an 802.1Q subinterface per virtual interface from the values the cloud gives you
+  - Run an eBGP session with MD5 authentication on each virtual interface, and send the cloud only your own prefixes
+  - Add BFD to the sessions and say what it changes about failure detection
+  - Compare the AWS transit virtual interface with Azure ExpressRoute private peering and a Google Cloud VLAN attachment
+checks:
+  - name: "Task 1: onprem2 has VLAN 101 on eth1 and VLAN 102 on eth2, and reaches the cloud's address on each"
+    node: onprem2
+    via: sh
+    cmd: 'for v in 1:101 2:102; do p=eth${v%%:*}; n=${v#*:}; ip -d link show "$p.$n" 2>/dev/null | grep -q "vlan protocol 802.1Q id $n " && ping -c 1 -W 1 "169.254.$n.1" >/dev/null 2>&1 && echo "vlan $n up" || echo "vlan $n missing"; done'
+    contains: "vlan 101 up\nvlan 102 up"
+    wait: 10
+    timeout: 30
+    hint: "/root/cloud/dx/vif-dc-1.txt and vif-dc-2.txt on ctl give each virtual interface's VLAN and addresses. ip -d link show eth1.101 on onprem2 shows whether the subinterface exists and which tag it carries."
+  - name: "Task 2: BGP with both circuit locations is up on onprem2 (AS 64513), and onprem2 sends them only 192.168.10.0/24"
+    node: onprem2
+    via: sh
+    cmd: 'vtysh -c "show bgp ipv4 unicast summary json" | jq -r ''[.peers | to_entries[] | select((.key == "169.254.101.1" or .key == "169.254.102.1") and .value.state == "Established" and .value.remoteAs == 64513 and .value.pfxRcd >= 1)] | length''; for n in 101 102; do vtysh -c "show bgp ipv4 unicast neighbors 169.254.$n.1 advertised-routes json" | jq -r ''[.advertisedRoutes // {} | keys[]] | join(",")''; done'
+    contains: "2\n192.168.10.0/24\n192.168.10.0/24"
+    wait: 60
+    timeout: 60
+    hint: "show bgp summary on onprem2 shows each session's state. A session that stays in Active or Connect: compare the AS, the neighbor address and the MD5 key with the VIF file. If the cloud gets more than 192.168.10.0/24, an outbound route-map is missing."
+  - name: "Task 2: the transit gateway's route to the data center now goes over the circuits"
+    node: hub
+    via: sh
+    cmd: 'ip route show vrf tgw-rt 192.168.10.0/24'
+    regex: 'via 10\.255\.10[12]\.0'
+    wait: 60
+    timeout: 30
+    hint: "show bgp vrf tgw-rt ipv4 unicast 192.168.10.0/24 on hub lists every path the transit gateway has and why it chose one."
+  - name: "Task 3: BFD is up on both circuits, at 300 ms with a multiplier of 3"
+    node: onprem2
+    cmd: show bfd peers json
+    jq: '[.[] | select((.peer == "169.254.101.1" or .peer == "169.254.102.1") and .status == "up" and ."receive-interval" == 300 and ."transmit-interval" == 300 and ."detect-multiplier" == 3)] | length'
+    equals: 2
+    wait: 30
+    hint: "show bfd peers on onprem2. BFD in FRR is turned on per BGP neighbor; a profile holds the intervals."

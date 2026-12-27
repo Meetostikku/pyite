@@ -1,0 +1,8 @@
+title: "Python for infrastructure"
+uid: 01MA3Q3JR4YMZW4TV45SXSFF0J
+track: py
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-data-formats
+  - net
+  - troubleshooting

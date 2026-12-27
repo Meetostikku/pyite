@@ -1,0 +1,16 @@
+type: reading
+title: "Active Directory: one directory for a whole office"
+uid: 01MAJZ6SG855XNHR84A38JCCY8
+level: intermediate
+duration: 60
+tags: [identity, active-directory, samba, samba-ad-dc, ldap, kerberos, dns, replication, domain, forest, trust, ou, site, fsmo, group-policy, gpo, sysvol, pac, sssd, adcli, winbind, group-scope, account-lifecycle, rid, time, ntp, idmap]
+summary: What Active Directory is - the LDAP directory, the Kerberos KDC, DNS, replication and policy you built by hand in id-ldap and id-kerberos, run as one service on every domain controller - and its parts - domains, forests and trusts, organizational units, sites, the few FSMO jobs only one domain controller does, and Group Policy - and how Samba fits in, as the domain controllers dc1 and dc2, as a member file server, and with Linux members signing in through SSSD.
+objectives:
+  - Name the five things a domain controller does at once (LDAP, Kerberos, DNS, replication, policy) and say which earlier lesson built each one by hand
+  - Read an Active Directory name such as DC=ad,DC=harbor,DC=test, tell the domain, configuration and schema partitions apart, and say what an organizational unit is for
+  - Tell a domain, a tree and a forest apart, and say which way a one-way trust lets people through
+  - Explain multi-master replication and how conflicts are settled, what a site and a site link are for, and why five FSMO jobs still run on one domain controller each
+  - Describe what Group Policy does and where a policy object lives, which GPOs win (order, Enforced, block inheritance, security filtering), and why SYSVOL must be copied by hand between Samba DCs
+  - Tell global, domain local and universal groups apart, nest them the AGLP way, and tell a disabled, a locked-out and an expired account apart
+  - Explain why Kerberos needs the domain's clocks within five minutes, where the time comes from, and how a Samba DC signs time for Windows members
+  - Say what Samba runs as an AD domain controller, as a member file server, and what SSSD does on a Linux member

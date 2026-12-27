@@ -1,0 +1,14 @@
+type: reading
+title: "Who may send as you: SPF, DKIM, DMARC and secure transport"
+uid: 01MA4K17MGEPSMKHJJBCT579JW
+level: advanced
+duration: 35
+tags: [email, smtp, spf, dkim, dmarc, arc, starttls, dane, mta-sts, tlsa, spoofing, phishing]
+summary: How mail is delivered and why SMTP trusts any sender; SPF for the envelope, DKIM for the message, DMARC to tie them to the From header (RFC 9989, May 2026), what forwarding and lists break, and how STARTTLS can be stripped and DANE or MTA-STS stop it.
+objectives:
+  - Tell the envelope sender from the From header in an SMTP session, and read Received and Authentication-Results lines
+  - Read an SPF record mechanism by mechanism and predict its result for a given sending address
+  - Read a DKIM-Signature and its key record, and say what breaks a signature
+  - Explain DMARC alignment, its policies and reports, and what RFC 9989 changed from RFC 7489
+  - Explain how forwarding and mailing lists affect each check, and what ARC tries to fix
+  - Explain the STARTTLS stripping attack and how DANE and MTA-STS prevent it

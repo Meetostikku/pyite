@@ -1,0 +1,53 @@
+title: "Users, groups and OUs"
+uid: 01MAK065M6D8B7F3KN0BGXT968
+duration: 80
+summary: 'Give the domain OUs for staff and servers, create the office''s users and groups with samba-tool, let the help desk reset passwords in the Staff OU and nowhere else, give administrators a stricter password policy than everyone else, nest a global group in a domain local one, and take a contractor''s account through expiry, lockout, unlock and disable.'
+objectives:
+  - 'Create OUs, users and groups with samba-tool, and read a user''s DN and group memberships'
+  - 'Delegate one right, Reset Password, on one OU to one group with an access control entry, and test it from another machine'
+  - 'Read the domain''s default password policy, and apply a fine-grained one (a PSO) to the administrators'
+  - 'Explain why delegation on an OU is safer than adding the help desk to an administrators group'
+  - 'Tell global, domain local and universal groups apart by groupType, and nest a global group in a domain local one'
+  - 'Set an account''s end date, see it locked out by bad passwords, unlock it and disable it'
+
+checks:
+  - name: "Task 1: OU=Staff and OU=Servers exist"
+    node: dc1
+    via: sh
+    cmd: 'o=$(samba-tool ou list 2>/dev/null); echo "$o" | grep -qx "OU=Staff" && echo "$o" | grep -qx "OU=Servers" && echo correct || echo "not yet: samba-tool ou list shows: $(echo $o)"'
+    contains: correct
+    hint: 'samba-tool ou add OU=Staff, and the same for OU=Servers.'
+  - name: "Task 2: alice, bob, carol and dave are in OU=Staff, in their groups"
+    node: dc1
+    via: sh
+    cmd: 'for u in alice bob carol dave; do samba-tool user show $u --attributes=dn 2>/dev/null | grep -q "^dn: CN=.*,OU=Staff,DC=ad,DC=harbor,DC=test" || { echo "not yet: $u is not a user in OU=Staff"; exit 0; }; done; for p in staff:alice staff:bob staff:carol ops:bob helpdesk:carol contractors:dave; do samba-tool group listmembers ${p%%:*} 2>/dev/null | grep -qx ${p#*:} || { echo "not yet: ${p#*:} is not in group ${p%%:*}"; exit 0; }; done; echo correct'
+    contains: correct
+    hint: 'samba-tool user create NAME PASSWORD --userou=OU=Staff; samba-tool group add NAME --groupou=OU=Staff; samba-tool group addmembers GROUP USER.'
+  - name: "Task 3: carol can reset a password in OU=Staff, but not the administrator's"
+    node: ws1
+    via: sh
+    cmd: 'samba-tool user setpassword bob --newpassword=Bob-2026 -H ldap://dc1.ad.harbor.test -U carol%Carol-2026 >/tmp/chk-r1 2>&1 || { echo "not yet: carol cannot reset bob: $(tail -1 /tmp/chk-r1)"; exit 0; }; samba-tool user setpassword administrator --newpassword=Not-This-2026x -H ldap://dc1.ad.harbor.test -U carol%Carol-2026 >/tmp/chk-r2 2>&1 && { echo "Harbor-Admin-2026" | samba-tool user setpassword administrator --newpassword=Harbor-Admin-2026 -H ldap://dc1.ad.harbor.test -U administrator >/dev/null 2>&1; echo "not yet: carol could also reset the administrator: her right reaches too far"; exit 0; }; echo correct'
+    contains: correct
+    hint: 'samba-tool dsacl set --objectdn=OU=Staff,... --sddl adds one ACE: (OA;CIIO;CR;<Reset Password right>;<user class>;<helpdesk SID>). samba-tool group show helpdesk --attributes=objectSid gives the SID.'
+  - name: "Task 4: the PSO admins-pso applies to the administrator"
+    node: dc1
+    via: sh
+    cmd: 'o=$(samba-tool domain passwordsettings pso show-user administrator 2>&1); echo "$o" | grep -q "admins-pso" && echo "$o" | grep -q -E "Minimum password length: *(1[6-9]|[2-9][0-9])" && echo correct || echo "not yet: pso show-user administrator says: $(echo "$o" | head -2 | tr "\n" " ")"'
+    contains: correct
+    hint: 'samba-tool domain passwordsettings pso create admins-pso 1 --min-pwd-length=16 ..., then pso apply admins-pso "Domain Admins".'
+
+  - name: "Task 5: projects-rw is a domain local group, with the global group staff nested in it"
+    node: dc1
+    via: sh
+    cmd: 'o=$(samba-tool group show projects-rw --attributes=groupType 2>&1); echo "$o" | grep -q "^groupType: -2147483644$" || { echo "not yet: group projects-rw: $(echo "$o" | tail -1)"; exit 0; }; samba-tool group listmembers projects-rw 2>/dev/null | grep -qx staff || { echo "not yet: staff is not a member of projects-rw"; exit 0; }; samba-tool group show staff --attributes=groupType 2>/dev/null | grep -q "^groupType: -2147483646$" && echo correct || echo "not yet: staff is no longer a global security group"'
+    contains: correct
+    hint: 'samba-tool group add projects-rw --group-scope=Domain --group-type=Security --groupou=OU=Staff, then samba-tool group addmembers projects-rw staff. groupType says the scope.'
+  - name: "Task 6: grace has an end date, the contractors' lockout policy, is unlocked, and is now disabled"
+    node: dc1
+    via: sh
+    cmd: 'o=$(samba-tool user show grace --attributes=accountExpires,lockoutTime,userAccountControl 2>&1) || { echo "not yet: there is no user grace"; exit 0; }; e=$(echo "$o" | sed -n "s/^accountExpires: //p"); case "$e" in ""|0|9223372036854775807) echo "not yet: grace has no end date (accountExpires: ${e:-none})"; exit 0;; esac; p=$(samba-tool domain passwordsettings pso show-user grace 2>&1); echo "$p" | grep -q "contractors-pso" && echo "$p" | grep -q -E "Account lockout threshold \(attempts\): *3$" || { echo "not yet: pso show-user grace says: $(echo "$p" | head -2 | tr "\n" " ")"; exit 0; }; l=$(echo "$o" | sed -n "s/^lockoutTime: //p"); [ -z "$l" ] && { echo "not yet: grace was never locked out (no lockoutTime)"; exit 0; }; [ "$l" = 0 ] || { echo "not yet: grace is still locked out"; exit 0; }; u=$(echo "$o" | sed -n "s/^userAccountControl: //p"); [ $(( ${u:-0} & 2 )) -ne 0 ] && echo correct || echo "not yet: grace is not disabled"'
+    contains: correct
+    hint: 'pso create contractors-pso 2 --account-lockout-threshold=3 ..., pso apply contractors-pso contractors; user create grace, setexpiry grace --days=90; three wrong passwords for grace on ws1 lock her; samba-tool user unlock grace; samba-tool user disable grace.'
+
+views:
+  - timeline: ldap

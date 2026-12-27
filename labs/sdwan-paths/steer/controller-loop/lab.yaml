@@ -1,0 +1,85 @@
+title: "The controller's loop: measure, decide, steer"
+uid: 01MAKDWNXJS0Z2QFG9FWX6D5EE
+duration: 45
+summary: Give the controller traffic classes with limits, watch every edge measure its tunnels with STAMP ten times a second and steer each class into the tunnel the controller picks, cause a brownout on the private WAN and watch voice move, then take the controller away and see the edges decide by themselves.
+objectives:
+  - Describe traffic classes in intent (match, mark, preferred transports, limits) and read what the controller sends an edge
+  - Trace how an edge steers a class (nftables mark, ip rule, a table per class) and prove where packets went with counters
+  - Measure how long the loop takes to move voice off a path that broke its loss limit
+  - Explain what the edges do while the controller is unreachable
+checks:
+  - name: "Task 1: the controller has chosen a path for voice at br1"
+    node: ctl
+    via: sh
+    cmd: sdwan-ctl paths br1
+    regex: 'class voice: via mpls'
+    wait: 90
+    hint: "grep -A12 ^classes /etc/sdwan/intent.yaml on ctl, then sdwan-ctl publish. sdwan-ctl paths br1: has br1 reported probe results?"
+  - name: "Task 2: br1 has counted voice packets into the private-WAN tunnel"
+    node: br1
+    via: sh
+    cmd: nft list counter ip sdwan voice_wgm_hq
+    regex: 'packets [1-9]\d+ '      # at least ten: one stray datagram isn't a stream
+    wait: 30
+    hint: "Is the stream in the voice class (UDP 4000-4999)? nft list chain ip sdwan classify on br1 shows what it marks. Did iperf3 report its datagrams at the receiver (give -l 160)?"
+  - name: "Task 3: br1 moved voice to the Internet tunnel on the controller's choice"
+    node: br1
+    via: sh
+    cmd: grep "class voice" /var/log/sdwan-agent.log
+    contains: "class voice: now via wgi-hq (controller)"
+    wait: 90
+    hint: "tc qdisc show dev eth1 on mpls: is the loss on the link toward hq? sdwan-ctl paths br1 on ctl: what loss does br1 report on wgm-hq?"
+  - name: "Task 4: br1 chose by itself while the controller was away"
+    node: br1
+    via: sh
+    cmd: grep "decided here" /var/log/sdwan-agent.log
+    contains: "decided here"
+    wait: 90
+    hint: "Was the controller stopped before the brownout ended? sdwan-agent status on br1 shows whether it reached the controller."
+views:
+  - runs:   # Explore: voice's path during a brownout (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 40
+      measured_on: "br1's nftables counters of voice packets per tunnel, once a second, while pc1 streams 64 kbit/s of voice-class UDP to srv in 160-byte datagrams"
+      note: "Use after Task 2, with the controller running. The loss lever sets mpls's link toward hq; Reset puts it back to 0."
+      levers:
+        - id: loss
+          label: "Loss on mpls toward hq"
+          node: mpls
+          range: [0, 20]
+          step: 1
+          unit: "%"
+          default: 0
+          tip: "netem on mpls's eth1: this share of what mpls sends toward hq is dropped, br1's direction only"
+          cmd: "tc qdisc replace dev eth1 root netem loss {v}%"
+      steps:
+        - {id: stream, at: 0, node: pc1, cmd: "iperf3 -c 10.0.0.10 -p 4100 -u -b 64k -l 160 -t 38 >/dev/null 2>&1 &", label: "pc1 starts a voice-class stream"}
+      probes:
+        - id: nft
+          label: "br1's voice counters"
+          node: br1
+          cmd: "nft -j list counters table ip sdwan"
+          every: 1
+          metrics:
+            wgm: {json: "nftables[*].counter[name=voice_wgm_hq].bytes", reduce: sum}
+            wgi: {json: "nftables[*].counter[name=voice_wgi_hq].bytes", reduce: sum}
+      tiles:
+        - {id: wgm_d, label: "Voice into wgm-hq", probe: nft, metric: wgm, value: delta, show: false}
+        - {id: wgi_d, label: "Voice into wgi-hq", probe: nft, metric: wgi, value: delta, show: false}
+        - {id: on_m, label: "Voice on the private WAN", probe: nft, metric: wgm, value: delta, share_of: [wgm_d, wgi_d], unit: "%",
+           tip: "Share of the run's voice bytes br1 sent into wgm-hq"}
+        - {id: on_i, label: "Voice on the Internet", probe: nft, metric: wgi, value: delta, share_of: [wgm_d, wgi_d], unit: "%",
+           tip: "Share of the run's voice bytes br1 sent into wgi-hq"}
+        - {id: lossv, label: "Loss lever", value: lever, lever: loss, show: false}
+      chart: {kind: lanes, title: "Which tunnel voice took, second by second", probe: nft, metrics: [wgm, wgi], labels: ["wgm-hq (private WAN)", "wgi-hq (Internet)"]}
+      verdict:
+        - if: "on_i > 90"
+          say: "Voice spent the whole run on the Internet tunnel ({on_i})."
+          why: ["It had already moved before the run: the private WAN broke voice's 1% loss limit earlier. Reset the lever, wait 15 s, and run again to watch the move."]
+        - if: "on_i > 0 and lossv > 1"
+          say: "Voice moved to the Internet tunnel during the run: {on_m} of it went over the private WAN, {on_i} over the Internet."
+          why: ["With {lever.loss} loss toward hq, br1's probes on wgm-hq crossed voice's 1% limit within a few seconds, and the controller's next answer moved the class."]
+        - if: "on_m > 90"
+          say: "Voice stayed on the private WAN ({on_m})."
+          why: ["Loss of {lever.loss} on the private WAN is within voice's limit of 1%, so nothing moved. Try 5%."]
+        - say: "Voice split {on_m} private WAN, {on_i} Internet."

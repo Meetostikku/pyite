@@ -1,0 +1,47 @@
+title: "Split horizon: one name, two answers"
+uid: 01MAKDE6MZE4FFEMC8X2DDSK06
+duration: 40
+summary: Give portal.example.com a private answer inside vpc-app while the Internet keeps the public one, see a name the private zone lacks come back NXDOMAIN instead of falling back to public DNS, and fix it by giving the private zone every name the VPC needs.
+objectives:
+  - Build split-horizon DNS with a private hosted zone that has the same name as a public zone
+  - Predict the answer inside and outside the VPC for a name in both zones and for a name only in the public one
+  - Explain why a missing record in a matching private zone is NXDOMAIN, and the two ways out
+checks:
+  - name: "Baseline: lan1 gets the public answer 203.0.113.80 for portal.example.com"
+    node: lan1
+    via: sh
+    cmd: 'dig +short +time=2 +tries=2 portal.example.com A'
+    regex: '^203\.0\.113\.80$'
+    timeout: 60
+    hint: "lan1 asks dcdns, which asks the Internet's DNS (pubdns) for any name outside corp.example: no change in the cloud alters that."
+  - name: "Task 1: the private zone example.com, associated with vpc-app, has portal -> 10.20.1.10"
+    node: ctl
+    via: sh
+    cmd: 'cloud-show dns'
+    regex: 'zone example\.com\. \S+ private, associated with vpc-app\n(  .*\n)*  portal\.example\.com\. A 10\.20\.1\.10'
+    timeout: 30
+    hint: "A second private hosted zone, named exactly like the public one, with a record for the name the VPC should see differently."
+  - name: "Task 1: app1 gets the private answer 10.20.1.10 for portal.example.com"
+    node: app1
+    via: sh
+    cmd: 'dig +short +time=2 +tries=2 portal.example.com A'
+    regex: '^10\.20\.1\.10$'
+    wait: 30
+    timeout: 60
+    hint: "Still 203.0.113.80? The answer may be cached from before: the record's time to live (TTL) on pubdns is 300 s. Check cloud-show dns, then rsa's /var/log/cloudsync.log."
+  - name: "Baseline: db1 in vpc-data, never associated with the private zone, gets the public 203.0.113.80 for portal.example.com"
+    node: db1
+    via: sh
+    cmd: 'dig +short +time=2 +tries=2 portal.example.com A'
+    regex: '^203\.0\.113\.80$'
+    wait: 30
+    timeout: 60
+    hint: "The private zone example.com belongs to vpc-app only. If db1 gets 10.20.1.10, the zone has a second VPC: check its vpc blocks and associations with cloud-show dns."
+  - name: "Task 2: app1 gets 203.0.113.81 for www.example.com, and still the private answer for portal"
+    node: app1
+    via: sh
+    cmd: 'for n in www.example.com portal.example.com; do dig +short +time=2 +tries=2 $n A; done | tr "\n" " "'
+    contains: "203.0.113.81 10.20.1.10"
+    wait: 30
+    timeout: 60
+    hint: "dig www.example.com on app1 shows status NXDOMAIN: the private zone matches the name and doesn't have it, and the resolver doesn't ask public DNS. Give the private zone the name too, with the public address."

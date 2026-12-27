@@ -1,0 +1,154 @@
+title: "Runbooks: follow one, fix it, write one, automate it"
+uid: 01MAKDMGK540AGSS08406YJTN4
+level: intermediate
+tags: [operations, runbooks, itops, procedures, change, maintenance, drain, bgp, graceful-shutdown, rfc8326, ospf, max-metric, rfc6987, gitea, gitea-actions, pipeline, approval, frr]
+summary: At Copperleaf Outfitters, follow the team's runbook for an ISP that doesn't see the shop's prefix and find the step whose output no longer matches, fix the runbook in a pull request that the runbook lint checks, write a runbook that drains an edge router before its ISP's maintenance and have a colleague follow it literally, turn it into a pipeline with a dry run, an approval on the change ticket and a verify step, then compare a drain by hand with one by the pipeline.
+# Memory, measured with docker stats (Yoga VM, Dec 24 2026, Gitea with runner and pyite-bots busy): git about 200 MiB,
+# ctl 34 MiB, each FRR router 25-36 MiB, web1/web2 22-24 MiB, cust1/cust2 27 MiB, sw1 15 MiB: about 0.55 GiB in all.
+# Nodes left out of the Copperleaf plan: mon (no alerting in this module) and netbox/pg/valkey (the published docs in
+# netops/docs stand in for the source of truth).
+
+web:
+  - {node: git, port: 3000, label: Gitea}
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: ops LAN through sw1 (ctl, git, the four Copperleaf routers' SSH, the web servers, the probes' metrics); management only, not routed
+    hosts:
+      - {ip: 192.168.0.10, node: ctl, iface: eth1}
+      - {ip: 192.168.0.11, node: git, iface: eth1}
+      - {ip: 192.168.0.1, node: edge1, iface: eth1, name: true}
+      - {ip: 192.168.0.2, node: edge2, iface: eth1, name: true}
+      - {ip: 192.168.0.3, node: core1, iface: eth1, name: true}
+      - {ip: 192.168.0.4, node: core2, iface: eth1, name: true}
+      - {ip: 192.168.0.31, node: web1, iface: eth1}
+      - {ip: 192.168.0.32, node: web2, iface: eth1}
+      - {ip: 192.168.0.41, node: cust1, iface: eth1}
+      - {ip: 192.168.0.42, node: cust2, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: the shop's public space, AS 64500; both edges announce it as one /24 to their ISP (a blackhole route holds it)
+  - prefix: 198.51.100.0/26
+    use: lan
+    description: shop LAN A behind core1 (passive in OSPF)
+    hosts:
+      - {ip: 198.51.100.1, node: core1, iface: eth4}
+      - {ip: 198.51.100.10, node: web1, iface: eth2}
+  - prefix: 198.51.100.64/26
+    use: lan
+    description: shop LAN B behind core2 (passive in OSPF)
+    hosts:
+      - {ip: 198.51.100.65, node: core2, iface: eth4}
+      - {ip: 198.51.100.74, node: web2, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: Copperleaf loopbacks and router IDs, in OSPF; iBGP edge1–edge2 runs between them
+    hosts:
+      - {ip: 10.255.0.1, node: edge1, iface: lo}
+      - {ip: 10.255.0.2, node: edge2, iface: lo}
+      - {ip: 10.255.0.3, node: core1, iface: lo}
+      - {ip: 10.255.0.4, node: core2, iface: lo}
+  - prefix: 10.255.1.0/24
+    use: loopback
+    description: the ISPs' router IDs
+    hosts:
+      - {ip: 10.255.1.1, node: isp1, iface: lo}
+      - {ip: 10.255.1.2, node: isp2, iface: lo}
+  - prefix: 10.0.0.0/31
+    use: p2p
+    description: edge1–core1, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.0, node: edge1, iface: eth3}
+      - {ip: 10.0.0.1, node: core1, iface: eth2}
+  - prefix: 10.0.0.2/31
+    use: p2p
+    description: edge2–core2, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.2, node: edge2, iface: eth3}
+      - {ip: 10.0.0.3, node: core2, iface: eth2}
+  - prefix: 10.0.0.4/31
+    use: p2p
+    description: core1–core2, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.4, node: core1, iface: eth3}
+      - {ip: 10.0.0.5, node: core2, iface: eth3}
+  - prefix: 10.0.0.6/31
+    use: p2p
+    description: edge1–edge2, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.6, node: edge1, iface: eth4}
+      - {ip: 10.0.0.7, node: edge2, iface: eth4}
+  - prefix: 100.64.1.0/31
+    use: p2p
+    description: circuit to isp1, eBGP AS 64500–AS 64511 (isp1's addresses)
+    hosts:
+      - {ip: 100.64.1.0, node: isp1, iface: eth1}
+      - {ip: 100.64.1.1, node: edge1, iface: eth2}
+  - prefix: 100.64.2.0/31
+    use: p2p
+    description: circuit to isp2, eBGP AS 64500–AS 64512 (isp2's addresses)
+    hosts:
+      - {ip: 100.64.2.0, node: isp2, iface: eth1}
+      - {ip: 100.64.2.1, node: edge2, iface: eth2}
+  - prefix: 100.64.0.0/31
+    use: p2p
+    description: isp1–isp2 peering, eBGP AS 64511–AS 64512
+    hosts:
+      - {ip: 100.64.0.0, node: isp1, iface: eth2}
+      - {ip: 100.64.0.1, node: isp2, iface: eth2}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: isp1's customers (cust1), announced by isp1
+    hosts:
+      - {ip: 203.0.113.1, node: isp1, iface: eth3}
+      - {ip: 203.0.113.10, node: cust1, iface: eth2}
+  - prefix: 192.0.2.0/24
+    use: lan
+    description: isp2's customers (cust2), announced by isp2
+    hosts:
+      - {ip: 192.0.2.1, node: isp2, iface: eth3}
+      - {ip: 192.0.2.10, node: cust2, iface: eth2}
+
+tests:
+  - name: "isp2's paths to the shop"
+    node: isp2
+    cmd: vtysh -c "show bgp ipv4 unicast 198.51.100.0/24"
+    description: Every path isp2 has to Copperleaf's prefix, and the best one (from edge2 at 100.64.2.1, or through isp1 at 100.64.0.0).
+  - name: "BGP sessions on isp2"
+    node: isp2
+    cmd: vtysh -c "show bgp summary"
+    description: isp2's sessions to edge2 and to isp1, and how many prefixes each sends.
+  - name: "Is edge2 drained?"
+    node: edge2
+    cmd: 'vtysh -c "show running-config" | grep -E "graceful-shutdown|max-metric" || echo "not drained: neither line in the running configuration"'
+    description: Whether edge2 runs BGP graceful shutdown or OSPF max-metric (the two halves of a drain).
+  - name: "edge1's best path to isp2's customers"
+    node: edge1
+    cmd: vtysh -c "show bgp ipv4 unicast 192.0.2.0/24"
+    description: Through edge2 (iBGP, 10.255.0.2) normally; through isp1 (100.64.1.0) while edge2 is drained.
+  - name: "What cust2 sees"
+    node: cust2
+    cmd: tail -n 6 /var/log/ops-probe.jsonl
+    description: The customer probe's last answers from web1 and web2 (one JSON line per target and second).
+  - name: "What cust1 sees"
+    node: cust1
+    cmd: tail -n 6 /var/log/ops-probe.jsonl
+    description: The same from isp1's side.
+  - name: "Pipeline runs"
+    node: ctl
+    cmd: pr runs 4
+    description: The last four Actions runs on netops/network, each with its jobs and their state.
+  - name: "Your command log"
+    node: ctl
+    cmd: tail -n 10 /var/log/pyite/commands.jsonl
+    description: The last commands typed on ctl, with their exit codes and times.
+# Next lab redeploys and applies the earlier labs' solutions: they open and merge pull requests and run workflows in
+# Gitea, and on top of a learner's own they would shift the numbers the workbooks name (as cicd-pipe, Gitea #1052)
+next: redeploy
+steps:
+  - follow
+  - fix
+  - write
+  - automate
+  - compare

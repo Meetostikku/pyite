@@ -1,0 +1,14 @@
+title: "Web single sign-on: OpenID Connect and SAML"
+uid: 01MAK6519R7H1NTRC8PVKJM3GQ
+track: sso
+# the home page's Identity group (labs/areas.yaml): one identity provider (Keycloak, realm harbor) for the
+# office's web apps over OpenID Connect and SAML, tokens, directory groups, MFA and logout (Identity PLAN §4.4)
+after: id-ad
+requires: []
+lab_sequence: yes
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-oauth-oidc
+  - reading-saml
+  - web
+  - troubleshooting

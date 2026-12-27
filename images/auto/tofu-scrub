@@ -1,0 +1,55 @@
+#!/usr/bin/python3 -I
+"""pyite-tofu-scrub: take every credential out of OpenTofu's provider log (stdin -> stdout), line by line.
+
+pyite/auto's tofu wrapper (images/auto/tofu-wrapper) runs it on each apply's log before /var/log/tofu.log is written,
+so the stored log holds no secret, not even the lab's own fake keys. Each secret becomes [scrubbed] and the rest of
+the line stays as it was, so the API to data plane tab (labctl/pyite/tabs/cloud_api.py) still reads the calls:
+  - the Authorization header (http.request.header.authorization="AWS4-HMAC-SHA256 Credential=…, SignedHeaders=…,
+    Signature=…"), and any SigV4 Credential=, SignedHeaders=, Signature= part elsewhere
+  - X-Amz-Security-Token, X-Amz-Credential, X-Amz-Signature (headers, as hclog spells them, and query strings),
+    AWSAccessKeyId=, SecurityToken=
+  - access key IDs (AKIA…, ASIA…)
+  - access_key, secret_key, token, aws_access_key_id, aws_secret_access_key, aws_session_token and the like in request
+    bodies and configuration dumps: key = "value", key: value, "key": "value", key=value
+Standard-library Python only (/usr/bin/python3, Debian's). Unit test: labctl/tests/test_tab_cloud_api.py."""
+import re
+import sys
+
+MARK = "[scrubbed]"
+_Q = r'(?:"(?:[^"\\]|\\.)*"|\'[^\']*\')'          # a quoted value
+_SEP = r'\s*(?:=|:)\s*'
+_KEYS = (r"aws_access_key_id|aws_secret_access_key|aws_session_token|aws_security_token|access_key_id|"
+         r"secret_access_key|access_key|secret_key|session_token|security_token|secret|token|password")
+RULES = [
+    # a whole header whose value is a credential (hclog: http.request.header.<name with _>=value)
+    (re.compile(r'(\bhttp\.request\.header\.(?:authorization|x_amz_security_token|x_amz_credential|'
+                r'x_amz_signature)=)(' + _Q + r'|\S+)', re.I),
+     lambda m: m.group(1) + (f'"{MARK}"' if m.group(2)[:1] in "\"'" else MARK)),
+    # a raw header line: Authorization: …, X-Amz-Security-Token: …
+    (re.compile(r'(\b(?:authorization|x-amz-security-token)\s*:\s*)(.+)$', re.I), lambda m: m.group(1) + MARK),
+    # SigV4 parts and signed-URL parameters, wherever they are (a query string, a body, a message)
+    (re.compile(r'(\b(?:Credential|SignedHeaders|Signature|X-Amz-Credential|X-Amz-Signature|X-Amz-Security-Token|'
+                r'X-Amz-SignedHeaders|AWSAccessKeyId|SecurityToken)=)([^\s&,"\']+)', re.I),
+     lambda m: m.group(1) + MARK),
+    # key = "value", "key": "value", key=value (bodies, provider configuration dumps)
+    (re.compile(r'(["\']?\b(?:' + _KEYS + r')\b["\']?' + _SEP + r')(' + _Q + r'|[^\s&,;}\])]+)', re.I),
+     lambda m: m.group(1) + (f'"{MARK}"' if m.group(2)[:1] in "\"'" else MARK)),
+    # an access key ID on its own
+    (re.compile(r'\b(?:AKIA|ASIA)[A-Z0-9]{16}\b'), lambda m: MARK),
+]
+
+
+def scrub(line: str) -> str:
+    for rx, fn in RULES:
+        line = rx.sub(fn, line)
+    return line
+
+
+def main() -> int:
+    for line in sys.stdin.buffer:
+        sys.stdout.write(scrub(line.decode("utf-8", "replace")))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

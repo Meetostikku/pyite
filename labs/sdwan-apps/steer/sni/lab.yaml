@@ -1,0 +1,31 @@
+title: "Steering by the TLS server name"
+uid: 01MAKDV7ST19BDPK5091QT4GP2
+duration: 45
+summary: Copy the branch's LAN traffic to a Suricata classifier that reads the TLS server name without decrypting anything, turn its verdict into an address in an nftables set on the edge, and see why the connection that taught the edge always goes the default way.
+objectives:
+  - Mirror an interface's traffic to a sensor with tc mirred, and run Suricata on the copy
+  - Write a Suricata rule that matches an exact TLS server name with tls.sni and carries a steering label in metadata
+  - Turn a verdict into steering with a set the classifier fills, and compare the inline (nfq_set_mark) way
+  - Explain why name-based classification comes after a flow's first packets, and what it means for the first connection
+checks:
+  - name: "Task 1: Suricata on ids has named docs.example from its TLS server name"
+    node: ids
+    via: sh
+    wait: 60
+    cmd: grep '"event_type":"alert"' /var/log/suricata/eve.json 2>/dev/null | tail -1
+    regex: '"signature_id":1000101.*"sni":"docs\.example"'
+    hint: "tc -s filter show dev eth1 ingress on br1: are packets copied to eth4? On ids: is Suricata running (pgrep -a Suricata), and does tail /var/log/suricata/suricata.log say the rule loaded?"
+  - name: "Task 2: ids has put docs.example's address into br1's set sni_v4"
+    node: br1
+    via: sh
+    wait: 60
+    cmd: nft list set inet steer sni_v4 2>&1; sni-sets status 2>&1
+    regex: '(?s)elements = \{[^}]*192\.0\.2\.26.*add sni_v4 192\.0\.2\.26'
+    hint: "sni-learn status on ids and sni-sets status on br1: did a line get sent, and was it refused? cat /etc/sni-sets.conf. The set must be filled by ids, through sni-sets, not by hand."
+  - name: "Task 2: new connections to docs.example are in the SaaS class"
+    node: br1
+    via: sh
+    wait: 60
+    cmd: conntrack -L -p tcp -d 192.0.2.26 --dport 443 2>/dev/null
+    contains: "mark=32 "
+    hint: "nft list chain inet steer classify on br1: is there a rule for ip daddr @sni_v4? Only connections that start after the address is in the set get the mark."

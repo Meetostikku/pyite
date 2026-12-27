@@ -1,0 +1,30 @@
+title: "Fix the runbook in a pull request, with the team's runbook lint"
+uid: 01MAKFS7Y5B4QWZ360YDTGQVRQ
+duration: 45
+summary: Turn the step that failed in rb-run-follow into a fix of the runbook itself, in a pull request to netops/network; run the team's structure lint, rb-lint, and learn what each of its rules is for; rename the stale prefix list, make the change step show its own result, add the decision points and the Escalation section the lint asks for, then watch the runbook-lint check and sam's review bot answer the pull request, and merge it.
+objectives:
+  - Read rb-lint's output and say what each required part of a runbook is for (expected output, decision points, escalation, owner and last tested)
+  - Fix a stale runbook step, and make a change step prove its own result instead of expecting no output
+  - Write decision points with **If** and an Escalation section that names who, when and what to tell them
+  - Take a runbook change through a pull request with a lint check and a required review, and merge it
+checks:
+  - name: "Task 1: the runbook in your pull request names ISP-OUT, no longer TO-ISP2, and its step 4 shows the list after changing it"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/network; F=runbooks/isp-prefix-missing.md; s=""; for p in $(curl -sS --max-time 20 --retry 3 -H "$A" "$U/pulls?state=all&limit=50" | jq -r ".[].number"); do curl -sS --max-time 20 --retry 3 -H "$A" "$U/pulls/$p/files" | jq -e --arg f $F ''any(.[]; .filename == $f)'' >/dev/null 2>&1 && { s=$(curl -sS --max-time 20 --retry 3 -H "$A" "$U/pulls/$p" | jq -r .head.sha); break; }; done; [ -n "$s" ] && t=$(curl -sS --max-time 20 --retry 3 -H "$A" "$U/raw/$F?ref=$s") && echo "$t" | grep -q "ISP-OUT" && ! echo "$t" | grep -q "TO-ISP2" && echo "$t" | awk ''/^### 4\./{f=1;next} /^##/{f=0} f'' | grep -q "show ip prefix-list ISP-OUT" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Has your branch been pushed with a pull request into main (pr list on ctl)? In the file on that branch: grep -n TO-ISP2, and read step 4's ```sh block."
+  - name: "Task 2: the pull request's runbook-lint check passed on its last commit, and sam approved that commit"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/network; F=runbooks/isp-prefix-missing.md; n=""; for p in $(curl -sS --max-time 20 --retry 3 -H "$A" "$U/pulls?state=all&limit=50" | jq -r ".[].number"); do curl -sS --max-time 20 --retry 3 -H "$A" "$U/pulls/$p/files" | jq -e --arg f $F ''any(.[]; .filename == $f)'' >/dev/null 2>&1 && { n=$p; break; }; done; [ -n "$n" ] && s=$(curl -sS --max-time 20 --retry 3 -H "$A" "$U/pulls/$n" | jq -r .head.sha) && curl -sS --max-time 20 --retry 3 -H "$A" "$U/commits/$s/statuses?limit=50" | jq -e ''[.[] | select(.context | startswith("runbook-lint"))] | sort_by(.id) | last | .status == "success"'' >/dev/null 2>&1 && curl -sS --max-time 20 --retry 3 -H "$A" "$U/pulls/$n/reviews" | jq -e --arg s "$s" ''any(.[]; .user.login == "sam" and .state == "APPROVED" and .commit_id == $s and (.dismissed | not))'' >/dev/null 2>&1 && echo correct || echo "not yet"'
+    contains: correct
+    wait: 60
+    hint: "pr checks <number> on ctl shows the check and the reviews on the last commit. sam's bot reviews each new commit within seconds; a request for changes quotes what rb-lint said."
+  - name: "Task 3: a merged pull request changed runbooks/isp-prefix-missing.md, and main's copy passes rb-lint"
+    node: ctl
+    via: sh
+    cmd: 'T=$(cat /root/.config/gitea/token); U=http://git:3000/api/v1/repos/netops/network; F=runbooks/isp-prefix-missing.md; m=""; for p in $(curl -sS --max-time 20 --retry 3 -H "Authorization: token $T" "$U/pulls?state=closed&limit=50" | jq -r ".[] | select(.merged) | .number"); do curl -sS --max-time 20 --retry 3 -H "Authorization: token $T" "$U/pulls/$p/files" | jq -e --arg f $F ''any(.[]; .filename == $f)'' >/dev/null 2>&1 && { m=$p; break; }; done; d=$(mktemp -d); mkdir -p $d/runbooks; [ -n "$m" ] && curl -sSf --max-time 20 --retry 3 -H "Authorization: token $T" "$U/raw/$F?ref=main" > $d/$F && (cd $d && /usr/local/bin/rb-lint $F >/dev/null) && r=correct || r="not yet"; rm -rf $d; echo $r'
+    contains: correct
+    wait: 30
+    hint: "pr merge <number> on ctl waits for sam's approval. Then rb-lint the file as it is on main: git switch main && git pull, rb-lint runbooks/isp-prefix-missing.md."

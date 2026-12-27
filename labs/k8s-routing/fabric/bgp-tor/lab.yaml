@@ -1,0 +1,69 @@
+title: "Peer each node with its top-of-rack leaf"
+uid: 01MAJWRB1D4KES516CTVJN1EEX
+duration: 75
+summary: Replace the route reflector with a BGP session from each node to its own leaf, so the leaf-spine fabric carries every pod block and pods cross the racks with no encapsulation, then find why rack 2 still cannot reach rack 1's pods and fix it on the leaves. Walk one packet hop by hop, advertise Service addresses to the fabric, and watch a leaf keep a node's routes through a restart.
+objectives:
+  - Peer Calico nodes with their leaf by node selector (BGPPeer per rack) and the leaves with the nodes (an FRR peer group with an inbound filter)
+  - Trace a pod block from the node that owns it through its leaf and the spine to the other rack
+  - Find why a route that every router carries is never installed on a node, from BGP's loop prevention and the AS path
+  - Compare the fixes - as-override on the leaves, allowas-in on the nodes, or an AS number per rack
+  - Prove each hop of a pod-to-pod packet across the racks with a route or neighbor table
+  - Advertise ClusterIP and LoadBalancer ranges over BGP, and read how externalTrafficPolicy Local changes which nodes announce a /32
+  - Lengthen the graceful-restart time a node announces, and read a leaf keeping a restarting node's routes as stale
+
+checks:
+  - name: "Baseline: pods a, b and c run, and the pool has no encapsulation"
+    node: cp
+    via: sh
+    cmd: kubectl get pod a b c --no-headers | awk '{print $1, $3}' | tr '\n' ' '; calicoctl get ippool default-ipv4-ippool -o yaml | awk '/ipipMode|vxlanMode/ {print $2}' | tr '\n' ' '
+    regex: "^a Running b Running c Running Never Never $"
+    baseline: true
+    hint: This step starts from the step before solved. Read kubectl get pods -o wide and calicoctl get ippool -o wide on cp.
+  - name: "Task 1: the spine carries all three nodes' pod blocks"
+    node: spine1
+    cmd: show ip route 10.42.0.0/16 longer-prefixes json
+    jq: '[to_entries[] | select(.key | endswith("/26")) | .value[0].protocol] | (length >= 3 and all(. == "bgp")) | tostring'
+    equals: "true"
+    hint: On the Calico side, delete the route reflector's BGPPeer and add a BGPPeer per rack (nodeSelector topology.kubernetes.io/zone == 'rack1' to 192.168.1.1, AS 65101; rack2 to 192.168.2.1, AS 65102). On each leaf, a peer group for the rack's nodes with remote-as 64512 and a route map that lets 10.42.0.0/16 blocks in.
+  - name: "Task 1: leaf1 takes the nodes' routes in through the K8S-IN route map"
+    node: leaf1
+    via: sh
+    cmd: vtysh -c 'show running-config' | grep -cE '^ +neighbor K8S route-map K8S-IN in$'
+    regex: "^1$"
+    hint: The leaf's peer group for the nodes needs an inbound route map that lets in only blocks inside 10.42.0.0/16.
+  - name: "Task 1: leaf2 takes the nodes' routes in through the K8S-IN route map"
+    node: leaf2
+    via: sh
+    cmd: vtysh -c 'show running-config' | grep -cE '^ +neighbor K8S route-map K8S-IN in$'
+    regex: "^1$"
+    hint: The leaf's peer group for the nodes needs an inbound route map that lets in only blocks inside 10.42.0.0/16.
+  - name: "Task 2: pod b on w2 reaches pods a (w1) and c (cp) in rack 1"
+    node: cp
+    via: sh
+    cmd: 'for p in a c; do kubectl exec b -- ping -c 2 -W 2 $(kubectl get pod $p -o jsonpath="{.status.podIP}") 2>/dev/null | grep -c "bytes from"; done'
+    regex: "^2\\n2$"
+    hint: Compare show ip bgp on leaf2 with ip route on w2. What does a BGP speaker do with a route whose AS path already holds its own AS?
+  - name: "Task 3: leaf1 has an equal-cost route to the ClusterIP range through cp and w1"
+    node: leaf1
+    cmd: show ip route 10.43.0.0/16 json
+    jq: '.["10.43.0.0/16"][0] | "\(.protocol) \([.nexthops[] | select(.fib) | .ip] | sort | join(","))"'
+    equals: "bgp 192.168.1.10,192.168.1.11"
+    hint: Calico advertises the ranges in the default BGPConfiguration's serviceClusterIPs and serviceLoadBalancerIPs, and the leaves must let them in.
+  - name: "Task 3: spine1 reaches 198.51.100.10 only through rack 2, where pod web runs"
+    node: spine1
+    cmd: show ip route 198.51.100.10/32 json
+    jq: '.["198.51.100.10/32"][0] | "\(.protocol) \([.nexthops[] | select(.fib) | .ip] | join(","))"'
+    equals: "bgp 10.0.2.0"
+    hint: With externalTrafficPolicy Local, only a node with an endpoint of the Service announces its LoadBalancer address as a /32.
+  - name: "Task 3: the client outside the cluster opens http://198.51.100.10/"
+    node: client
+    via: sh
+    cmd: wget -qO- -T 3 http://198.51.100.10/
+    regex: "^web$"
+    hint: Check the /32 on leaf2 and the Service's EXTERNAL-IP on cp.
+  - name: "Task 4: w2 announces a graceful-restart time of 300 seconds to leaf2"
+    node: leaf2
+    cmd: show bgp neighbors 192.168.2.12 graceful-restart json
+    jq: '.["192.168.2.12"].timers.receivedRestartTimer | tostring'
+    equals: "300"
+    hint: The restart time a node announces to a peer is the BGPPeer's maxRestartTime.

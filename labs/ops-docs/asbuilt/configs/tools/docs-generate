@@ -1,0 +1,248 @@
+#!/opt/pyite/venv/bin/python3
+"""docs-generate: write Copperleaf's network documentation from NetBox (or from the fixture file).
+
+    docs-generate [-o site] [--source netbox|FIXTURE] [--discovery discovery.json]
+
+Writes into the output folder (Markdown and SVG, which Gitea shows as they are):
+    README.md           the index: what is here and where it came from
+    network.dot/.svg    the diagram: one box per device, grouped by site, one line per connected cable
+    devices.md          every device: site, role, platform, management address, operator
+    ip-plan.md          every prefix, and every address in it with its device and interface
+    services/*.md       one page per service: owner, operators, ports, and its dependency tree (depends_on)
+    contacts.md         who to call for what
+    circuits.md         every circuit Copperleaf buys: provider, rate, where it ends, and the provider's NOC to call
+--fixed (with --source FIXTURE) applies the fixes docs-asbuilt makes, for the modules after ops-docs. And with --discovery also
+    discovered.dot/.svg the same diagram drawn from discovery instead of NetBox
+    overlay.dot/.svg    both on one drawing: black in both, red dashed NetBox only, blue discovered only
+Only cables whose status is connected are drawn: a planned cable is not there yet. The output holds no timestamp,
+so it changes only when the network's documentation does (the discovery's time stays in discovery.json). Graphviz's dot draws the SVG files.
+"""
+import argparse
+import ipaddress
+import json
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, "/opt/copperleaf/tools")
+import docslib  # noqa: E402
+
+p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+p.add_argument("-o", "--output", default="site")
+p.add_argument("--source", default="netbox", help="netbox (default) or the fixture file")
+p.add_argument("--fixed", action="store_true",
+               help="with --source FIXTURE: the data as docs-asbuilt leaves it (what the later modules publish)")
+p.add_argument("--discovery", help="discovery.json from docs-collect: also draw the discovered network and the overlay")
+args = p.parse_args()
+
+m = docslib.load(args.source, as_fixed=args.fixed)
+out = args.output
+os.makedirs(os.path.join(out, "services"), exist_ok=True)
+written = []
+
+
+def write(name, text):
+    path = os.path.join(out, name)
+    with open(path, "w") as f:
+        f.write(text)
+    written.append(name)
+
+
+def render(name):
+    """network.dot -> network.svg with Graphviz (skipped, with a note, where dot is missing)."""
+    try:
+        subprocess.run(["dot", "-Tsvg", "-o", os.path.join(out, name + ".svg"), os.path.join(out, name + ".dot")],
+                       check=True, capture_output=True, text=True)
+        written.append(name + ".svg")
+    except FileNotFoundError:
+        print(f"docs-generate: no Graphviz (dot) here: {name}.svg not drawn", file=sys.stderr)
+
+
+def q(s):
+    return '"' + str(s).replace('"', '\\"') + '"'
+
+
+def is_lan(k):
+    return any(d == "sw1" for d, _ in k)
+
+
+def dot(title, edges):
+    """edges: {link key: style dict}. Devices grouped by site; ops-LAN links drawn light."""
+    used = {d for k in edges for d, _ in k}
+    lines = [f"graph {q(title)} {{", '  graph [rankdir=TB, fontname="Helvetica", fontsize=11, labelloc=t, '
+             f'label={q(title)}];', '  node [shape=box, style="rounded,filled", fillcolor="#f5f5f5", '
+             'fontname="Helvetica", fontsize=10];', '  edge [fontname="Helvetica", fontsize=8];']
+    sites = {}
+    for name in sorted(used):
+        site = m["devices"].get(name, {}).get("site", "not in NetBox")
+        sites.setdefault(site, []).append(name)
+    for n, (site, names) in enumerate(sorted(sites.items())):
+        lines.append(f"  subgraph cluster_{n} {{ label={q(site)}; style=dashed; color=\"#999999\";")
+        for name in names:
+            d = m["devices"].get(name)
+            label = f"{name}\\n{d['role']}" if d else f"{name}\\n(not in NetBox)"
+            lines.append(f"    {q(name)} [label={q(label)}];")
+        lines.append("  }")
+    for k in sorted(edges):
+        (a, ai), (b, bi) = k
+        st = dict(edges[k])
+        if is_lan(k):
+            st.setdefault("color", "#bbbbbb")
+        attrs = ", ".join(f"{key}={q(v)}" for key, v in sorted(st.items()))
+        lines.append(f"  {q(a)} -- {q(b)} [taillabel={q(ai)}, headlabel={q(bi)}{', ' + attrs if attrs else ''}];")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+documented = {docslib.link_key(c["a"], c["b"]): c for c in m["cables"] if c["status"] == "connected"}
+write("network.dot", dot("Copperleaf Outfitters: the network as documented in NetBox", {k: {} for k in documented}))
+render("network")
+
+# ---- devices
+def mgmt(d):
+    return (d["primary_ip4"] or "—").split("/")[0]
+
+
+def who(pairs, role=None):
+    return ", ".join(c for c, r in pairs if role is None or r == role) or "—"
+
+
+rows = ["# Devices", "", f"From {m['source']}. One row per device; the operator is the first person to ask.", "",
+        "| Device | Site | Role | Platform | Management address | Operator | Description |",
+        "|---|---|---|---|---|---|---|"]
+for name, d in sorted(m["devices"].items()):
+    op = who(d["contacts"], "Operator") if who(d["contacts"], "Operator") != "—" else who(d["contacts"])
+    rows.append(f"| {name} | {d['site']} | {d['role']} | {d['platform'] or '—'} | {mgmt(d)} | {op} | {d['description']} |")
+write("devices.md", "\n".join(rows) + "\n")
+
+# ---- IP plan
+addrs = []
+for name, d in m["devices"].items():
+    for ifn, i in d["interfaces"].items():
+        for a in i["addresses"]:
+            addrs.append((ipaddress.ip_interface(a), name, ifn))
+rows = ["# IP plan", "", f"From {m['source']}. Each prefix, then every address NetBox has inside it (an address shows",
+        "under the smallest prefix that holds it; a container lists only the addresses no smaller prefix holds).", ""]
+nets = [ipaddress.ip_network(p["prefix"]) for p in m["prefixes"]]
+
+
+def home(a):
+    """The smallest prefix of the plan that holds address a."""
+    inside = [n for n in nets if a.ip in n]
+    return max(inside, key=lambda n: n.prefixlen) if inside else None
+
+
+for pfx in sorted(m["prefixes"], key=lambda x: ipaddress.ip_network(x["prefix"])):
+    net = ipaddress.ip_network(pfx["prefix"])
+    rows += [f"## {pfx['prefix']} ({pfx['status']})", "", pfx["description"] or "", ""]
+    inside = sorted((a for a in addrs if home(a[0]) == net), key=lambda a: a[0].ip)
+    if inside:
+        rows += ["| Address | Device | Interface |", "|---|---|---|"]
+        rows += [f"| {a} | {dev} | {ifn} |" for a, dev, ifn in inside]
+        rows.append("")
+    elif pfx["status"] == "container":
+        rows += ["A container: the prefixes inside it hold the addresses.", ""]
+outside = sorted((a for a in addrs if home(a[0]) is None), key=lambda a: a[0].ip)
+if outside:
+    rows += ["## In no prefix of the plan", "", "| Address | Device | Interface |", "|---|---|---|"]
+    rows += [f"| {a} | {dev} | {ifn} |" for a, dev, ifn in outside]
+    rows.append("")
+write("ip-plan.md", "\n".join(rows))
+
+# ---- services, with their dependency trees
+svc_pages = []
+for s in m["services"]:
+    fname = f"{s['name']}-{s['device']}.md"
+    svc_pages.append((s, fname))
+    tree = [f"{s['name']} (tcp {', '.join(map(str, s['ports']))} on {s['device']})", f"└── runs on {s['device']}"]
+    deps = s["depends_on"]
+    for n, dep in enumerate(deps):
+        d = m["devices"].get(dep, {})
+        branch = "└──" if n == len(deps) - 1 else "├──"
+        tree.append(f"    {branch} needs {dep} ({d.get('role', '?')}, {d.get('site', '?')}; "
+                    f"operator {who(d.get('contacts', []), 'Operator')})")
+    text = [f"# Service: {s['name']} on {s['device']}", "", s["description"], "",
+            f"- **Owner:** {who(s['contacts'], 'Owner')}",
+            f"- **Operators:** {who(s['contacts'], 'Operator')}",
+            f"- **Ports:** {s['protocol']} {', '.join(map(str, s['ports']))}",
+            f"- **Depends on:** {', '.join(deps) or '— (none recorded)'}", "",
+            "## Dependency tree", "", "If a device below fails, this service may fail with it.", "", "```text",
+            *tree, "```", ""]
+    write(os.path.join("services", fname), "\n".join(text))
+
+# ---- contacts
+rows = ["# Contacts", "", f"From {m['source']}: who to call, and for what.", "",
+        "| Name | Title | Email | Phone | Owner of | Operator of | Provider NOC for |", "|---|---|---|---|---|---|---|"]
+for c, info in sorted(m["contacts"].items()):
+    roles = {"Owner": [], "Operator": [], "Provider NOC": []}
+    for name, d in sorted(m["devices"].items()):
+        for cc, r in d["contacts"]:
+            if cc == c and r in roles:
+                roles[r].append(name)
+    for s in m["services"]:
+        for cc, r in s["contacts"]:
+            if cc == c and r in roles:
+                roles[r].append(f"{s['name']} on {s['device']}")
+    for ct in m.get("circuits", []):
+        for cc, r in ct["contacts"]:
+            if cc == c and r in roles:
+                roles[r].append(f"circuit {ct['cid']}")
+    rows.append(f"| {c} | {info['title']} | {info['email']} | {info['phone']} | "
+                + " | ".join(", ".join(roles[r]) or "—" for r in ("Owner", "Operator", "Provider NOC")) + " |")
+write("contacts.md", "\n".join(rows) + "\n")
+
+# ---- circuits, with the provider's NOC to call for each
+def rate(kbps):
+    if not kbps:
+        return "—"
+    return f"{kbps / 1000000:g} Gbit/s" if kbps >= 1000000 else f"{kbps / 1000:g} Mbit/s"
+
+
+rows = ["# Circuits", "", f"From {m['source']}. What Copperleaf buys from its providers, and whom to call when one "
+        "fails: the provider's network operations center (NOC), with the circuit ID they will ask for.", "",
+        "| Circuit ID | Provider | Type | Status | Commit rate | Ends at | Provider NOC | NOC phone | NOC email |",
+        "|---|---|---|---|---|---|---|---|---|"]
+for ct in m.get("circuits", []):
+    nocs = [cc for cc, r in ct["contacts"] if r == "Provider NOC"]
+    info = [m["contacts"].get(cc, {}) for cc in nocs]
+    end = ", ".join(x for x in (ct["site"], ct["where"]) if x) or "—"
+    rows.append(f"| {ct['cid']} | {ct['provider']} | {ct['type']} | {ct['status']} | {rate(ct['commit_rate'])} | {end} | "
+                f"{', '.join(nocs) or '— (none recorded)'} | {', '.join(i.get('phone', '') for i in info) or '—'} | "
+                f"{', '.join(i.get('email', '') for i in info) or '—'} |")
+write("circuits.md", "\n".join(rows) + "\n")
+
+# ---- discovery and the overlay
+if args.discovery:
+    with open(args.discovery) as f:
+        disc = json.load(f)
+    seen = {docslib.link_key(l["a"], l["b"]) for l in disc["links"]}
+    write("discovered.dot", dot("Copperleaf: the network as discovered", {k: {} for k in seen}))
+    render("discovered")
+    askable = set(disc.get("lldp_sources", []))
+    over = {}
+    for k in set(documented) | seen:
+        if k in documented and k in seen:
+            over[k] = {}
+        elif k in documented:
+            if {k[0][0], k[1][0]} & askable:
+                over[k] = {"color": "red", "style": "dashed", "penwidth": "2"}
+            else:
+                over[k] = {"color": "#bbbbbb", "style": "dotted"}
+        else:
+            over[k] = {"color": "blue", "penwidth": "2"}
+    write("overlay.dot", dot("NetBox against discovery: black both, red dashed NetBox only, blue discovered only, "
+                             "dotted not checked", over))
+    render("overlay")
+
+# ---- the index
+idx = ["# Copperleaf Outfitters: network documentation", "",
+       f"Generated by docs-generate from {m['source']}. Do not edit these files: change NetBox, and the pipeline "
+       "writes them again.", "", "![The network](network.svg)", "",
+       "- [Devices](devices.md)", "- [IP plan](ip-plan.md)", "- [Contacts](contacts.md)", "- [Circuits](circuits.md)",
+       "- Services:"]
+idx += [f"  - [{s['name']} on {s['device']}](services/{f})" for s, f in svc_pages]
+if args.discovery:
+    idx += ["", "## Discovery", "", "![NetBox against discovery](overlay.svg)", "",
+            "- [The discovered network](discovered.svg)"]
+write("README.md", "\n".join(idx) + "\n")
+print(f"docs-generate: {len(written)} files from {m['source']} -> {out}/")

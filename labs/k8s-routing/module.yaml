@@ -1,0 +1,10 @@
+title: "Native routing and BGP with Calico"
+uid: 01MAJWRAQNTPV5TPNNPV04NCWM
+track: calico
+after: k8s-cni
+requires: [dc-leaf-spine-underlay]   # plat-prereqs table (#1478)
+labs:
+  - primer
+  - fabric
+  - dual-stack
+  - troubleshooting

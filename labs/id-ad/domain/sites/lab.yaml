@@ -1,0 +1,34 @@
+title: "A branch office: a second site"
+uid: 01MARBYV10XN5CAAQ9SV7MV521
+duration: 60
+summary: 'Give Harbor''s branch office a site of its own: create the Branch site and its subnet, add it to the default site link with a shorter interval, move dc2 into it, read the result in samba-tool sites, the site link and drs showrepl, and show that srv1, in the branch subnet, is told its site and finds dc2 first through the site''s SRV records.'
+objectives:
+  - 'Explain what an AD site is, and how a client learns its site from its address and the subnet objects'
+  - 'Create a site and a subnet with samba-tool sites, and add the site to a site link with a cost and an interval'
+  - 'Move a DC into another site, and read its site in drs showrepl and in the site''s DNS SRV records'
+  - 'Show a Linux member in the branch subnet told its site and connected to the branch DC'
+  - 'Say which parts of site administration samba-tool does not cover, and what the Samba wiki advises instead'
+
+checks:
+  - name: "Task 1: the Branch site exists, owns 10.40.0.20/30, and is on DEFAULTIPSITELINK at a 15-minute interval"
+    node: dc2
+    via: sh
+    cmd: 'L="ldbsearch -H /var/lib/samba/private/sam.ldb"; S=CN=Sites,CN=Configuration,DC=ad,DC=harbor,DC=test; $L -b "CN=Branch,$S" -s base dn 2>/dev/null | grep -q "^dn: " || { echo "not yet: there is no site CN=Branch"; exit 0; }; $L -b "CN=10.40.0.20/30,CN=Subnets,$S" -s base siteObject 2>/dev/null | grep -q -i "^siteObject: CN=Branch," || { echo "not yet: the subnet 10.40.0.20/30 does not exist or is not in Branch"; exit 0; }; o=$($L -b "CN=DEFAULTIPSITELINK,CN=IP,CN=Inter-Site Transports,$S" -s base siteList replInterval 2>/dev/null); echo "$o" | grep -q -i "^siteList: CN=Branch," || { echo "not yet: DEFAULTIPSITELINK does not list Branch"; exit 0; }; [ "$(echo "$o" | sed -n "s/^replInterval: //p")" = 15 ] && echo correct || echo "not yet: DEFAULTIPSITELINK replInterval is $(echo "$o" | sed -n "s/^replInterval: //p")"'
+    contains: correct
+    hint: 'samba-tool sites create Branch and sites subnet create 10.40.0.20/30 Branch, with an administrator ticket; then ldbmodify the site link CN=DEFAULTIPSITELINK,CN=IP,CN=Inter-Site Transports,CN=Sites,CN=Configuration,...: add a siteList value for Branch, replace replInterval with 15.'
+  - name: "Task 2: dc2 is in the Branch site, says so in showrepl, and DNS lists it for that site"
+    node: dc2
+    via: sh
+    cmd: 'S=CN=Sites,CN=Configuration,DC=ad,DC=harbor,DC=test; ldbsearch -H /var/lib/samba/private/sam.ldb -b "CN=DC2,CN=Servers,CN=Branch,$S" -s base dn 2>/dev/null | grep -q "^dn: " || { echo "not yet: dc2 server object is not under CN=Branch"; exit 0; }; r=$(samba-tool drs showrepl 2>&1 | head -1); [ "$r" = "Branch\\DC2" ] || { echo "not yet: showrepl on dc2 starts with: $r"; exit 0; }; h=$(host -t SRV _ldap._tcp.Branch._sites.ad.harbor.test 10.40.0.12 2>&1); echo "$h" | grep -q "dc2.ad.harbor.test" && ! echo "$h" | grep -q "dc1.ad.harbor.test" && echo correct || echo "not yet: _ldap._tcp.Branch._sites says: $(echo "$h" | tail -1)"'
+    contains: correct
+    hint: 'Rename dc2''s server object from CN=Servers,CN=Default-First-Site-Name to CN=Servers,CN=Branch with ldbrename and an administrator ticket, restart samba-ad-dc on dc2, then run samba_dnsupdate there.'
+  - name: "Task 3: a DC tells srv1 it is in Branch, and dc2 answers it as the closest DC"
+    node: srv1
+    via: sh
+    cmd: 'i=$(adcli info ad.harbor.test 2>&1 </dev/null); echo "$i" | grep -q "^computer-site = Branch$" || { echo "not yet: adcli info on srv1 says: $(echo "$i" | grep -E "site" | tr "\n" " ")"; exit 0; }; echo "$i" | grep -q "^domain-controller = dc2.ad.harbor.test$" && echo "$i" | grep -q "^domain-controller-flags = .* closest " && echo correct || echo "not yet: adcli info on srv1: $(echo "$i" | grep -E "^domain-controller( |-flags)" | tr "\n" " ")"'
+    contains: correct
+    hint: 'Nothing to configure on srv1: restart sssd, so it finds its site again, and look up a user. adcli info prints the site a DC gives srv1, and the DC that answered, with closest among its flags when it is in that site.'
+
+views:
+  - timeline: dns
+  - timeline: ldap

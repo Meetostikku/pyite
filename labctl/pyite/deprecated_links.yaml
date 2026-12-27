@@ -1,0 +1,20 @@
+# Documentation hosts and paths that moved (Q64, #648). `labctl validate` warns (never fails) when a
+# workbook links to one: the old address may still redirect today, but a retired site's redirects get
+# dropped, and the new address is the one to cite. Add an entry when a vendor moves or retires a doc site.
+#
+#   match: a regular expression, searched in each URL (case-insensitive)
+#   use:   where the documentation lives now, shown in the warning
+#
+# Checked 2026-12-11 with scripts/check-links.py and by hand:
+# - infocenter.nokia.com no longer answers (connection times out); Nokia's documentation is on
+#   documentation.nokia.com, which the workbooks already cite.
+# - every juniper.net/documentation/ page redirects to networkingdocs.hpe.com/documentation/ (HPE's site for
+#   Juniper documentation); most keep the same path, some land on the page that replaced them.
+# - juniper.net/techpubs/ redirects to the networkingdocs.hpe.com/documentation/ front page, not to a topic.
+
+- match: '://infocenter\.nokia\.com/'
+  use: 'documentation.nokia.com (infocenter.nokia.com no longer answers)'
+- match: '://(www\.)?juniper\.net/documentation/'
+  use: 'networkingdocs.hpe.com/documentation/ (open the old link and cite the page it redirects to)'
+- match: '://(www\.)?juniper\.net/techpubs/'
+  use: 'networkingdocs.hpe.com/documentation/ (techpubs links land on the front page: find the topic again)'

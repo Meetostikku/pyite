@@ -1,0 +1,17 @@
+type: reading
+title: "Hybrid DNS and private access: who answers a name in the cloud"
+uid: 01MAJKF3611X29Y44C0F2FD8EJ
+level: advanced
+duration: 60
+tags: [cloud, dns, aws, azure, google-cloud, route-53, private-hosted-zone, resolver-endpoint, forwarding-rule, split-horizon, privatelink, private-endpoint, unbound, nsd]
+summary: The resolver every cloud network already has, private zones that answer only inside the networks they are tied to, inbound and outbound resolver endpoints and the forwarding rules that join cloud and data-center DNS, the return route Google Cloud's forwarded queries need, interface and gateway endpoints and the private zone that points a service's name at your subnet, sharing names across accounts and hub VPCs, the resolver's packet limit, query logging and DNS Firewall, the provider's side of a private endpoint, and how PYITE builds all of it with Unbound, NSD and a mock of the AWS API.
+objectives:
+  - Name the address of each cloud's built-in resolver and say which clients can reach it
+  - Predict which answer a query gets when a private zone, a public zone and a forwarding rule all match the name
+  - Trace a query from a VM to an on-premises server through an outbound endpoint, and back the other way through an inbound endpoint
+  - Explain why on-premises name servers need a route to 35.199.192.0/19 when Google Cloud forwards queries to them
+  - Choose how many accounts share one set of names: RAM-shared rules, cross-account zone associations, Route 53 Profiles and a hub of interface endpoints
+  - Explain the resolver's per-interface packet limit, what query logging records and what DNS Firewall blocks
+  - Contrast an interface endpoint (an address in your subnet, found through DNS) with a gateway endpoint (a route to a prefix list)
+  - Describe what a provider builds to offer a service through a private endpoint in AWS, Azure and Google Cloud
+  - Name the Unbound, NSD and cloudsync pieces that stand in for each construct in this module's labs, and where they differ from the real service

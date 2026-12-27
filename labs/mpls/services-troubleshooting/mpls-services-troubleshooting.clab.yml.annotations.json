@@ -1,0 +1,115 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "h1",
+      "position": {
+        "x": 60,
+        "y": 110
+      }
+    },
+    {
+      "id": "h3",
+      "position": {
+        "x": 60,
+        "y": 230
+      }
+    },
+    {
+      "id": "h4",
+      "position": {
+        "x": 60,
+        "y": 350
+      }
+    },
+    {
+      "id": "pe1",
+      "position": {
+        "x": 220,
+        "y": 230
+      }
+    },
+    {
+      "id": "asbr1",
+      "position": {
+        "x": 380,
+        "y": 140
+      }
+    },
+    {
+      "id": "asbr2",
+      "position": {
+        "x": 540,
+        "y": 140
+      }
+    },
+    {
+      "id": "p2",
+      "position": {
+        "x": 700,
+        "y": 140
+      }
+    },
+    {
+      "id": "pe2",
+      "position": {
+        "x": 860,
+        "y": 140
+      }
+    },
+    {
+      "id": "ce2",
+      "position": {
+        "x": 1020,
+        "y": 140
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 1160,
+        "y": 140
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 1340,
+        "y": 110
+      },
+      "script": "sudo labctl check mpls-services-troubleshooting",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 1340,
+        "y": 170
+      },
+      "script": "sudo labctl solve mpls-services-troubleshooting",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 1340,
+        "y": 230
+      },
+      "script": "sudo labctl reset mpls-services-troubleshooting",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

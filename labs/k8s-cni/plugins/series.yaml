@@ -1,0 +1,61 @@
+title: "CNI plugins by hand"
+uid: 01MAJKJX9SNT3FH1FBK301EKN8
+level: advanced
+tags: [linux, kubernetes, k3s, cni, cnitool, plugins, bridge, host-local, ipam, veth, proxy-arp, chaining, portmap, bandwidth, tuning, multus, macvlan, dual-stack, mtu, sbr, dhcp]
+summary: Take the Container Network Interface apart on two nodes - run the reference bridge and host-local plugins by hand with cnitool and with plain environment variables, write a whole CNI plugin in bash and make it a k3s node's only network, chain tuning, portmap and bandwidth after it, and put Multus in front to give pods a second interface on a storage LAN - with source-based routing for replies that must go back the way they came, and addresses from the LAN's own DHCP server.
+
+ipam:
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: Cluster LAN between n1 and lab
+    hosts:
+      - {ip: 192.168.10.10, node: n1, iface: eth1}
+      - {ip: 192.168.10.20, node: lab, iface: eth1}
+  - prefix: 192.168.30.0/24
+    use: lan
+    description: Storage LAN; Multus puts pods' net1 here (host-local .100-.119 and .120-.139 with sbr, DHCP from lab's dnsmasq .150-.159)
+    hosts:
+      - {ip: 192.168.30.20, node: lab, iface: eth2}
+  - prefix: 192.168.40.0/24
+    use: other
+    description: A client network behind lab (192.168.40.1 on lab's dummy interface client), routed by n1 via lab, for multus Part 3
+  - prefix: 10.42.0.0/24
+    use: other
+    description: n1's pods, addressed by your plugin (one /32 each, from .10)
+  - prefix: 10.43.0.0/16
+    use: other
+    description: Service network (ClusterIPs)
+  - prefix: 10.88.0.0/24
+    use: other
+    description: labnet on lab, the reference bridge plugin's network you run by hand (bridge cni-lab0)
+  - prefix: 10.89.0.0/24
+    use: other
+    description: dualnet on lab, IPv4 range set (bridge cni-lab1, namespace yellow)
+  - prefix: fd00:88::/64
+    use: other
+    description: dualnet on lab, IPv6 range set (a unique local prefix)
+  - prefix: 10.90.0.0/24
+    use: other
+    description: portnet on lab (bridge cni-lab2, namespace pink; lab's port 8081 maps to pink:80)
+  - prefix: 10.91.0.0/24
+    use: other
+    description: gcnet on lab, a CNI 1.1.0 list for STATUS and GC (bridge cni-lab3, namespace grey)
+
+tests:
+  - name: "n1's node and pods"
+    node: n1
+    cmd: kubectl get nodes -o wide; echo; kubectl get pods -A -o wide
+    description: Whether n1 is Ready (it isn't until a CNI configuration exists) and the address each pod got.
+  - name: "CNI configuration and plugins on n1"
+    node: n1
+    cmd: ls -l /etc/cni/net.d /opt/cni/bin; echo; for f in /etc/cni/net.d/*; do echo "== $f"; cat "$f"; done
+    description: The files containerd reads for every pod sandbox, and the plugins it can run.
+  - name: "Network namespaces and leases on lab"
+    node: lab
+    cmd: ip netns list; echo; ls /var/lib/cni/networks/labnet 2>/dev/null; echo; ip -br link show master cni-lab0 2>/dev/null
+    description: The namespaces you made on lab, the addresses host-local has handed out, and the veths on cni-lab0.
+steps:   # course order (ADR-0017)
+  - by-hand
+  - write-a-plugin
+  - chaining
+  - multus

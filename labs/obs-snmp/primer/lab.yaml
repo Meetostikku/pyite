@@ -1,0 +1,12 @@
+type: reading
+title: "Watching a network: five signals, and where SNMP fits"
+uid: 01MAJDHGMA90HVRKMPK880WYRP
+level: intermediate
+duration: 25
+tags: [observability, monitoring, snmp, metrics, logs, flows, telemetry, probes, golden-signals, use-method, polling, traps]
+summary: "The five kinds of signal a network gives off, metrics, logs, flow records, streaming telemetry and active probes, what question each answers and what it costs, pull against push, what to watch on a link and a router, and where SNMP fits among them, as the door to the Observability area."
+objectives:
+  - Name the five signals and say which question each answers best
+  - Tell pull from push, and say what each misses and what each costs
+  - Apply the four golden signals and the USE method to a link and a router
+  - Describe SNMP's place, and what this module adds to a first SNMP setup

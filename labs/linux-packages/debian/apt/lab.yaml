@@ -1,0 +1,29 @@
+title: "apt: installing and removing software"
+uid: 01MA3N5Z00ZHGCT6D99G0PJMG0
+duration: 45
+summary: Refresh srv1's package lists from the company mirror, install a tool and watch apt pull in what it depends on, remove it and its configuration with purge and autoremove, then install a package and hold it at its version.
+objectives:
+  - Say what apt update downloads and why apt install fails without it
+  - Install a package and tell the packages you asked for from the ones apt added as dependencies
+  - Tell remove from purge, and clean up dependencies nobody needs any more with autoremove
+  - Hold a package so that upgrades leave it alone
+
+checks:
+  - name: "Task 1: apt installed acme-report, adding jq and its two libraries as automatic dependencies, and acme-report ran"
+    node: srv1
+    via: sh
+    cmd: 'l=$(grep -E "^Install: .*acme-report:[a-z0-9]+ " /var/log/apt/history.log | tail -1); [ -n "$l" ] || exit 1; for p in jq libjq1 libonig5; do echo "$l" | grep -qE "(: |, )$p:[a-z0-9]+ \([^)]*, automatic\)" || exit 1; done; [ -s /root/report.json ] && grep -q "\"status\": \"ok\"" /root/report.json && echo INSTALLED'
+    contains: INSTALLED
+    hint: "apt-mark showauto lists the packages apt installed only as dependencies; /var/log/apt/history.log records each run. Is srv1's package list up to date (apt update)?"
+  - name: "Task 2: acme-report was purged, its configuration file is gone, and so are the dependencies it pulled in"
+    node: srv1
+    via: sh
+    cmd: 'h=/var/log/apt/history.log; grep -q "^Purge: .*acme-report" $h || exit 1; [ ! -e /etc/acme-report.conf ] || exit 1; dpkg-query -W -f="\${db:Status-Abbrev}" acme-report 2>/dev/null | grep -q "^[ir][ic]" && exit 1; p=$(sed -n "/^Commandline: .*autoremove/,/^End-Date/p" $h | grep -E "^(Purge|Remove):"); for x in libjq1 libonig5; do echo "$p" | grep -q "$x:" || exit 1; done; echo PURGED'
+    contains: PURGED
+    hint: "dpkg -l shows rc for a package that was removed but kept its configuration. What does apt autoremove do?"
+  - name: "Task 3: jq is installed and held at its version"
+    node: srv1
+    via: sh
+    cmd: 'dpkg-query -W -f="\${db:Status-Abbrev}" jq 2>/dev/null; echo; apt-mark showhold'
+    regex: '(?s)^hi.*\njq\n'
+    hint: "apt-mark hold marks a package; dpkg -l shows hi for a held, installed package."

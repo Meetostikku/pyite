@@ -1,0 +1,92 @@
+moto 5.2.7: Route 53 Resolver query log configs can be created and associated but not deleted or disassociated, so
+OpenTofu can't destroy aws_route53_resolver_query_log_config or its association, and ListTagsForResource refuses a
+query log config's ARN, which the AWS provider reads right after creating one (Gitea #1848; moto patch family #1518).
+Applied by images/auto/Dockerfile.
+
+--- a/moto/route53resolver/models.py
++++ b/moto/route53resolver/models.py
+@@ -1010,6 +1010,10 @@
+         for resolver_rule in self.resolver_rules.values():
+             if resolver_rule.arn == resource_arn:
+                 return
++        # A query log config has tags too: the AWS provider reads them after it creates one (Gitea #1848).
++        for query_log_config in self.resolver_query_log_configs.values():
++            if query_log_config.arn == resource_arn:
++                return
+         raise ResourceNotFoundException(
+             f"Resolver endpoint with ID '{resource_arn}' does not exist"
+         )
+@@ -1162,6 +1166,47 @@
+ 
+         return association
+ 
++    def disassociate_resolver_query_log_config(
++        self, resolver_query_log_config_id: str, resource_id: str
++    ) -> ResolverQueryLogConfigAssociation:
++        """Stop logging a VPC's queries (Gitea #1848: moto 5.2.7 has no DisassociateResolverQueryLogConfig)."""
++        for association_id, association in list(
++            self.resolver_query_log_config_associations.items()
++        ):
++            if (
++                association.resolver_query_log_config_id == resolver_query_log_config_id
++                and association.resource_id == resource_id
++            ):
++                del self.resolver_query_log_config_associations[association_id]
++                config = self.resolver_query_log_configs.get(resolver_query_log_config_id)
++                if config:
++                    config.association_count -= 1
++                association.status = "DELETING"
++                return association
++        raise ResourceNotFoundException(
++            f"Resolver query log config '{resolver_query_log_config_id}' is not associated with '{resource_id}'"
++        )
++
++    def delete_resolver_query_log_config(
++        self, resolver_query_log_config_id: str
++    ) -> ResolverQueryLogConfig:
++        """Delete a query log config that no VPC uses (Gitea #1848: moto 5.2.7 has no DeleteResolverQueryLogConfig)."""
++        if resolver_query_log_config_id not in self.resolver_query_log_configs:
++            raise ResourceNotFoundException(
++                f"Resolver query log config with ID '{resolver_query_log_config_id}' does not exist"
++            )
++        if any(
++            x.resolver_query_log_config_id == resolver_query_log_config_id
++            for x in self.resolver_query_log_config_associations.values()
++        ):
++            raise ResourceInUseException(
++                "Please disassociate this query log config from all VPCs first before deleting"
++            )
++        config = self.resolver_query_log_configs.pop(resolver_query_log_config_id)
++        self.tagger.delete_all_tags_for_resource(config.arn)
++        config.status = "DELETING"
++        return config
++
+     def get_resolver_query_log_config(
+         self, resolver_query_log_config_id: str
+     ) -> ResolverQueryLogConfig:
+--- a/moto/route53resolver/responses.py
++++ b/moto/route53resolver/responses.py
+@@ -315,6 +315,23 @@
+             {"ResolverQueryLogConfig": resolver_query_log_config.description()}
+         )
+ 
++    def disassociate_resolver_query_log_config(self) -> str:
++        """Stop logging a VPC's queries (Gitea #1848)."""
++        association = self.route53resolver_backend.disassociate_resolver_query_log_config(
++            resolver_query_log_config_id=self._get_param("ResolverQueryLogConfigId"),
++            resource_id=self._get_param("ResourceId"),
++        )
++        return json.dumps(
++            {"ResolverQueryLogConfigAssociation": association.description()}
++        )
++
++    def delete_resolver_query_log_config(self) -> str:
++        """Delete a query log config (Gitea #1848)."""
++        config = self.route53resolver_backend.delete_resolver_query_log_config(
++            resolver_query_log_config_id=self._get_param("ResolverQueryLogConfigId"),
++        )
++        return json.dumps({"ResolverQueryLogConfig": config.description()})
++
+     def get_resolver_query_log_config(self) -> str:
+         """Get information about a specified Resolver query logging configuration."""
+         resolver_query_log_config_id = self._get_param("ResolverQueryLogConfigId")

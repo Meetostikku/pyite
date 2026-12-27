@@ -1,0 +1,63 @@
+title: "Building the realm"
+uid: 01MAJQ8ZDM6RGMHT01BJG7M8P8
+duration: 75
+summary: Write the KDC's settings for the realm HARBOR.TEST, create its database, add principals for people and an administrator, get a ticket-granting ticket with kinit, watch a wrong password refused by the KDC itself, ask for a ticket that can be renewed, and give the people a password policy with lockout.
+objectives:
+  - Write kdc.conf for a realm, create its database with kdb5_util, and start the KDC and kadmind
+  - Add user and administrator principals with kadmin.local, and read a principal's attributes, key version and encryption types with getprinc
+  - Get a ticket-granting ticket with kinit and read it with klist, and tell an error from the KDC from one on the client
+  - Request a ticket lifetime and a renewable lifetime, see the realm's limits applied, and renew a ticket with kinit -R
+  - Give principals a password policy with addpol, change a password with kpasswd, and see a lockout and an unlock
+
+checks:
+  - name: "Task 1: the KDC answers for HARBOR.TEST on port 88"
+    node: kdc1
+    via: sh
+    cmd: 'kadmin.local -q "getprinc krbtgt/HARBOR.TEST@HARBOR.TEST" 2>/dev/null | grep -q "^Principal: krbtgt/HARBOR.TEST@HARBOR.TEST" || { echo "not yet: no realm database for HARBOR.TEST"; exit 0; }; ss -lnu | grep -q ":88 " && ss -lnt | grep -q ":88 " && systemctl is-active -q krb5-admin-server && echo correct || echo "not yet: the KDC (UDP and TCP 88) or kadmind is not running"'
+    contains: correct
+    hint: "kdb5_util create -s makes the database and its stash file. systemctl status krb5-kdc krb5-admin-server shows whether both run; ss -lnu and ss -lnt show their ports."
+  - name: "Task 2: alice, bob and alice/admin exist, and every new principal must pre-authenticate"
+    node: kdc1
+    via: sh
+    cmd: 'for p in alice bob alice/admin; do kadmin.local -q "getprinc $p" 2>/dev/null | grep -q "REQUIRES_PRE_AUTH" || { echo "not yet: $p is missing or does not require pre-authentication"; exit 0; }; done; grep -qE "^[*]/admin@HARBOR[.]TEST[[:space:]]+[*]" /etc/krb5kdc/kadm5.acl && echo correct || echo "not yet: kadm5.acl gives the admin principals no rights"'
+    contains: correct
+    hint: "default_principal_flags = +preauth in kdc.conf applies to principals created after it. getprinc shows Attributes: REQUIRES_PRE_AUTH."
+  - name: "Task 3: alice holds a TGT on ws1"
+    node: ws1
+    via: sh
+    cmd: 'su - alice -c "klist" 2>/dev/null | grep -q "krbtgt/HARBOR.TEST@HARBOR.TEST" && echo correct || echo "not yet: alice has no TGT on ws1"'
+    contains: correct
+    hint: "Run kinit as alice (su - alice), not as root: klist reads the cache of the user who runs it."
+  - name: "Task 3: the KDC itself refused a wrong password for alice from ws1"
+    node: kdc1
+    via: sh
+    cmd: 'journalctl -u krb5-kdc --no-pager 2>/dev/null | grep -q "10\.30\.0\.31: PREAUTH_FAILED: alice@HARBOR\.TEST for krbtgt/HARBOR\.TEST@HARBOR\.TEST" && echo correct || echo "not yet: the KDC journal has no PREAUTH_FAILED for alice from ws1"'
+    contains: correct
+    hint: "Try a wrong password once, into a scratch cache: kinit -c FILE:/tmp/w alice. journalctl -u krb5-kdc on kdc1 shows what the KDC made of it."
+  - name: "Task 4: alice's TGT is renewable for days, not only the default day"
+    node: ws1
+    via: sh
+    cmd: 'k=$(su - alice -c "klist -f" 2>/dev/null | grep -A1 "krbtgt/HARBOR.TEST@HARBOR.TEST$"); s=$(echo "$k" | head -1 | awk "{print \$1, \$2}"); r=$(echo "$k" | sed -n "s/.*renew until \([0-9/]* [0-9:]*\).*/\1/p"); [ -n "$r" ] || { echo "not yet: alice has no renewable TGT"; exit 0; }; a=$(date -d "$s" +%s); b=$(date -d "$r" +%s); [ $((b - a)) -ge 172800 ] && echo correct || echo "not yet: her TGT renews only until $r: ask for a renewable life of days with kinit -r"'
+    contains: correct
+    hint: "kinit -r asks for a renewable ticket; the realm must allow it (max_renewable_life in kdc.conf, and the principal's own maximum)."
+  - name: "Task 5: alice and bob have the people policy, with a lockout after 3 failures"
+    node: kdc1
+    via: sh
+    cmd: 'kadmin.local -q "getpol people" 2>/dev/null | grep -q "^Maximum password failures before lockout: 3$" || { echo "not yet: no policy people with -maxfailure 3"; exit 0; }; for p in alice bob; do kadmin.local -q "getprinc $p" 2>/dev/null | grep -q "^Policy: people$" || { echo "not yet: $p does not have the policy people"; exit 0; }; done; echo correct'
+    contains: correct
+    hint: "kadmin.local: addpol with -minlength, -minclasses, -history, -maxfailure, -failurecountinterval and -lockoutduration, then modprinc -policy people for each person. getpol people and getprinc show the result."
+  - name: "Task 5: bob changed his own password, was locked out, and was unlocked"
+    node: kdc1
+    via: sh
+    cmd: 'g=$(kadmin.local -q "getprinc bob" 2>/dev/null); echo "$g" | grep -q "^Key: vno [2-9]" || { echo "not yet: bob still has the password he was created with"; exit 0; }; journalctl -u krb5-kdc --no-pager 2>/dev/null | grep -qE "LOCKED_OUT: bob@HARBOR\.TEST|revoked.*bob@|bob@HARBOR\.TEST.*revoked" || { echo "not yet: the KDC journal shows no lockout for bob"; exit 0; }; echo "$g" | grep -q "^Failed password attempts: 0$" && echo correct || echo "not yet: bob is still locked or has failures counted"'
+    contains: correct
+    hint: "bob runs kpasswd on ws1. Then three wrong passwords lock him out (the next kinit says the credentials have been revoked); modprinc -unlock bob on kdc1 lets him in again."
+  - name: "Task 5: bob gets a TGT on ws1 with his new password"
+    node: ws1
+    via: sh
+    cmd: 'o=$(echo Harbor-Bob-2027 | KRB5CCNAME=FILE:/tmp/chk-bob kinit bob 2>&1); r=$?; rm -f /tmp/chk-bob; [ $r = 0 ] && echo correct || echo "not yet: kinit bob said: $(echo "$o" | tail -1)"'
+    contains: correct
+    hint: "The lab's new password for bob is Harbor-Bob-2027. A locked principal is refused even with the right password, until modprinc -unlock."
+
+views:
+  - timeline: kerberos

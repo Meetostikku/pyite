@@ -1,0 +1,58 @@
+title: 'Docs as code: a pipeline that rebuilds the docs and fails on drift'
+uid: 01MAKD9A9Q6HFB0YNF0Z92W88Z
+duration: 50
+summary: Give netops/docs a Gitea Actions workflow (run steps only, NetBox's token as an Actions secret) that runs discovery,
+  the reconcile and the generator and publishes site/ when NetBox and the network agree; change a cable in NetBox without
+  the network and watch the run turn red; run the workflow on a schedule and let a red run open a ticket; put NetBox right
+  and watch the published docs follow.
+objectives:
+- Write a workflow that runs the docs tools and publishes their output to the repository
+- Keep a token out of the repository as an Actions secret
+- Explain why the pipeline fails on drift instead of publishing it
+- Read a failed run's log to find which difference stopped it
+- Run the pipeline on a schedule, and turn a red run into one ticket instead of a stream of them
+checks:
+- name: 'Baseline: NetBox holds Copperleaf''s data'
+  node: ctl
+  via: sh
+  cmd: test -s /run/pyite-nb-seeded && echo correct
+  contains: correct
+  baseline: true
+  wait: 90
+  timeout: 20
+- name: 'Task 1: netops/docs has a workflow, a run succeeded, and site/ on main shows the network as it is'
+  node: ctl
+  via: sh
+  cmd: docs-check pipeline-green
+  wait: 90
+  contains: correct
+  timeout: 300
+  hint: Is the secret NETBOX_TOKEN set on netops/docs (Settings → Actions → Secrets), and did a run start (Actions tab)?
+    Read its log.
+- name: 'Task 2: a run failed at the step NetBox against the network, after NetBox changed without the network'
+  node: ctl
+  via: sh
+  cmd: docs-check pipeline-red
+  wait: 90
+  contains: correct
+  timeout: 300
+  hint: Change one cable in NetBox (its status, or its ends), then run the workflow (Actions → docs → Run workflow), and
+    open the run to see which step is red.
+- name: 'Task 3: the workflow runs on a schedule, and a red run opened a ticket in ops/tracker'
+  node: ctl
+  via: sh
+  cmd: docs-check pipeline-ticket
+  wait: 90
+  contains: correct
+  timeout: 300
+  hint: Is on.schedule in main's docs.yaml, with a cron line, and a last step with if failure()? Did the run after your
+    push fail, and does ops/tracker show a ticket by ci that names it?
+- name: 'Task 4: NetBox is right again, the newest run succeeded, and the drift ticket is closed'
+  node: ctl
+  via: sh
+  cmd: docs-check pipeline-fixed
+  wait: 90
+  contains: correct
+  timeout: 300
+  hint: Put the cable back as the network has it, run the workflow again, read the reconcile step's log, then close ci's
+    ticket with a comment.

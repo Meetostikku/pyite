@@ -1,0 +1,46 @@
+title: "Two points of presence: what the detour costs"
+uid: 01MAKE1R8WTKZA6MGARFWNNQ5D
+duration: 35
+summary: Build branch 1 a second tunnel to a farther point of presence, move the branch to it, and measure on the Runs tab what the extra distance adds to every web request, with a lever on the distance.
+objectives:
+  - Keep a second tunnel to another PoP ready and move a branch to it with one route
+  - Measure the time a web request takes through each PoP, and explain where the difference comes from
+  - Reason about which PoP each site should use
+checks:
+  - name: "Task 1: br1 has a recent WireGuard handshake with pop2"
+    node: br1
+    via: sh
+    cmd: ping -c2 -W1 10.250.1.2 >/dev/null 2>&1; wg show wg-pop2 latest-handshakes 2>&1 | awk -v now=$(date +%s) '$2 > 0 { print "handshake", now - $2, "s ago" }'
+    regex: '^handshake ([0-9]|[1-9][0-9]|1[0-7][0-9]) s ago$'
+    hint: "wg show wg-pop2 on br1: the endpoint, and is there a host route to 198.51.100.6 through inet?"
+  - name: "Task 2: pc1's web traffic now goes through pop2"
+    node: pc1
+    via: sh
+    cmd: curl -s -m5 -D - -o /dev/null http://www.news.example/
+    regex: 'Via: 1\.1 pop2'
+    hint: "ip route on br1: which tunnel does the default route use? traceroute -n 192.0.2.11 from pc1"
+views:
+  - runs:
+      workload: probes
+      seconds: 12
+      levers:
+        - {id: dist, label: "Branch to pop2, one way", node: inet, range: [0, 60], unit: ms, default: 20,
+           cmd: "tc qdisc change dev eth4 parent 1:3 handle 30: netem delay {v}ms"}
+      probes:
+        - id: page
+          node: pc1
+          cmd: "curl -s -m10 -o /dev/null -w 'connect=%{time_connect} total=%{time_total}' https://www.news.example/"
+          every: 1
+          count: 10
+          metrics:
+            total_ms: {regex: "total=([0-9.]+)", scale: 1000}
+            connect_ms: {regex: "connect=([0-9.]+)", scale: 1000}
+      tiles:
+        - {id: total, label: "One HTTPS page, average", probe: page, metric: total_ms, value: avg, unit: ms, better: lower}
+        - {id: connect, label: "TCP connect, average", probe: page, metric: connect_ms, value: avg, unit: ms, better: lower}
+        - {id: dist, label: "Distance", value: lever, lever: dist, show: false}
+      chart: {kind: series, probe: page, metrics: [total_ms, connect_ms], unit: ms}
+      verdict:
+        - if: "pinned.total is missing"
+          say: "Each HTTPS page took {total} on average; its TCP connection alone took {connect}."
+        - say: "Each HTTPS page took {total} on average, against {pinned.total} in the pinned run."

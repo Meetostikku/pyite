@@ -1,0 +1,183 @@
+title: "Cloud networking troubleshooting"
+uid: 01MAJA18VQB318HKA26WCH33WP
+level: advanced
+duration: 80
+tags: [cloud, aws, azure, google-cloud, troubleshooting, vpc, route-table, security-group, network-acl, vpc-peering, nftables, ip-rule, tcpdump]
+summary: Work four tickets in a cloud network built by hand, the morning after a busy change window at Larkspur Freight - a batch job that can't download its update, a front end that gets timeouts from the app tier, an app server that can't reach a service in a peered network and a website the uptime monitor reports down while others load it - by asking each cloud construct on the path what it decided.
+objectives:
+  - Turn a ticket into a test you can repeat, and find the first cloud construct on the path that decides against it
+  - Read which route table a subnet uses, and what that table holds
+  - Read a security group rule that names another group, and say which addresses it allows
+  - Follow a request and its reply across a peering connection with captures on both sides, and read each side's route table
+  - Read a network ACL in number order, first match wins, and compare a client that works with one that fails field by field
+ipam:
+  - prefix: 10.20.1.0/24
+    use: lan
+    description: VPC A, public subnet (route table rt-public)
+    hosts:
+      - {ip: 10.20.1.10, node: web1, iface: eth1}
+      - {ip: 10.20.1.20, node: natgw, iface: eth1}
+  - prefix: 10.20.2.0/24
+    use: lan
+    description: VPC A, private subnet (route table rt-private)
+    hosts:
+      - {ip: 10.20.2.10, node: app1, iface: eth1}
+      - {ip: 10.20.2.11, node: app2, iface: eth1}
+  - prefix: 10.20.3.0/24
+    use: lan
+    description: VPC A, batch subnet, created last week
+    hosts:
+      - {ip: 10.20.3.10, node: batch1, iface: eth1}
+  - prefix: 10.20.255.0/31
+    use: p2p
+    description: VPC router to internet gateway (an attachment, invisible in a real cloud)
+    hosts:
+      - {ip: 10.20.255.0, node: vrouter, iface: eth6}
+      - {ip: 10.20.255.1, node: igw, iface: eth1}
+  - prefix: 10.255.12.0/31
+    use: p2p
+    description: pcx-ab, the peering connection between VPC A and VPC B (no addresses in a real cloud)
+    hosts:
+      - {ip: 10.255.12.0, node: vrouter, iface: eth7}
+      - {ip: 10.255.12.1, node: vpcb, iface: eth2}
+  - prefix: 10.30.1.0/24
+    use: lan
+    description: VPC B, the inventory team's subnet
+    hosts:
+      - {ip: 10.30.1.1, node: vpcb, iface: eth1}
+      - {ip: 10.30.1.10, node: inv1, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: The Internet
+    hosts:
+      - {ip: 203.0.113.1, node: igw, iface: eth2}
+      - {ip: 203.0.113.10, node: inet, iface: eth1}
+      - {ip: 203.0.113.20, node: inet, iface: eth1}
+      - {ip: 203.0.113.25, node: inet, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: The provider's public (elastic) IP addresses, translated by the internet gateway; no interface holds them
+    note: true
+
+checks:
+  - name: "Ticket 1: batch1 downloads its update from the Internet"
+    node: batch1
+    via: sh
+    cmd: curl -s -m 3 http://203.0.113.10:8080/
+    contains: server=inet
+    hint: "batch1 reaches app1 but nothing outside the VPC. On vrouter, which route table does a packet arriving from batch1's port look up, and what is in that table?"
+  - name: "Design: rt-main has no route out of the VPC"
+    baseline: true
+    node: vrouter
+    via: sh
+    cmd: 'ip route show table rt-main | grep -c . ; true'
+    regex: '^0\s*$'
+    hint: "The design table in the Scenario says what rt-main holds. Compare VPC A's route tables with it."
+  - name: "Ticket 2: web1 reaches the app on app1, port 8080"
+    node: web1
+    via: sh
+    cmd: curl -s -m 3 http://10.20.2.10:8080/
+    contains: server=app1
+    hint: "Capture on app1 while web1 asks. Does the request arrive at all? On vrouter, which chain decides about packets leaving toward app1's port, and whose addresses does its rule accept?"
+  - name: "Ticket 2: only the web tier reaches the app tier on 8080"
+    node: app2
+    via: sh
+    cmd: 'curl -s -m 2 http://10.20.2.10:8080/ >/dev/null; echo "app2 exit $?"'
+    contains: app2 exit 28
+    hint: "Read sg-app's inbound rules: for each one, which set is its source and who is in that set. Compare the result with the design's sg-app row."
+  - name: "Design: the NAT gateway, which is in no group, doesn't reach the app tier"
+    baseline: true
+    node: natgw
+    via: sh
+    cmd: 'curl -s -m 2 http://10.20.2.11:8080/ >/dev/null; echo "natgw exit $?"'
+    contains: natgw exit 28
+    hint: "The design's sg-app row says who may reach the app tier on 8080. Read sg-app's rules and their sources again."
+  - name: "Ticket 3: app1 reaches the inventory service in VPC B"
+    node: app1
+    via: sh
+    cmd: curl -s -m 3 http://10.30.1.10:8080/
+    contains: server=inv1
+    hint: "Capture on inv1 while app1 asks. If requests arrive and answers leave, follow the answer: what does VPC B's router do with a packet for 10.20.2.10?"
+  - name: "Design: pcx-ab carries only traffic between the two VPCs (inv1 can't reach the Internet through it)"
+    baseline: true
+    node: inv1
+    via: sh
+    cmd: 'curl -s -m 2 http://203.0.113.10:8080/; echo "inv1 exit $?"'
+    not_contains: server=inet
+    hint: "The design's pcx-ab row: VPC A's private subnet and VPC B reach each other, nothing else crosses it. Read the peering rules on both routers and the routes that point at pcx-ab."
+  - name: "Ticket 4: the uptime monitor (203.0.113.20) loads the booking site"
+    node: inet
+    via: sh
+    cmd: curl -s -m 3 --interface 203.0.113.20 http://198.51.100.10:8080/
+    contains: server=web1
+    hint: "Put a request that works (from 203.0.113.10) next to the monitor's, field by field. Capture on vrouter's internet gateway port and on web1: how far does the monitor's SYN get? Then read every decision between those two points, in number order."
+  - name: "Design: the address the security team blocks (203.0.113.25) still gets nothing"
+    baseline: true
+    node: inet
+    via: sh
+    cmd: 'curl -s -m 2 --interface 203.0.113.25 http://198.51.100.10:8080/ >/dev/null; echo "blocked host exit $?"'
+    contains: blocked host exit 28
+    hint: "The design's nacl-public row says which Internet address the public subnet drops. Read the network ACL's inbound rules in number order."
+  - name: "Design: the Internet reaches the public subnet only where the design opens it"
+    baseline: true
+    node: inet
+    via: sh
+    cmd: 'curl -s -m 2 http://198.51.100.10:22/ >/dev/null; echo "inet exit $?"'
+    contains: inet exit 28
+    hint: "The design's nacl-public row says what the Internet may send into the public subnet. Read the network ACL's inbound rules in number order."
+
+tests:
+  - name: "batch1 fetches its nightly update"
+    node: batch1
+    cmd: curl -s -m 3 http://203.0.113.10:8080/ || echo "(no answer, curl exit $?)"
+    description: Ticket 1's test, as the batch job runs it.
+  - name: "web1 calls the app on app1 and app2"
+    node: web1
+    cmd: 'for ip in 10.20.2.10 10.20.2.11; do printf "%s: " $ip; curl -s -m 3 http://$ip:8080/ || echo "(no answer, curl exit $?)"; done'
+    description: Ticket 2's test, from the web tier.
+  - name: "app1 calls the inventory service"
+    node: app1
+    cmd: curl -s -m 3 http://10.30.1.10:8080/ || echo "(no answer, curl exit $?)"
+    description: Ticket 3's test, from the app tier.
+  - name: "VPC A's route tables"
+    node: vrouter
+    cmd: 'for t in rt-main rt-public rt-private; do echo "== $t"; ip route show table $t; done'
+    description: The three route tables, one block each. An empty block is a table with no routes beyond the VPC's local one.
+  - name: "Which route table each port looks up"
+    node: vrouter
+    cmd: ip rule show
+    description: The rules vrouter checks in order, lowest number first; `iif` is the port a packet came in on.
+  - name: "Security group sg-app and the groups it can name"
+    node: vrouter
+    cmd: 'nft list chain inet vpc sg_app_in; for s in sg_web_members sg_app_members; do nft list set inet vpc $s | grep -E "set|elements"; done'
+    description: sg-app's inbound rules with their counters, and who is in each group.
+  - name: "VPC B's routes in the kernel"
+    node: vpcb
+    cmd: ip route show
+    description: The routes VPC B's router forwards with; FRR's own view is the `show ip route` block in Ticket 3.
+  - name: "Capture on inv1 for 12 seconds"
+    node: inv1
+    cmd: timeout 12 tcpdump -lni eth1 -c 20 'tcp port 8080 or icmp'
+    description: Up to 20 packets to or from the inventory service. Start it, then run Ticket 3's test.
+  - name: "Capture on app1 for 12 seconds"
+    node: app1
+    cmd: timeout 12 tcpdump -lni eth1 -c 20 'tcp port 8080'
+    description: Up to 20 packets to or from app1's port 8080. Start it, then run Ticket 2's test.
+  - name: "The monitor and the office load the booking site"
+    node: inet
+    cmd: 'for src in 203.0.113.20 203.0.113.10; do printf "from %s: " $src; curl -s -m 3 --interface $src http://198.51.100.10:8080/ || echo "(no answer, curl exit $?)"; done'
+    description: Ticket 4's test, once from the uptime monitor's address and once from the office's; web1 prints the client address it saw.
+  - name: "The public subnet's network ACL"
+    node: vrouter
+    cmd: 'for d in in out; do nft list chain inet vpc nacl_public_$d; done'
+    description: nacl-public's inbound and outbound rules with their counters, in the order they are checked.
+  - name: "Capture on web1 for 12 seconds"
+    node: web1
+    cmd: timeout 12 tcpdump -lni eth1 -c 40 'tcp port 8080'
+    description: Up to 40 packets to or from web1's port 8080. Start it, then run Ticket 4's test.
+  - name: "Capture on vrouter's internet gateway port for 12 seconds"
+    node: vrouter
+    cmd: timeout 12 tcpdump -lni eth6 -c 40 'tcp port 8080'
+    description: Up to 40 packets with port 8080 between VPC A and the internet gateway. Start it, then run Ticket 4's test.
+views:
+  - tabs: [cloud-path]   # provider tabs (ADR-0020): each hop's deciding entry, as evidence

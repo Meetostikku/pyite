@@ -1,0 +1,53 @@
+title: "A private CA and a server certificate"
+uid: 01MA3N5Z04YYQGYY7S4VBQVNM1
+duration: 50
+summary: Make the office's own certificate authority on ws1, issue srv1 a server certificate for its name, serve it with its chain from a systemd unit running openssl s_server, check it from ws1 with s_client and curl, and see the three ways a check fails.
+objectives:
+  - Make a root CA and an intermediate CA with openssl, and say what basicConstraints and keyUsage allow each certificate to do
+  - Write a certificate signing request on srv1 and issue it from the intermediate CA with the server's name in subjectAltName
+  - Serve the certificate and its chain from a systemd unit, and verify it from ws1 with openssl s_client and curl against the office root only
+  - Tell a wrong name, a missing intermediate and an expired certificate apart by the verify error s_client reports
+
+checks:
+  - name: "Task 1: ws1's /root/ca holds a self-signed root CA and an intermediate CA it signed"
+    node: ws1
+    via: sh
+    cmd: 'cd /root/ca 2>/dev/null && openssl x509 -in root.crt -noout -ext basicConstraints 2>/dev/null | grep -q "CA:TRUE" && openssl verify -CAfile root.crt root.crt >/dev/null 2>&1 && openssl x509 -in inter.crt -noout -ext basicConstraints 2>/dev/null | grep -q "CA:TRUE" && openssl verify -CAfile root.crt inter.crt >/dev/null 2>&1 && [ "$(stat -c %a root.key inter.key 2>/dev/null | sort -u)" = 600 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "openssl x509 -in /root/ca/inter.crt -noout -issuer -subject -ext basicConstraints, and openssl verify -CAfile /root/ca/root.crt /root/ca/inter.crt. Are both keys readable by root only (ls -l)?"
+  - name: "Task 2: srv1's private key is readable by root only, and its request for srv1.office.test is in /srv/drop"
+    node: srv1
+    via: sh
+    cmd: '[ "$(stat -c %a /etc/ssl/office/srv1.key 2>/dev/null)" = 600 ] && openssl req -in /srv/drop/srv1.csr -noout -verify >/dev/null 2>&1 && [ "$(openssl req -in /srv/drop/srv1.csr -noout -pubkey 2>/dev/null)" = "$(openssl pkey -in /etc/ssl/office/srv1.key -pubout 2>/dev/null)" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "On srv1: ls -l /etc/ssl/office /srv/drop, and openssl req -in /srv/drop/srv1.csr -noout -subject -verify."
+  - name: "Task 2: ws1 has issued /root/ca/srv1.crt for DNS:srv1.office.test from the intermediate CA"
+    node: ws1
+    via: sh
+    cmd: 'cd /root/ca 2>/dev/null && openssl verify -CAfile root.crt -untrusted inter.crt srv1.crt >/dev/null 2>&1 && openssl x509 -in srv1.crt -noout -ext subjectAltName 2>/dev/null | grep -q "DNS:srv1.office.test" && openssl x509 -in srv1.crt -noout -ext basicConstraints 2>/dev/null | grep -q "CA:FALSE" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "On ws1: openssl x509 -in /root/ca/srv1.crt -noout -issuer -ext subjectAltName,basicConstraints, and openssl verify -CAfile root.crt -untrusted inter.crt srv1.crt."
+  - name: "Task 3: srv1's certificate and chain are installed in /etc/ssl/office and match its key"
+    node: srv1
+    via: sh
+    cmd: 'cd /etc/ssl/office 2>/dev/null && openssl verify -partial_chain -CAfile inter.crt srv1.crt >/dev/null 2>&1 && [ "$(openssl x509 -in srv1.crt -noout -pubkey 2>/dev/null)" = "$(openssl pkey -in srv1.key -pubout 2>/dev/null)" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "ls -l /etc/ssl/office should show srv1.crt and inter.crt next to srv1.key, copied from /srv/drop."
+  - name: "Task 3: office-tls.service is enabled and running on srv1"
+    node: srv1
+    via: sh
+    cmd: '[ "$(systemctl is-enabled office-tls.service 2>/dev/null)" = enabled ] && systemctl is-active -q office-tls.service && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl status office-tls.service and journalctl -u office-tls.service show whether it started and why not."
+  - name: "Task 3: from ws1, curl fetches https://srv1.office.test:8443/ trusting only the office root CA"
+    node: ws1
+    via: sh
+    cmd: 'curl -sS --max-time 5 --cacert /root/ca/root.crt https://srv1.office.test:8443/index.html 2>&1 | grep -q "Office intranet" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "openssl s_client -connect srv1.office.test:8443 -CAfile /root/ca/root.crt -verify_return_error -brief < /dev/null says what failed. Does srv1 send the intermediate too (-cert_chain)?"
+  - name: "Task 4: /root/answers/verify-errors on ws1 holds the three verify error numbers, in order"
+    node: ws1
+    via: sh
+    cmd: '[ "$(tr -s " \n" " " < /root/answers/verify-errors 2>/dev/null | sed "s/^ //;s/ $//")" = "62 20 10" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "s_client prints the number on its line Verify return code: N (…); -brief shows the same as Verification error. Run each case in Part 4 and note the number."

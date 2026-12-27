@@ -1,0 +1,41 @@
+title: "Tickets for the Harbor office"
+uid: 01MAJPN6MF504G7JNR0NG5VFT4
+level: intermediate
+tags: [identity, kerberos, mit-krb5, kdc, kadmin, kinit, klist, tgt, keytab, gssapi, ssh, spnego, apache, mod_auth_gssapi, dns, ntp, chrony, faketime, enctypes, kvno, kprop, cross-realm, capaths]
+summary: Build the Harbor office's Kerberos realm on an MIT KDC, sign in to SSH and the intranet with tickets instead of passwords, see what a clock that runs ahead and a name that doesn't match do to it, and keep the realm's keys healthy.
+names: off   # Kerberos builds service names from DNS: names come from ns1's zones (#865)
+
+ipam:
+  - prefix: 10.30.0.0/24
+    use: lan
+    description: the Harbor office LAN, behind sw1
+    hosts:
+      - {ip: 10.30.0.2, node: ns1, iface: eth1}
+      - {ip: 10.30.0.11, node: kdc1, iface: eth1}
+      - {ip: 10.30.0.12, node: kdc2, iface: eth1}
+      - {ip: 10.30.0.13, node: kdc3, iface: eth1}
+      - {ip: 10.30.0.21, node: srv1, iface: eth1}
+      - {ip: 10.30.0.22, node: web1, iface: eth1}
+      - {ip: 10.30.0.31, node: ws1, iface: eth1}
+
+tests:
+  - name: "Which principals does the realm have?"
+    node: kdc1
+    cmd: 'kadmin.local -q listprincs 2>&1 | grep -v "^Authenticating" || echo "no realm yet"'
+    description: Every principal in the KDC's database, read on kdc1 itself.
+  - name: "What tickets does alice hold on ws1?"
+    node: ws1
+    cmd: 'su - alice -c "klist 2>&1"'
+    description: alice's ticket cache on her workstation, with each ticket's start and end time.
+  - name: "What do ns1's names say?"
+    node: ws1
+    cmd: 'for h in kdc1 srv1 web1; do host $h.harbor.test; done; host 10.30.0.21'
+    description: The forward and reverse DNS records Kerberos clients use to build service names.
+steps:   # course order (ADR-0017)
+  - realm
+  - ssh
+  - web
+  - time-dns
+  - keys
+  - replica
+  - crossrealm

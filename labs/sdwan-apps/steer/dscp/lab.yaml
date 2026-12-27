@@ -1,0 +1,36 @@
+title: "Steering by DSCP, and re-marking a laptop"
+uid: 01MAKDV7S5EKT4XC7Z7WD3TC40
+duration: 40
+summary: Put an IP phone's calls on the private line by the EF mark the phone sets, with a connection mark per flow and a routing table per class, then stop a laptop that marks its own uploads EF from riding the voice path by re-marking at the branch's edge.
+objectives:
+  - Classify flows by their DSCP mark with nftables and keep the decision in the flow's conntrack entry (ct mark)
+  - Send a class to its own routing table with ip rule fwmark, and prove the choice with ip route get and conntrack
+  - Re-mark EF from a segment that isn't trusted, as RFC 2474 asks of a boundary node, and explain why running flows keep their old mark
+checks:
+  - name: "Task 1: the phone's call is in the voice class (ct mark 0x10)"
+    node: br1
+    via: sh
+    wait: 20
+    cmd: conntrack -L -p udp -s 10.1.1.20 --dport 5004 2>/dev/null
+    contains: "mark=16 "
+    hint: "nft list ruleset on br1: is there a prerouting chain that matches ip dscp ef on the LAN ports and sets the ct mark? conntrack prints the mark in decimal."
+  - name: "Task 1: mark 0x10 is routed into wgm, the tunnel over the private WAN"
+    node: br1
+    via: sh
+    cmd: ip route get 10.0.0.10 from 10.1.1.20 iif eth5 mark 0x10
+    contains: "dev wgm table 100"
+    hint: "ip rule show and ip route show table 100 on br1: which rule matches fwmark 0x10, and where does its table point?"
+  - name: "Task 2: br1 re-marks EF from the staff LAN, and the laptop's upload is no longer voice"
+    node: br1
+    via: sh
+    wait: 20
+    cmd: nft list chain inet steer trust 2>&1; conntrack -L -p udp -s 10.1.0.10 --dport 6000 2>/dev/null
+    regex: '(?s)iifname "eth1" ip dscp ef ip dscp set cs0.*dport=6000 .*mark=0 '
+    not_contains: "mark=16 "
+    hint: "Does a chain that runs before classify set EF from eth1 back to 0? And the laptop's flow: a ct mark stays on its conntrack entry until the entry goes."
+  - name: "Task 2: the phone's call is still voice"
+    node: br1
+    via: sh
+    cmd: nft list chain inet steer trust 2>&1; conntrack -L -p udp -s 10.1.1.20 --dport 5004 2>/dev/null
+    regex: '(?s)dscp set cs0.*mark=16 '
+    hint: "Which port does the trust rule match? The phones are on eth5."

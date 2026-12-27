@@ -1,0 +1,146 @@
+# Check-in for cloud-hybrid, VPN and private circuits (docs/CHECKIN_DESIGN.md). The first option is the right
+# one; the UI shuffles. Questions cover the two readings, the dc series and the troubleshooting lab.
+module: cloud-hybrid
+ask: 10
+pass: 8
+questions:
+  - q: 'A team needs a link from its data center to a VPC this week and has only an Internet connection. What do they build first?'
+    options:
+      - 'A site-to-site VPN, created through the API, and later a private circuit with the VPN kept as its backup'
+      - 'A private circuit, because its virtual interfaces are created through the API in minutes'
+      - 'Nothing until a circuit is installed, because a VPN can''t carry BGP'
+    lab: cloud-hybrid-primer
+    why: 'A VPN needs only an Internet connection and a router that speaks IPsec; a circuit needs a port and a cross-connect installed first.'
+  - q: 'Why must you configure both tunnels of an AWS Site-to-Site VPN connection?'
+    options:
+      - 'AWS can take one tunnel''s endpoint down, for maintenance for example, and traffic then moves to the other one only if it is configured'
+      - 'One tunnel carries traffic toward AWS and the other carries traffic back'
+      - 'BGP runs on one tunnel and data on the other'
+    lab: cloud-hybrid-primer
+    why: 'The two tunnels end in different Availability Zones with their own public addresses; the second one is the redundancy.'
+  - q: 'Two VPN connections, four tunnels in all, end on a virtual private gateway. How many tunnels carry traffic from AWS toward the data center?'
+    options:
+      - 'One: a virtual private gateway selects one tunnel across all its connections and has no ECMP'
+      - 'Four, by ECMP'
+      - 'Two, one per connection'
+    lab: cloud-hybrid-primer
+    why: 'ECMP over VPN tunnels needs a transit gateway with dynamic routing on the connections.'
+  - q: 'On one Direct Connect connection, what keeps a private VIF''s traffic apart from a transit VIF''s?'
+    options:
+      - 'Each VIF is its own 802.1Q VLAN, and the tag on every frame says which VIF it belongs to'
+      - 'The destination IP address of each packet'
+      - 'The two VIFs use different physical fibers in the same cable'
+    lab: cloud-hybrid-primer
+    why: 'A VIF is one VLAN with one BGP session on the shared port; AWS requires 802.1Q across the whole connection.'
+  - q: 'An ExpressRoute private peering is configured with a /29. How is it used?'
+    options:
+      - 'Split into two /30s, one per link; in each, your router takes the first address and Microsoft the second, and each carries its own BGP session'
+      - 'As one subnet shared by both links, with VRRP between your routers'
+      - 'As one /29 on the primary link only; the secondary link needs no addresses'
+    lab: cloud-hybrid-primer
+    why: 'Each peering is a pair of BGP sessions on two links, and Microsoft supports no router redundancy protocol on them.'
+  - q: 'In this module''s circuit labs, why does your OpenTofu not create the Direct Connect virtual interfaces?'
+    options:
+      - 'moto, the mock AWS API, has no virtual interface or Direct Connect gateway calls, so the lab builds the provider''s side itself'
+      - 'Virtual interfaces can only be created in the console, never through the API'
+      - 'OpenTofu''s AWS provider has no resource for them'
+    lab: cloud-hybrid-primer
+    why: 'moto implements Direct Connect connections, LAGs and MACsec keys only; you configure the customer routers in FRR, as on a real circuit.'
+  - q: 'Where do the VPN tunnels'' inside addresses and keys in this module''s labs come from?'
+    options:
+      - 'cloudsync chooses them and publishes them in the downloaded configuration, because moto keeps no tunnel options'
+      - 'moto generates a different set for each tunnel, as AWS does'
+      - 'Your customer router announces them to AWS with BGP'
+    lab: cloud-hybrid-primer
+    why: 'moto returns a fixed sample configuration with the same values for both tunnels, so the reconciler fills that gap.'
+  - q: 'A Direct Connect VIF stays down while the physical connection shows link up. What do you compare first?'
+    options:
+      - 'The VLAN id of your subinterface and its address against the VIF''s details'
+      - 'The BGP hold timer'
+      - 'The transit gateway''s route table'
+    lab: cloud-hybrid-reading-circuits
+    why: 'A frame with the wrong tag belongs to no VIF and a wrong address gets no ARP reply, so BGP never starts; timers and routes come later.'
+  - q: 'A VIF''s BGP session never comes up. VLAN and addresses match, and your SYNs leave with no reply. What is the likely cause?'
+    options:
+      - 'The MD5 key on your neighbor is missing or wrong; MD5 is always on for Direct Connect and can''t be turned off'
+      - 'BFD is not enabled on the AWS side'
+      - 'The VIF needs MD5 turned off before the first session'
+    lab: cloud-hybrid-reading-circuits
+    why: 'Segments with a missing or wrong signature are dropped before BGP sees them; AWS enables BFD automatically, and it only speeds up failure detection.'
+  - q: 'You configure BFD at 100 ms on your router toward ExpressRoute. At what rate does it run?'
+    options:
+      - 'At Microsoft''s 300 ms (750 ms in some cases), because the slower peer sets the rate'
+      - 'At 100 ms, because the customer side sets the rate'
+      - 'At the average of the two, 200 ms'
+    lab: cloud-hybrid-reading-circuits
+    why: 'Microsoft documents that its intervals can be made longer by the peer but not shorter.'
+  - q: 'You want AWS''s return traffic on circuit 1, with circuit 2 as backup, for the same /16. What do you announce?'
+    options:
+      - 'The /16 on both, tagged 7224:7300 on circuit 1 and 7224:7100 on circuit 2'
+      - 'The /16 on circuit 1 and a /24 inside it on circuit 2'
+      - 'The /16 on both, with a lower MED on circuit 1'
+    lab: cloud-hybrid-reading-circuits
+    why: 'With equal prefixes, the local-preference communities decide before AS path and MED; a longer prefix on circuit 2 would pull its traffic there.'
+  - q: 'On a transit gateway, 10.50.0.0/16 is propagated from a Direct Connect gateway and a static route for the same prefix points at a VPN attachment. Where does the traffic go?'
+    options:
+      - 'Through the VPN, because a transit gateway ranks static routes above every propagated route'
+      - 'Over the circuit, because Direct Connect always beats a VPN'
+      - 'Over both, by ECMP'
+    lab: cloud-hybrid-reading-circuits
+    why: 'On a virtual private gateway the circuit''s BGP route would win, but a transit gateway puts static routes first, and it has no ECMP between attachment types.'
+  - q: 'Your router announces 120 IPv4 prefixes on a private VIF with the default limit. What happens?'
+    options:
+      - 'The session goes idle, so every route on that VIF is lost until you announce 100 or fewer'
+      - 'AWS keeps the first 100 and ignores the rest'
+      - 'Nothing, because the limit is 1,000 per VIF'
+    lab: cloud-hybrid-reading-circuits
+    why: 'AWS documents 100 per address family per private or transit VIF session by default, and an idle session over it; 1,000 is the public VIF limit.'
+  - q: 'Your VPN tunnels use AES-CBC with SHA2-256 and no NAT Traversal. A TCP download over them stalls. What MSS should your customer gateway clamp to?'
+    options:
+      - '1398, from AWS''s table for that cipher and integrity with NAT Traversal disabled'
+      - '1460, the usual Ethernet MSS'
+      - '1500, so nothing is lost'
+    lab: cloud-hybrid-dc-vpn-two-tunnels
+    why: 'AWS''s customer gateway table gives MTU 1438 and MSS 1398 for AES-CBC, SHA1/SHA2-256 and NAT-T disabled; its VPN doesn''t support Path MTU Discovery, so you clamp.'
+  - q: 'You want AWS to prefer your second Direct Connect location for traffic to one prefix. What do you attach to that prefix where you announce it there?'
+    options:
+      - 'A higher local preference community, 7224:7300'
+      - 'A longer AS path, prepended at the second location'
+      - 'A lower MED'
+    lab: cloud-hybrid-dc-dx-traffic-engineering
+    why: 'AWS acts on the communities 7224:7100, 7224:7200 and 7224:7300 as low, medium and high local preference; prepending makes a path less preferred, not more.'
+  - q: 'A transit gateway route table holds a static route to the VPN attachment and a Direct Connect gateway-propagated route for the same prefix. Which does it use?'
+    options:
+      - 'The static route, until it is removed'
+      - 'The propagated route, because the circuit is preferred'
+      - 'Both, with ECMP'
+    lab: cloud-hybrid-troubleshooting
+    why: 'AWS evaluates static routes first for the same prefix; the propagated route is left out of the table until the static one is removed.'
+  - q: 'The cloud team adds a CIDR block to a VPC attached to a transit gateway. The data center reaches the new range over the VPN but not over the Direct Connect circuits. Why?'
+    options:
+      - 'A Direct Connect gateway announces only its association''s allowed prefixes, and the new range isn''t in the list; the VPN announces every range in its route table'
+      - 'The transit gateway prefers VPN routes for new ranges until they are a day old'
+      - 'A transit VIF carries only the VPC''s first CIDR block'
+    lab: cloud-hybrid-dc-allowed-prefixes
+    why: 'For a transit gateway association, AWS announces exactly the allowed prefixes; add the range, or a wider prefix that covers it.'
+  - q: 'onprem2 announces 122 IPv4 prefixes on a Direct Connect transit VIF with the default limit. What happens?'
+    options:
+      - 'AWS puts the BGP session into idle: every route on that VIF is gone until you announce 100 or fewer'
+      - 'AWS keeps the first 100 prefixes and ignores the rest'
+      - 'AWS raises the limit to 1,000 automatically'
+    lab: cloud-hybrid-dc-allowed-prefixes
+    why: 'The limit is per BGP session; over it the session goes down, so summarize and keep an exact outbound prefix list.'
+  - q: 'Both circuits go dark while their ports stay up. With BFD turned off on the data center''s router only, how soon does the cloud''s side move to the VPN?'
+    options:
+      - 'Only when its BGP hold time runs out: BFD needs both ends, so the cloud''s BFD session was already down and has nothing to report'
+      - 'In about a second, because the cloud''s routers still run BFD'
+      - 'Never, until someone clears the session by hand'
+    lab: cloud-hybrid-dc-dx-vpn-backup
+    why: 'A BFD session is up only while both ends answer; with one end silent from the start, each side falls back to BGP''s hold time.'
+  - q: 'A policy says traffic to AWS must be encrypted, and the data center uses a hosted Direct Connect connection. Which option fits?'
+    options:
+      - 'A private IP VPN: IPsec tunnels over a transit VIF to the transit gateway'
+      - 'MACsec on the hosted connection'
+      - 'Nothing: Direct Connect traffic is encrypted by default'
+    lab: cloud-hybrid-reading-circuits
+    why: 'MACsec is only on dedicated connections, and Direct Connect doesn''t encrypt traffic by default.'

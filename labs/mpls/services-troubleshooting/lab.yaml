@@ -1,0 +1,168 @@
+title: MPLS services troubleshooting
+uid: 01MA3N5Z0P4T2KCRFXPBJFS9P3
+level: expert
+duration: 75
+tags: [mpls, l3vpn, inter-as, ldp, ospf, vrf, troubleshooting, frr]
+summary: Diagnose and resolve four production MPLS service outages across a two-provider inter-AS Option B network, LDP-filtered cores, PE–CE OSPF, and local VRF leaking.
+objectives:
+  - Isolate and restore a missing transport LSP in an LDP-filtered provider core
+  - Diagnose and repair an inter-AS Option B data-plane forwarding failure where VPNv4 routes are present
+  - Trace and resolve a one-way PE–CE OSPFv2 reachability failure inside a customer VRF
+  - Diagnose and repair an asymmetric local VRF route-leaking outage between a tenant and shared services
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: pe1 ↔ asbr1 (AS 65001 core)
+    hosts:
+      - {ip: 10.0.1.0, node: pe1, iface: eth1}
+      - {ip: 10.0.1.1, node: asbr1, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: asbr1 ↔ asbr2 (Inter-AS Option B border)
+    hosts:
+      - {ip: 10.0.3.0, node: asbr1, iface: eth2}
+      - {ip: 10.0.3.1, node: asbr2, iface: eth2}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: asbr2 ↔ p2 (AS 65002 core)
+    hosts:
+      - {ip: 10.0.4.0, node: asbr2, iface: eth1}
+      - {ip: 10.0.4.1, node: p2, iface: eth1}
+  - prefix: 10.0.5.0/31
+    use: p2p
+    description: p2 ↔ pe2 (AS 65002 core)
+    hosts:
+      - {ip: 10.0.5.0, node: p2, iface: eth2}
+      - {ip: 10.0.5.1, node: pe2, iface: eth1}
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: pe2 ↔ ce2 (Customer A Site 2 PE–CE OSPF)
+    hosts:
+      - {ip: 10.0.12.0, node: pe2, iface: eth2}
+      - {ip: 10.0.12.1, node: ce2, iface: eth1}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Customer A Site 1 (h1 ↔ pe1 cust-a)
+    hosts:
+      - {ip: 192.168.1.10, node: h1, iface: eth1}
+      - {ip: 192.168.1.1, node: pe1, iface: eth2}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Customer A Site 2 (ce2 ↔ h2)
+    hosts:
+      - {ip: 192.168.2.1, node: ce2, iface: eth2}
+      - {ip: 192.168.2.10, node: h2, iface: eth1}
+  - prefix: 172.16.10.0/24
+    use: lan
+    description: Customer B (h3 ↔ pe1 cust-b)
+    hosts:
+      - {ip: 172.16.10.10, node: h3, iface: eth1}
+      - {ip: 172.16.10.1, node: pe1, iface: eth3}
+  - prefix: 172.16.100.0/24
+    use: lan
+    description: Shared Services (h4 ↔ pe1 shared)
+    hosts:
+      - {ip: 172.16.100.10, node: h4, iface: eth1}
+      - {ip: 172.16.100.1, node: pe1, iface: eth4}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: pe1 loopback (AS 65001)
+    hosts:
+      - {ip: 10.255.0.1, node: pe1, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: asbr1 loopback (AS 65001)
+    hosts:
+      - {ip: 10.255.0.3, node: asbr1, iface: lo}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: asbr2 loopback (AS 65002)
+    hosts:
+      - {ip: 10.255.0.4, node: asbr2, iface: lo}
+  - prefix: 10.255.0.5/32
+    use: loopback
+    description: p2 loopback (AS 65002)
+    hosts:
+      - {ip: 10.255.0.5, node: p2, iface: lo}
+  - prefix: 10.255.0.6/32
+    use: loopback
+    description: pe2 loopback (AS 65002)
+    hosts:
+      - {ip: 10.255.0.6, node: pe2, iface: lo}
+  - prefix: 10.255.102.2/32
+    use: loopback
+    description: ce2 loopback (Customer A Site 2)
+    hosts:
+      - {ip: 10.255.102.2, node: ce2, iface: lo}
+
+checks:
+  - name: "Ticket 1: asbr2 installs an MPLS transport label for pe2's loopback (10.255.0.6/32)"
+    node: asbr2
+    cmd: show ip route 10.255.0.6/32 json
+    jq: '[.["10.255.0.6/32"][0].nexthops[] | select(.fib==true and ((.labels // []) | length) >= 1)] | length'
+    equals: 1
+    hint: Compare LDP neighbor state against the LDP binding table across asbr2, p2, and pe2 for 10.255.0.6/32.
+
+  - name: "Ticket 1: p2 holds a remote LDP label binding for 10.255.0.6/32 from pe2"
+    node: p2
+    cmd: show mpls ldp ipv4 binding 10.255.0.6/32 json
+    jq: '[.bindings[] | select(.prefix=="10.255.0.6/32" and .neighborId=="10.255.0.6" and .remoteLabel != "-")] | length'
+    equals: 1
+    hint: Inspect `show mpls ldp ipv4 binding` and LDP policy configuration on p2 and pe2.
+
+  - name: "Ticket 2: asbr2 programs BGP MPLS swap entries in its LFIB for inter-AS VPN forwarding"
+    node: asbr2
+    cmd: show mpls table json
+    jq: '[to_entries[] | select(.value.nexthops[]?.type == "BGP")] | length >= 2'
+    equals: "true"
+    hint: Compare `show mpls table` on asbr1 and asbr2, then compare how the two ASBRs are configured.
+
+  - name: "Ticket 2: Customer A Site 1 (h1) reaches pe2's VRF cust-a interface (10.0.12.0) across the inter-AS border"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 10.0.12.0
+    contains: " 0% packet loss"
+    hint: Trace both directions of VPNv4 control-plane and LFIB state across pe1, asbr1, asbr2, and pe2.
+
+  - name: "Ticket 3: ce2 learns Customer A Site 1's prefix (192.168.1.0/24) via OSPFv2"
+    node: ce2
+    cmd: show ip route 192.168.1.0/24 json
+    jq: '[.["192.168.1.0/24"][0] | select(.protocol=="ospf")] | length'
+    equals: 1
+    hint: Compare the VRF cust-a routing table on pe2 against the OSPF database and routing table on ce2.
+
+  - name: "Ticket 3: Customer A Site 1 (h1) reaches Site 2 (h2, 192.168.2.10) end to end"
+    node: h1
+    via: sh
+    cmd: ping -c3 -W1 192.168.2.10
+    contains: " 0% packet loss"
+    hint: Verify bidirectional routing between VRF cust-a on pe2 and ce2, then test h1 to h2.
+
+  - name: "Ticket 4: pe1 installs Customer B's subnet (172.16.10.0/24) in VRF shared"
+    node: pe1
+    cmd: show ip route vrf shared 172.16.10.0/24 json
+    jq: 'has("172.16.10.0/24")'
+    equals: "true"
+    hint: Compare `show ip route vrf cust-b` and `show ip route vrf shared` on pe1 symmetrically.
+
+  - name: "Ticket 4: Customer B (h3) reaches Shared Services (h4, 172.16.100.10)"
+    node: h3
+    via: sh
+    cmd: ping -c3 -W1 172.16.100.10
+    contains: " 0% packet loss"
+    hint: Verify both VRFs on pe1 carry each other's connected subnet.
+
+tests:
+  - name: "Ping h1 → pe2 cust-a (10.0.12.0)"
+    node: h1
+    cmd: ping -c4 -W1 10.0.12.0
+    description: Test inter-AS Option B forwarding from Customer A Site 1 to pe2's VRF cust-a interface.
+  - name: "Ping h1 → h2 (Customer A end to end)"
+    node: h1
+    cmd: ping -c4 -W1 192.168.2.10
+    description: Test end-to-end Customer A reachability across AS 65001, AS 65002, and PE–CE OSPF.
+  - name: "Ping h3 → h4 (Customer B → Shared Services)"
+    node: h3
+    cmd: ping -c4 -W1 172.16.100.10
+    description: Test local VRF reachability between Customer B and Shared Services on pe1.

@@ -1,0 +1,15 @@
+type: reading
+title: "Watching a host: metrics, checks and alerts"
+uid: 01MAJ89T6DN0C6RSK81PESXY97
+level: intermediate
+duration: 35
+tags: [linux, monitoring, metrics, use-method, load-average, psi, pressure, vmstat, iostat, sar, sysstat, prometheus, node-exporter, alerting, watchdog, capacity, inodes]
+summary: How an administrator knows a Linux server is healthy before users complain, by reading its resources with the USE method, load average and pressure stall information, keeping metrics over time with sar or Prometheus, checking services from inside and outside, and writing alerts that someone can act on.
+objectives:
+  - Tell what logs, metrics and health checks each answer, and pick the right one for a question about a server
+  - Apply the USE method to processor, memory, disk and network, naming the Linux source of each utilization, saturation and error figure
+  - Explain why a Linux load average counts tasks waiting on the disk, and read a /proc/pressure file line by line
+  - Describe how sar's history and a pull-model agent such as node_exporter keep metrics over time
+  - Compare a service's own health check with a synthetic check from outside, and say what systemd's Restart= and WatchdogSec= heal and what they hide
+  - Choose between a static threshold and a trend for an alert, and judge whether an alert is actionable
+  - Predict a full disk or inode exhaustion from a trend, and recognize an alert storm and a silent check

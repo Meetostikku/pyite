@@ -1,0 +1,65 @@
+title: "A router repository on Gitea, reviewed and kept clean"
+uid: 01MA60X4V2P9D2XPQ8SPKSS5AB
+level: intermediate
+tags: [automation, git, gitops, gitea, pull-request, code-review, branch-protection, pre-commit, yamllint, jinja2, secrets, frr, bgp]
+summary: Move the team's router repository to an in-lab Gitea, protect main and open a pull request, review a colleague's change and merge it two ways while the routers apply main by themselves, stop broken files with pre-commit hooks, and get a leaked BGP password out of the history after rotating it.
+
+web:
+  - {node: git, port: 3000, label: Gitea}
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: management LAN through sw1 (ctl, git and the routers' management ports); not routed
+    hosts:
+      - {ip: 192.168.0.10, node: ctl, iface: eth1}
+      - {ip: 192.168.0.20, node: git, iface: eth1}
+      - {ip: 192.168.0.1, node: r1, iface: eth1, name: true}
+      - {ip: 192.168.0.2, node: r2, iface: eth1, name: true}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1–r2 link, eBGP AS65001–AS65002 with a TCP MD5 password
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth2}
+      - {ip: 10.0.1.1, node: r2, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback and BGP router ID, advertised in BGP
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback and BGP router ID, advertised in BGP
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+
+tests:
+  - name: "What r1's agent did"
+    node: r1
+    cmd: 'tail -n 8 /var/log/gitops-agent.log; echo "applied: $(cat /run/gitops/applied 2>/dev/null || echo nothing yet)"'
+    description: The last lines of r1's GitOps agent log, and the commit of main it applied last.
+  - name: "What r2's agent did"
+    node: r2
+    cmd: 'tail -n 8 /var/log/gitops-agent.log; echo "applied: $(cat /run/gitops/applied 2>/dev/null || echo nothing yet)"'
+    description: The last lines of r2's GitOps agent log, and the commit of main it applied last.
+  - name: "BGP routes on r1"
+    node: r1
+    cmd: vtysh -c "show bgp ipv4 unicast"
+    description: Every prefix r1 has in BGP, its own and what r2 announces.
+  - name: "BGP routes on r2"
+    node: r2
+    cmd: vtysh -c "show bgp ipv4 unicast"
+    description: Every prefix r2 has in BGP, its own and what r1 announces.
+  - name: "main's history on Gitea"
+    node: git
+    cmd: runuser -u git -- git -C /var/lib/gitea/data/gitea-repositories/netops/routers.git log --graph --oneline --decorate -12 main 2>/dev/null || echo "netops/routers has no main yet"
+    description: The branch main as the Gitea server holds it, drawn as a graph.
+  - name: "Open pull requests"
+    node: git
+    cmd: 'curl -sS -H "Authorization: token $(cat /root/.gitea-admin-token)" "http://127.0.0.1:3000/api/v1/repos/netops/routers/pulls?state=open" | jq -r ''.[] | "#\(.number) \(.user.login): \(.title) (\(.head.ref) -> \(.base.ref))"'''
+    description: Each open pull request on netops/routers, with who opened it and which branches it joins.
+steps:
+  - push
+  - review
+  - hooks
+  - secrets

@@ -1,0 +1,3 @@
+# p2: interface and kernel settings, run once at deploy; labctl takes this script off the node afterwards (#1854)
+ip link set dev eth1 mtu 1500
+ip link set dev eth2 mtu 1500

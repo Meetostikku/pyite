@@ -1,0 +1,39 @@
+title: "Counter width: 32-bit wraps and agent restarts"
+uid: 01MAJC1NS13TJ7134FJRVVH7YK
+duration: 35
+summary: "Work out how long a 32-bit byte counter lasts at a given rate, see a real wrap turn a graph into a cliff, move a poller to the 64-bit counter, and make it skip the interval when the agent restarts."
+objectives:
+  - Compute the wrap time of a 32-bit and a 64-bit byte counter at a given link speed
+  - Explain what a poller sees when a counter wraps, and when adding 2^32 is right
+  - Choose 64-bit counters (ifXTable) and explain why SNMPv1 can't carry them
+  - Detect an agent restart from sysUpTime and discard that interval
+
+checks:
+  - name: "Task 1: nms wrote how long a 32-bit counter lasts on r1 eth1"
+    node: nms
+    via: sh
+    cmd: 'v=$(tr -dc 0-9 < /root/wrap-seconds.txt); [ -n "$v" ] && [ "$v" -gt 3000 ] && [ "$v" -lt 6000 ] && echo "WRAP-OK $v" || echo "seconds $v"'
+    contains: WRAP-OK
+    hint: "One number, in seconds: 2^32 bytes × 8 ÷ the rate in /root/r1-eth1-bps.txt (bit/s)."
+  - name: "Task 2: poll-rate reads the 64-bit counter and gives eth1's rate"
+    node: nms
+    via: sh
+    cmd: 'grep -q "^OID=IF-MIB::ifHCInOctets" /usr/local/bin/poll-rate && poll-rate 192.168.2.1 eth1 5 1'
+    regex: 'eth1 ([6-9][0-9]{6}|10[0-9]{6}) bit/s'
+    hint: "grep -n '^OID=' /usr/local/bin/poll-rate: which counter does it read? The 64-bit one is IF-MIB::ifHCInOctets."
+  - name: "Task 3: poll-rate skips an interval in which the agent restarted"
+    node: nms
+    via: sh
+    cmd: 'grep -F "[ \"\$t2\" -lt \"\$t1\" ]" /usr/local/bin/poll-rate | grep -F continue'
+    contains: "went backwards"
+    hint: "The line goes right after read_counter; t2=$t c2=$c, inside the loop, and compares the two uptimes."
+
+tests:
+  - name: "nms: r1 eth1, both counters"
+    node: nms
+    cmd: 'i=$(snmpbulkwalk -v2c -c lab-ro -Oqs 192.168.2.1 IF-MIB::ifName | awk ''$2=="eth1"{sub(/ifName./,"",$1);print $1}''); snmpget -v2c -c lab-ro 192.168.2.1 sysUpTime.0 IF-MIB::ifInOctets.$i IF-MIB::ifHCInOctets.$i'
+    description: "The 32-bit and 64-bit byte counters of the same interface, with the agent's uptime."
+  - name: "nms: poll r1 eth1 for three 10-second intervals"
+    node: nms
+    cmd: poll-rate 192.168.2.1 eth1 10 3
+    description: "The poller's output: one rate per interval."

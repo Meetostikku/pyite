@@ -1,0 +1,62 @@
+title: "A second domain controller"
+uid: 01MAK065MYV9EA3Q1TPVXKJTG3
+duration: 75
+summary: 'Join dc2 to the domain as a second domain controller, read replication with samba-tool drs showrepl, make a change on dc2 and find it on dc1, then stop dc1 and see ws1 sign in through dc2 because DNS lists both.'
+objectives:
+  - 'Join a second DC to a domain with samba-tool domain join, and say what it copies from the first'
+  - 'Read replication health with samba-tool drs showrepl, and follow a change from one DC to the other'
+  - 'Explain multi-master replication: either DC accepts a change'
+  - 'Stop one DC and find, in a Kerberos trace, which KDC answered instead'
+
+checks:
+  - name: "Task 1: dc2 is a domain controller and replicates without errors"
+    node: dc2
+    via: sh
+    cmd: 'systemctl is-active -q samba-ad-dc || { echo "not yet: samba-ad-dc is not running on dc2"; exit 0; }; o=$(samba-tool drs showrepl --summary 2>&1); echo "$o" | grep -q "ALL GOOD" && echo correct || echo "not yet: showrepl --summary on dc2 says: $(echo "$o" | tail -1)"'
+    contains: correct
+    hint: 'samba-tool domain join ad.harbor.test DC -U administrator, with the same interfaces options as dc1; copy private/krb5.conf; start samba-ad-dc.'
+  - name: "Task 2: erin is in dc1's database, and her account was created on dc2"
+    node: dc1
+    via: sh
+    cmd: 'dn=$(samba-tool user show erin --attributes=dn 2>/dev/null | sed -n "s/^dn: //p"); case "$dn" in *OU=Staff,*) ;; *) echo "not yet: dc1 has no user erin in OU=Staff"; exit 0;; esac; inv=$(ldbsearch -H /var/lib/samba/private/sam.ldb -b "CN=NTDS Settings,CN=DC2,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,DC=ad,DC=harbor,DC=test" -s base invocationId 2>/dev/null | sed -n "s/^invocationId: //p"); [ -n "$inv" ] || { echo "not yet: dc1 knows no DC2"; exit 0; }; o=$(ldbsearch -H /var/lib/samba/private/sam.ldb -b "$dn" -s base --show-binary replPropertyMetaData 2>/dev/null | grep -A4 "attid *: DRSUAPI_ATTID_objectClass " | sed -n "s/.*originating_invocation_id *: *//p" | head -1); [ "$o" = "$inv" ] && echo correct || echo "not yet: erin was created by the DC with invocationId ${o:-unknown}, not by dc2 ($inv)"'
+    contains: correct
+    hint: 'On dc2: samba-tool user create erin ... --userou=OU=Staff. Replication brings it to dc1 within seconds; samba-tool drs replicate asks for the pull at once.'
+  - name: "Task 3: your saved trace shows dc2 answering alice's kinit, and dc1 not"
+    node: ws1
+    via: sh
+    cmd: 't=/root/answers/kdc-trace; [ -s $t ] || { echo "not yet: no trace in /root/answers/kdc-trace"; exit 0; }; grep -q "Received answer ([0-9]* bytes) from [a-z]* 10.40.0.11:" $t && { echo "not yet: in your trace dc1 answered: stop dc1 first, then trace a new kinit"; exit 0; }; grep -q "Received answer ([0-9]* bytes) from [a-z]* 10.40.0.12:" $t && echo correct || echo "not yet: no KDC answered in the trace in /root/answers/kdc-trace"'
+    contains: correct
+    hint: 'systemctl stop samba-ad-dc on dc1, then on ws1 KRB5_TRACE=/root/answers/kdc-trace kinit alice: the trace names each KDC kinit tried and the one that answered.'
+  - name: "Task 4: dc1 is back and both DCs replicate"
+    node: dc1
+    via: sh
+    cmd: 'systemctl is-active -q samba-ad-dc || { echo "not yet: samba-ad-dc is stopped on dc1"; exit 0; }; o=$(samba-tool drs showrepl 2>&1); echo "$o" | grep -q "DC2 via RPC" || { echo "not yet: dc1 lists no replication partner DC2"; exit 0; }; f=$(samba-tool drs showrepl --summary 2>&1); echo "$f" | grep -q "ALL GOOD" && echo correct || echo "not yet: showrepl --summary on dc1 says: $(echo "$f" | tail -1)"'
+    contains: correct
+    hint: 'systemctl start samba-ad-dc on dc1; samba-tool drs replicate can ask for a pass now instead of waiting.'
+
+  - name: "Task 5: dc2 is finished: it asks itself for DNS first, has dc1's ID map and SYSVOL, and its ACLs check clean"
+    node: dc2
+    via: sh
+    cmd: 'ns=$(awk "/^nameserver/ {print \$2; exit}" /etc/resolv.conf); [ "$ns" = 10.40.0.12 ] || { echo "not yet: dc2 asks ${ns:-no server} first for DNS"; exit 0; }; [ -e "/var/lib/samba/sysvol/ad.harbor.test/Policies/{31B2F340-016D-11D2-945F-00C04FB984F9}/GPT.INI" ] || { echo "not yet: dc2 SYSVOL has no Default Domain Policy"; exit 0; }; a=$(wbinfo --sid-to-gid=S-1-5-32-544 2>&1); b=$(ssh -n -o BatchMode=yes -o ConnectTimeout=10 root@dc1.ad.harbor.test wbinfo --sid-to-gid=S-1-5-32-544 2>&1); [ "$a" = "$b" ] || { echo "not yet: BUILTIN Administrators is ID $a on dc2 and $b on dc1"; exit 0; }; samba-tool ntacl sysvolcheck >/tmp/chk-sv 2>&1 && echo correct || echo "not yet: samba-tool ntacl sysvolcheck on dc2 says: $(tail -1 /tmp/chk-sv)"'
+    contains: correct
+    hint: 'nameserver 10.40.0.12, then 10.40.0.11, in dc2 resolv.conf. A locked copy of dc1 private/idmap.ldb, copied to dc2 while its Samba is stopped; rsync -XAavz --delete-after of /var/lib/samba/sysvol from dc1; samba-tool ntacl sysvolreset, then sysvolcheck.'
+
+views:
+  - timeline: kerberos
+  - timeline: dns
+  - runs:
+      note: "After Task 2. Each run asks for a TGT as alice on ws1 and signs in to srv1 with it, and says which KDC answered and how long kinit took. Pin a run with dc1 up, stop dc1 with the lever, run again and compare. Reset starts dc1 again."
+      measured_on: "kinit and an SSH login as alice on ws1, with KRB5_TRACE naming the KDC that answered"
+      levers:
+        - id: dc1
+          label: dc1's Samba service
+          node: dc1
+          default: up
+          tip: "Stopping samba-ad-dc on dc1 stops its KDC, LDAP and DNS at once, as a DC that has failed would. dc2 holds the same accounts."
+          choices:
+            - {value: up, label: "Running", cmd: "systemctl start samba-ad-dc; for i in $(seq 60); do samba-tool domain info 10.40.0.11 >/dev/null 2>&1 && break; sleep 2; done"}
+            - {value: down, label: "Stopped", cmd: "systemctl stop samba-ad-dc"}
+      run:
+        node: ws1
+        label: "kinit and ssh as alice, naming the KDC that answered"
+        cmd: 'export KRB5CCNAME=FILE:/tmp/run-dc; kdestroy 2>/dev/null; t0=$(date +%s%N); echo Alice-2026 | KRB5_TRACE=/tmp/run-dc.trace kinit alice >/dev/null 2>&1 && k="ticket issued" || k="failed"; t1=$(date +%s%N); echo "kinit: $k in $(( (t1-t0)/1000000 )) ms"; echo "KDC that answered: $(grep -o "Received answer ([0-9]* bytes) from [a-z]* [0-9.]*" /tmp/run-dc.trace | tail -1 | awk "{print \$NF}")"; echo "KDCs tried: $(grep -o "Sending initial [A-Z]* request to [a-z]* [0-9.]*" /tmp/run-dc.trace 2>/dev/null | awk "{print \$NF}" | sort -u | tr "\n" " ")"; s=$(ssh -n -o GSSAPIAuthentication=yes -o BatchMode=yes -o PasswordAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 alice@ad.harbor.test@srv1.ad.harbor.test id -un 2>&1 | tail -1); echo "ssh: $s"; kdestroy 2>/dev/null; rm -f /tmp/run-dc.trace; true'

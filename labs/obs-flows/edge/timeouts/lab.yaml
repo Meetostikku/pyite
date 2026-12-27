@@ -1,0 +1,97 @@
+title: "Active and idle timeouts: when a flow becomes a record"
+uid: 01MAK8PV5A02370NTG6W6FNFXS
+duration: 30
+summary: "Shorten the exporter's active timeout and watch one long transfer arrive as a record every 20 seconds, then send a short burst and see its record wait for the idle timeout; read when each flow started, ended and reached the collector."
+objectives:
+  - Set an exporter's active and idle timeouts, and say which one ends a busy flow's record and which a quiet one's
+  - Add a long flow's records back together by their key, and say why a collector must
+  - Measure how late a record reaches the collector after its flow ends, and what that delay depends on
+checks:
+  - name: "Task 1: one transfer from cli1 to srv1 arrived as three or more records"
+    node: collector
+    via: sh
+    wait: 90
+    cmd: |
+      nfdump -R /var/lib/flows -N -q -A srcip,srcport,dstip,dstport -o 'fmt:%fl' 'src ip 192.168.11.10 and dst ip 203.0.113.10 and dst port 5201' 2>/dev/null | sort -n | tail -n 1
+    regex: '^ *([3-9]|[1-9][0-9]+) *$'
+    hint: "pgrep -a softflowd on edge: is maxlife short now? The transfer must last longer than three of them (iperf3 -t). Records of a busy flow arrive one active timeout apart."
+  - name: "Task 2: the collector holds cli1's 50-packet UDP flow to port 7000"
+    node: collector
+    via: sh
+    wait: 90
+    cmd: |
+      nfdump -R /var/lib/flows -N -q -o 'fmt:%pkt' 'src ip 192.168.11.10 and dst port 7000 and proto udp' 2>/dev/null | tail -n 1
+    regex: '^ *50 *$'
+    hint: "On cli1: flowgen 203.0.113.10 50 200 7000 100. A quiet flow's record is sent only after the udp idle timeout, then checked every expint seconds: give it a minute."
+
+views:
+  - runs:   # Parts 1 and 2's levers: softflowd's active and idle timeouts on eth3 (WORKBOOK_ICD §8.11, workload probes)
+      workload: probes
+      note: "Use these after Task 1: they restart edge's softflowd on eth3 with the timeouts you set (Task 1's are 15 s and 30 s). iperf3 on srv1 serves one client at a time, so let Task 1's transfer finish first."
+      seconds: 85
+      measured_on: "cli1's 30-second iperf3 transfer to srv1 and a 50-packet UDP burst to port 7100, as nfcapd received their records"
+      levers:
+        - id: active
+          label: "Active timeout (maxlife)"
+          range: [5, 60]
+          step: 5
+          unit: s
+          default: 15
+          tip: "A flow still sending is cut into a record after this long: a long transfer becomes one record per active timeout"
+        - id: idle
+          label: "UDP idle timeout"
+          node: edge
+          range: [5, 60]
+          step: 5
+          unit: s
+          default: 30
+          tip: "A UDP flow that has gone quiet this long becomes a record. A TCP flow's record goes 1 s after its FIN (tcp.fin=1)."
+          cmd: >-
+            [ -f /run/softflowd-eth3.pid ] && kill "$(cat /run/softflowd-eth3.pid)" 2>/dev/null; for p in $(pgrep -x softflowd); do tr '\0' ' ' < /proc/$p/cmdline | grep -q -e '-i eth3 ' && kill $p; done; sleep 1;
+            softflowd -i eth3 -n 192.168.50.10:4739 -v 10 -t maxlife={active} -t tcp.fin=1 -t udp={idle} -t expint=5
+            -p /run/softflowd-eth3.pid -c /run/softflowd-eth3.ctl
+      setup:
+        - {node: edge, cmd: "pgrep -f 'softflowd -i eth[3]' >/dev/null", ready: 15, label: "softflowd runs on eth3"}
+      steps:
+        - {id: mark, at: 0, node: collector, cmd: "date +%s > /tmp/runs-t0", label: "note the window's start"}
+        - {id: transfer, at: 2, node: cli1, cmd: "iperf3 -c 203.0.113.10 -b 5M -t 30", label: "cli1 sends to srv1 for 30 s"}
+        - {id: burst, at: 2, node: cli1, cmd: "flowgen 203.0.113.10 50 200 7100 100", label: "cli1 sends 50 UDP packets in half a second"}
+      probes:
+        - id: records
+          label: "collector: this run's records, as nfcapd received them"
+          node: collector
+          at: end
+          timeout: 60
+          cmd: >-
+            t0=$(cat /tmp/runs-t0);
+            nfdump -R /var/lib/flows -N -q -o 'fmt:%tsr %ter %trr %sp %dp %byt' 'src ip 192.168.11.10 and dst ip 203.0.113.10 and (dst port 5201 or dst port 7100)' 2>/dev/null |
+            awk -v t0="$t0" '$1 + 0 >= t0 && $5 == 5201 { n[$4]++; b[$4] += $6; if (!($4 in f) || $3 < f[$4]) f[$4] = $3; if (!($4 in s) || $1 < s[$4]) s[$4] = $1 }
+            $1 + 0 >= t0 && $5 == 7100 && !u { u = 1; late = $3 - $2 }
+            END { best = ""; for (k in b) if (best == "" || b[k] > b[best]) best = k;
+            printf "{\"records\": %d", (best == "" ? 0 : n[best]);
+            if (best != "") printf ", \"first_s\": %.1f", f[best] - s[best];
+            if (u) printf ", \"burst_s\": %.1f", late;
+            print "}" }'
+          metrics:
+            records: {json: records}
+            first_s: {json: first_s}
+            burst_s: {json: burst_s}
+      tiles:
+        - {id: records, label: "Records of the transfer", probe: records, metric: records, value: first, unit: count,
+           tip: "The iperf3 data connection's records (the one with the most bytes)"}
+        - {id: first_s, label: "First record arrived after", probe: records, metric: first_s, value: first, unit: s, better: lower,
+           tip: "From the transfer's first packet to nfcapd receiving its first record"}
+        - {id: burst_s, label: "Burst's record came after its end", probe: records, metric: burst_s, value: first, unit: s, better: lower,
+           tip: "From the burst's last packet to nfcapd receiving its record"}
+        - {id: act, label: "active", value: lever, lever: active, show: false}
+      chart: {kind: bars, title: "How late the records reached the collector", tiles: [first_s, burst_s]}
+      verdict:
+        - if: "records is missing or records < 1"
+          say: "The collector holds no record of this run's transfer. Is nfcapd running (pgrep -a nfcapd on collector), and softflowd on edge's eth3?"
+        - if: "act < 30"
+          say: "The 30-second transfer arrived as {records} records, the first {first_s} after it began: one per active timeout ({lever.active})."
+          why: ["The burst's record came {burst_s} after its last packet: the idle timeout ({lever.idle}) plus up to expint (5 s).",
+                "A collector adds a long flow's records back together by their key."]
+        - say: "The 30-second transfer arrived as {records} record(s), the first {first_s} after it began: nothing cut it while it ran, and its records still waited for the active timeout ({lever.active})."
+          why: ["In this lab a connection that has closed waits for the active timeout too: measured at 60 s, the first record came about a minute after the transfer began (capture 20261225-190304).",
+                "The burst's record came {burst_s} after its last packet: the idle timeout ({lever.idle}) plus up to expint (5 s)."]

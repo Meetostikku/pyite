@@ -1,0 +1,15 @@
+moto 5.2.7: CreateTransitGatewayVpcAttachment takes the tags of the "transit-gateway-attachment" tag specification,
+not "transit-gateway-route-table", so an attachment created with tags has them (Gitea #1686). Applied by
+images/auto/Dockerfile.
+
+--- a/moto/ec2/responses/transit_gateway_attachments.py	2026-12-24 12:15:03
++++ b/moto/ec2/responses/transit_gateway_attachments.py	2026-12-24 12:15:03
+@@ -11,7 +11,7 @@
+         transit_gateway_id = self._get_param("TransitGatewayId")
+         vpc_id = self._get_param("VpcId")
+ 
+-        tags = self._parse_tag_specification().get("transit-gateway-route-table", {})
++        tags = self._parse_tag_specification().get("transit-gateway-attachment", {})   # the attachment's own tags (Gitea #1686)
+ 
+         transit_gateway_attachment = (
+             self.ec2_backend.create_transit_gateway_vpc_attachment(

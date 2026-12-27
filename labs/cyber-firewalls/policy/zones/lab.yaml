@@ -1,0 +1,66 @@
+title: "Zones and the zone-pair matrix"
+uid: 01MA3TV9AYPW0ECTDBPK4GTHPS
+duration: 30
+summary: Turn a flow inventory of 22 flows into a six-zone matrix, then build it on fw1 - interface groups as zones, one chain per allowed zone pair, and a verdict map that picks the chain - and prove it with a flow grid run from every zone.
+objectives:
+  - Turn a flow inventory into a zone-pair matrix with default deny in every cell nobody asked for
+  - Group fw1's interfaces into zones with Linux interface groups
+  - Build one chain per allowed zone pair and pick it with a verdict map keyed on ingress and egress zone
+  - Prove a policy from outside with a flow grid run from every zone
+
+checks:
+  - name: "Task 1: the matrix in /root/policy/matrix.md has a row for each of the six zones"
+    node: fw1
+    via: sh
+    cmd: "f=/root/policy/matrix.md; n=0; for z in outside dmz staff guest servers mgmt; do grep -q \"^| \\*\\*$z\\*\\* |\" $f && n=$((n+1)); done; echo \"rows: $n\""
+    contains: "rows: 6"
+    hint: "cat /root/policy/matrix.md on fw1: each row starts with | **zone** |."
+  - name: "Task 2: the zone pairs come from a verdict map with at least 6 pairs"
+    node: fw1
+    via: sh
+    cmd: nft -j list map ip fw zones
+    jq: '[.nftables[] | select(.map) | .map.elem | length][0] >= 6'
+    equals: "true"
+    hint: nft list map ip fw zones on fw1.
+  - name: "Task 2: the flow grid from inet-host (outside) matches the matrix"
+    node: inet-host
+    via: sh
+    cmd: flowgrid
+    contains: ", 0 mismatches"
+    hint: Run flowgrid on inet-host and read the MISMATCH lines.
+  - name: "Task 2: the flow grid from staff1 matches the matrix"
+    node: staff1
+    via: sh
+    cmd: flowgrid
+    contains: ", 0 mismatches"
+    hint: Run flowgrid on staff1 and read the MISMATCH lines.
+  - name: "Task 2: the flow grid from guest1 matches the matrix"
+    node: guest1
+    via: sh
+    cmd: flowgrid
+    contains: ", 0 mismatches"
+    hint: Run flowgrid on guest1.
+  - name: "Task 2: the flow grid from web (DMZ) matches the matrix"
+    node: web
+    via: sh
+    cmd: flowgrid
+    contains: ", 0 mismatches"
+    hint: Run flowgrid on web.
+  - name: "Task 2: the flow grid from app1 (servers) matches the matrix"
+    node: app1
+    via: sh
+    cmd: flowgrid
+    contains: ", 0 mismatches"
+    hint: Run flowgrid on app1.
+  - name: "Task 2: the flow grid from log1 (mgmt) matches the matrix"
+    node: log1
+    via: sh
+    cmd: flowgrid
+    contains: ", 0 mismatches"
+    hint: Run flowgrid on log1.
+  - name: "Task 2: a pair the matrix doesn't list (DMZ to mgmt) falls to the drop policy"
+    node: web
+    via: sh
+    cmd: "flowgrid probe app1 tcp/443 && flowgrid probe log1 tcp/22"
+    regex: "app1 tcp/443 IPv4: open[\\s\\S]*log1 tcp/22 IPv4: closed"
+    hint: web must still reach app1 on TCP 443 and must not reach log1. nft list chain ip fw forward on fw1.

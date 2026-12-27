@@ -1,0 +1,6 @@
+/* viewer-tab-api.css: the provider tabs' ladder renderer (viewer-tab-api.js); the ladder itself is viewer-ladder.css's */
+.ptab .ta-ladder { overflow-x: auto; }
+.ptab .ta-ladder .cv-svg { display: block; }
+.ptab .ta-ladder .cv-row { cursor: pointer; }
+.ptab .ta-detail { margin-top: 6px; }
+.ptab .ta-detail .lv-decode { max-height: 220px; }

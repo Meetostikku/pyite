@@ -1,0 +1,57 @@
+/* The viewer's Routing tab (viewer-routing.js): SPF tree and BGP best path, live. The sidebar widens
+   while the tab is open, so the tables and the waterfall fit. */
+.vw:has(#vSideBody .rtab) { grid-template-columns: calc(460px * var(--ui-scale, 1)) 1fr; }
+.rtab { display: flex; flex-direction: column; gap: 6px; }
+.rt-modes { display: flex; gap: 4px; }
+.rt-modes button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.rt-pick { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.rt-f { display: inline-flex; gap: 4px; align-items: center; font-size: calc(13px * var(--ui-scale, 1)); }
+.rt-all { display: flex; }
+.rt-err { color: var(--bad); }
+.rt-ok { color: var(--ok); font-weight: 600; }
+.rt-diff { color: var(--warn); font-weight: 600; }
+.rt-note { font-size: calc(12px * var(--ui-scale, 1)); border-left: 3px solid var(--warn); padding: 2px 6px; margin: 2px 0; }
+.rt-changed { border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); padding: 4px 8px; border-radius: 4px; }
+.rt-sum { margin: 2px 0; }
+.rtab .simcap { min-height: 3.5em; font-size: calc(13px * var(--ui-scale, 1)); }
+.rtab .stagenote { font-size: calc(12px * var(--ui-scale, 1)); color: var(--muted); }
+.rtab .stagenote b { color: var(--ink); }
+.rtab table.hops tr.chg td { background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.rtab td.eng-mark { color: var(--accent); font-weight: 600; white-space: nowrap; }
+.rtab .bpcard { border: none; padding: 0; margin: 0; background: none; }
+.rtab .bpcard table.bp th.path { min-width: 6em; }
+.rt-frr { margin: 4px 0; }
+
+/* the map */
+#vRoutingG { pointer-events: none; }
+#vRoutingG .rt-lk { stroke-linecap: round; }
+#vRoutingG .rt-lk.tree { stroke: var(--ok); stroke-width: 6; opacity: .85; }
+#vRoutingG .rt-lk.cand { stroke: var(--accent); stroke-width: 3; stroke-dasharray: 7 5; }
+#vRoutingG .rt-lk.next { stroke: var(--warn); stroke-width: 4; stroke-dasharray: 8 5; }
+#vRoutingG .rt-lk.unused { stroke: var(--muted); stroke-width: 1.5; opacity: .35; }
+#vRoutingG .rt-cost { font-size: 11px; font-weight: 700; fill: var(--muted); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+#vRoutingG .rt-cost.tree { fill: var(--ok); }
+#vRoutingG .rt-net rect { fill: var(--panel); stroke: var(--muted); stroke-width: 2; }
+#vRoutingG .rt-net.tree rect { stroke: var(--ok); stroke-width: 3; }
+#vRoutingG .rt-net.cand rect { stroke: var(--accent); stroke-dasharray: 3 2; }
+#vRoutingG .rt-badge rect { fill: var(--accent); }
+#vRoutingG .rt-badge.tree rect { fill: var(--ok); }
+#vRoutingG .rt-badge.next rect { fill: var(--warn); }
+#vRoutingG .rt-badge text { font-size: 11px; font-weight: 700; fill: #fff; }
+#vRoutingG .rt-root circle { fill: none; stroke: var(--ok); stroke-width: 3; stroke-dasharray: 4 3; }
+#vRoutingG .rt-arrow { fill: none; stroke-width: 3; }
+#vRoutingG .rt-arrow.best { stroke: var(--ok); stroke-width: 4; }
+#vRoutingG .rt-arrow.other { stroke: var(--muted); stroke-dasharray: 6 5; }
+#vRoutingG .rt-arrow.every { stroke: var(--accent); }
+#vRoutingG .rt-head.best { fill: var(--ok); }
+#vRoutingG .rt-head.other { fill: var(--muted); }
+#vRoutingG .rt-head.every { fill: var(--accent); }
+#vRoutingG .rt-alabel { font-size: 11px; font-weight: 700; fill: var(--ok); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+#vRoutingG .rt-alabel.other { fill: var(--muted); }
+#vRoutingG .rt-origin { fill: none; stroke: var(--ok); stroke-width: 3; }
+/* while the tab is open, the other layers step back so the tree or the arrows read first */
+body.vrouting #vLayers .vl-chips, body.vrouting #vLayers .vl-sessions, body.vrouting #vLayers .vl-lanes { opacity: .12; }
+body.vrouting #vLayers .vl-links { opacity: .25; }
+#vRoutingG .rt-badge, #vRoutingG .rt-alabel, #vRoutingG .rt-cost { pointer-events: none; }
+
+#vRoutingG .rt-tie { stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 2 3; }

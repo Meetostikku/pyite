@@ -1,0 +1,14 @@
+title: "Hybrid DNS and private access"
+uid: 01MAJKF35BVPJ9VKG3ZT7DZ2DP
+track: cloud-dns
+# the home page's Cloud networking group (labs/areas.yaml): the VPC resolver, private zones, split horizon,
+# forwarding between cloud and data center both ways, and private endpoints, asked for through the AWS API
+# with OpenTofu against moto (docs/CURRICULUM.md, Cloud networking; cloud/PLAN.md §4 "cloud-dns")
+# after cloud-hybrid: its labs start with cloud-hybrid's VPN up (docs/CURRICULUM.md, module order)
+after: cloud-hybrid
+# needed first, in other areas: how resolution works (a lesson) and how DNS is trusted (a module)
+requires: [basics-dns, cyber-dns-email]
+labs:   # course order (ADR-0017)
+  - primer
+  - resolve
+  - troubleshooting

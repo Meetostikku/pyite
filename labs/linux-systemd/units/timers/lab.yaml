@@ -1,0 +1,35 @@
+title: "cron, at and systemd timers"
+uid: 01MA3N5Z0DJY1NG6GT2W5Y5ATQ
+duration: 50
+summary: Schedule the same small job with cron, a one-time restart with at, and the job again as a systemd timer, and compare where each one keeps its schedule, its output and its record.
+objectives:
+  - Write a cron job in /etc/cron.d with its five time fields and its user field, and find its runs in the journal
+  - Queue, list, read and remove a one-time job with at, atq, at -c and atrm
+  - Write a .timer and its .service with OnCalendar= and Persistent=, check the calendar expression with systemd-analyze calendar, and read systemctl list-timers
+  - Say when you'd choose cron, at or a timer
+
+checks:
+  - name: "Task 1: /etc/cron.d/status-snapshot copies the status page as root"
+    node: srv1
+    via: sh
+    cmd: '[ "$(stat -c %U /etc/cron.d/status-snapshot 2>/dev/null)" = root ] && awk ''!/^#/ && NF >= 7 && $6 == "root" && /cp \/var\/www\/html\/status.txt \/var\/backups\/status-cron.txt/ {ok=1} END {exit !ok}'' /etc/cron.d/status-snapshot && echo correct || echo "not yet"'
+    contains: correct
+    hint: "A line in /etc/cron.d has five time fields, then a user name, then the command."
+  - name: "Task 2: an at job will restart nginx"
+    node: srv1
+    via: sh
+    cmd: 'for j in $(atq | cut -f1); do at -c "$j"; done | grep -q "^systemctl restart nginx" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "atq lists the queued jobs; at -c NUMBER prints what one will run."
+  - name: "Task 3: status-snapshot.timer is enabled, waiting, persistent, on a calendar"
+    node: srv1
+    via: sh
+    cmd: '[ "$(systemctl is-enabled status-snapshot.timer 2>/dev/null)" = enabled ] && [ "$(systemctl is-active status-snapshot.timer)" = active ] && [ "$(systemctl show -p Persistent --value status-snapshot.timer)" = yes ] && systemctl show -p TimersCalendar --value status-snapshot.timer | grep -q OnCalendar && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl status status-snapshot.timer and systemctl list-timers show the timer and its next run."
+  - name: "Task 3: status-snapshot.service is a oneshot that has run"
+    node: srv1
+    via: sh
+    cmd: '[ "$(systemctl show -p Type --value status-snapshot.service)" = oneshot ] && [ -s /var/backups/status-timer.txt ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl start status-snapshot.service runs the job once, now; then ls -l /var/backups."

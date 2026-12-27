@@ -1,0 +1,17 @@
+title: "The packet walk and troubleshooting"
+uid: 01MAKCXNNMWJJM58S9GXD73VV4
+track: k8sops
+# the home page's Kubernetes group (labs/areas.yaml): a triage method across flannel, Calico and Cilium,
+# one request walked hop by hop, an incident on three layers, and what lies beyond one cluster
+# (docs/CURRICULUM.md, Kubernetes). Last in the area for now; in plan order it comes after k8s-gateway.
+after: k8s-gateway
+requires: [platform-kubernetes-troubleshooting, k8s-cilium, k8s-gateway]   # reading-method's required labs; packet-walk and incident build both stacks (Cilium, its Gateway)
+labs:   # course order (ADR-0017)
+  - reading-method
+  - packet-walk
+  - incident
+  - dns-debug
+  - reading-beyond
+  - clustermesh       # builds what reading-beyond describes
+  - reading-openshift   # moved from platform (D13); id k8sops-reading-openshift, old id in its aliases
+  - ovn-kubernetes      # OVN-Kubernetes 1.4 on k3s; its own registry image pyite/kube-ovn-images

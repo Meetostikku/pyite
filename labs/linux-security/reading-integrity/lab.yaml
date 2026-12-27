@@ -1,0 +1,16 @@
+type: reading
+title: "Has anything changed? File integrity, immutable files and secure deletion"
+uid: 01MAJ9GYJKWNKCXD46E82SZFPR
+level: intermediate
+duration: 35
+prereqs: [hardening-primer]
+tags: [linux, security, integrity, hashes, sha256sum, aide, rpm, dpkg, debsums, chattr, lsattr, immutable, shred, sanitization, banners]
+summary: How you prove that a Linux host's files are still the ones you trusted - cryptographic hashes, a package manager's own verify check, and AIDE's baseline database read in depth from its configuration to its report - plus immutable and append-only files, why shred can't promise secure deletion on modern storage, and the login banners compliance asks for.
+objectives:
+  - Explain what a file integrity check proves, what it can't prove, and why its database must sit where an intruder can't change it
+  - Read an rpm -V or dpkg --verify line character by character and decide what changed in a file
+  - Write AIDE selection lines and attribute groups, and predict which files a rule covers
+  - Follow the AIDE cycle of init, moving the database into place, check, review and update, and say why the update stays a manual step
+  - Explain what chattr +i and +a stop, even for root, and where that protection ends
+  - Explain why overwriting a file with shred may leave copies behind, and choose encryption with key destruction instead
+  - Diagnose a noisy or stale integrity report from its symptoms

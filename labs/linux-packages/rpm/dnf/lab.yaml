@@ -1,0 +1,29 @@
+title: "dnf: installing, querying and undoing"
+uid: 01MA3N5Z01R2GK963K2J3W3ZJ6
+duration: 45
+summary: Install a tool on srv1 from the company mirror and watch dnf resolve its dependencies, find which package provides a library without installing anything, read dnf's history, then undo the whole installation in one step.
+objectives:
+  - Install a package with dnf and read the transaction it shows before it asks
+  - Use dnf info and dnf provides to learn about packages that aren't installed
+  - Read dnf history and the details of one transaction
+  - Undo a transaction with dnf history undo, dependencies included
+
+checks:
+  - name: "Task 1: dnf installed acme-report from the company mirror, with jq and oniguruma as dependencies, and acme-report ran"
+    node: srv1
+    via: sh
+    cmd: 'id=$(dnf history list 2>/dev/null | awk -F"|" "/install acme-report/ {gsub(/ /,\"\",\$1); print \$1; exit}"); [ -n "$id" ] || exit 1; dnf history info $id 2>/dev/null | grep -E "^ +(Install|Dependency install) " | tr -s " " | cut -d" " -f3 > /tmp/.t1; for p in acme-report jq oniguruma; do grep -q "^$p-" /tmp/.t1 || exit 1; done; grep -q "\"status\": \"ok\"" /root/report.json && echo INSTALLED'
+    contains: INSTALLED
+    hint: "dnf history list shows each transaction; dnf history info N shows what it installed and why. Did acme-report > /root/report.json run?"
+  - name: "Task 2: /root/answers/provides names the package that provides /usr/lib64/libonig.so.5"
+    node: srv1
+    via: sh
+    cmd: 'cat /root/answers/provides 2>/dev/null'
+    regex: '^\s*oniguruma\s*$'
+    hint: "dnf provides takes a file path and searches every enabled repository, installed or not."
+  - name: "Task 3: the acme-report installation was undone with dnf history undo, dependencies and all"
+    node: srv1
+    via: sh
+    cmd: 'dnf history list 2>/dev/null | grep -q "history undo" || exit 1; for p in acme-report jq oniguruma; do rpm -q $p >/dev/null && exit 1; done; echo UNDONE'
+    contains: UNDONE
+    hint: "dnf history undo N reverses transaction N. Which number was the installation?"

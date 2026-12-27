@@ -1,0 +1,57 @@
+title: "Break glass: one local account for when every server is gone"
+uid: 01MAKDC3J2AEJ9FSNC32WFVQZR
+duration: 50
+tags: [identity, aaa, break-glass, srlinux, tacacs, syslog, rsyslog]
+summary: 'Plan for the day no AAA server answers: give dev1 one local emergency account and retire its factory admin password, let local accounts work only when TACACS+ is unreachable (not when it says no), and make every use of the emergency account raise an alert on noc1. Then stop tacacs1 and watch who still gets in.'
+objectives:
+  - 'Explain why a device needs a local fallback account, and why only one, with a long password kept offline'
+  - 'Tell "the server said no" from "no server answered", and make the local account work only in the second case'
+  - 'Send a device''s logs to a central syslog server and raise an alert for every use of the emergency account'
+  - 'Say what happens after an emergency login: who is told, and why the password is changed at once, and change it'
+
+checks:
+  - name: "Task 1: dev1 has a local emergency account, and neither factory account takes the factory password"
+    node: noc1
+    via: sh
+    timeout: 90
+    cmd: 'l=$(try-login linuxadmin "NokiaSrl1!" dev1 whoami); echo "$l" | grep -q "Permission denied" || { echo "not yet: the factory linuxadmin password still logs in"; exit 0; }; a=$(try-login admin "NokiaSrl1!" dev1 "show version"); u=$(try-login alice Alice-2026 dev1 "info from running /system aaa authentication user emergency role"); echo "$a" | grep -q "Permission denied" || { echo "not yet: the factory admin password still logs in"; exit 0; }; echo "$u" | grep -q netadmin && echo correct || echo "not yet: dev1 has no user emergency with role netadmin ($(echo $u | head -c 80))"'
+    contains: correct
+    hint: 'On dev1: system aaa authentication user emergency, with a password and role [ netadmin ]; and new passwords for system aaa authentication admin-user and linuxadmin-user.'
+  - name: "Task 2: dev1 tries its local accounts only when no TACACS+ server answers"
+    node: dev1
+    via: sh
+    cmd: 'c=$(sr_cli -d "info flat from running /system aaa authentication" 2>&1); echo "$c" | grep -q "user emergency" || { echo "not yet: no user emergency (Task 1)"; exit 0; }; echo "$c" | grep -q "exit-on-reject true" && echo correct || echo "not yet: a reject from tacacs1 still lets dev1 try its local accounts"'
+    contains: correct
+    hint: 'system aaa authentication exit-on-reject: true ends the attempt at the first server''s reject; the next method is then tried only when no server answers.'
+  - name: "Task 3: noc1 raises an alert for a login attempt with the emergency account on dev1"
+    node: noc1
+    via: sh
+    timeout: 90
+    cmd: 'try-login emergency Glass-Break-2026-Harbor dev1 "show version" >/dev/null; sleep 3; grep -q "emergency" /var/log/break-glass-alerts.log 2>/dev/null && echo correct || echo "not yet: nothing about emergency in /var/log/break-glass-alerts.log on noc1"'
+    contains: correct
+    hint: 'dev1: system logging remote-server 10.60.0.20 (UDP 514, network-instance default, facility local6). noc1: rsyslog listening on UDP 514, writing every line to a file and the lines that name emergency to /var/log/break-glass-alerts.log.'
+  - name: "Task 4: with tacacs1 unreachable, the old emergency password is refused and the new one logs in"
+    node: tacacs1
+    via: sh
+    timeout: 120
+    cmd: 'pkill -x tac_plus-ng; for i in $(seq 50); do pgrep -x tac_plus-ng >/dev/null || break; sleep 0.2; done; t() { printf "#!/bin/sh\necho %s\n" "$2" > /tmp/ap; chmod 700 /tmp/ap; SSH_ASKPASS=/tmp/ap SSH_ASKPASS_REQUIRE=force DISPLAY=none timeout 40 ssh -n -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -o ConnectTimeout=10 $1@10.60.0.30 "show version" 2>&1; }; o=$(t emergency Glass-Break-2026-Harbor); n=$(t emergency Glass-Break-2027-Harbor); rm -f /tmp/ap; /usr/local/sbin/tac_plus-ng /etc/tac_plus-ng/tac_plus-ng.cfg </dev/null; echo "$n" | grep -q Hostname && ! echo "$o" | grep -q Hostname && echo correct || echo "not yet: old password: $(echo "$o" | grep -o -m1 "Hostname\|Permission denied" || echo other); new password: $(echo "$n" | grep -o -m1 "Hostname\|Permission denied" || echo other)"'
+    contains: correct
+    hint: 'On dev1: a new password for system aaa authentication user emergency. The check stops tac_plus-ng for a moment, so only dev1''s local accounts answer.'
+
+views:
+  - runs:
+      note: "After Task 2. Each run tries two logins to dev1 from noc1: alice (directory, through tacacs1) and the local emergency account. Pin a run with tacacs1 up, stop it with the lever, run again and compare."
+      measured_on: "SSH logins from noc1 to dev1"
+      levers:
+        - id: tacacs1
+          label: tacacs1's tac_plus-ng
+          node: tacacs1
+          default: up
+          tip: "Stopped, tacacs1 doesn't answer at all: dev1 waits its server-group timeout, then moves on to its local accounts."
+          choices:
+            - {value: up, label: "up", cmd: "pgrep -f '^tac_plus-ng' >/dev/null || /usr/local/sbin/tac_plus-ng /etc/tac_plus-ng/tac_plus-ng.cfg"}
+            - {value: down, label: "stopped", cmd: "pkill -x tac_plus-ng; true"}
+      run:
+        node: noc1
+        label: "alice, then the emergency account, log in to dev1"
+        cmd: 'for u in "alice Alice-2026" "emergency Glass-Break-2026-Harbor"; do set -- $u; t0=$(date +%s%N); o=$(try-login $1 $2 dev1 "show version"); t1=$(date +%s%N); echo "$o" | grep -q Hostname && r="logged in" || r="refused"; echo "$1: $r after $(( (t1 - t0) / 1000000 )) ms"; done'

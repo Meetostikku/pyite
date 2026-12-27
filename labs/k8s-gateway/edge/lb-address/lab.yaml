@@ -1,0 +1,80 @@
+title: "The Gateway's address in the fabric"
+uid: 01MAKEKC4P55GVT26G6G4HTCSB
+duration: 60
+summary: Create a shared Gateway on Cilium and read why it has no address, give it one from a LoadBalancer IP pool only Gateways can draw from, and announce it from every node to its leaf over BGP, so a user's machine outside the cluster reaches it through the FRR fabric; then give a second Service an address on rack 1's LAN that one node answers by ARP (Cilium L2 announcements), move it to the other node, and compare both with BGP's ECMP and with the Traefik Gateway of the platform lab.
+objectives:
+  - Create a Gateway with a fixed address and infrastructure labels, and read the Service Cilium makes for it
+  - Explain what LB IPAM does, and why a pool's selector should match a label only the Gateway's owner can set
+  - Announce the Gateway's address over BGP with Cilium's cluster, peer and advertisement resources, and read the /32 and its next hops on the leaves and the spine
+  - Announce a LoadBalancer address over L2 with a CiliumL2AnnouncementPolicy, find the lease holder that answers ARP, and fail it over to another node
+  - Compare L2 announcements with BGP: one node versus ECMP, reach, failover time
+  - Compare Cilium's Gateway (Envoy on every node, one Service and address per Gateway) with Traefik's (one pod, MetalLB's address)
+  - Say what an egress gateway does for traffic leaving the cluster, and how it differs from the Gateway API
+
+checks:
+  - name: "Baseline: GatewayClass cilium is accepted and the hello application runs"
+    node: cp
+    via: sh
+    cmd: kubectl get gatewayclass cilium -o jsonpath='{.status.conditions[?(@.type=="Accepted")].status}'; echo; kubectl -n infra get deploy hello -o jsonpath='{.status.availableReplicas}'
+    regex: "^True\\n1$"
+    baseline: true
+    wait: 90
+    hint: Cilium and the applications install in the background a minute or two after the nodes register; read /var/log/pyite-setup.log on cp.
+  - name: "Task 1: Gateway infra/shared is accepted and HTTPRoute hello is attached to it"
+    node: cp
+    via: sh
+    cmd: kubectl -n infra get gateway shared -o jsonpath='{.status.conditions[?(@.type=="Accepted")].status} {.status.listeners[0].attachedRoutes}'
+    regex: "^True 1$"
+    wait: 30
+    hint: Apply Gateway shared (class cilium, address 198.51.100.20, infrastructure label pyite.io/edge=gateway, listener http on port 80) and HTTPRoute hello for hello.example, both in namespace infra.
+  - name: "Task 2: Gateway shared is programmed with the address 198.51.100.20"
+    node: cp
+    via: sh
+    cmd: kubectl -n infra get gateway shared -o jsonpath='{.status.addresses[0].value} {.status.conditions[?(@.type=="Programmed")].status}'
+    regex: "^198\\.51\\.100\\.20 True$"
+    wait: 30
+    hint: Apply a CiliumLoadBalancerIPPool with the block 198.51.100.16 to 198.51.100.31 and a serviceSelector on namespace infra (io.kubernetes.service.namespace) and the label pyite.io/edge=gateway.
+  - name: "Task 3: leaf1 has the Gateway's /32 from BGP, with cp and w1 as next hops"
+    node: leaf1
+    cmd: show ip route 198.51.100.20/32
+    regex: '(?s)Known via "bgp".*(192\.168\.1\.10, via.*192\.168\.1\.11, via|192\.168\.1\.11, via.*192\.168\.1\.10, via)'
+    wait: 60
+    hint: Apply a CiliumBGPClusterConfig per rack (local AS 64512, the rack's leaf as peer), a CiliumBGPPeerConfig leaf for IPv4 unicast, and a CiliumBGPAdvertisement of LoadBalancerIP addresses for Services labeled pyite.io/edge=gateway.
+  - name: "Task 3: client reaches hello.example at 198.51.100.20"
+    node: client
+    via: sh
+    cmd: "curl -s -m3 -H 'Host: hello.example' http://198.51.100.20/ | grep -o '\"pod\": \"hello-'"
+    regex: '^"pod": "hello-$'
+    wait: 30
+    hint: The client reaches 198.51.100.20 only once leaf2 has a route to it; read show ip route 198.51.100.20/32 on leaf2.
+
+  - name: "Task 4: client reaches hello at 192.168.1.200, and a rack 1 node holds its L2 lease"
+    node: cp
+    via: sh
+    cmd: "kubectl -n infra get svc hello-lan -o jsonpath='{.status.loadBalancer.ingress[0].ip}'; echo; kubectl -n kube-system get lease cilium-l2announce-infra.hello-lan -o jsonpath='{.spec.holderIdentity}'"
+    regex: '\A192\.168\.1\.200\n(cp|w1)\s*\Z'
+    wait: 60
+    hint: Apply pool rack1-lan (192.168.1.200 to .207, namespace infra, label pyite.io/edge=lan), Service hello-lan of type LoadBalancer with that label, and a CiliumL2AnnouncementPolicy for it on rack 1's nodes, interface eth1, loadBalancerIPs true.
+  - name: "Task 4: client gets hello from 192.168.1.200"
+    node: client
+    via: sh
+    cmd: "curl -s -m3 http://192.168.1.200/ | grep -o '\"pod\": \"hello-'"
+    regex: '^"pod": "hello-$'
+    wait: 60
+    hint: leaf1 must learn 192.168.1.200's hardware address by ARP from the lease holder; read ip neigh show 192.168.1.200 on leaf1.
+  - name: "Task 5: the lease moved to the rack 1 node that is not drained"
+    node: cp
+    via: sh
+    cmd: "echo holder=$(kubectl -n kube-system get lease cilium-l2announce-infra.hello-lan -o jsonpath='{.spec.holderIdentity}') drained=$(kubectl get nodes -l pyite.io/l2-drain -o jsonpath='{.items[*].metadata.name}')"
+    regex: '^holder=(cp|w1) drained=(?!\1$)(cp|w1)$'
+    wait: 60
+    hint: Label the node that holds lease cilium-l2announce-infra.hello-lan with pyite.io/l2-drain=true, and wait for the lease to run out and move.
+tests:
+  - name: "Cilium's BGP sessions"
+    node: cp
+    cmd: cilium bgp peers
+    description: Each node's sessions with its leaf, their state and how many routes each side sent.
+  - name: "LB IPAM pools"
+    node: cp
+    cmd: kubectl get ciliumloadbalancerippool; echo; kubectl -n infra get svc cilium-gateway-shared -o jsonpath='{.status.conditions}'; echo
+    description: The pools, how many addresses each has left, and the Gateway Service's IPAM condition.

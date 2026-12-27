@@ -1,0 +1,153 @@
+title: "One VPC over two zones: address plan, zones, IPv6, overlap and the hosts underneath"
+uid: 01MAKDCH34JJ63EKPCV35SK546
+level: advanced
+tags: [cloud, aws, azure, google-cloud, vpc, subnet, availability-zone, address-plan, opentofu, moto, load-balancer, ipv6, egress-only-internet-gateway, network-acl, private-nat-gateway, overlapping-ranges, transit-gateway, vxlan, evpn]
+summary: Design Halden Outfitters' cloud network on AWS-style terms — an address plan written as an OpenTofu module that refuses overlaps, a VPC with a subnet in each of two availability zones behind a load balancer that survives a zone going down, IPv6 subnets that reach out through an egress-only internet gateway, two inherited VPCs with the same range joined through private NAT gateways, and one VPC spread over two hypervisor hosts with VXLAN and EVPN as the mapping service — and compare each step with Azure and Google Cloud.
+# Memory: 26 small containers, no guest VMs: FRR x5 (the Internet, the transit gateway, the overlay's fabric and two
+# hypervisor hosts), host x19 (za and zb also play the zones' NAT gateways), pyite/auto x2 (ctl with OpenTofu, api with moto and cloudsync). Size S.
+
+ipam:
+  - prefix: 10.250.0.0/24
+    use: lan
+    description: the provider's control network through ctrl (OpenTofu to the API, the API to the nodes the cloud runs, each VM host's agent); no customer traffic
+    hosts:
+      - {ip: 10.250.0.5, node: api, iface: eth1}
+      - {ip: 10.250.0.10, node: ctl, iface: eth1}
+      - {ip: 10.250.0.21, node: vrouter, iface: eth7}
+      - {ip: 10.250.0.22, node: igw, iface: eth9}
+      - {ip: 10.250.0.23, node: hub, iface: eth9}
+      - {ip: 10.250.0.24, node: rx, iface: eth9}
+      - {ip: 10.250.0.25, node: ry, iface: eth9}
+      - {ip: 10.250.0.26, node: natx, iface: eth9}
+      - {ip: 10.250.0.27, node: naty, iface: eth9}
+      - {ip: 10.250.0.28, node: lb, iface: eth9}
+      - {ip: 10.250.0.29, node: eigw, iface: eth9}
+      - {ip: 10.250.0.31, node: web1, iface: eth9}
+      - {ip: 10.250.0.32, node: web2, iface: eth9}
+      - {ip: 10.250.0.33, node: za, iface: eth3}
+      - {ip: 10.250.0.34, node: zb, iface: eth3}
+  - prefix: 10.32.0.0/20
+    use: lan
+    description: vpc-prod's subnet a-private in us-east-1a (the VPC is 10.32.0.0/16), behind zone host za; addresses come from the API once your code creates the network interface
+    hosts:
+      - {ip: 10.32.0.10, node: web1, iface: eth1}
+  - prefix: 10.32.16.0/20
+    use: lan
+    description: vpc-prod's subnet b-private in us-east-1b, behind zone host zb
+    hosts:
+      - {ip: 10.32.16.10, node: web2, iface: eth1}
+  - prefix: 10.32.240.0/23
+    use: lan
+    description: vpc-prod's public subnets, 10.32.240.0/24 in us-east-1a and 10.32.241.0/24 in us-east-1b, for the load balancer's nodes (.10) and the zones' NAT gateways (.20, in a VRF on za and zb, by VLAN 240 and 241 through the zone host's bridge)
+    note: true
+  - prefix: 10.255.10.0/31
+    use: p2p
+    description: vpc-prod's internet gateway igw-prod (no addresses in a real cloud)
+    hosts:
+      - {ip: 10.255.10.0, node: vrouter, iface: eth5}
+      - {ip: 10.255.10.1, node: igw, iface: eth1}
+  - prefix: 192.0.2.0/31
+    use: p2p
+    description: the internet gateway's side of the Internet
+    hosts:
+      - {ip: 192.0.2.0, node: inet, iface: eth1}
+      - {ip: 192.0.2.1, node: igw, iface: eth2}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: an Internet user's network
+    hosts:
+      - {ip: 203.0.113.1, node: inet, iface: eth3}
+      - {ip: 203.0.113.10, node: user, iface: eth1}
+  - prefix: 10.255.1.0/31
+    use: p2p
+    description: vpc-prod's transit gateway attachment (no addresses in a real cloud)
+    hosts:
+      - {ip: 10.255.1.0, node: vrouter, iface: eth6}
+      - {ip: 10.255.1.1, node: hub, iface: eth1}
+  - prefix: 10.255.2.0/31
+    use: p2p
+    description: vpc-x's transit gateway attachment
+    hosts:
+      - {ip: 10.255.2.0, node: rx, iface: eth3}
+      - {ip: 10.255.2.1, node: hub, iface: eth2}
+  - prefix: 10.255.3.0/31
+    use: p2p
+    description: vpc-y's transit gateway attachment
+    hosts:
+      - {ip: 10.255.3.0, node: ry, iface: eth3}
+      - {ip: 10.255.3.1, node: hub, iface: eth3}
+  - prefix: 10.0.1.0/24
+    use: lan
+    description: the app subnet of BOTH inherited VPCs, vpc-x (10.0.0.0/16) and vpc-y (10.0.0.0/16); vmx and vmy have the same address
+    hosts:
+      - {ip: 10.0.1.10, node: vmx, iface: eth1}
+  - prefix: 10.39.1.0/24
+    use: lan
+    description: vpc-x's routable range from the address plan, for its private NAT gateway
+    hosts:
+      - {ip: 10.39.1.10, node: natx, iface: eth1}
+  - prefix: 10.39.2.0/24
+    use: lan
+    description: vpc-y's routable range from the address plan, for its private NAT gateway
+    hosts:
+      - {ip: 10.39.2.10, node: naty, iface: eth1}
+  - prefix: 10.200.0.0/24
+    use: loopback
+    description: the overlay's underlay loopbacks (VXLAN tunnel endpoints and the route reflector)
+    hosts:
+      - {ip: 10.200.0.1, node: hv1, iface: lo}
+      - {ip: 10.200.0.2, node: hv2, iface: lo}
+      - {ip: 10.200.0.254, node: fabric, iface: lo}
+  - prefix: 10.201.1.0/31
+    use: p2p
+    description: hypervisor host hv1 to the data center fabric
+    hosts:
+      - {ip: 10.201.1.0, node: fabric, iface: eth1}
+      - {ip: 10.201.1.1, node: hv1, iface: eth1}
+  - prefix: 10.201.2.0/31
+    use: p2p
+    description: hypervisor host hv2 to the data center fabric
+    hosts:
+      - {ip: 10.201.2.0, node: fabric, iface: eth2}
+      - {ip: 10.201.2.1, node: hv2, iface: eth1}
+  - prefix: 10.34.1.0/24
+    use: lan
+    description: vpc-dev's subnet 1, spread over both hypervisor hosts
+    hosts:
+      - {ip: 10.34.1.11, node: ovm1, iface: eth1}
+      - {ip: 10.34.1.12, node: ovm2, iface: eth1}
+  - prefix: 10.34.2.0/24
+    use: lan
+    description: vpc-dev's subnet 2, on hv2
+    hosts:
+      - {ip: 10.34.2.13, node: ovm3, iface: eth1}
+
+tests:
+  - name: "What the API holds (ctl)"
+    node: ctl
+    cmd: cloud-show vpcs
+    description: Every VPC with its ranges, each subnet with its zone and free addresses, and the network interfaces in it.
+  - name: "OpenTofu's state (ctl)"
+    node: ctl
+    cmd: cd /root/cloud && tofu state list
+    description: Every resource OpenTofu manages for this cloud.
+  - name: "web1 reaches web2 across the zones"
+    node: web1
+    cmd: ip -br addr show eth1; ping -c 2 -W 1 10.32.16.10 | tail -2
+    description: web1's address in zone a, then a ping to web2 in zone b through the VPC router.
+  - name: "The VPC router's tables"
+    node: vrouter
+    cmd: ip rule show; ip route show table all | grep -v "^local\|^broadcast\|^fe80\|^multicast"
+    description: Each subnet's rule (which route table its port uses) and every route the VPC router holds.
+  - name: "What cloudsync did on the VPC router"
+    node: vrouter
+    cmd: tail -n 25 /var/log/cloudsync.log
+    description: The node agent's last commands on vrouter, each with the API object it comes from.
+views:
+  - tabs: [cloud-path, cloud-api]   # provider tabs (ADR-0020): the path's deciding entries; one tofu apply down to the kernel
+steps:   # course order (ADR-0017)
+  - address-plan
+  - availability-zones
+  - ipv6-dual-stack
+  - overlapping-ranges
+  - overlay-hosts

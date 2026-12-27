@@ -1,0 +1,112 @@
+title: "Local breakout: SaaS straight out of the branch"
+uid: 01MAKDV7T5J1FM5NTVGYFTDDZR
+duration: 45
+summary: Send the SaaS class out of the branch's own broadband with source NAT while everything else keeps going through head office, close the broadband to anything the branch didn't start, and compare breakout with backhaul on the Runs tab.
+objectives:
+  - Send one class out of a local exit by changing only its table's default route, and give it the branch's public address with masquerade
+  - Explain why a private source address can't go to the Internet without NAT (RFC 1918)
+  - Build a default-deny inbound policy for a broadband port that keeps replies and the tunnel working
+  - Measure what backhaul costs a SaaS request against local breakout, with a lever for head office's delay
+views:
+  - runs:   # Part 3, "Explore": the generic workload (labctl/pyite/probes.py)
+      workload: probes
+      seconds: 8
+      measured_on: "pc1 opening https://video.example/ (SaaS) and https://news.example/ (not SaaS), once a second, timed by curl"
+      note: "For Part 5, after Task 4. Reset puts back the finished design: no extra delay at head office, breakout on."
+      levers:
+        - id: hqdelay
+          label: "Head office's extra delay"
+          node: hq
+          range: [0, 100]
+          step: 10
+          unit: ms
+          default: 0
+          tip: "netem on hq's broadband eth3: everything hq sends to the Internet waits this long"
+          cmd: "tc qdisc replace dev eth3 root netem delay {v}ms"
+        - id: breakout
+          label: "Local breakout"
+          node: br1
+          default: "on"
+          tip: "Where table 200, the SaaS class's table, sends the class"
+          choices:
+            - {value: "on", label: "On: br1's broadband", cmd: "ip route replace default via 203.0.113.1 dev eth3 table 200"}
+            - {value: "off", label: "Off: through head office", cmd: "ip route replace default dev wgi table 200"}
+      probes:
+        - id: saas
+          label: "pc1 opens video.example (SaaS)"
+          node: pc1
+          cmd: "curl -sk -m 5 -o /dev/null -w 'total=%{time_total}\\n' https://video.example/"
+          every: 1
+          count: 8
+          ok: {match: "total="}
+          metrics:
+            total_ms: {regex: "total=([0-9.]+)", scale: 1000}
+        - id: news
+          label: "pc1 opens news.example (not SaaS)"
+          node: pc1
+          cmd: "curl -sk -m 5 -o /dev/null -w 'total=%{time_total}\\n' https://news.example/"
+          every: 1
+          count: 8
+          ok: {match: "total="}
+          metrics:
+            total_ms: {regex: "total=([0-9.]+)", scale: 1000}
+      tiles:
+        - {id: saas_t, label: "SaaS page", probe: saas, metric: total_ms, value: avg, unit: ms, better: lower,
+           tip: "curl's time_total for https://video.example/, averaged over the run"}
+        - {id: news_t, label: "News page", probe: news, metric: total_ms, value: avg, unit: ms, better: lower,
+           tip: "curl's time_total for https://news.example/, which always goes through head office"}
+      chart: {kind: series, title: "Each page's time", probe: saas, metrics: [total_ms], unit: ms, labels: ["video.example"]}
+      verdict:
+        - if: "2 * saas_t < news_t"
+          say: "The SaaS page took {saas_t}, the news page through head office {news_t}."
+          why: ["The SaaS request left br1's broadband directly and never waited on head office's delay ({lever.hqdelay}).",
+                "The news site's request crossed the tunnel to hq and left there, so each round trip of its TCP and TLS handshakes waited."]
+        - say: "The SaaS page took {saas_t}, the news page {news_t}: about the same."
+          why: ["With breakout {lever.breakout}, both requests take the same way out, or head office adds no delay ({lever.hqdelay})."]
+checks:
+  - name: "Task 1: the SaaS app sees br1's own address, the news site sees head office's"
+    node: pc1
+    via: sh
+    wait: 30
+    cmd: curl -sk -m 5 https://video.example/; curl -sk -m 5 https://news.example/
+    regex: '(?s)video\.example: hello, seen from 203\.0\.113\.2.*news\.example: hello, seen from 198\.51\.100\.2'
+    hint: "ip route show table 200 on br1: where does the SaaS class go? nft list table ip breakout: is there a masquerade for what leaves eth3? conntrack -L -d 192.0.2.10 shows whether a flow was rewritten."
+  - name: "Task 2: a connection from the Internet to br1 is refused"
+    node: video
+    via: sh
+    cmd: timeout 3 bash -c '</dev/tcp/203.0.113.2/179' 2>/dev/null; echo "exit $?"
+    contains: "exit 143"
+    hint: "exit 143 is timeout stopping bash: no answer at all. exit 1 is a refusal (a TCP reset), exit 0 an open port. nft list table inet edge on br1: is there an input chain that drops what arrives on eth3 after letting established traffic and hq's tunnel in?"
+  - name: "Task 2: the tunnel to hq over the Internet still works"
+    node: br1
+    via: sh
+    wait: 30
+    cmd: nft list chain inet edge in 2>&1; nft list chain inet edge through 2>&1; ping -c2 -W1 10.202.0.2
+    regex: '(?s)hook input.*iifname "eth3" counter packets \d+ bytes \d+ drop.*hook forward.*iifname "eth3" counter packets \d+ bytes \d+ drop.*bytes from 10\.202\.0\.2'
+    hint: "Which rule lets hq's WireGuard packets (from 198.51.100.2, UDP port 51822) in before the drop?"
+  - name: "Task 3: the guest laptop reaches the Internet directly, and no company address"
+    node: gst1
+    via: sh
+    wait: 30
+    cmd: curl -sk -m 5 https://news.example/; ping -c1 -W1 10.0.0.10; ping -c1 -W1 10.1.0.10
+    regex: '(?s)news\.example: hello, seen from 203\.0\.113\.2.*100% packet loss.*100% packet loss'
+    hint: "ip rule show on br1: which table do packets from eth6 use? ip route show table 210: is there a way out, and what does it say for 10.0.0.0/8?"
+  - name: "Task 3: the guest segment has its own table, with the company's addresses prohibited"
+    node: br1
+    via: sh
+    cmd: ip rule show; ip route show table 210
+    regex: '(?s)(?=.*iif eth6 lookup 210)(?=.*default via 203\.0\.113\.1 dev eth3)(?=.*prohibit 10\.0\.0\.0/8)'
+    hint: "ip rule show and ip route show table 210 on br1."
+  - name: "Task 4: only the SaaS class and the guests may leave by the broadband"
+    node: br1
+    via: sh
+    cmd: nft list table inet egress 2>&1
+    regex: '(?s)iifname "eth6" oifname "eth3" accept.*iifname "eth6" counter packets \d+ bytes \d+ drop.*oifname "eth3" ct mark 0x00000020 accept.*oifname "eth3" iifname \{ "eth1", "eth5" \} counter packets \d+ bytes \d+ drop'
+    hint: "nft list table inet egress on br1: is there a forward chain that lets the SaaS class (ct mark 0x20) and eth6 out of eth3, and drops what else the LANs send there?"
+  - name: "Task 4: the SaaS app still breaks out, and the news site still goes through head office"
+    node: pc1
+    via: sh
+    wait: 30
+    cmd: curl -sk -m 5 https://video.example/; curl -sk -m 5 https://news.example/
+    regex: '(?s)video\.example: hello, seen from 203\.0\.113\.2.*news\.example: hello, seen from 198\.51\.100\.2'
+    hint: "nft list table inet egress: does the accept for ct mark 0x20 come before the drop? conntrack -L -d 192.0.2.10 shows the flows' marks."

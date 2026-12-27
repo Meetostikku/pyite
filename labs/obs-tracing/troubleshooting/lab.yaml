@@ -1,0 +1,90 @@
+title: "Tracing troubleshooting: the missing service, the broken trace and the failures nobody kept"
+uid: 01MAKH7D5290V9R3SR727X8SHF
+level: advanced
+duration: 60
+tags: [tracing, troubleshooting, opentelemetry, otlp, collector, jaeger, w3c-trace-context, traceparent, propagation, tail-sampling]
+summary: "Work three tickets on the shop's tracing: a back end that never shows up in Jaeger, traces that stop at the front's call to the back end, and a tail sampler that should keep every failed order and keeps almost none. Follow the spans from the SDK through the network and the Collector to the store, and fix each where it broke."
+objectives:
+  - Follow a span hop by hop, from the SDK's settings through OTLP on the network and the Collector's counters to Jaeger, and say where it stopped
+  - Tell spans that never arrive from spans that arrive in the wrong trace
+  - Read a request's headers on the wire to see whether its trace context was sent
+  - Read a tail sampler's policies against its per-policy counters
+web:
+  - {node: obs, port: 16686, label: Jaeger}
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: cli1's LAN (a customer)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: cli1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: front's LAN (the shop's web front, port 8080)
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: eth2}
+      - {ip: 192.168.2.10, node: front, iface: eth1}
+  - prefix: 192.168.9.0/24
+    use: lan
+    description: obs's LAN (Collector OTLP/HTTP 4318, Jaeger 16686)
+    hosts:
+      - {ip: 192.168.9.1, node: r1, iface: eth3}
+      - {ip: 192.168.9.10, node: obs, iface: eth1}
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: r1 ↔ r2, the link between the front and the back end
+    hosts:
+      - {ip: 10.0.12.0, node: r1, iface: eth4}
+      - {ip: 10.0.12.1, node: r2, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: back's LAN (the shop's back end, port 8081)
+    hosts:
+      - {ip: 192.168.3.1, node: r2, iface: eth2}
+      - {ip: 192.168.3.10, node: back, iface: eth1}
+  - {prefix: 10.255.0.1/32, use: loopback, description: r1 loopback, hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]}
+  - {prefix: 10.255.0.2/32, use: loopback, description: r2 loopback, hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]}
+checks:
+  - name: "Ticket 1: Jaeger holds spans from back"
+    node: obs
+    via: sh
+    wait: 60
+    cmd: |
+      curl -s http://127.0.0.1:16686/api/v3/services | jq -r '.services[]?'
+    regex: '(?m)^back$'
+    hint: "Go hop by hop from back. What does back's SDK send, and to where (shop status)? Does anything from back reach obs (tcpdump -ni eth1 host 192.168.3.10 on obs)? What does obs listen on (ss -ltn), and what do back's logs in /var/log/shop/ say?"
+  - name: "Ticket 2: front's orders and back's lookups are in the same traces"
+    node: obs
+    via: sh
+    wait: 60
+    cmd: |
+      trace-table --last 10 --rows 10 --minutes 2
+    regex: '(?m)^[0-9a-f]{8} +[0-9.]+ +[0-9.]+ +[0-9.]+ +[0-9.-]+ +(ok|ERROR)'
+    hint: "Compare a trace of front's with one of back's in Jaeger: same trace ID? Then look at the request between them on the wire (tcpdump -A on r1's eth4, port 8081): which headers does it carry, and which would back need to join front's trace? Then compare front's and back's settings (shop status), side by side."
+  - name: "Ticket 3: the Collector keeps the failed orders' traces"
+    node: obs
+    via: sh
+    wait: 90
+    cmd: |
+      curl -s http://127.0.0.1:8888/metrics | grep 'otelcol_processor_tail_sampling_count_traces_sampled{' | grep 'policy="errors"' | grep 'sampled="true"'
+    regex: '\} [1-9][0-9]*'
+    hint: "Read the tail sampler's counters per policy on obs (curl -s 127.0.0.1:8888/metrics | grep tail_sampling): which policies vote for traces? Then read each policy in /etc/otel/collector.yaml against the traces it should keep: what must be true of a trace for it to match? Check a change with otelcol-k8s validate before restarting."
+
+tests:
+  - name: "cli1: 20 orders"
+    node: cli1
+    cmd: orders 20
+    description: Twenty orders to the front, one after another, and how long each took.
+  - name: "obs: the last traces"
+    node: obs
+    cmd: trace-table --last 10 --rows 10 --minutes 2
+    description: The shop's traces of the last two minutes in Jaeger, span by span.
+  - name: "obs: what the Collector received and sent"
+    node: obs
+    cmd: |-
+      curl -s http://127.0.0.1:8888/metrics | grep -E '^otelcol_(receiver_accepted|receiver_refused|exporter_sent|exporter_send_failed)_spans' || echo "the Collector isn't running"
+    description: The Collector's own counters of spans in and out.
+  - name: "front and back: the last log lines"
+    node: front
+    cmd: tail -3 /var/log/shop/front.log
+    description: One line per order, with its trace ID.

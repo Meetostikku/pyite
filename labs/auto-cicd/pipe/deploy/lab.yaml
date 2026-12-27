@@ -1,0 +1,37 @@
+title: "Deploy to staging, post-checks, then prod after an approval"
+uid: 01MA67PZ0FHERZW1TDAVAQ673R
+duration: 55
+summary: Add a staging stage that applies every push to main on s1 and s2 and checks BGP afterwards, protect a prod branch so that only an approved pull request with a green staging deploy can move it, add the prod stage with its own deploy token, and take a customer prefix from a pull request through staging and an approval to prod.
+objectives:
+  - Explain continuous delivery as stages with gates, and why every change reaches a copy of the network before the real one
+  - Deploy a commit through the routers' deploy API from a job, and verify it with post-checks that fail the job when the network isn't what the data says
+  - Build a manual approval in Gitea 28 from a protected branch, a required approval and a required status check, since Gitea ignores a job's environment
+  - Promote the very commit staging tested to prod, and follow it to the routing table of p2
+checks:
+  - name: "Task 1: the last push run on main deployed to staging, and s1 and s2 run main's newest commit"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/routers; m=$(curl -sS -H "$A" $U/branches/main | jq -r .commit.id); r=$(curl -sS -H "$A" "$U/actions/runs?branch=main&event=push&limit=1" | jq -r ".workflow_runs[0].id // empty"); [ -n "$r" ] && curl -sS -H "$A" "$U/actions/runs/$r/jobs" | jq -e ''[.jobs[] | select(.name == "staging" and .conclusion == "success")] | length == 1'' >/dev/null 2>&1 && [ "$(curl -sS -H "Authorization: Bearer stg-lab-6f1c2e9a" http://192.168.0.11:8080/status | jq -r .applied)" = "$m" ] && [ "$(curl -sS -H "Authorization: Bearer stg-lab-6f1c2e9a" http://192.168.0.12:8080/status | jq -r .applied)" = "$m" ] && echo correct || echo "not yet"'
+    contains: correct
+    wait: 90
+    hint: "pr runs on ctl: did the push to main run a staging job, and how did it end? On s1, /var/log/netapply.log shows each request it answered."
+  - name: "Task 2: prod is protected: no direct push, one approval, and the check pipeline / staging (push); the secret PROD_DEPLOY_TOKEN exists"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/routers; curl -sS -H "$A" $U/branch_protections/prod | jq -e ''.enable_push == false and .required_approvals >= 1 and .enable_status_check and (.status_check_contexts | index("pipeline / staging (push)"))'' >/dev/null 2>&1 && curl -sS -H "$A" $U/actions/secrets | jq -e ''map(.name) | index("PROD_DEPLOY_TOKEN")'' >/dev/null 2>&1 && f=$(curl -sS -H "$A" "$U/contents/.gitea/workflows/pipeline.yaml?ref=main" | jq -r ".content // empty" | base64 -d 2>/dev/null) && echo "$f" | grep -q "^  prod:" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "On ctl: curl the branch protection of prod and read each field; GET /actions/secrets lists the secrets' names."
+  - name: "Task 3: p2 learned the customer prefix 10.1.1.0/24 from p1 in BGP"
+    node: p2
+    cmd: show ip route 10.1.1.0/24 json
+    jq: '."10.1.1.0/24"[0].protocol'
+    equals: bgp
+    wait: 90
+    hint: "Did the promotion pull request merge (pr list, pr checks)? Then pr runs: did the push to prod run the prod job?"
+  - name: "Task 3: prod's newest commit is the one staging tested, it reached prod through an approved pull request, and p1 and p2 run it"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/routers; p=$(curl -sS -H "$A" $U/branches/prod | jq -r .commit.id); curl -sS -H "$A" "$U/commits/$p/statuses?limit=50" | jq -e ''any(.[]; .context == "pipeline / staging (push)" and .status == "success")'' >/dev/null 2>&1 && n=$(curl -sS -H "$A" "$U/pulls?state=closed&limit=50" | jq -r --arg p "$p" ''[.[] | select(.base.ref == "prod" and .merged and (.merge_commit_sha == $p or .head.sha == $p))][0].number // empty'') && [ -n "$n" ] && curl -sS -H "$A" "$U/pulls/$n/reviews" | jq -e ''[.[] | select(.state == "APPROVED")] | length >= 1'' >/dev/null 2>&1 && [ "$(curl -sS -H "Authorization: Bearer prd-lab-0b7d4a33" http://192.168.0.1:8080/status | jq -r .applied)" = "$p" ] && [ "$(curl -sS -H "Authorization: Bearer prd-lab-0b7d4a33" http://192.168.0.2:8080/status | jq -r .applied)" = "$p" ] && echo correct || echo "not yet"'
+    contains: correct
+    wait: 90
+    hint: "pr checks <number> on the promotion pull request shows its checks and reviews; merging it as fast-forward-only keeps prod on the commit staging tested."

@@ -1,0 +1,92 @@
+title: "CNI troubleshooting"
+uid: 01MAJKJXFVN5N7FTKNHE2E988N
+level: expert
+duration: 50
+tags: [linux, kubernetes, k3s, troubleshooting, cni, containerd, kubelet, events, bridge]
+summary: Work three tickets on a two-node k3s cluster whose pod network is plain reference CNI plugins - a pod that never starts, a deployment that stops short of its replicas, and a pod that can't reach a server outside the cluster - by reading what the kubelet and containerd say about each sandbox, then the configuration list, the plugins, the IPAM state and the data path each node really has.
+objectives:
+  - Tell a pod that is waiting for its network from one that started, and find the CNI error the kubelet recorded for its sandbox
+  - Read a node's configuration list, plugin folder and IPAM state, and check them against the documented settings and the other node
+  - Follow a pod's packet out of the node and back, and say at which hop it stops
+  - Decide whether a fix reaches existing pods or needs new sandboxes
+  - Fix each ticket where it was caused, and confirm it from the side that reported it
+
+ipam:
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: Cluster LAN
+    hosts:
+      - {ip: 192.168.10.10, node: n1, iface: eth1}
+      - {ip: 192.168.10.11, node: n2, iface: eth1}
+      - {ip: 192.168.10.20, node: lab, iface: br0}
+  - prefix: 10.42.0.0/24
+    use: other
+    description: n1's pods (bridge cni0)
+  - prefix: 10.42.1.0/24
+    use: other
+    description: n2's pods (bridge cni0)
+  - prefix: 10.43.0.0/16
+    use: other
+    description: Service network (ClusterIPs)
+
+checks:
+  - name: "Baseline: both nodes are Ready"
+    node: n1
+    via: sh
+    cmd: kubectl get nodes --no-headers | awk '$2=="Ready"' | wc -l
+    regex: "^2$"
+    baseline: true
+    hint: k3s takes under a minute to start; read /var/log/k3s.log on n1 and n2.
+  - name: "Baseline: CoreDNS runs on n1"
+    node: n1
+    via: sh
+    cmd: kubectl -n kube-system get pods -l k8s-app=kube-dns -o jsonpath='{.items[0].status.phase} {.items[0].spec.nodeName}'
+    regex: "^Running n1$"
+    baseline: true
+    hint: n1 applies the tickets' workloads once the nodes are Ready; read /var/log/pyite-tickets.log on n1.
+  - name: "Ticket 1: lab reaches the edge page on n2's port 8080"
+    node: lab
+    via: sh
+    cmd: curl -s -m 3 http://192.168.10.11:8080/
+    regex: "^edge$"
+    hint: "Start at the pod: kubectl -n edge describe pod edge, the events at the bottom. Then go to the node it runs on."
+  - name: "Ticket 2: all eight shop replicas are ready"
+    node: n1
+    via: sh
+    cmd: 'echo "ready $(kubectl -n shop get deploy shop -o jsonpath={.status.readyReplicas})"; kubectl -n shop get pods -o jsonpath="{range .items[*]}{.spec.nodeName} {.status.podIP}{\"\\n\"}{end}" | awk "\$1==\"n1\" && \$2 ~ /^10[.]42[.]0[.][0-9]+\$/ {n++} END {print \"n1-in-range\", n+0}"'
+    regex: "^ready 8\\nn1-in-range 8$"
+    hint: "Compare a waiting shop pod with one that started: kubectl -n shop get pods -o wide, then describe a waiting one and read its events whole."
+  - name: "Ticket 3: probe on n1 fetches the page from lab"
+    node: n1
+    via: sh
+    cmd: kubectl -n reports exec probe -- wget -qO- -T 3 http://192.168.10.20:8000/
+    regex: "^lab$"
+    hint: "Follow one request hop by hop: the pod, n1's routes and rules, a capture on lab while probe tries, and lab's routes."
+  - name: "Ticket 3: lab answers probe without any route of its own to the pod networks"
+    node: lab
+    via: sh
+    cmd: 'echo "routes $(ip route | grep -c "10[.]42[.]")"; grep "GET / " /var/log/www.log | tail -1 | cut -d" " -f1'
+    regex: "^routes 0\\n192\\.168\\.10\\.10$"
+    hint: "Read lab's routes and the last request in its web server's log, /var/log/www.log. The task says to add nothing on lab."
+
+tests:
+  - name: "Nodes and the tickets' pods"
+    node: n1
+    cmd: kubectl get nodes -o wide; echo; kubectl get pods -A -o wide
+    description: Which node each pod runs on, its address, and whether it has started.
+  - name: "Recent events"
+    node: n1
+    cmd: kubectl get events -A --sort-by=.lastTimestamp | tail -20
+    description: What the kubelet and the scheduler reported last, including sandbox errors.
+  - name: "n1's CNI configuration and leases"
+    node: n1
+    cmd: cat /etc/cni/net.d/*; echo; ls /opt/cni/bin; echo; ls /var/lib/cni/networks/podnet
+    description: The configuration list containerd uses on n1, its plugins, and host-local's lease files.
+  - name: "n2's CNI configuration and plugins"
+    node: n2
+    cmd: cat /etc/cni/net.d/*; echo; ls /opt/cni/bin
+    description: The same on n2.
+  - name: "Capture on lab"
+    node: lab
+    cmd: timeout 8 tcpdump -ni br0 -c 6 tcp port 8000
+    description: What arrives at lab's web server, and from which source address.

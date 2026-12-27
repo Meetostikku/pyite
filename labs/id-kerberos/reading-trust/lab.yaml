@@ -1,0 +1,14 @@
+type: reading
+title: "Keys and trust: encryption types, keytabs, realms and delegation"
+uid: 01MAJPKA6DPAQ7KYKDST134X4H
+level: intermediate
+duration: 40
+tags: [identity, kerberos, mit-kerberos, krb5, kdc, long-term-key, session-key, enctype, aes, rc4, des, keytab, kvno, cross-realm, krbtgt, delegation, forwardable, s4u, preauth, pkinit, fast]
+summary: Which keys Kerberos uses and who holds them, why a realm should allow only the AES encryption types, why a keytab is a password on disk and how to rotate one without breaking logins, how two realms trust each other through a shared krbtgt key, why handing a service your whole ticket-granting ticket is avoided, and how pre-authentication and PKINIT protect the very first exchange.
+objectives:
+  - Tell a long-term key from a session key, and say which key protects each part of the AS, TGS and AP exchanges
+  - Explain why DES, triple DES and RC4 encryption types are deprecated, and how the KDC picks a session key's encryption type
+  - Treat a keytab as a password on disk, read a key version number (kvno), and rotate a service key so tickets already issued keep working until they expire
+  - Explain how a krbtgt/OTHER@REALM principal lets one realm's users reach another realm's services, and what the transited field records
+  - Tell a forwarded ticket-granting ticket from constrained delegation, and explain why unconstrained delegation is avoided
+  - Explain what pre-authentication stops, what FAST adds, and how PKINIT replaces the password-derived key with a certificate

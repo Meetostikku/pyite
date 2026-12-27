@@ -1,0 +1,40 @@
+title: "Sample traces at the head and at the tail"
+uid: 01MAKG0GYJ1RYGD6VCM1A9KMB8
+duration: 50
+summary: "Make the back end fail 1 lookup in 20, keep 1 trace in 10 with the SDK's head sampler and count which errors survive, then keep every error and slow trace with the Collector's tail sampler instead and read its decisions in its own counters."
+objectives:
+  - Set a parent-based ratio sampler with OTEL_TRACES_SAMPLER and say why the back end follows the front's decision
+  - Count what a 10% head sampler keeps of 200 orders, and how many of the failed ones
+  - Configure the Collector's tail_sampling processor with error, latency and probabilistic policies
+  - Read the tail sampler's decisions per policy from the Collector's metrics, and say what tail sampling costs
+checks:
+  - name: "Task 1: back fails about 1 lookup in 20"
+    node: back
+    via: sh
+    cmd: |
+      shop status
+    regex: '(?s)running.*SHOP_ERROR_PCT=5\b'
+    hint: "SHOP_ERROR_PCT=5 in /etc/shop.env, then shop restart: back reads it when it starts."
+  - name: "Task 3: front's log shows orders its head sampler didn't record"
+    node: front
+    via: sh
+    cmd: |
+      grep -cE 'sampled=0 trace_id=0*[1-9a-f]' /var/log/shop/front.log
+    regex: '^[1-9]'
+    hint: "With OTEL_TRACES_SAMPLER=parentbased_traceidratio and OTEL_TRACES_SAMPLER_ARG=0.1, about 9 orders in 10 log sampled=0 with a real trace ID. Did front restart after the change (shop status)?"
+  - name: "Task 4: the Collector runs the tail_sampling processor"
+    node: obs
+    via: sh
+    wait: 30
+    cmd: |
+      curl -s http://127.0.0.1:8888/metrics | grep -c '^otelcol_processor_tail_sampling_new_trace_id_received'
+    regex: '^[1-9]'
+    hint: "otelcol-k8s validate --config /etc/otel/collector.yaml; is the processor named in the traces pipeline's processors list? Restart the Collector after changing its file, and send a few orders."
+  - name: "Task 5: the tail sampler kept traces for the errors policy"
+    node: obs
+    via: sh
+    wait: 40
+    cmd: |
+      curl -s http://127.0.0.1:8888/metrics | grep 'tail_sampling_count_traces_sampled{decision="sampled",policy="errors"'
+    regex: '\} [1-9]'
+    hint: "Each trace is decided decision_wait (5 s) after its first span. Does back still fail 5% (shop status on back)? Does front record every trace again (no OTEL_TRACES_SAMPLER line)?"

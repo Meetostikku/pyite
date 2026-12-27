@@ -1,0 +1,173 @@
+title: "Traffic mirroring: a copy of web1's packets for the sensor"
+uid: 01MAKDH357X189X1D6CDQ39301
+duration: 60
+summary: Mirror web1's network interface to the security team's sensor with OpenTofu, see the copies arrive wrapped in VXLAN on UDP 4789, find out what a filter without outbound rules leaves out and fix it, take the copies apart with a Linux VXLAN device, and have Suricata raise an alert on a request it reads from the mirror.
+objectives:
+  - Create a traffic mirror target, filter, filter rule and session with OpenTofu, and say what each one decides
+  - Read a mirrored packet in tcpdump, its outer VXLAN header with the session's VNI and the original packet inside
+  - Explain why a filter with no outbound rules copies no answers, and add the outbound rule
+  - Take mirror copies apart with a Linux VXLAN device and read the original HTTP request
+  - Run Suricata on the sensor with one local rule and read its alert for a request seen only through the mirror
+
+checks:
+  - name: "Task 1: a mirror session 1 with VNI 4242 from web1's interface to the sensor's, and an inbound filter rule accepting TCP to port 80"
+    node: ctl
+    via: sh
+    cmd: |
+      /opt/pyite/venv/bin/python3 - <<'PY'
+      import boto3
+      e = boto3.client("ec2", endpoint_url="http://api:5000", region_name="us-east-1",
+                       aws_access_key_id="pyite", aws_secret_access_key="pyite")
+      def name(o):
+          return next((t["Value"] for t in (o.get("TagSet") or o.get("Tags") or []) if t["Key"] == "Name"), "?")
+      eni = {n["NetworkInterfaceId"]: name(n) for n in e.describe_network_interfaces()["NetworkInterfaces"]}
+      tgt = {t["TrafficMirrorTargetId"]: eni.get(t.get("NetworkInterfaceId"), "?")
+             for t in e.describe_traffic_mirror_targets()["TrafficMirrorTargets"]}
+      for s in e.describe_traffic_mirror_sessions()["TrafficMirrorSessions"]:
+          print(f"session {s['SessionNumber']} vni {s.get('VirtualNetworkId')} from {eni.get(s['NetworkInterfaceId'], '?')} to {tgt.get(s['TrafficMirrorTargetId'], '?')}")
+      for f in e.describe_traffic_mirror_filters()["TrafficMirrorFilters"]:
+          for d, k in (("inbound", "IngressFilterRules"), ("outbound", "EgressFilterRules")):
+              for r in f.get(k) or []:
+                  dp, sp = r.get("DestinationPortRange") or {}, r.get("SourcePortRange") or {}
+                  print(f"{d} rule {r['RuleNumber']} {r['RuleAction']} protocol {r.get('Protocol')} "
+                        f"dst port {dp.get('FromPort', 'any')} src port {sp.get('FromPort', 'any')}")
+      PY
+    regex: '^session 1 vni 4242 from web1 to sensor$(.|\n)*^inbound rule \d+ accept protocol 6 dst port 80 '
+    timeout: 60
+    hint: "The check reads the API's traffic mirror sessions, targets and filters. A target names the sensor's network interface; a session names web1's interface, the filter, the target, a session number and the VNI; a filter rule names its direction, number, action, protocol and ports."
+  - name: "Task 1: VXLAN copies with VNI 4242 of a request to web1's port 80 reach the sensor"
+    node: sensor
+    via: sh
+    # the check makes its own request to web1 (from the sensor) while it listens for the copies on eth1
+    cmd: 'timeout 8 tcpdump -lnni eth1 udp dst port 4789 >/tmp/ck-mirror.txt 2>/dev/null & sleep 2; curl -s -m 3 -o /dev/null http://10.30.1.10/; wait; grep -c "vni 4242" /tmp/ck-mirror.txt; grep -cE "> 10\.30\.1\.10\.80: Flags" /tmp/ck-mirror.txt'
+    regex: '^[1-9]\d*\n[1-9]'
+    wait: 20
+    timeout: 30
+    hint: "On the sensor, timeout 15 tcpdump -nni eth1 udp port 4789 while inet fetches http://198.51.100.10/. Nothing at all: is the session on web1's interface, and its target the sensor's? Copies with another VNI: read the session's virtual_network_id."
+  - name: "Task 2: the filter also has an outbound rule accepting TCP from port 80"
+    node: ctl
+    via: sh
+    cmd: |
+      /opt/pyite/venv/bin/python3 - <<'PY'
+      import boto3
+      e = boto3.client("ec2", endpoint_url="http://api:5000", region_name="us-east-1",
+                       aws_access_key_id="pyite", aws_secret_access_key="pyite")
+      for f in e.describe_traffic_mirror_filters()["TrafficMirrorFilters"]:
+          for r in f.get("EgressFilterRules") or []:
+              sp = r.get("SourcePortRange") or {}
+              print(f"outbound rule {r['RuleNumber']} {r['RuleAction']} protocol {r.get('Protocol')} src port {sp.get('FromPort', 'any')}")
+      PY
+    regex: '^outbound rule \d+ accept protocol 6 src port 80$'
+    timeout: 60
+    hint: "An outbound (egress) rule matches what leaves web1's interface: web1's answers come from port 80, so it is the source port range that names 80."
+  - name: "Task 2: copies of web1's answers from port 80 reach the sensor too"
+    node: sensor
+    via: sh
+    cmd: 'timeout 8 tcpdump -lnni eth1 udp dst port 4789 >/tmp/ck-mirror2.txt 2>/dev/null & sleep 2; curl -s -m 3 -o /dev/null http://10.30.1.10/; wait; grep -cE "10\.30\.1\.10\.80 > 10\.30\.9\.10\.[0-9]+: Flags" /tmp/ck-mirror2.txt'
+    regex: '^[1-9]'
+    wait: 20
+    timeout: 30
+    hint: "In the sensor's capture, the original packets inside the copies show who sent them: are there any from 10.30.1.10.80? If not, read the filter's outbound rules."
+  - name: "Task 3: VXLAN device mirror0 (VNI 4242, UDP 4789) on the sensor shows the original HTTP request"
+    node: sensor
+    via: sh
+    cmd: 'ip -d link show mirror0 2>/dev/null | grep -oE "vxlan id [0-9]+|dstport [0-9]+" | tr "\n" " "; echo; timeout 8 tcpdump -lnnAi mirror0 tcp port 80 >/tmp/ck-decap.txt 2>/dev/null & sleep 2; curl -s -m 3 -o /dev/null http://10.30.1.10/mirror-check; wait; grep -c "GET /mirror-check" /tmp/ck-decap.txt'
+    regex: '^vxlan id 4242 dstport 4789 \n[1-9]'
+    wait: 20
+    timeout: 30
+    hint: "ip -d link show mirror0 prints the device's VNI and port: both must be the session's. tcpdump -A prints each packet's payload as text, so a request shows its GET line."
+  - name: "Task 4: Suricata runs on the sensor and raises its alert (sid 1000201) for a request to /admin read from the mirror"
+    node: sensor
+    via: sh
+    cmd: 'pgrep -x Suricata-Main >/dev/null && echo running; curl -s -m 3 -o /dev/null http://10.30.1.10/admin; sleep 3; grep -c "\"signature_id\":1000201" /var/log/suricata/eve.json 2>/dev/null'
+    regex: '^running\n[1-9]'
+    wait: 40
+    timeout: 30
+    hint: "Is Suricata running (pgrep -x Suricata-Main)? Its own log, /var/log/suricata/suricata.log, says whether it loaded the rule and which interface and filter it reads."
+
+tests:
+  - name: "The mirror copies arriving at the sensor"
+    node: sensor
+    cmd: timeout 20 tcpdump -nni eth1 -c 12 udp port 4789
+    description: Up to 12 VXLAN packets on UDP 4789 at the sensor's interface, each with its VNI and the original packet inside. Fetch web1's page from inet while it runs.
+  - name: "inet asks web1 for /admin"
+    node: inet
+    cmd: curl -s -m 3 -o /dev/null -w "HTTP %{http_code}\n" http://198.51.100.10/admin
+    description: A request the site doesn't serve (web1 answers 404), and the one the sensor's Suricata rule looks for.
+  - name: "inet pings web1"
+    node: inet
+    cmd: ping -c 3 -W 1 198.51.100.10
+    description: Traffic web1's security group allows but no rule of the mirror filter names.
+  - name: "Suricata's alerts on the sensor"
+    node: sensor
+    cmd: tail -n 5 /var/log/suricata/fast.log 2>/dev/null || echo "no alerts yet"
+    description: One line per alert, with the rule's sid, its message and the original packet's addresses.
+
+views:
+  - runs:   # Part 4: the same requests for /admin with the filter's outbound rule present and removed (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 200
+      note: "Apply puts mirror-out.tf, Task 2's outbound rule, back in /root/cloud on ctl or moves it aside. The run starts with tofu apply, which can take a few minutes in the lab, and measures from 150 seconds on, once the VPC router's mirror has followed. Pin a run, change the lever, run again. Reset puts the outbound rule back, the finished design."
+      measured_on: "inet asking web1 for /admin every 3 seconds (8 in all) from 150 seconds into the run, after tofu apply, and the packets arriving on the sensor's mirror0 and Suricata's alerts for rule 1000201 in eve.json, read every 3 seconds"
+      levers:
+        - id: outbound
+          label: "The filter's outbound rule (web1's answers)"
+          node: ctl
+          default: present
+          tip: "present: copies of web1's answers from port 80 reach the sensor too. removed: only inet's requests are copied."
+          choices:
+            - {value: present, label: "Present"}
+            - {value: removed, label: "Removed"}
+          cmd: "cd /root/cloud && if [ {v} = removed ]; then [ -f mirror-out.tf ] && mv mirror-out.tf /root/mirror-out.tf.off; else [ -f /root/mirror-out.tf.off ] && mv /root/mirror-out.tf.off mirror-out.tf; fi; ls /root/cloud | grep -c '^mirror-out.tf$'"
+      steps:
+        - {id: apply, at: 0, node: ctl, label: "tofu apply on ctl",
+           cmd: "cd /root/cloud && timeout -k 5 140 tofu apply -auto-approve -input=false -no-color -lock-timeout=30s > /var/log/mirror-lever.log 2>&1; echo apply rc=$?"}
+      probes:
+        - id: applied
+          label: "tofu apply finished"
+          node: ctl
+          cmd: "grep -c '^Apply complete' /var/log/mirror-lever.log"
+          at: 148
+          metrics:
+            done: {regex: "^(\\d+)"}
+        - id: asks
+          label: "inet asks web1 for /admin"
+          node: inet
+          cmd: "curl -s -m 2 -o /dev/null -w '%{http_code}' http://198.51.100.10/admin"
+          at: 150
+          every: 3
+          count: 8
+          timeout: 5
+          ok: {match: "^404$"}
+        - id: sensor
+          label: "The sensor's copies and alerts"
+          node: sensor
+          cmd: "echo copies $(ip -s -j link show mirror0 | jq '.[0].stats64.rx.packets') alerts $(grep -c '\"signature_id\":1000201' /var/log/suricata/eve.json 2>/dev/null)"
+          at: 148
+          every: 3
+          count: 12
+          metrics:
+            copies: {regex: "copies (\\d+)"}
+            alerts: {regex: "alerts (\\d+)"}
+      tiles:
+        - {id: applied, label: "tofu apply finished", probe: applied, metric: done, value: last,
+           tip: "1 when OpenTofu printed Apply complete before the measuring began"}
+        - {id: asked, label: "Requests answered", probe: asks, value: ok_count,
+           tip: "Of inet's 8 requests for /admin, those web1 answered (with 404: it has no such page)"}
+        - {id: copies, label: "Copies at the sensor", probe: sensor, metric: copies, value: delta,
+           tip: "Packets that arrived on the sensor's VXLAN device mirror0 during the run: copies of what the filter accepted"}
+        - {id: alerts, label: "Suricata alerts", probe: sensor, metric: alerts, value: delta, better: higher,
+           tip: "New alerts for rule 1000201 (a request for /admin) in Suricata's eve.json during the run"}
+      chart: {kind: bars, title: "inet's requests for /admin, and what the sensor got", tiles: [asked, copies, alerts]}
+      verdict:
+        - if: "applied == 0"
+          say: "tofu apply hadn't finished when the measuring began, so this run doesn't show the lever's setting."
+          why: ["Read /var/log/mirror-lever.log on ctl, then run it again."]
+        - if: "alerts == 0 and asked > 0"
+          say: "web1 answered {asked} requests for /admin, and Suricata raised no alert: the sensor got {copies} copies."
+          why: ["The outbound rule was {lever.outbound}."]
+        - if: "pinned.alerts > alerts or pinned.alerts < alerts"
+          say: "Suricata raised {alerts} alerts this time, against {pinned.alerts} in the pinned run, for {asked} requests answered."
+          why: ["The outbound rule was {lever.outbound}. The sensor got {copies} copies (pinned: {pinned.copies})."]
+        - say: "web1 answered {asked} requests for /admin; the sensor got {copies} copies and Suricata raised {alerts} alerts."
+          why: ["The outbound rule was {lever.outbound}."]

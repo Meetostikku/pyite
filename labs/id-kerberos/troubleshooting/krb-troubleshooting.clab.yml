@@ -1,0 +1,91 @@
+# Kerberos troubleshooting: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: krb-troubleshooting
+prefix: nf
+topology:
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+  nodes:
+    ns1:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 1
+        pyite-label: ns1 · DNS and time server
+      binds:
+      - configs/ns1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    kdc1:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 1
+        pyite-label: kdc1 · Kerberos KDC
+      binds:
+      - configs/kdc1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    sw1:
+      group: host
+      labels:
+        graph-level: 2
+        pyite-label: sw1 · LAN switch
+      binds:
+      - configs/sw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    srv1:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 3
+        pyite-label: srv1 · SSH server
+      binds:
+      - configs/srv1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    web1:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 3
+        pyite-label: web1 · intranet web server
+      binds:
+      - configs/web1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    ws1:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 3
+        pyite-label: ws1 · alice's workstation
+      binds:
+      - configs/ws1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+  links:
+  - endpoints:
+    - ns1:eth1
+    - sw1:eth1
+  - endpoints:
+    - kdc1:eth1
+    - sw1:eth2
+  - endpoints:
+    - srv1:eth1
+    - sw1:eth3
+  - endpoints:
+    - web1:eth1
+    - sw1:eth4
+  - endpoints:
+    - ws1:eth1
+    - sw1:eth5

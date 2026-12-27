@@ -1,0 +1,115 @@
+title: "Monitoring troubleshooting"
+uid: 01MABK6A1KRRYWTA8QZMED7E53
+level: intermediate
+duration: 50
+tags: [automation, observability, monitoring, prometheus, promql, alertmanager, grafana, node-exporter, troubleshooting, frr, bgp]
+summary: Work three tickets about the team's Prometheus, Grafana and Alertmanager stack, a router that vanished from every graph although it runs fine, a traffic panel that says No data although Prometheus has the counters, and a BGP outage that paged nobody, by asking each part of the stack what it really saw, from the scrape to the page.
+objectives:
+  - Find why a target is down from Prometheus's own record of the scrape, then on the exporter's side
+  - Tell a missing metric from a query that can't return it, and size a rate() range to the scrape interval
+  - Follow an alert from pending and firing in Prometheus through Alertmanager's routing tree to a receiver
+  - Prove a fix to alerting with a real outage, and read the page and its resolution in the pager's log
+
+web:
+  - {node: monitor, port: 3000, label: Grafana}
+  - {node: monitor, port: 9090, label: Prometheus}
+  - {node: monitor, port: 9093, label: Alertmanager}
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: monitoring LAN (monitor ↔ r1); every scrape crosses it
+    hosts:
+      - {ip: 192.168.1.10, node: monitor, iface: eth1}
+      - {ip: 192.168.1.1, node: r1, iface: eth3}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (OSPF area 0)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth1}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r3 (OSPF area 0)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: eth2}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r3 (OSPF area 0)
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: eth2}
+      - {ip: 10.0.3.1, node: r3, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback, iBGP source, exporters listen here
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback, iBGP source, exporters listen here
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback, iBGP source, exporters listen here
+    hosts:
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+  - prefix: 172.16.1.0/24
+    use: other
+    description: customer prefix r1 originates in BGP
+  - prefix: 172.16.2.0/24
+    use: other
+    description: customer prefix r2 originates in BGP
+  - prefix: 172.16.3.0/24
+    use: other
+    description: customer prefix r3 originates in BGP
+
+tests:
+  - name: "Prometheus scrape targets"
+    node: monitor
+    cmd: curl -s http://127.0.0.1:9090/api/v1/targets | jq -r '.data.activeTargets[] | "\(.labels.job)  \(.labels.router // "-")  \(.scrapeUrl)  \(.health)  \(.lastError)"'
+    description: "Each target Prometheus scrapes, and whether its last scrape worked."
+  - name: "Recorded traffic, bits per second"
+    node: monitor
+    cmd: prom 'instance_device:node_network_transmit_bits:rate1m'
+    description: "The recording rule's series the traffic panel draws: bits per second each interface sends."
+  - name: "Alerts in Prometheus"
+    node: monitor
+    cmd: curl -s http://127.0.0.1:9090/api/v1/alerts | jq -r '.data.alerts[] | "\(.state)  \(.labels.alertname)  \(.labels.router // "-")  \(.labels.severity)  since \(.activeAt)"'
+    description: "Every alert that is pending or firing now, as Prometheus sees it."
+  - name: "The pager's last pages"
+    node: monitor
+    cmd: "tail -n 6 /var/log/pager.jsonl | jq -c '{received, status, alertname, router: .labels.router}'"
+    description: "What reached the pager, the stand-in for the on-call phone."
+  - name: "Small traffic: monitor to r3's loopback for 10 s"
+    node: monitor
+    cmd: ping -c40 -i0.25 -s1200 -W1 10.255.0.3 | tail -2
+    description: "Forty 1,200-byte pings across monitor–r1 and r1–r3, so the interface counters climb a little."
+  - name: "BGP sessions on r1"
+    node: r1
+    cmd: vtysh -c 'show bgp ipv4 unicast summary'
+    description: "r1's own view of its BGP sessions to r2 and r3."
+
+checks:
+  - name: "Ticket 1: Prometheus scrapes r3's node_exporter (up is 1)"
+    node: monitor
+    via: sh
+    cmd: 'prom ''up{job="routers",router="r3"}'''
+    regex: '\s1$'
+    wait: 30
+    hint: "Which target is down in Prometheus scrape targets, and what is its last error? Then on r3: what is node_exporter listening on (ss -ltnp)?"
+  - name: "Ticket 2: the recorded traffic series have values for every router"
+    node: monitor
+    via: sh
+    cmd: 'prom ''count(count by (router) (instance_device:node_network_transmit_bits:rate1m))'''
+    regex: '\s3$'
+    wait: 60
+    hint: "Ask Prometheus for the panel's query, then for the raw counter it is built from. Which one is empty? Then run the rule's expression by hand, and the pieces it is built from, and compare what each returns."
+  - name: "Ticket 3: the pager received BGPPeerDown firing and then resolved"
+    node: monitor
+    via: sh
+    cmd: 'jq -r "select(.alertname == \"BGPPeerDown\") | .status" /var/log/pager.jsonl 2>/dev/null | sort -u | tr "\n" " "'
+    regex: 'firing resolved'
+    wait: 90
+    hint: "Break r3's session to r1 and watch Alerts in Prometheus: does it fire? Then follow it through Alertmanager: where does its routing tree send it, and what does Alertmanager's log say happened next? Compare with the warnings that do reach the pager."

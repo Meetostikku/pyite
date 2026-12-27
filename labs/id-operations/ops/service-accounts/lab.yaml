@@ -1,0 +1,56 @@
+title: "Service accounts with the least they need"
+uid: 01MAKD0FQEEKZBV7J31S4K8RS6
+duration: 70
+summary: 'Find every account in the office that a program, not a person, signs in with: the bind accounts of Keycloak, RADIUS and TACACS+, and srv1''s own computer account. Take Keycloak''s out of Domain Admins, keep service accounts off the servers people log in to, and rotate Keycloak''s password the way that never stops anyone signing in.'
+objectives:
+  - 'Find the service accounts in a domain, also those outside its naming rule, and the place each one''s secret is kept'
+  - 'Find the local accounts on a network device that still work when TACACS+ says no'
+  - 'Remove a service account from an administrators group and prove the service still works'
+  - 'Keep service accounts from logging in to servers with an SSSD access filter'
+  - 'Rotate a bind account''s secret with two accounts (rollover), so no sign-in fails while it happens'
+  - 'Say how a computer account''s password is rotated without anyone doing it'
+
+checks:
+  - name: "Task 1: you listed every account that signs in without being a person: the bind accounts, srv1's computer account, and r1's own local account"
+    node: ws1
+    via: sh
+    cmd: 'a=$(tr "A-Z,$" "a-z  " < /root/answers/service-accounts 2>/dev/null); s=$(samba-tool user list -H ldap://dc1.ad.harbor.test -U administrator%Harbor-Admin-2026 2>/dev/null | grep "^svc-" | grep -vx svc-keycloak2); [ -n "$s" ] || { echo "not yet: dc1 does not answer"; exit 0; }; for n in $s srv1 admin; do echo "$a" | grep -qw -- "$n" || { echo "not yet: /root/answers/service-accounts is missing one (one name per line)"; exit 0; }; done; echo "$a" | grep -qw -e alice -e bob -e carol -e dave -e erin -e frank -e mia -e noah && { echo "not yet: people are not service accounts"; exit 0; }; echo correct'
+    contains: correct
+    hint: 'samba-tool user list, samba-tool ou listobjects OU=Services and samba-tool computer list (with -H ldap://dc1 from ws1); then search every user for a service description, wherever it sits. On r1, info /system aaa authentication. One name per line in /root/answers/service-accounts on ws1.'
+  - name: "Task 2: no service account is in a privileged group, directly or through another group"
+    node: dc1
+    via: sh
+    cmd: 'B=DC=ad,DC=harbor,DC=test; m=""; for g in "Domain Admins,CN=Users" "Enterprise Admins,CN=Users" "Schema Admins,CN=Users" "Administrators,CN=Builtin" "Account Operators,CN=Builtin"; do m="$m $(ldbsearch -H /var/lib/samba/private/sam.ldb -b $B "(memberOf:1.2.840.113556.1.4.1941:=CN=$g,$B)" sAMAccountName 2>/dev/null | sed -n "s/^sAMAccountName: //p" | grep -i "^svc-")"; done; m=$(echo $m); [ -z "$m" ] && echo correct || echo "not yet: in a privileged group: $m"'
+    contains: correct
+    hint: 'samba-tool group removemembers "Domain Admins" svc-keycloak on dc1. Keycloak only reads the directory: a plain domain account can.'
+  - name: "Task 2: Keycloak still signs bob in"
+    baseline: true
+    node: ws1
+    via: sh
+    cmd: 'A=${PYITE_WEB_ORIGIN_APP1_80:-http://iam-ops--app1--80.localhost:8081}; pyite-sso-walk --user bob --password Bob-2026 $A/whoami 2>&1 | tail -1 | grep -q "user: bob" && echo correct || echo "not yet: bob cannot sign in to app1"'
+    contains: correct
+    wait: 30
+    hint: 'If bob cannot sign in, read Keycloak''s view of the domain: kcadm.sh get components -r harbor -q name=domain on idp.'
+  - name: "Task 3: srv1 refuses logins by service accounts and still lets people in"
+    node: srv1
+    via: sh
+    cmd: 'for a in svc-keycloak svc-radius svc-tacacs; do s=$(sssctl user-checks -a acct -s sshd $a@ad.harbor.test 2>&1 | grep -i pam_acct_mgmt); echo "$s" | grep -qi success && { echo "not yet: SSSD would let $a log in ($s)"; exit 0; }; done; b=$(sssctl user-checks -a acct -s sshd bob@ad.harbor.test 2>&1 | grep -i pam_acct_mgmt); echo "$b" | grep -qi success && echo correct || echo "not yet: bob is refused too ($b)"'
+    contains: correct
+    hint: 'A group service-accounts in OU=Services with the svc- accounts in it; on srv1, ad_access_filter = (!(memberOf=CN=service-accounts,OU=Services,DC=ad,DC=harbor,DC=test)) in sssd.conf; restart sssd and sss_cache -E.'
+  - name: "Task 4: the rollover: Keycloak binds as svc-keycloak2, svc-keycloak is disabled, and bob still signs in"
+    node: ws1
+    via: sh
+    cmd: 'A=${PYITE_WEB_ORIGIN_APP1_80:-http://iam-ops--app1--80.localhost:8081}; u=$(samba-tool user show svc-keycloak -H ldap://dc1.ad.harbor.test -U administrator%Harbor-Admin-2026 --attributes=userAccountControl 2>/dev/null | sed -n "s/^userAccountControl: //p"); [ -n "$u" ] && [ $(( u & 2 )) = 2 ] || { echo "not yet: svc-keycloak is still enabled (userAccountControl ${u:-unknown})"; exit 0; }; samba-tool user show svc-keycloak2 -H ldap://dc1.ad.harbor.test -U administrator%Harbor-Admin-2026 >/dev/null 2>&1 || { echo "not yet: there is no account svc-keycloak2"; exit 0; }; pyite-sso-walk --user bob --password Bob-2026 $A/whoami 2>&1 | tail -1 | grep -q "user: bob" && echo correct || echo "not yet: bob cannot sign in to app1: Keycloak cannot read the domain"'
+    contains: correct
+    wait: 30
+    hint: 'Rollover: a second account (svc-keycloak2) with a new long random password; point Keycloak''s LDAP connection at it (bindDn, bindCredential); check a sign-in; then disable svc-keycloak.'
+  - name: "Task 4: no sign-in failed during the rotation: dc1 never refused Keycloak's own bind, and accepts the new account"
+    node: log1
+    via: sh
+    cmd: 'L=/var/log/office/dc1.log; grep -s "LDAP,simple bind" $L | grep "CN=svc-keycloak2," | grep "remote host \[ipv4:10.60.0.10:" | grep -q "NT_STATUS_OK" || { echo "not yet: dc1.log on log1 has no bind by svc-keycloak2 from Keycloak (10.60.0.10)"; exit 0; }; grep -s "LDAP,simple bind" $L | grep "CN=svc-keycloak," | grep "remote host \[ipv4:10.60.0.10:" | grep -q "NT_STATUS_WRONG_PASSWORD" && echo "not yet: dc1 refused Keycloak''s bind as svc-keycloak with a wrong password: sign-ins failed while the password changed" || echo correct'
+    contains: correct
+    wait: 60
+    hint: 'grep svc-keycloak /var/log/office/dc1.log on log1. A rollover never changes the password Keycloak is using; it moves Keycloak to a second account.'
+
+views:
+  - timeline: ldap
