@@ -1,0 +1,37 @@
+title: "A controller builds the overlay from intent"
+uid: 01MAJ9P85N0B7R6ERAGW1RFSC7
+duration: 40
+summary: Hand the network you typed by hand to a small, readable controller. Describe the sites and the topology in an intent file, publish it, let each edge's agent fetch and apply its configuration, then change the whole overlay from regional to hub and spoke by changing one line.
+objectives:
+  - Read an intent file and the configuration a controller renders from it for one edge
+  - Explain the controller's jobs (intent, rendering, keys) and why edges pull their configuration
+  - Change the overlay's topology from intent and show which tunnels the edges removed
+  - Say what the edges do while the controller is unreachable
+checks:
+  - name: "Task 1: the controller has published the intent"
+    node: ctl
+    via: sh
+    cmd: sdwan-ctl status | head -1
+    regex: 'published version: [1-9]'
+    hint: "sdwan-ctl status on ctl: which version is published?"
+  - name: "Task 2: all five edges run a published version"
+    node: ctl
+    via: sh
+    cmd: "sdwan-ctl status | awk 'NR > 2 && $3 ~ /^[0-9]+$/ {n++} END {print n + 0}'"
+    regex: '^5\s*$'
+    wait: 90
+    hint: "sdwan-ctl status on ctl: which edges have never called in? sdwan-agent status on that edge."
+  - name: "Task 3: br1 has tunnels to hq only"
+    node: br1
+    via: sh
+    cmd: "wg show interfaces | tr ' ' '\\n' | sort | tr '\\n' ' '"
+    regex: '^wgi-hq wgm-hq $'
+    wait: 90
+    hint: "grep topology /etc/sdwan/intent.yaml and sdwan-ctl status on ctl: is the change published, and does br1 run the new version?"
+  - name: "Task 3: pc1's traffic to pc2 turns around at hq again"
+    node: pc1
+    via: sh
+    cmd: traceroute -n -w1 -q1 10.2.0.10
+    regex: '10\.20[12]\.0\.2 (.|\n)*10\.2\.0\.10 '
+    wait: 90
+    hint: "ip route get 10.2.0.10 on br1: which tunnel?"

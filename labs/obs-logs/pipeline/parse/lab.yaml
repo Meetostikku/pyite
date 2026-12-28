@@ -1,0 +1,34 @@
+title: "Fields from lines, labels that stay few, and how long to keep them"
+uid: 01MAJV141Y4MERP6F2C0VVHJ0P
+duration: 40
+summary: "Pull the peer and the state out of FRR's and SR Linux's BGP lines with LogQL's pattern and regexp parsers, count sessions going down by state, give Promtail a label with a few fixed values for the kind of line, and keep FRR's noisy update lines a day while everything else stays a month."
+objectives:
+  - Tell what belongs in a Loki label and what stays in the line, by how many values it can take
+  - Extract fields at query time with the pattern and regexp parsers, filter on them and count with them
+  - Add a label at ingestion with Promtail match stages and static_labels, and say why the peer address isn't one
+  - Turn on retention in Loki's compactor, with a default period and a shorter one for one stream selector
+
+checks:
+  - name: "Task 1: Loki holds r2's Down line for its session to r1, shut by hand"
+    node: logs
+    via: sh
+    wait: 30
+    cmd: |
+      lq '{host="r2", app="bgpd"} |= "neighbor 10.0.12.0" |= "Admin. shutdown"' --since=30m --limit=100 2>/dev/null | wc -l
+    regex: '^[1-9][0-9]*'
+    hint: "On r2: router bgp 65002, neighbor 10.0.12.0 shutdown, wait a few seconds, then no neighbor 10.0.12.0 shutdown. On logs: lq '{host=\"r2\"}' --since=5m."
+  - name: "Task 2: Loki has streams with kind=\"session\" and kind=\"update\""
+    node: logs
+    via: sh
+    wait: 45
+    cmd: |
+      logcli --addr=http://127.0.0.1:3100 --quiet series --since=30m '{kind=~".+"}' 2>/dev/null
+    regex: '(?s)(kind="session".*kind="update"|kind="update".*kind="session")'
+    hint: "tail /var/log/promtail.log after svc restart promtail. Is pipeline_stages indented under the syslog job, at the same level as relabel_configs? Then clear r2's BGP sessions so it logs both kinds."
+  - name: "Task 3: Loki applies retention: 744h by default, 24h for {kind=\"update\"}"
+    node: logs
+    via: sh
+    cmd: |
+      wget -qO- http://127.0.0.1:3100/config 2>/dev/null | grep -E 'retention_(enabled|period)|selector'
+    regex: '(?s)retention_enabled: true.*retention_period: 31d.*selector: .\{kind="update"\}'
+    hint: "In /etc/loki/loki.yaml: retention_period and retention_stream under limits_config, and a compactor section with retention_enabled: true. Then svc restart loki and tail /var/log/loki.log."

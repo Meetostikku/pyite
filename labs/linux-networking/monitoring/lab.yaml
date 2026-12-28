@@ -1,0 +1,142 @@
+title: "Watching a host's network"
+uid: 01MA3N5Z000YDJSTHKGJNDYBHC
+level: intermediate
+duration: 60
+tags: [linux, monitoring, ss, sockets, ip-link, counters, nstat, tcpdump, nftables, udp, icmp]
+summary: Read what srv1's own counters say about its traffic - who is connected with ss and its filters, what each interface and protocol counted with ip -s link and nstat, and what a packet the host drops looks like in tcpdump - then fix the one the monitoring agent keeps losing.
+objectives:
+  - Find which clients hold connections to a server's port with ss state and port filters
+  - Read ip -s link and nstat, and tell which counters move for a packet nothing listens for
+  - Capture on a server with tcpdump and tell a dropped packet from a refused or unanswered one
+  - Find a firewall drop by its counter, allow the one service that needs it, and keep the fix at boot
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the office LAN, behind sw1
+    hosts:
+      - {ip: 192.168.1.10, node: srv1, iface: eth1}
+      - {ip: 192.168.1.20, node: ws1, iface: eth1}
+      - {ip: 192.168.1.30, node: app1, iface: eth1}
+
+checks:
+  - name: "Task 1: /root/answers/db-clients names the host connected to srv1's database port, and how many connections it holds"
+    node: srv1
+    via: sh
+    cmd: 'grep -qE "^[[:space:]]*192\.168\.1\.30[[:space:]]+2[[:space:]]*$" /root/answers/db-clients 2>/dev/null && echo correct || echo "not yet"'
+    contains: correct
+    hint: "ss -tn shows established TCP connections with both ends; filter by the local port with ( sport = :5432 )."
+  - name: "Task 2: /root/answers/udp-noport names the UDP port srv1 receives datagrams for with nothing listening, and the sender"
+    node: srv1
+    via: sh
+    cmd: 'grep -qE "^[[:space:]]*514[[:space:]]+192\.168\.1\.30[[:space:]]*$" /root/answers/udp-noport 2>/dev/null && echo correct || echo "not yet"'
+    contains: correct
+    hint: "nstat -a shows which counter moves; tcpdump -ni eth1 udp shows the datagrams and their ports."
+  - name: "Task 3: ws1's agent gets srv1's status page on port 8443"
+    node: ws1
+    via: sh
+    cmd: curl -s -m3 http://192.168.1.10:8443/
+    contains: "srv1 status: ok"
+    hint: "journalctl -u monitor-agent on ws1 says what the agent sees. On srv1, tcpdump and nft list ruleset say what happens to its packets."
+  - name: "Task 3: srv1 allows port 8443 from ws1 only, in /etc/nftables.conf, and still drops what isn't named"
+    node: srv1
+    via: sh
+    cmd: 'nft -c -f /etc/nftables.conf && grep -E "8443" /etc/nftables.conf | grep -q "192.168.1.20" && grep -q "policy drop" /etc/nftables.conf && nft list chain inet filter input | grep -q "policy drop" && nft list chain inet filter input | grep -E "8443" | grep -q "192.168.1.20" && systemctl is-enabled -q nftables && echo PERSISTENT'
+    contains: PERSISTENT
+    hint: "Edit /etc/nftables.conf, check it with nft -c -f, then load it."
+
+tests:
+  - name: "srv1's sockets"
+    node: srv1
+    cmd: ss -tuna
+    description: Every TCP and UDP socket on srv1, listening and connected, with numbers.
+  - name: "srv1's interface counters"
+    node: srv1
+    cmd: ip -s link show dev eth1
+    description: Packets, bytes, errors and drops for srv1's LAN interface.
+  - name: "srv1's protocol counters that moved"
+    node: srv1
+    cmd: nstat -a 2>/dev/null | grep -E "Udp|Icmp|TcpOutRsts|TcpPassiveOpens|TcpActiveOpens"
+    description: The kernel's counters for UDP, ICMP and TCP, since srv1 started.
+  - name: "Capture on srv1 for 12 seconds"
+    node: srv1
+    cmd: timeout 12 tcpdump -lni eth1 -c 30 'not arp'
+    description: Up to 30 packets that reach or leave srv1, with their ports.
+  - name: "ws1's monitoring agent"
+    node: ws1
+    cmd: journalctl -u monitor-agent -n 6 --no-pager -o cat
+    description: The agent's last lines.
+
+views:
+  - runs:   # Part 1, "Who is connected": host state (WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 20
+      measured_on: "ss on srv1 and ws1, once a second"
+      note: "Each run opens connections from ws1 to srv1's web server, port 80, as its own unit on ws1, pyite-conns. It holds them 8 seconds, then closes them. It never touches the database, the agent or the firewall."
+      levers:
+        - {id: conns, label: "Connections", range: [10, 200], step: 10, unit: count, default: 50,
+           tip: "How many TCP connections pyite-conns opens to 192.168.1.10:80 and holds open, idle"}
+        - id: closer
+          label: "Who closes first"
+          default: server
+          tip: "The side that sends the first FIN waits in TIME-WAIT afterwards (RFC 9293 §3.3.2, Figure 5)"
+          choices:
+            - {value: server, label: "srv1 (nginx answers an HTTP/1.0 request, then closes)"}
+            - {value: client, label: "ws1 (it closes without asking for anything)"}
+      steps:
+        - id: open
+          at: 1
+          node: ws1
+          label: "pyite-conns opens its connections"
+          cmd: |
+            systemctl stop pyite-conns 2>/dev/null; systemctl reset-failed pyite-conns 2>/dev/null
+            cat > /run/pyite-conns.sh <<'SH'
+            # the Experiments tab's client: opens $1 connections to srv1:80, holds them 8 s, closes them ($2 says how)
+            n=$1; i=0
+            while [ $i -lt $n ]; do
+              eval "exec $((i + 10))<>/dev/tcp/192.168.1.10/80" || break
+              i=$((i + 1))
+            done
+            sleep 8
+            j=0
+            while [ $j -lt $i ]; do
+              fd=$((j + 10))
+              if [ "$2" = server ]; then printf 'GET / HTTP/1.0\r\n\r\n' >&$fd; cat <&$fd >/dev/null; fi
+              eval "exec $fd>&-"
+              j=$((j + 1))
+            done
+            SH
+            systemd-run --unit=pyite-conns --description="Experiments tab client" /bin/bash /run/pyite-conns.sh {conns} {closer}
+      probes:
+        - id: srv1
+          label: "srv1's sockets"
+          node: srv1
+          every: 1
+          state: {sockets: true}
+        - id: ws1
+          label: "ws1's sockets"
+          node: ws1
+          every: 1
+          state: {sockets: true}
+      tiles:
+        - {id: est, label: "srv1: established, at most", probe: srv1, metric: tcp.established, value: max,
+           tip: "ss -tan lines in state ESTAB on srv1; app1's two database connections are among them"}
+        - {id: tw0, label: "srv1: TIME-WAIT at the start", probe: srv1, metric: tcp.time_wait, value: first}
+        - {id: tw, label: "srv1: TIME-WAIT, at most", probe: srv1, metric: tcp.time_wait, value: max,
+           tip: "Connections srv1 closed first, now waiting out TIME-WAIT"}
+        - {id: wtw0, label: "ws1: TIME-WAIT at the start", probe: ws1, metric: tcp.time_wait, value: first}
+        - {id: wtw, label: "ws1: TIME-WAIT, at most", probe: ws1, metric: tcp.time_wait, value: max,
+           tip: "Connections ws1 closed first"}
+        - {id: n, label: "Connections", value: lever, lever: conns, show: false}
+      chart: {kind: series, title: "srv1's TCP sockets, each second", probe: srv1, metrics: [tcp.established, tcp.time_wait],
+              unit: count, labels: ["ESTAB", "TIME-WAIT"]}
+      verdict:
+        - if: "tw > tw0 and tw >= n"
+          say: "srv1 held up to {est} connections, then, after closing them first, {tw} in TIME-WAIT; ws1 at most {wtw}."
+          why: ["nginx answered each HTTP/1.0 request and closed the connection: it sent the first FIN, so its side of each connection waits in TIME-WAIT. ws1's side closed straight away.",
+                "TIME-WAIT keeps the four numbers of a closed connection reserved for a while, so a late segment from it can't be taken for part of a new one (RFC 9293 §3.3.2, Figure 5)."]
+        - if: "wtw > wtw0 and wtw >= n"
+          say: "srv1 held up to {est} connections. ws1 closed first, so the TIME-WAITs are on ws1: {wtw}, against {tw} on srv1."
+          why: ["The side that sends the first FIN is the one that waits in TIME-WAIT (RFC 9293 §3.3.2, Figure 5). The server's side of a connection the client ended closes without waiting.",
+                "A busy client that opens and closes many short connections builds up TIME-WAITs on its own side, not on the server."]
+        - say: "srv1 held up to {est} established connections; TIME-WAIT, at most {tw} on srv1 and {wtw} on ws1."

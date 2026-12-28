@@ -1,0 +1,12 @@
+# the lab map of labctl/tests/test_cloudsync_dns.py: the cloud-dns-resolve topology (vpc-app on vra, vpc-data on vrb)
+vpcs:
+  vpc-app: {router: vra}
+  vpc-data: {router: vrb}
+nodes:
+  app1: {router_port: eth1}
+  db1: {router_port: eth1}
+dns:
+  upstream: [10.250.0.53]
+vpc_endpoints:
+  com.amazonaws.us-east-1.monitoring: {node: svc, router_port: eth4, addr: 10.20.4.10}
+  com.amazonaws.us-east-1.s3: {prefixes: [198.18.10.0/24], router_port: eth5, via: 10.255.9.1, router_addr: 10.255.9.0}

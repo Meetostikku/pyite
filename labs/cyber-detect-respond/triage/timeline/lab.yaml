@@ -1,0 +1,112 @@
+title: "One timeline across three sources"
+uid: 01MA3PW2YG8YCSDMGCTVQBVRH3
+duration: 40
+summary: "Follow one address through the firewall's, the IDS's and the server's logs with one LogQL query and with lnav, then write the case record: who, when first seen, and the five first events of the attack in time order."
+objectives:
+  - Select every line about one address across sources with one LogQL stream selector, and narrow it with line filters
+  - Read the three raw files side by side in time order with lnav, and say what each source adds
+  - Tell when a stored time is not the event time (lines taken in before the timestamp stage), and use the time in the line
+  - Write a case record whose timeline another analyst can check against the logs
+
+checks:
+  - name: "Task 1: /root/cases/SOC-1.md names the attacker and the first time any source saw it"
+    node: siem
+    via: sh
+    cmd: |
+      python3 - <<'PY'
+      import json, re
+      from datetime import datetime, timezone
+      from zoneinfo import ZoneInfo
+      A = "203.0.113.66"
+      R = "/var/log/remote/"
+      def jtime(line):
+          return datetime.strptime(json.loads(line)["timestamp"], "%Y-%m-%dT%H:%M:%S.%f%z")
+      def stime(line):   # srv1's syslog stamp: no year, no zone; srv1 keeps America/Chicago
+          m = re.match(r"([A-Z][a-z]{2} [ 0-9][0-9] [0-9:]{8}) ", line)
+          y = datetime.now(timezone.utc).year
+          return datetime.strptime(f"{y} {m.group(1)}", "%Y %b %d %H:%M:%S").replace(tzinfo=ZoneInfo("America/Chicago"))
+      Q = [("firewall", "first drop", R + "fw1/firewall.json", lambda l: '"DROP-IN ' in l and f'"src_ip": "{A}"' in l, jtime),
+           ("firewall", "first SSH connection allowed", R + "fw1/firewall.json", lambda l: '"SSH-NEW ' in l and f'"src_ip": "{A}"' in l, jtime),
+           ("suricata", "first IDS alert", R + "ids/suricata.json", lambda l: f'"src_ip":"{A}"' in l, jtime),
+           ("auth", "first failed login", R + "srv1/auth.log", lambda l: "Failed password" in l and f" from {A} " in l, stime),
+           ("auth", "first successful login", R + "srv1/auth.log", lambda l: "Accepted password" in l and f" from {A} " in l, stime)]
+      def first(path, match, when):
+          try:
+              ts = [when(l) for l in open(path) if match(l)]
+          except OSError:
+              return None
+          return min(ts).astimezone(timezone.utc) if ts else None
+      t = [first(p, m, w) for _, _, p, m, w in Q]
+      want = min(x for x in t if x) if any(t) else None
+      try:
+          rec = open("/root/cases/SOC-1.md").read()
+      except OSError:
+          print("no /root/cases/SOC-1.md yet"); raise SystemExit
+      a = re.search(r"^attacker:\s*(\S+)\s*$", rec, re.M)
+      f = re.search(r"^first_seen:\s*(\S+)\s*$", rec, re.M)
+      if not want:
+          print("the logs on siem hold no event from the attacker yet")
+      elif not a or a.group(1) != A:
+          print("attacker: missing or not the attacker's address")
+      elif not f:
+          print("first_seen: missing")
+      else:
+          try:
+              got = datetime.strptime(f.group(1), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+              d = abs((got - want).total_seconds())
+              print("correct" if d <= 2 else f"first_seen is {d:.0f} s away from the first event in the logs")
+          except ValueError:
+              print("first_seen is not written as 2026-12-18T04:38:27Z")
+      PY
+    contains: correct
+    hint: "The record needs a line attacker: <address> and a line first_seen: <UTC time, like 2026-12-18T04:38:27Z>. Which source saw the attacker first, and is the time you read from it in UTC?"
+  - name: "Task 2: the case record's timeline has the five first events, at the times in the logs, in time order"
+    node: siem
+    via: sh
+    cmd: |
+      python3 - <<'PY'
+      import json, re
+      from datetime import datetime, timezone
+      from zoneinfo import ZoneInfo
+      A = "203.0.113.66"
+      R = "/var/log/remote/"
+      def jtime(line):
+          return datetime.strptime(json.loads(line)["timestamp"], "%Y-%m-%dT%H:%M:%S.%f%z")
+      def stime(line):   # srv1's syslog stamp: no year, no zone; srv1 keeps America/Chicago
+          m = re.match(r"([A-Z][a-z]{2} [ 0-9][0-9] [0-9:]{8}) ", line)
+          y = datetime.now(timezone.utc).year
+          return datetime.strptime(f"{y} {m.group(1)}", "%Y %b %d %H:%M:%S").replace(tzinfo=ZoneInfo("America/Chicago"))
+      Q = [("firewall", "first drop", R + "fw1/firewall.json", lambda l: '"DROP-IN ' in l and f'"src_ip": "{A}"' in l, jtime),
+           ("firewall", "first SSH connection allowed", R + "fw1/firewall.json", lambda l: '"SSH-NEW ' in l and f'"src_ip": "{A}"' in l, jtime),
+           ("suricata", "first IDS alert", R + "ids/suricata.json", lambda l: f'"src_ip":"{A}"' in l, jtime),
+           ("auth", "first failed login", R + "srv1/auth.log", lambda l: "Failed password" in l and f" from {A} " in l, stime),
+           ("auth", "first successful login", R + "srv1/auth.log", lambda l: "Accepted password" in l and f" from {A} " in l, stime)]
+      def first(path, match, when):
+          try:
+              ts = [when(l) for l in open(path) if match(l)]
+          except OSError:
+              return None
+          return min(ts).astimezone(timezone.utc) if ts else None
+      try:
+          rec = open("/root/cases/SOC-1.md").read()
+      except OSError:
+          print("no /root/cases/SOC-1.md yet"); raise SystemExit
+      rows = re.findall(r"^\|\s*([0-9T:-]+Z)\s*\|\s*(\w+)\s*\|\s*([^|]+?)\s*\|\s*$", rec, re.M)
+      times, bad = [], []
+      for src, ev, p, m, w in Q:
+          want = first(p, m, w)
+          got = [r for r in rows if r[1] == src and r[2] == ev]
+          if not want:
+              bad.append(f"no {ev} in the logs yet"); continue
+          if not got:
+              bad.append(f"no row for {src} {ev}"); continue
+          t = datetime.strptime(got[0][0], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+          if abs((t - want).total_seconds()) > 2:
+              bad.append(f"{ev} is {abs((t - want).total_seconds()):.0f} s off")
+      order = [datetime.strptime(r[0], "%Y-%m-%dT%H:%M:%SZ") for r in rows]
+      if order != sorted(order):
+          bad.append("the rows are not in time order")
+      print("; ".join(bad) if bad else "correct")
+      PY
+    contains: correct
+    hint: "One table row per event: | time | source | event |, with the source (firewall, suricata, auth) and the event named as in the workbook. Is each time the time written in the line, converted to UTC?"

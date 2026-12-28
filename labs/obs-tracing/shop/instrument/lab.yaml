@@ -1,0 +1,40 @@
+title: "Instrument the shop and read one request as a trace"
+uid: 01MAKG0GT0BYJHZEBC705BSDV4
+duration: 45
+summary: "Start the OpenTelemetry Collector, turn on the OpenTelemetry SDK in the shop's front and back end, send orders, and read one order as a trace in Jaeger: four spans from two services, joined by the traceparent header you then see on the wire between them."
+objectives:
+  - Start an OpenTelemetry Collector from its configuration and say what its receiver and exporter do
+  - Point a service's OpenTelemetry SDK at a Collector with OTEL_* variables, and say which ones it reads
+  - Read a trace in Jaeger, span by span, and say which service made each span and which span is whose parent
+  - Find the traceparent header in a captured request and read its four fields
+checks:
+  - name: "Task 1: the Collector listens for OTLP over HTTP on obs's port 4318"
+    node: obs
+    via: sh
+    wait: 20
+    cmd: |
+      pidof otelcol-k8s >/dev/null && ss -ltn | grep -c ':4318 '
+    regex: '^[1-9]'
+    hint: "pidof otelcol-k8s shows whether it runs; otelcol-k8s validate --config /etc/otel/collector.yaml says what's wrong with the file; /var/log/otel/collector.log has its own log."
+  - name: "Task 2: front runs with the OpenTelemetry SDK on"
+    node: front
+    via: sh
+    cmd: |
+      shop status
+    regex: '(?s)running.*OTEL_SDK_DISABLED=false'
+    hint: "shop status shows the settings in /etc/shop.env: OTEL_SDK_DISABLED must be false, and the service must have been restarted (shop restart) after the change."
+  - name: "Task 2: back runs with the OpenTelemetry SDK on"
+    node: back
+    via: sh
+    cmd: |
+      shop status
+    regex: '(?s)running.*OTEL_SDK_DISABLED=false'
+    hint: "The same change on back: OTEL_SDK_DISABLED=false in /etc/shop.env, then shop restart."
+  - name: "Task 3: Jaeger holds an order's trace with spans from both front and back"
+    node: obs
+    via: sh
+    wait: 30
+    cmd: |
+      trace-table --last 5 --rows 5
+    regex: '(?m)^[0-9a-f]{8} +[0-9.]+ +[0-9.]+ +[0-9.]+ +[0-9.-]+ +ok'
+    hint: "A row needs all three times: front's two spans and back's. No rows at all: are spans reaching the Collector (its counters in the Tests panel)? Rows with a dash under back: back's spans are missing or in traces of their own."

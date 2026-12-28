@@ -1,0 +1,32 @@
+moto 5.2.7: CreateNetworkAclEntry and ReplaceNetworkAclEntry read the ICMP type and code from IcmpTypeCode, the
+parameter's name in moto's parser, not only Icmp, so a rule keeps them and DescribeNetworkAcls returns them (Gitea #1685).
+Without it every rule written with icmp_type/icmp_code -1 plans a change on every tofu plan. Applied by images/auto/Dockerfile.
+
+--- a/moto/ec2/responses/network_acls.py	2026-12-24 12:15:03
++++ b/moto/ec2/responses/network_acls.py	2026-12-24 12:15:03
+@@ -19,8 +19,10 @@
+         rule_action = self._get_param("RuleAction")
+         egress = self._get_param("Egress")
+         cidr_block = self._get_param("CidrBlock")
+-        icmp_code = self._get_param("Icmp.Code")
+-        icmp_type = self._get_param("Icmp.Type")
++        # The parameter is IcmpTypeCode (its wire name is Icmp): read both, or a rule's ICMP type and code are lost
++        # (Gitea #1685)
++        icmp_code = self._get_param("IcmpTypeCode.Code", self._get_param("Icmp.Code"))
++        icmp_type = self._get_param("IcmpTypeCode.Type", self._get_param("Icmp.Type"))
+         port_range_from = self._get_param("PortRange.From")
+         port_range_to = self._get_param("PortRange.To")
+         ipv6_cidr_block = self._get_param("Ipv6CidrBlock")
+@@ -60,8 +62,10 @@
+         rule_action = self._get_param("RuleAction")
+         egress = self._get_param("Egress")
+         cidr_block = self._get_param("CidrBlock")
+-        icmp_code = self._get_param("Icmp.Code")
+-        icmp_type = self._get_param("Icmp.Type")
++        # The parameter is IcmpTypeCode (its wire name is Icmp): read both, or a rule's ICMP type and code are lost
++        # (Gitea #1685)
++        icmp_code = self._get_param("IcmpTypeCode.Code", self._get_param("Icmp.Code"))
++        icmp_type = self._get_param("IcmpTypeCode.Type", self._get_param("Icmp.Type"))
+         port_range_from = self._get_param("PortRange.From")
+         port_range_to = self._get_param("PortRange.To")
+         ipv6_cidr_block = self._get_param("Ipv6CidrBlock")

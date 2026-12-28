@@ -1,0 +1,109 @@
+title: "IPv6 next to IPv4: dual-stack subnets and an egress-only internet gateway"
+uid: 01MAKDCH7QWZR1WF527TNHSTRD
+duration: 60
+summary: Give vpc-prod an Amazon-provided IPv6 block, a /64 in every subnet and an IPv6 address on each web server, send the private subnets' IPv6 out through an egress-only internet gateway that lets nothing in that the VPC didn't start, watch it drop connections from the Internet, then filter what the private subnets may send with a stateless network ACL, because the gateway itself can't have a security group.
+objectives:
+  - Add IPv6 to a VPC that already runs IPv4, and work out each subnet's /64 and each VM's address from the VPC's /56 with cidrsubnet and cidrhost
+  - Explain why a global IPv6 address is reachable from the Internet unless something stops it, and how an egress-only internet gateway differs from an internet gateway
+  - Route the private subnets' IPv6 to an egress-only internet gateway and the public subnets' to the internet gateway, and read both on the VPC router
+  - Show from the gateway's own counters that connections started on the Internet are dropped while replies get through
+  - Write a stateless network ACL with IPv6 entries, including the ephemeral ports for replies, and say why the subnet's ACL, not a security group, is the filter at an egress-only internet gateway
+checks:
+  - name: "Task 1: vpc-prod has an IPv6 /56 and each of its four subnets a /64 from it"
+    node: ctl
+    via: sh
+    cmd: 'cloud-show vpcs | sed -n "/^vpc-prod /,/^[^ ]/p" | grep -oE "[0-9a-f:]+/(56|64)" | tr "\n" " "'
+    regex: '^2400:6500:1::/56 2400:6500:1::/64 2400:6500:1:1::/64 2400:6500:1:f0::/64 2400:6500:1:f1::/64 $'
+    timeout: 60
+    hint: "cloud-show vpcs on ctl prints every IPv6 range next to the IPv4 one. The VPC asks for an Amazon-provided block with assign_generated_ipv6_cidr_block; each subnet takes cidrsubnet(aws_vpc.prod.ipv6_cidr_block, 8, n), with n = 0 and 1 for the private subnets and 240 and 241 for the public ones."
+  - name: "Task 1: web1 has 2400:6500:1::a and reaches web2 over IPv6"
+    node: web1
+    via: sh
+    cmd: 'ip -6 -br addr show dev eth1 scope global | awk "{print \$3}"; ping -6 -c 2 -W 1 2400:6500:1:1::a >/dev/null && echo reached || echo "no answer"'
+    regex: '^2400:6500:1::a/64\nreached$'
+    wait: 45
+    timeout: 90
+    hint: "The VM gets the IPv6 address its network interface has in the API (ipv6_addresses, host number 10 of its subnet's /64). If web1 has it but the ping fails, does the web security group let ICMPv6 in from the VPC's IPv6 range? An IPv4 rule doesn't match IPv6."
+  - name: "Task 2: web1 fetches the page from user over IPv6"
+    node: web1
+    via: sh
+    cmd: 'curl -6 -s -m 5 "http://[2001:db8:ffff::10]/" || echo "no answer"'
+    contains: "hello from user"
+    wait: 45
+    timeout: 90
+    hint: "web1's subnet uses rt-private-a, its zone's private route table: it needs ::/0 to the egress-only internet gateway, Name tag eigw-prod. On vrouter, ip -6 rule show and ip -6 route show table all show what cloudsync built."
+  - name: "Task 2: the public subnets' route table sends ::/0 to the internet gateway"
+    node: vrouter
+    via: sh
+    cmd: 'ip -6 route show table rt-public 2>/dev/null | grep "^default"'
+    regex: '^default via fe80::2 dev eth5'
+    wait: 30
+    timeout: 60
+    hint: "rt-public already sends 0.0.0.0/0 to igw-prod. IPv6 needs its own route: destination_ipv6_cidr_block = \"::/0\" with gateway_id."
+  - name: "Task 3: the egress-only internet gateway dropped connections started from the Internet"
+    node: eigw
+    via: sh
+    cmd: 'nft list table ip6 eigw 2>/dev/null | grep "started from outside"'
+    regex: 'counter packets [1-9][0-9]* bytes'
+    wait: 30
+    timeout: 60
+    hint: "The counter counts packets from the Internet toward the VPC that aren't replies. From user, try to open http://[2400:6500:1::a]/ a few times, then look again."
+  - name: "Task 4: the private subnets' network ACL has the IPv6 entry for replies, ports 1024-65535"
+    node: vrouter
+    via: sh
+    cmd: 't=$(nft list table inet vpc 2>/dev/null); c=$(echo "$t" | grep -oE "jump acl_[0-9a-f_]+_in comment \"enters [^ ]+ \(10\.32\.0\.0/20\)" | grep -oE "acl_[0-9a-f_]+_in"); [ -n "$c" ] && echo "$t" | sed -n "/chain $c {/,/}/p" | grep -oE "rule [0-9]+ allow: TCP 1024-65535 ::/0"'
+    regex: '^rule 120 allow: TCP 1024-65535 ::/0$'
+    wait: 30
+    timeout: 60
+    hint: "nft list table inet vpc on vrouter shows, in chain nacl, which ACL chain each subnet's packets jump to. The ACL needs to be associated with both private subnets (subnet_ids) and have an inbound entry with ipv6_cidr_block ::/0, TCP, from_port 1024 and to_port 65535."
+  - name: "Task 4: the network ACL lets ICMPv6 Packet Too Big in from the IPv6 Internet (rule 115)"
+    node: vrouter
+    via: sh
+    cmd: 't=$(nft list table inet vpc 2>/dev/null); c=$(echo "$t" | grep -oE "jump acl_[0-9a-f_]+_in comment \"enters [^ ]+ \(10\.32\.0\.0/20\)" | grep -oE "acl_[0-9a-f_]+_in"); [ -n "$c" ] && echo "$t" | sed -n "/chain $c {/,/}/p" | grep -E "rule 115 allow: ICMPv6 ::/0"'
+    regex: 'icmpv6 type (packet-too-big|2) .*rule 115 allow: ICMPv6 ::/0'
+    wait: 30
+    timeout: 60
+    hint: "IPv6 routers don't fragment: a too-large packet comes back as ICMPv6 Packet Too Big, which a stateless ACL must let in. An inbound aws_network_acl_rule with protocol \"58\", icmp_type 2, icmp_code -1 and ipv6_cidr_block ::/0."
+  - name: "Task 4: web1 still fetches user's page, and can't reach user's port 5201 any more"
+    node: web1
+    via: sh
+    cmd: 'curl -6 -s -m 5 "http://[2001:db8:ffff::10]/" || echo "no answer"; timeout 4 bash -c "exec 3<>/dev/tcp/2001:db8:ffff::10/5201" 2>/dev/null && echo "5201 open" || echo "5201 blocked"'
+    regex: '^hello from user\n5201 blocked$'
+    wait: 30
+    timeout: 60
+    hint: "The ACL is stateless: an outbound entry for TCP 80 to ::/0 lets the request out, and only an inbound entry for the ephemeral ports lets the reply in. Port 5201 (user's iperf3 server) should match no outbound entry and meet the * rule."
+  - name: "Baseline: the load balancer still answers over IPv4 from the Internet"
+    baseline: true
+    node: user
+    via: sh
+    cmd: 'for i in 1 2 3 4; do curl -s -m 3 http://198.51.100.80/; done | sort -u | tr "\n" " "'
+    regex: 'hello from web[12]'
+    wait: 30
+    timeout: 60
+    hint: "Nothing in this lab changes vpc-prod's IPv4. If this fails, the network ACL's IPv4 entries (10.32.0.0/12 both ways) are the place to look: the load balancer's nodes and health checks come from the public subnets."
+
+tests:
+  - name: "vpc-prod in the API"
+    node: ctl
+    cmd: cloud-show vpcs | sed -n '/^vpc-prod /,/^vpc-x /p'
+    description: vpc-prod with its IPv4 and IPv6 ranges, each subnet with both ranges, and the web servers' network interfaces with both addresses.
+  - name: "web1's addresses and routes"
+    node: web1
+    cmd: ip -br addr show eth1; ip -6 route show; ip -6 neigh show dev eth1
+    description: The IPv6 address the agent gave web1 (a /64 with no on-link route), its default route to the VPC router's fe80::1, and the one neighbor it ever talks to.
+  - name: "The VPC router's IPv6 tables"
+    node: vrouter
+    cmd: ip -6 rule show; ip -6 route show table all | grep -v "^local\|^multicast\|^fe80::/64\|^anycast"
+    description: Which route table each port uses for IPv6, the /128 per VM address, and the ::/0 routes to the two gateways.
+  - name: "The egress-only internet gateway's filter"
+    node: eigw
+    cmd: nft list table ip6 eigw; ip -6 route show
+    description: The stateful rule that lets replies in and drops everything else from the Internet, with its counter, and the gateway's routes.
+  - name: "From the Internet, try to open web1"
+    node: user
+    cmd: curl -s -m 3 -o /dev/null "http://[2400:6500:1::a]/" && echo open || echo blocked; ping -6 -c 2 -W 1 2400:6500:1::a
+    description: One HTTP request and two pings from user to web1's IPv6 address. Both should get nothing back.
+  - name: "The private subnets' network ACL"
+    node: vrouter
+    cmd: nft list table inet vpc | sed -n '/chain nacl {/,/^\t}/p; /chain acl_.*_\(in\|out\) {/,/^\t}/p'
+    description: Which subnet's packets jump to which ACL chain, then each ACL's entries in rule-number order, ending in the * rule.

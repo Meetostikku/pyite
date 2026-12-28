@@ -1,0 +1,32 @@
+title: "Actions: owners, dates, and one done now"
+uid: 01MAKE0ASGW7X1N3XPY1GE99M4
+duration: 35
+summary: "Open the postmortem's actions as Gitea issues, each with an owner, a due date, a kind (mitigate, prevent, detect, process) and a link to the postmortem, then do one now: add cust1 to the change checks and the rollback trigger, and rehearse CHG-1014 against them to prove they would have caught it."
+objectives:
+  - Turn a contributing factor into an action with an owner, a due date and an end you can check
+  - Sort actions into mitigate, prevent, detect and process, and spot the kind a review left out
+  - Close an action only with evidence, here a rehearsal where the new check fails on the old change
+
+checks:
+  - name: "Task 1: three or more action issues, each assigned, due, with a kind and linked to the postmortem"
+    node: mon
+    via: sh
+    cmd: >-
+      pm-check actions
+    contains: correct
+    wait: 90
+    hint: "Each action is an issue in netops/ops with the label action, one kind: label, an assignee, a due date, and the postmortem's #number in its body."
+  - name: "Task 2: checks/change-checks.yaml on main probes from cust1 in the pre-check, the post-check and the trigger"
+    node: mon
+    via: sh
+    cmd: >-
+      pm-check checks
+    contains: correct
+    hint: "main of netops/network is protected: a branch, a pull request, then merge it."
+  - name: "Task 3: a rehearsal of CHG-1014 with the new checks fired and put main back on edge1"
+    node: ctl
+    via: sh
+    cmd: >-
+      check-rehearsal
+    contains: correct
+    hint: "On ctl: netops-deploy edge1 --ref <CHG-1014's merge commit> --rehearse. It reads the checks from main, so merge them first."

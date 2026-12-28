@@ -1,0 +1,14 @@
+title: "Streaming telemetry pipelines (FRR)"
+uid: 01MAKE49FFW2F8V3CXC27Z1VF5
+track: tel
+id_suffix: frr
+# the FRR version of obs-telemetry (decision 10, PLAN.md §4.5 "FRR-only version"): the same structure with
+# gNMI replaced by the exporter pipeline throughout: node_exporter and frr_exporter on the FRR routers,
+# Prometheus, Alertmanager and Grafana on the collector, snmp_exporter for the comparison. Its workbooks
+# open by saying what an FRR-only learner can't see and point to the SR Linux module. The reading
+# (tel-primer) stays in obs-telemetry and is shown in both lab-versions modes.
+labs:   # course order (ADR-0017)
+  - pipeline
+  - compare
+  - events
+  - troubleshooting

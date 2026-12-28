@@ -1,0 +1,20 @@
+# Gitea, the Git server of the automation labs (images/auto/Dockerfile), on the pyite/auto node named `git`.
+# Disabled: a lab that uses it writes /etc/gitea/app.ini (with [cron.update_checker] ENABLED = false, so it never
+# asks the internet for a newer release) and runs `systemctl start gitea`. Without that file it doesn't start, so
+# Gitea's web installer never opens by accident. Its data lives in /var/lib/gitea, owned by the `git` user.
+[Unit]
+Description=Gitea (Git server, lab use)
+After=network.target
+ConditionPathExists=/etc/gitea/app.ini
+
+[Service]
+Type=simple
+User=git
+Group=git
+WorkingDirectory=/var/lib/gitea
+Environment=USER=git HOME=/home/git GITEA_WORK_DIR=/var/lib/gitea
+ExecStart=/usr/local/bin/gitea web --config /etc/gitea/app.ini
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

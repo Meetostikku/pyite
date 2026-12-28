@@ -1,0 +1,127 @@
+title: "Write a service unit"
+uid: 01MA3N5Z0DWDJC8S8FB3HHXC5K
+duration: 50
+summary: Write a unit file for a small daemon so it runs as its own user after nginx, comes back by itself when it is killed, and change a packaged unit with a drop-in instead of editing it.
+objectives:
+  - Write a service unit with Description, Wants=, After=, Type=, User=, ExecStart=, Restart=, RestartSec= and WantedBy=, and load it with daemon-reload
+  - Tell an ordering dependency (After=) from a requirement dependency (Wants=, Requires=)
+  - Watch Restart=on-failure bring a killed service back, and read NRestarts
+  - Change a packaged unit with a drop-in made by systemctl edit, and see it with systemctl cat and systemd-delta
+
+checks:
+  - name: "Task 1: statuspage is running and enabled"
+    node: srv1
+    via: sh
+    cmd: '[ "$(systemctl is-active statuspage.service)" = active ] && [ "$(systemctl is-enabled statuspage.service 2>/dev/null)" = enabled ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl status statuspage says whether the unit is loaded, enabled and running."
+  - name: "Task 1: statuspage runs as user statuspage, wants nginx and starts after it"
+    node: srv1
+    via: sh
+    cmd: 'u=$(ps -o user= -p "$(systemctl show -p MainPID --value statuspage.service)" 2>/dev/null); systemctl show -p Wants --value statuspage.service | grep -qw nginx.service && systemctl show -p After --value statuspage.service | grep -qw nginx.service && [ "$u" = statusp+ -o "$u" = statuspage ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl cat statuspage shows the unit as systemd read it. Did you run systemctl daemon-reload after the last change?"
+  - name: "Task 1: ws1 fetches the status page, written by user statuspage"
+    node: ws1
+    via: sh
+    cmd: curl -sS -m 5 http://192.168.1.10/status.txt
+    contains: written by user statuspage
+    hint: "curl http://192.168.1.10/status.txt on ws1 shows who wrote the page last."
+  - name: "Task 2: statuspage was killed and systemd restarted it"
+    node: srv1
+    via: sh
+    cmd: '[ "$(systemctl show -p NRestarts --value statuspage.service)" -ge 1 ] 2>/dev/null && [ "$(systemctl is-active statuspage.service)" = active ] && echo correct || echo "not yet"'
+    contains: correct
+    wait: 10
+    hint: "systemctl show -p NRestarts statuspage counts the automatic restarts. Which signal can a process not catch?"
+  - name: "Task 3: nginx restarts on failure, set by a drop-in"
+    node: srv1
+    via: sh
+    cmd: '[ "$(systemctl show -p Restart --value nginx.service)" = on-failure ] && systemctl show -p DropInPaths --value nginx.service | grep -q /etc/systemd/system/nginx.service.d/ && [ -f /usr/lib/systemd/system/nginx.service ] && ! grep -q "^Restart=" /usr/lib/systemd/system/nginx.service && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl cat nginx shows the packaged file and every drop-in, each under its own file name."
+
+views:
+  - runs:   # Part 2, "When the service dies": host state (WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 22
+      measured_on: "srv1's systemd, once a second: systemctl show pyite-flaky"
+      note: "Each run starts a small service on srv1 as its own unit, pyite-flaky, whose main process ends one second after it starts. It never touches statuspage, nginx or the tasks."
+      levers:
+        - id: restart
+          label: "Restart="
+          default: on-failure
+          tip: "What systemd does when the main process ends on its own (systemd.service(5), Restart=)"
+          choices:
+            - {value: "no", label: "no"}
+            - {value: on-failure, label: "on-failure"}
+            - {value: always, label: "always"}
+        - id: ends
+          label: "How the main process ends"
+          default: kill
+          tip: "Exit code 0 is a clean ending; another code or SIGKILL is not (systemd.service(5), Restart=)"
+          choices:
+            - {value: clean, label: "exits with code 0"}
+            - {value: code, label: "exits with code 3"}
+            - {value: kill, label: "is killed with SIGKILL"}
+        - {id: sec, label: "RestartSec=", range: [0, 5], step: 1, unit: s, default: 2,
+           tip: "How long systemd waits before it starts the unit again (systemd.service(5), RestartSec=)"}
+      steps:
+        - id: start
+          at: 1
+          node: srv1
+          label: "pyite-flaky starts"
+          cmd: |
+            systemctl stop pyite-flaky 2>/dev/null; systemctl reset-failed pyite-flaky 2>/dev/null
+            cat > /run/pyite-flaky.sh <<'SH'
+            # the Experiments tab's service: lives one second, then ends the way the run asks
+            sleep 1
+            case "$1" in
+              clean) exit 0 ;;
+              code) exit 3 ;;
+              kill) kill -KILL $$ ;;
+            esac
+            SH
+            systemd-run --unit=pyite-flaky --description="Experiments tab service" -p Restart={restart} -p RestartSec={sec} /bin/sh /run/pyite-flaky.sh {ends}
+        - id: stop
+          at: 20
+          node: srv1
+          label: "the run stops pyite-flaky"
+          cmd: "systemctl stop pyite-flaky 2>/dev/null; systemctl reset-failed pyite-flaky 2>/dev/null; true"
+      probes:
+        - id: flaky
+          label: "pyite-flaky"
+          node: srv1
+          every: 1
+          count: 19
+          state: {units: [pyite-flaky]}
+          ok: {match: "ActiveState=active"}
+        - id: result
+          label: "pyite-flaky's last result"
+          node: srv1
+          every: 1
+          count: 19
+          live: false
+          cmd: "systemctl show -p Result --value pyite-flaky"
+          metrics:
+            limit_hit: {count: "^start-limit-hit$"}
+      tiles:
+        - {id: restarts, label: "Restarts (NRestarts)", probe: flaky, metric: pyite-flaky.restarts, value: max,
+           tip: "systemd's own count of automatic restarts of the unit"}
+        - {id: ran, label: "Seconds it was active", probe: flaky, value: ok_count, unit: s,
+           tip: "Samples, one a second, that found pyite-flaky active"}
+        - {id: limit, label: "Start limit hit", probe: result, metric: limit_hit, value: max,
+           tip: "1 when systemd refused to start it again: Result=start-limit-hit (systemd.unit(5), StartLimitBurst=)"}
+        - {id: wait, label: "RestartSec=", value: lever, lever: sec, unit: s, show: false}
+      chart: {kind: series, title: "pyite-flaky, each second", probe: flaky, metrics: [pyite-flaky.active, pyite-flaky.restarts],
+              unit: count, labels: ["active (1) or not (0)", "NRestarts"]}
+      verdict:
+        - if: "limit >= 1"
+          say: "systemd gave up: after {restarts} restarts, pyite-flaky hit its start limit and stayed failed."
+          why: ["Restarts count as starts. By default a unit may start at most 5 times in 10 seconds (StartLimitBurst= and StartLimitIntervalSec=); with RestartSec={lever.sec} and a one-second life, pyite-flaky started faster than that.",
+                "systemctl status pyite-flaky says Result: start-limit-hit. systemctl reset-failed clears it, and a longer RestartSec= keeps a crashing service under the limit."]
+        - if: "restarts == 0"
+          say: "pyite-flaky ended once and stayed down: Restart={lever.restart} doesn't restart a main process that {lever.ends}."
+          why: ["systemd saw the main process end and checked Restart=. Its table in systemd.service(5) says no restart for this ending, so the unit stays down until someone starts it."]
+        - say: "systemd restarted pyite-flaky {restarts} times, waiting RestartSec={lever.sec} after each ending."
+          why: ["Restart={lever.restart} counts this ending as one to restart after. Each restart adds one to NRestarts, and the unit was active for {ran} of the samples."]

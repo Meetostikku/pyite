@@ -1,0 +1,13 @@
+type: reading
+title: "Proving who you are: passwords, MFA and phishing resistance"
+uid: 01MAJ8D75WV0J5YQQD3C08ZFT7
+level: intermediate
+duration: 35
+tags: [security, authentication, passwords, hashing, salt, mfa, totp, phishing-resistant, webauthn, passkeys, fido2, nist-800-63b]
+summary: The fundamentals every login rests on. Identification, authentication and authorization; the three kinds of factor; password rules from NIST SP 800-63B-4; how a server stores a password with a salt and a slow hash; multi-factor authentication and why one-time codes and push prompts can still be phished; phishing-resistant authenticators (WebAuthn and passkeys); and the assurance levels. Directory and single sign-on protocols are named for the Identity area.
+objectives:
+  - Tell identification, authentication and authorization apart, and name the three kinds of authentication factor
+  - Apply NIST SP 800-63B-4's password rules, and say why composition rules and forced periodic changes were dropped
+  - Explain how a salted, slow password hash protects stored passwords, and read the scheme from an /etc/shadow entry
+  - Compare one-time codes, push approval and phishing-resistant authenticators, and say what makes WebAuthn resistant to phishing
+  - Match an authenticator to an authenticator assurance level (AAL1 to AAL3)

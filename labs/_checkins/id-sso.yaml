@@ -1,0 +1,124 @@
+# Check-in for id-sso (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: id-sso
+ask: 8
+pass: 6
+questions:
+  - q: With single sign-on, who checks alice's password?
+    options:
+      - Only the identity provider; the apps trust what it tells them about her
+      - Every app, each against its own copy of her password
+      - Her browser, which keeps the password and fills it in for each app
+    lab: sso-primer
+    why: The apps send alice to the identity provider and accept its signed ID token or assertion, so only Keycloak ever sees her password.
+  - q: Why does Keycloak keep an exact list of redirect URIs for app1?
+    options:
+      - So a sign-in's code or tokens are only ever sent back to app1, never to an address someone else chose
+      - So app1 loads faster after the sign-in
+      - So the browser can remember which app asked
+    lab: sso-web-oidc-login
+    why: The redirect URI is where the authorization code goes. Matching it exactly (OAuth 2.0 Security Best Current Practice, RFC 9700) stops a code being sent to an attacker's page; the lever showed one character off refused.
+  - q: What does PKCE add to the authorization code flow?
+    options:
+      - A secret only the app knows, whose hash went with the request, so a stolen code can't be swapped for tokens
+      - Encryption of the ID token
+      - A second password the user types
+    lab: sso-reading-oauth-oidc
+    why: RFC 7636. The app sends code_challenge (S256 of a random code_verifier) first and the verifier when it swaps the code.
+  - q: Anyone can decode a JWT's claims. What makes api1 trust an access token?
+    options:
+      - Checking its signature with the issuer's public key from the JWKS, then its issuer, audience and expiry
+      - Being able to decode it
+      - The token arriving over the lab LAN
+    lab: sso-web-tokens
+    why: Decoding is not checking. RFC 7519 and RFC 8725 make the signature, iss, aud and exp the checks; api1's mod_auth_openidc does all four.
+  - q: app1's access tokens were refused by api1 until an audience mapper was added. Why?
+    options:
+      - api1 accepts only tokens whose aud names api1, so a token meant for another service can't be replayed to it
+      - The mapper makes the token longer, and api1 needs a minimum length
+      - Keycloak signs only tokens that have an audience
+    lab: sso-web-tokens
+    why: The audience says whom a token is for. A resource server that skips that check would take any token the identity provider ever issued.
+  - q: In the lab's SAML sign-in, what does the browser carry back to app2?
+    options:
+      - An artifact, a short reference; app2 fetches the signed assertion from Keycloak over the back channel
+      - The signed assertion, in a form the browser posts to app2
+      - alice's password, encrypted with app2's key
+    lab: sso-web-saml
+    why: That is the HTTP-Artifact binding. With the POST binding the browser would carry the whole signed Response in a form instead.
+  - q: With NameID format transient, what does app2 learn about carol across two sign-ins?
+    options:
+      - A different opaque name each time, so it can't tell they are the same person
+      - Her username both times
+      - Nothing; the sign-in fails
+    lab: sso-web-saml
+    why: A transient NameID is an opaque, temporary value (SAML 2.0 Core §8.3.8) that lets no SP recognize a returning user (SAML Technical Overview §4.5); the lever's runs showed two different G-… names.
+  - q: Keycloak reads the office directory with editMode READ_ONLY. Where is erin's password checked when she signs in?
+    options:
+      - By ldap1, with a bind as erin; Keycloak doesn't store it
+      - By Keycloak, against a copy it imported
+      - By app1, which asks ldap1 itself
+    lab: sso-web-directory
+    why: With LDAP federation Keycloak validates the password against the directory, which stays the source of truth.
+  - q: erin was taken out of the ops group in the directory. When does app1's admin page stop opening for her?
+    options:
+      - At her next sign-in, when Keycloak reads her groups again and her ID token no longer lists ops
+      - Never; Keycloak keeps the groups it read first
+      - At once, in every app, even mid-session
+    lab: sso-web-directory
+    why: app1 decides from the groups claim in the ID token it got at sign-in. The lever's runs showed staff only and a 401 after the change.
+  - q: Why does a TOTP code from alice's authenticator match Keycloak's without being sent anywhere first?
+    options:
+      - Both compute it from the same shared secret and the current 30-second step
+      - Keycloak texts the code to the authenticator
+      - The authenticator downloads it from Keycloak each minute
+    lab: sso-web-mfa
+    why: RFC 6238. The secret was shared once, at enrollment; after that each side computes the code alone.
+  - q: A one-time code still falls to a convincing phishing page. What doesn't?
+    options:
+      - WebAuthn (a passkey or security key), whose signature is bound to the real site's origin
+      - A longer one-time code
+      - Two passwords instead of one
+    lab: sso-primer
+    why: A person can type a code into the wrong site; a WebAuthn authenticator won't sign for an origin it wasn't registered to (NIST SP 800-63B calls this phishing resistance).
+  - q: An admin ended alice's session at Keycloak. What told app1 to end its own session for her?
+    options:
+      - A logout token Keycloak posted to app1's back-channel logout URI
+      - alice's browser, on its next visit to Keycloak
+      - Nothing; app1's session runs until its cookie expires
+    lab: sso-web-logout
+    why: OpenID Connect Back-Channel Logout 1.0. Without the address, the lever's runs showed app1 still letting alice in.
+  - q: alice was signed out everywhere. Does api1's port 80, which checks tokens locally, still accept an access token she was given a minute earlier?
+    options:
+      - Yes, until it expires, because it checks the token itself; port 81, which introspects each token, refuses it at once
+      - No, Keycloak deletes it from api1
+      - No, a signed token stops verifying when the session ends
+    lab: sso-web-logout
+    why: A self-contained signed token is checked locally (RFC 6750, RFC 7519) until its exp. Introspection (RFC 7662) asks Keycloak, whose answer is active false once the session is gone.
+  - q: app1 forwards alice's access token to api1. What keeps it working after its 300 seconds?
+    options:
+      - OIDCRefreshAccessTokenBeforeExpiry, which makes app1 swap its refresh token for a new access token before the old one runs out
+      - api1 accepting expired tokens from app1
+      - A longer session at app1
+    lab: sso-web-tokens
+    why: mod_auth_openidc doesn't refresh by default; without it api1 refused the expired token with a 401, with it the token changed and /orders kept working.
+  - q: Harbor's nightly job batch1 calls api1 with no person signed in. Which grant gets it a token?
+    options:
+      - Client credentials, with batch1's own client ID and secret
+      - The authorization code flow, signed in as an administrator
+      - The password grant with a staff member's password
+    lab: sso-web-tokens
+    why: RFC 6749 §4.4. The token names the client (azp batch1) and Keycloak's service-account user, not a person.
+  - q: app1's admin pages ask Keycloak for acr_values=gold. What makes app1 refuse a token with acr silver there?
+    options:
+      - app1's own Require claim acr:gold; the request only asks, the claim says what happened
+      - Keycloak never issues silver to app1
+      - The group ops
+    lab: sso-web-mfa
+    why: OpenID Connect Core §3.1.2.1 makes acr_values a request; the acr claim in the ID token is what the app must check.
+  - q: After five wrong passwords bob is locked, and his right password gets "Invalid username or password." Where does the real reason show?
+    options:
+      - In Keycloak's events, as LOGIN_ERROR user_temporarily_disabled
+      - On the sign-in page, for bob only
+      - Nowhere; Keycloak doesn't record it
+    lab: sso-web-keycloak-ops
+    why: Keycloak keeps the same message so a guesser learns nothing; the events, once turned on, keep the reason.

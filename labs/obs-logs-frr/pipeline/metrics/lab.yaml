@@ -1,0 +1,36 @@
+title: "From log lines to a metric, an alert and a dashboard"
+uid: 01MAQED1VQMGB58MBPHX4VFHZ2
+variant_of: 01MAJWKMBCRJEYFQ8JYYY02B0H
+duration: 40
+summary: "Have Loki's ruler count BGP session changes into a Prometheus metric with a recording rule, alert when one session goes down three times in ten minutes, and build a Grafana dashboard with the metric on top and the log lines behind it underneath."
+objectives:
+  - Say what a metric made from logs can answer that the lines can't, and what it loses
+  - Write a Loki recording rule and find its result in Prometheus
+  - Write a Loki alerting rule with labels and an annotation, and read the alert in Alertmanager
+  - Put a metric and the log lines behind it on one Grafana dashboard from a file
+
+checks:
+  - name: "Task 1: Prometheus has the metric bgp:session_changes:count5m, written by Loki's ruler"
+    node: logs
+    via: sh
+    wait: 75
+    cmd: |
+      wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=bgp:session_changes:count5m' 2>/dev/null
+    contains: '"__name__":"bgp:session_changes:count5m"'
+    hint: "cat /etc/loki/rules/fake/bgp.yaml; wget -qO- http://127.0.0.1:3100/loki/api/v1/rules (does Loki list the rule?); grep -i ruler /var/log/loki.log | tail. The rule only has a value if a session changed in the last 5 minutes: clear bgp 10.0.12.0 on r2."
+  - name: "Task 2: Alertmanager holds the alert BGPSessionFlapping"
+    node: logs
+    via: sh
+    wait: 90
+    cmd: |
+      amtool --alertmanager.url=http://127.0.0.1:9093 alert query alertname=BGPSessionFlapping 2>&1
+    contains: BGPSessionFlapping
+    hint: "wget -qO- http://127.0.0.1:3100/prometheus/api/v1/alerts (is the alert pending or firing in Loki?). Did one session go down three times in 10 minutes? The rule runs every 30 s."
+  - name: "Task 3: Grafana has the dashboard BGP sessions"
+    node: logs
+    via: sh
+    wait: 30
+    cmd: |
+      curl -s -u admin:pyite-lab 'http://127.0.0.1:3000/api/search?query=BGP%20sessions' 2>/dev/null
+    contains: '"uid":"bgp-sessions"'
+    hint: "Is /var/lib/grafana/dashboards/bgp.json valid JSON (python3 -m json.tool < it)? tail /var/log/grafana/grafana.log. Grafana looks for new files every 10 s."

@@ -1,0 +1,119 @@
+title: "DNS tunneling: when DNS is the only way out"
+uid: 01MA4K18BF7CA8K9RBTP8C2A8X
+level: advanced
+duration: 55
+tags: [security, dns, tunnelling, exfiltration, iodine, unbound, rpz, suricata, nftables, egress-filtering, mitre-t1071, detection, dns-firewall]
+summary: An office firewall lets nothing out but DNS. Run one-click defense tests that put a DNS tunnel and a file sent in DNS names on the wire from a compromised laptop, find both in the resolver's log and the firewall's Suricata events with a scoring script, and shut them with a DNS firewall (an Unbound RPZ) and an egress rule that lets only the resolver speak DNS to the internet.
+
+ipam:
+  - prefix: 192.168.50.0/24
+    use: lan
+    description: the office LAN (ws1 and the resolver sit behind fw1)
+    hosts:
+      - {ip: 192.168.50.1, node: fw1, iface: br-lan}
+      - {ip: 192.168.50.2, node: resolver, iface: eth1}
+      - {ip: 192.168.50.10, node: ws1, iface: eth1}
+  - prefix: 10.10.0.0/30
+    use: p2p
+    description: fw1's uplink to the internet edge
+    hosts:
+      - {ip: 10.10.0.1, node: fw1, iface: eth2}
+      - {ip: 10.10.0.2, node: r1, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: the attacker's network (documentation range, RFC 5737)
+    hosts:
+      - {ip: 203.0.113.1, node: r1, iface: eth2}
+      - {ip: 203.0.113.10, node: attacker, iface: eth1}
+      - {ip: 203.0.113.11, node: attacker, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: a legitimate internet site (documentation range, RFC 5737)
+    hosts:
+      - {ip: 198.51.100.1, node: r1, iface: eth3}
+      - {ip: 198.51.100.10, node: web, iface: eth1}
+
+objectives:
+  - Explain why a firewall that allows only DNS still lets data in and out, and what carries it
+  - Recognize an IP-over-DNS tunnel through a recursive resolver, from the firewall's and the resolver's view
+  - Recognize a file sent out as DNS names in the resolver's query log
+  - Score a query log for the signs of a tunnel (unique names, label length, entropy, record type, volume)
+  - Stop a tunnel with a DNS firewall (an Unbound RPZ) and with an egress rule that permits DNS only from the resolver
+
+checks:
+  - name: "Baseline: ws1 can still resolve the real site www.pyite.lab"
+    baseline: true
+    node: ws1
+    via: sh
+    cmd: dig +short www.pyite.lab
+    contains: "198.51.100.10"
+    hint: ws1 uses the office resolver (192.168.50.2). The resolver reaches the site's nameserver through fw1.
+
+  - name: "Detection: the scoring script names the tunnel domain and the office host behind it"
+    baseline: true
+    node: resolver
+    via: sh
+    defense_test: "Defense test: a file leaves ws1 in DNS names"
+    cmd: dns-tunnel-scan
+    regex: "(?s)attacker\\.example.*ws1|ws1.*attacker\\.example"
+    hint: Run the exfiltration, then dns-tunnel-scan on the resolver. It reads /var/log/unbound.log and flags domains with many long, random names.
+
+  - name: "Task 1: only the resolver may send DNS out, and ws1's direct DNS is dropped and counted"
+    node: fw1
+    via: sh
+    defense_test: "Defense test: ws1 skips the resolver"
+    cmd: nft -j list ruleset
+    jq: '[.nftables[].rule | select(.comment? and (.comment|test("direct DNS"))) | .expr[]? | select(.counter) | .counter.packets] | (add // 0) > 0'
+    hint: "Add a rule that accepts DNS from 192.168.50.2 only, then a counter drop for DNS from the rest of the LAN. Run Defense test: ws1 skips the resolver and look at the counter."
+
+  - name: "Task 2: a recursive iodine tunnel can no longer be established"
+    node: ws1
+    via: sh
+    defense_test: "Defense test: a DNS tunnel from ws1"
+    cmd: cat /tmp/tunnel-result 2>/dev/null || echo "no result"
+    contains: "tunnel failed"
+    hint: The RPZ must answer NXDOMAIN for t.attacker.example. Run Start the DNS tunnel again; iodine can't complete its handshake.
+
+  - name: "Task 2: exfiltration through the resolver is refused (NXDOMAIN from the RPZ)"
+    node: ws1
+    via: sh
+    defense_test: "Defense test: a file leaves ws1 in DNS names"
+    cmd: dig probe.x.attacker.example TXT | grep -E "status:" | head -1
+    contains: "NXDOMAIN"
+    hint: After the RPZ is in place, every name under attacker.example (the script uses x.attacker.example) returns NXDOMAIN, so the script's queries carry nothing out.
+
+tests:
+  - name: "Defense test: a DNS tunnel from ws1"
+    node: ws1
+    defense_test: true
+    cmd: /opt/defense-tests/defense-test dns-tunnel
+    description: For the defender to find. A DNS tunnel (iodine) from ws1 through the office resolver, which recurses its queries to the attacker's domain. If it comes up, ws1 reaches a service on the attacker over it.
+
+  - name: "Defense test: a file leaves ws1 in DNS names"
+    node: ws1
+    defense_test: true
+    cmd: /opt/defense-tests/defense-test dns-exfil
+    description: For the defender to find. ws1 sends a file (a lab fake) out as a series of DNS lookups through the office resolver, with no tunneling tool.
+
+  - name: "Defense test: ws1 skips the resolver"
+    node: ws1
+    defense_test: true
+    cmd: /opt/defense-tests/defense-test dns-direct
+    description: For the defender to find. ws1 bypasses the office resolver and sends a DNS query straight to a server on the internet. A host with no legitimate reason to do this is a strong tunneling sign; the egress rule in Task 1 blocks it.
+
+  - name: "resolver: the most recent queries"
+    node: resolver
+    cmd: tail -n 20 /var/log/unbound.log
+    description: every lookup the office resolver handled, with the client that asked. A tunnel shows as a stream of long, unreadable names under one domain.
+
+  - name: "resolver: score the query log for tunnels"
+    node: resolver
+    cmd: dns-tunnel-scan
+    description: dns-tunnel-scan (ours) groups the resolver's queries by domain and flags those with the shape of a tunnel.
+
+  - name: "fw1: the DNS the firewall saw leave (Suricata)"
+    node: fw1
+    cmd: |
+      tail -n 400 /var/log/suricata/eve.json | jq -r 'select(.event_type=="dns" and .dns.type=="query") | "\(.src_ip) -> \(.dns.rrname) \(.dns.rrtype)"' 2>/dev/null | tail -20
+    description: "Suricata's dns events on the uplink. Note the client address: for the tunnel it is the resolver, not ws1, because the firewall only ever sees the resolver's recursion."
+

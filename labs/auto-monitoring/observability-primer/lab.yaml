@@ -1,0 +1,14 @@
+type: reading
+title: "Watching a network with metrics: Prometheus, alerts and Grafana"
+uid: 01MABK69W98KGJTPV5NG27E88E
+level: intermediate
+duration: 35
+tags: [automation, observability, monitoring, prometheus, promql, node-exporter, counter, gauge, rate, recording-rules, alerting, alertmanager, grafana, provisioning]
+summary: How Prometheus pulls metrics from targets and records whether it could, what a metric, a label and a time series are, counters against gauges, instant and range queries and why rate() needs a range that spans several scrapes, recording rules, an alert's way from pending to firing to resolved, how Alertmanager's routing tree picks a receiver, dashboards kept as code in Grafana, and what is worth watching on a network.
+objectives:
+  - Explain the pull model, and use up and the scrape's last error to tell a target that is down from a router that is quiet
+  - Read a line of an exporter's page as a metric name, labels and a value, and say whether it is a counter or a gauge
+  - Choose a range for rate() from the scrape interval, and say why a range that is too short returns nothing
+  - Follow an alert through inactive, pending and firing, and say what the for clause trades
+  - Trace which receiver Alertmanager's routing tree picks for an alert's labels, and test it with amtool
+  - Say why dashboards are kept as provisioned files, and which signals matter most on a network

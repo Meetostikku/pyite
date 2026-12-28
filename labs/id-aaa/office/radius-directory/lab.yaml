@@ -1,0 +1,64 @@
+title: "RADIUS logins from the directory"
+uid: 01MAKDC3D4RK04KWN1547PDBFE
+duration: 60
+tags: [radius, freeradius, rlm-ldap, ldaps, management-privilege-level, dynamic-vlan, eap-ttls, pam-radius, 802.1x]
+summary: 'Connect FreeRADIUS to the office directory with rlm_ldap over LDAPS, so no RADIUS server keeps users of its own; let directory groups decide the router role (Management-Privilege-Level) and the desk VLAN (Tunnel-Private-Group-Id); send r1''s SSH logins to radius1; and watch a group change move pc1 to another VLAN.'
+objectives:
+  - 'Explain why a RADIUS server should read users from the directory rather than keep its own users file'
+  - 'Configure FreeRADIUS rlm_ldap over LDAPS with a read-only service account, and check passwords with an LDAP bind'
+  - 'Say why the inner method must be PAP (inside EAP-TTLS) when the password is checked with a bind, and not MSCHAPv2'
+  - 'Map directory groups to reply attributes: Management-Privilege-Level (RFC 5607) for a device, a VLAN (RFC 3580) for a port'
+  - 'Send a Linux router''s SSH logins to RADIUS with pam_radius and give the shell the role from the Accept'
+  - 'Change a person''s group in the directory and see the next login take the new VLAN'
+
+checks:
+  - name: "Task 1: radius1 checks alice's password against the directory, and has no users file"
+    node: radius1
+    via: sh
+    cmd: '[ -e /etc/freeradius/3.0/mods-enabled/files ] && { echo "not yet: the files module (a users file) is still enabled"; exit 0; }; a=$(radtest alice Alice-2026 127.0.0.1 0 testing123 2>&1 | grep -o "Received Access-[A-Za-z]*"); b=$(radtest alice Wrong-2026 127.0.0.1 0 testing123 2>&1 | grep -o "Received Access-[A-Za-z]*"); t=$(ss -Htn state established "( dport = :636 )" | grep -c "10.60.0.10:636"); [ "$a" = "Received Access-Accept" ] && [ "$b" = "Received Access-Reject" ] || { echo "not yet: alice''s directory password got ${a:-no answer}, a wrong one got ${b:-no answer}"; exit 0; }; [ "$t" -ge 1 ] && echo correct || echo "not yet: radius1 has no LDAPS connection to ldap1 on port 636 (ldap:// sends people''s passwords in the clear)"'
+    contains: correct
+    hint: 'mods-available/ldap: server ldaps://ldap1, identity cn=radius,ou=services,dc=harbor,dc=test, tls ca_file the lab CA; link it into mods-enabled. In sites-available/default, after ldap in authorize, set Auth-Type := ldap when there''s a User-Password, and uncomment Auth-Type LDAP in authenticate. freeradius -XC tells you what''s wrong.'
+  - name: "Task 2: the directory groups decide the device role"
+    node: radius1
+    via: sh
+    cmd: 'm() { radtest $1 $2 127.0.0.1 0 testing123 2>&1 | grep -o -E "Management-Privilege-Level = [0-9]+|Received Access-Reject" | head -1; }; a=$(m alice Alice-2026); b=$(m bob Bob-2026); c=$(m carol Carol-2026); [ "$a" = "Management-Privilege-Level = 15" ] && [ "$b" = "Management-Privilege-Level = 1" ] && [ "$c" = "Received Access-Reject" ] && echo correct || echo "not yet: alice ${a:-accepted, no level}; bob ${b:-accepted, no level}; carol ${c:-accepted}"'
+    contains: correct
+    hint: 'A policy (policy.d/) in post-auth of the default server, for requests without EAP: LDAP-Group == "netadmins" gives Management-Privilege-Level 15, "netviewers" gives 1, anyone else is rejected.'
+  - name: "Task 3: on r1, alice logs in as an administrator and bob as a viewer, both with their directory passwords"
+    timeout: 90
+    node: noc1
+    via: sh
+    cmd: 'a=$(try-login alice Alice-2026 r1 "show running-config"); b=$(try-login bob Bob-2026 r1 "configure terminal"); echo "$a" | grep -q "hostname r1" && echo "$b" | grep -q "privilege 1 (viewer)" && echo correct || echo "not yet: alice got: $(echo $a | head -c 80); bob got: $(echo $b | head -c 80)"'
+    contains: correct
+    hint: '/etc/pam_radius_auth.conf on r1 names radius1 and r1''s shared secret. In /etc/pam.d/sshd, pam_radius_auth.so first with the option privilege_level, so the level in the Accept reaches the login shell as Privilege.'
+  - name: "Task 4: carol is a contractor now, and pc1's next login puts it in VLAN 30"
+    timeout: 90
+    node: pc1
+    via: sh
+    cmd: 'wpa_cli -i eth1 reauthenticate >/dev/null 2>&1; sleep 1; for i in $(seq 40); do wpa_cli -i eth1 status 2>/dev/null | grep -q "PAE state=AUTHENTICATED" && break; sleep 0.5; done; sleep 2; ip neigh flush dev eth1; v10=$(ping -c 2 -W 1 10.60.10.1 >/dev/null 2>&1 && echo yes || echo no); v30=$(ping -c 2 -W 1 10.60.30.1 >/dev/null 2>&1 && echo yes || echo no); [ "$v30" = yes ] && [ "$v10" = no ] && echo correct || echo "not yet: VLAN 10 gateway answers: $v10, VLAN 30 gateway answers: $v30"'
+    contains: correct
+    hint: 'On ldap1, as cn=admin,dc=harbor,dc=test: delete carol''s member value from cn=staff and add it to cn=contractors (ldapmodify). radius1 asks the directory again at every login.'
+  - name: "Task 4: the directory lists carol in contractors and no longer in staff"
+    node: ldap1
+    via: sh
+    cmd: 'g=$(ldapsearch -LLL -x -H ldapi:/// -D cn=admin,dc=harbor,dc=test -w Admin-2026 -b ou=groups,dc=harbor,dc=test "(member=uid=carol,ou=people,dc=harbor,dc=test)" cn 2>/dev/null | sed -n "s/^cn: //p" | sort | tr "\n" " "); [ "$g" = "contractors " ] && echo correct || echo "not yet: carol is in: ${g:-no group}"'
+    contains: correct
+    hint: 'One ldapmodify with two changes: delete her member value from cn=staff, add it to cn=contractors.'
+
+views:
+  - runs:
+      note: "After Task 2. Each run makes pc1 log in again (802.1X re-authentication as carol) and shows which desk VLAN's gateway answers. Pin a run with carol in staff, move her with the lever, run again and compare."
+      measured_on: "wpa_supplicant on pc1 (802.1X login), then a ping to each desk VLAN's gateway on r1"
+      levers:
+        - id: group
+          label: carol's desk group (ldap1)
+          node: ldap1
+          default: staff
+          tip: "The directory group decides the VLAN in radius1's Access-Accept (Tunnel-Private-Group-Id): staff is VLAN 10, contractors VLAN 30."
+          choices:
+            - {value: staff, label: "staff (VLAN 10)", cmd: "printf 'dn: cn=contractors,ou=groups,dc=harbor,dc=test\\nchangetype: modify\\ndelete: member\\nmember: uid=carol,ou=people,dc=harbor,dc=test\\n\\ndn: cn=staff,ou=groups,dc=harbor,dc=test\\nchangetype: modify\\nadd: member\\nmember: uid=carol,ou=people,dc=harbor,dc=test\\n' | ldapmodify -c -x -H ldapi:/// -D cn=admin,dc=harbor,dc=test -w Admin-2026 >/dev/null 2>&1; true"}
+            - {value: contractors, label: "contractors (VLAN 30)", cmd: "printf 'dn: cn=staff,ou=groups,dc=harbor,dc=test\\nchangetype: modify\\ndelete: member\\nmember: uid=carol,ou=people,dc=harbor,dc=test\\n\\ndn: cn=contractors,ou=groups,dc=harbor,dc=test\\nchangetype: modify\\nadd: member\\nmember: uid=carol,ou=people,dc=harbor,dc=test\\n' | ldapmodify -c -x -H ldapi:/// -D cn=admin,dc=harbor,dc=test -w Admin-2026 >/dev/null 2>&1; true"}
+      run:
+        node: pc1
+        label: "pc1 logs in again as carol"
+        cmd: 'wpa_cli -i eth1 reauthenticate >/dev/null 2>&1; sleep 1; s=no; for i in $(seq 40); do wpa_cli -i eth1 status 2>/dev/null | grep -q "PAE state=AUTHENTICATED" && { s=yes; break; }; sleep 0.5; done; sleep 2; ip neigh flush dev eth1; echo "802.1X login as carol: $(wpa_cli -i eth1 status 2>/dev/null | sed -n "s/^suppPortStatus=//p")"; for v in 10 30; do ping -c 2 -W 1 10.60.$v.1 >/dev/null 2>&1 && echo "VLAN $v gateway 10.60.$v.1: answers" || echo "VLAN $v gateway 10.60.$v.1: no answer"; done'

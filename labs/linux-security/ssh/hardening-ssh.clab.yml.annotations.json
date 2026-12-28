@@ -1,0 +1,93 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "ws1",
+      "position": {
+        "x": 60,
+        "y": 200
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 240,
+        "y": 200
+      }
+    },
+    {
+      "id": "srv1",
+      "position": {
+        "x": 420,
+        "y": 80
+      }
+    },
+    {
+      "id": "bast1",
+      "position": {
+        "x": 420,
+        "y": 320
+      }
+    },
+    {
+      "id": "db1",
+      "position": {
+        "x": 600,
+        "y": 320
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 780,
+        "y": 80
+      },
+      "script": "sudo labctl check hardening-ssh",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 780,
+        "y": 140
+      },
+      "script": "sudo labctl solve hardening-ssh",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 780,
+        "y": 200
+      },
+      "script": "sudo labctl reset hardening-ssh",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 780,
+        "y": 260
+      },
+      "script": "sudo labctl next hardening-ssh",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

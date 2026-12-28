@@ -1,0 +1,126 @@
+title: "Names to addresses: DNS"
+uid: 01MA3N5YX4G85WMFMDSX4T43V8
+aliases: [basics-04-dns]   # ids before ADR-0013; saved progress and links still work
+level: foundation
+duration: 60
+tags: [dns, resolver, recursive, authoritative, delegation, records, ptr, ttl, cache]
+summary: Follow a name from the root of a small DNS tree down to its address, add records to a zone, and make reverse lookups work.
+objectives:
+  - Explain the difference between a stub resolver, a recursive resolver and an authoritative server
+  - Follow a lookup down the delegation chain from the root
+  - Read and add A, CNAME, MX, NS and PTR records
+  - Explain how TTLs and caching trade freshness for speed
+
+names: off   # the lab teaches DNS: names come from its own servers (#865)
+ipam:
+  - prefix: 10.0.0.0/24
+    use: lan
+    description: one LAN standing in for the Internet
+    hosts:
+      - {ip: 10.0.0.2, node: root, iface: eth1}
+      - {ip: 10.0.0.3, node: tld, iface: eth1}
+      - {ip: 10.0.0.4, node: ns1, iface: eth1}
+      - {ip: 10.0.0.10, node: client, iface: eth1}
+      - {ip: 10.0.0.53, node: resolver, iface: eth1}
+      - {ip: 10.0.0.80, node: web, iface: eth1}
+
+checks:
+  - name: "Task 1: client opens http://www.pyite.lab/ by name"
+    node: client
+    via: sh
+    cmd: curl -s -m 5 http://www.pyite.lab/
+    contains: hello from web
+    hint: Which server does client send its questions to? Look at /etc/resolv.conf.
+  - name: "Task 2: shop.pyite.lab leads to web's address"
+    node: client
+    via: sh
+    cmd: dig +short shop.pyite.lab @10.0.0.53
+    contains: 10.0.0.80
+    hint: Ask ns1 directly (dig @10.0.0.4) to see whether the record exists yet.
+  - name: "Task 2: pyite.lab has a mail server, mail.pyite.lab at 10.0.0.25"
+    node: client
+    via: sh
+    cmd: dig +short MX pyite.lab @10.0.0.53; dig +short mail.pyite.lab @10.0.0.53
+    regex: '(?s)10 mail\.pyite\.lab\..*10\.0\.0\.25'
+    hint: An MX record names a host, and that host needs its own A record.
+  - name: "Task 3: 10.0.0.80 looks up to www.pyite.lab"
+    node: client
+    via: sh
+    cmd: dig +short -x 10.0.0.80 @10.0.0.53
+    contains: www.pyite.lab.
+    hint: Reverse names live in their own zone. Which server is it delegated to?
+
+tests:
+  - name: "Look up www.pyite.lab"
+    node: client
+    cmd: dig www.pyite.lab @10.0.0.53
+    description: Ask the resolver. Run it twice and compare the time and TTL.
+  - name: "Follow the delegation from the root"
+    node: client
+    cmd: dig +trace +nodnssec www.pyite.lab @10.0.0.2
+    description: Do the resolver's job by hand, starting at the root.
+  - name: "Ask the authoritative server directly"
+    node: client
+    cmd: dig www.pyite.lab @10.0.0.4
+    description: Compare the flags with the resolver's answer.
+
+# the viewer's Experiments tab: every DNS lookup as a ladder
+views:
+  - timeline: dns
+  - runs:   # Part 3, "Measure it": the generic workload (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 6
+      measured_on: "client asking resolver (dig @10.0.0.53), five times, one second apart"
+      levers:
+        - id: cache
+          label: "Resolver's cache"
+          node: resolver
+          default: keep
+          tip: "Emptied first restarts unbound before the run, so it starts with nothing cached"
+          choices:
+            - {value: keep, label: "Kept"}
+            - value: empty
+              label: "Emptied first"
+              cmd: "pkill -x unbound; for i in $(seq 50); do pgrep -x unbound >/dev/null || break; sleep 0.2; done; unbound -c /etc/unbound/unbound.conf"
+        - id: delay
+          label: "Delay on ns1's replies"
+          node: ns1
+          range: [0, 200]
+          step: 10
+          unit: ms
+          default: 0
+          tip: "netem on ns1's eth1: every packet ns1 sends waits this long"
+          cmd: "tc qdisc replace dev eth1 root netem delay {v}ms"
+      probes:
+        - id: ask
+          label: "client asks resolver for www.pyite.lab"
+          node: client
+          cmd: "dig +tries=1 +time=3 www.pyite.lab @10.0.0.53"
+          every: 1
+          count: 5
+          ok: {match: "status: NOERROR"}
+          metrics:
+            query_ms: {regex: "Query time: (\\d+) msec"}
+            ttl: {regex: "^www\\.pyite\\.lab\\.\\s+(\\d+)"}
+      tiles:
+        - {id: first, label: "First answer", probe: ask, metric: query_ms, value: first, unit: ms, better: lower,
+           tip: "dig's Query time for the first of the five lookups"}
+        - {id: cached, label: "The four after it", probe: ask, metric: query_ms, value: avg, skip: 1, unit: ms, better: lower,
+           tip: "The average Query time of lookups two to five"}
+        - {id: ttl0, label: "TTL of the first answer", probe: ask, metric: ttl, value: first, unit: s,
+           tip: "How long the resolver may still keep the answer. ns1's zone sets 300 s: less means it came from the cache"}
+        - {id: answered, label: "Answered", probe: ask, value: ok_count,
+           tip: "Lookups that came back with status NOERROR"}
+      chart: {kind: series, title: "Each lookup's Query time", probe: ask, metrics: [query_ms], unit: ms, labels: ["Query time"]}
+      verdict:
+        - if: "answered < 5"
+          say: "Only {answered} of 5 lookups got an answer."
+          why: ["Open the probe below to read dig's last output: a timeout means the resolver didn't answer within 3 s."]
+        - if: "ttl0 < 300"
+          say: "Every answer came from the resolver's cache, the first one too: {first}."
+          why: ["The resolver still had www.pyite.lab from an earlier lookup, with {ttl0} of its TTL left. Set the cache to Emptied first to see the whole walk."]
+        - if: "first > 2 * cached"
+          say: "The first answer took {first}; the four after it came from the resolver's cache in {cached}."
+          why: ["The first answer carried the full TTL of 300 s: the resolver had to ask before it could answer. It kept the answer, so the next lookups didn't leave the resolver.",
+                "ns1's replies were delayed by {lever.delay}: only the first lookup waited for ns1. When the TTL reaches 0, the next lookup asks again."]
+        - say: "The first answer took {first}, the four after it {cached} on average."

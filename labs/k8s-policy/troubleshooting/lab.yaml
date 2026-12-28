@@ -1,0 +1,72 @@
+title: "Network policy troubleshooting"
+uid: 01MAKHJFX69DGQ2Y81AA838ASV
+level: expert
+duration: 45
+tags: [linux, kubernetes, k3s, troubleshooting, calico, networkpolicy, globalnetworkpolicy, microsegmentation, security]
+summary: Work three tickets on the shop's k3s cluster, policed by Kubernetes NetworkPolicy and a Calico security tier - a new page the frontend can't reach, a service that reaches its peer by address but not by name, and monitoring that stopped although the shop's policy allows it - by reproducing each from the side that reported it and reading every policy and tier that could decide the flow.
+objectives:
+  - Reproduce a ticket from the side that reported it, and write the flow down - sender, receiver, port, name
+  - List every policy and tier that could decide a flow, at both ends, and read each one field by field against the live cluster
+  - Find the rule that decides a packet from the who-reaches-whom matrix and the rules' counters
+  - Fix each ticket where it was caused, within its limits, and confirm both what must work and what must stay refused
+
+checks:
+  - name: "Baseline: the shop's pods are Running"
+    node: cp
+    via: sh
+    cmd: for n in shop pay dev ops; do kubectl get pods -n $n --no-headers | awk '{print $3}'; done | sort -u
+    regex: "^Running$"
+    baseline: true
+    hint: cp.sh creates the pods and the policies at start, after Calico; kubectl get pods -A -o wide on cp shows which are not Running yet.
+  - name: "Baseline: dev/probe still reaches nothing in shop or pay"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      printf '%s\n' "dev/probe http://api.shop:8080/api/items probe>api" "dev/probe http://ledger.pay:8080/ probe>ledger" | sh /usr/local/bin/netpol-matrix | tr '\n' ' '
+    regex: '^probe>api=no probe>ledger=no $'
+    baseline: true
+    hint: The fixes open three flows only; dev stays out of shop and pay.
+  - name: "Ticket 1: web gets the reports page and still reaches api; no other pod reaches reports, and shop keeps default-deny"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      printf '%s\n' "shop/web http://reports.shop:8080/ web>reports" "shop/web http://api.shop:8080/api/items web>api" "ops/backup http://reports.shop:8080/ backup>reports" "shop/monitor http://reports.shop:8080/ shopmon>reports" | sh /usr/local/bin/netpol-matrix | tr '\n' ' '
+      kubectl get networkpolicy default-deny -n shop -o jsonpath='deny={.spec.podSelector}{.spec.policyTypes}'
+    regex: '^web>reports=ok web>api=ok backup>reports=no shopmon>reports=no deny=\{\}\["Ingress","Egress"\]$'
+    hint: For each policy that should allow this flow, at both ends, read every field against the real pods - kubectl describe networkpolicy -n shop and kubectl get pods -n shop --show-labels.
+  - name: "Ticket 2: ledger reaches api by name; pay's egress stays closed to everything else, and pay keeps default-deny"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      printf '%s\n' "pay/ledger http://api.shop:8080/api/items ledger>api" "pay/ledger http://probe.dev:8080/ ledger>probe" | sh /usr/local/bin/netpol-matrix | tr '\n' ' '
+      kubectl get networkpolicy default-deny -n pay -o jsonpath='deny={.spec.podSelector}{.spec.policyTypes}'
+    regex: '^ledger>api=ok ledger>probe=no deny=\{\}\["Ingress","Egress"\]$'
+    hint: A name is a flow of its own, to CoreDNS. Which of pay's policies allow it, and does every field of theirs match the real cluster?
+  - name: "Ticket 3: ops/monitor gets api's metrics; ops/backup and shop/monitor still don't; metrics-from-ops and the security tier's guard are kept"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      printf '%s\n' "ops/monitor http://api.shop:9090/ monitor>metrics" "ops/backup http://api.shop:9090/ backup>metrics" "shop/monitor http://api.shop:9090/ shopmon>metrics" | sh /usr/local/bin/netpol-matrix | tr '\n' ' '
+      kubectl get networkpolicy metrics-from-ops -n shop -o jsonpath='shop={.spec.podSelector.matchLabels.app}/{.spec.ingress[*].from[*].podSelector.matchLabels.app}/{.spec.ingress[*].ports[*].port} '
+      echo "guard=$(calicoctl get globalnetworkpolicy security.metrics-guard -o yaml | grep -c 'action: Deny')"
+    regex: '^monitor>metrics=ok backup>metrics=no shopmon>metrics=no shop=api/monitor/9090 guard=[1-9]$'
+    hint: The shop team's policy only runs if nothing before it decided. Follow the tiers in order, starting with the lowest.
+
+tests:
+  - name: "Who reaches whom"
+    node: cp
+    cmd: |-
+      printf '%s\n' "shop/web http://api.shop:8080/api/items web>api" "shop/web http://reports.shop:8080/ web>reports" "pay/ledger http://api.shop:8080/api/items ledger>api" "ops/monitor http://api.shop:9090/ monitor>metrics" "dev/probe http://api.shop:8080/api/items probe>api" | sh /usr/local/bin/netpol-matrix
+    description: Five connections between the shop's pods, each tried once (2 seconds for one that is refused).
+  - name: "Policies in the cluster"
+    node: cp
+    cmd: kubectl get networkpolicy -A; echo; calicoctl get tier; echo; calicoctl get globalnetworkpolicy -o wide
+    description: Every Kubernetes NetworkPolicy, and Calico's tiers and global policies.
+  - name: "The shop's pods and their labels"
+    node: cp
+    cmd: kubectl get pods -A -o wide --show-labels | grep -v kube-system
+    description: Which node each pod runs on, its address, and the labels policies select it by.

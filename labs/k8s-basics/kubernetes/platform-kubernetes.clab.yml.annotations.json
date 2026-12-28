@@ -1,0 +1,107 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "spine1",
+      "position": {
+        "x": 330,
+        "y": 50
+      }
+    },
+    {
+      "id": "leaf1",
+      "position": {
+        "x": 180,
+        "y": 170
+      }
+    },
+    {
+      "id": "leaf2",
+      "position": {
+        "x": 480,
+        "y": 170
+      }
+    },
+    {
+      "id": "cp",
+      "position": {
+        "x": 90,
+        "y": 300
+      }
+    },
+    {
+      "id": "w1",
+      "position": {
+        "x": 260,
+        "y": 300
+      }
+    },
+    {
+      "id": "w2",
+      "position": {
+        "x": 420,
+        "y": 300
+      }
+    },
+    {
+      "id": "client",
+      "position": {
+        "x": 580,
+        "y": 300
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 760,
+        "y": 50
+      },
+      "script": "sudo labctl check platform-kubernetes",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 760,
+        "y": 110
+      },
+      "script": "sudo labctl solve platform-kubernetes",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 760,
+        "y": 170
+      },
+      "script": "sudo labctl reset platform-kubernetes",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 760,
+        "y": 230
+      },
+      "script": "sudo labctl next platform-kubernetes",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

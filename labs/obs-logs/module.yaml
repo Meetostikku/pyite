@@ -1,0 +1,16 @@
+title: "Logs from a network"
+uid: 01MAJJQ8EA5J879XWJ6368745N
+track: syslog
+# the Observability area's third module (labs/areas.yaml): a network's logs end to end. Routers send syslog
+# to a relay (rsyslog, disk-assisted queue), the relay forwards to a collector over UDP, TCP or TLS, and the
+# collector keeps them in Loki and turns them into metrics and alerts. A hands-on OpenSearch lab compares the
+# two kinds of log store. Assumes logs-journal-syslog (rsyslog on a host) and services-logging-snmp (a router's
+# first syslog message); docs/CURRICULUM.md, Observability.
+after: auto-monitoring
+requires: [logs-journal-syslog]   # rsyslog on a host, forwarding (#1478); soc-triage's Loki basics are optional
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-formats
+  - pipeline
+  - troubleshooting
+  - opensearch   # optional: needs the opensearch image set (images.yaml default: off)

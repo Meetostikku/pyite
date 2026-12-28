@@ -1,0 +1,170 @@
+#!/opt/pyite/venv/bin/python3
+"""chg-check: the change window's pre-check and post-check, the same script both times (ctl, lab module ops-change).
+
+  chg-check pre CHG-ID      take a snapshot of the network now, save it as ~/changes/CHG-ID/pre.json, attach it to
+                            the change request and comment a summary on it
+  chg-check post CHG-ID     the same, as post.json, then compare it with pre.json
+  chg-check diff CHG-ID     compare pre.json and post.json again (exit 0: no difference, 1: differences)
+  chg-check show            the snapshot of now, printed, nothing saved
+
+What a snapshot holds, read over SSH from edge1, edge2, core1 and core2 (netops, vtysh) and from probe-history:
+  - every OSPF adjacency (router, neighbor, state, interface)
+  - every BGP session (router, peer, state, prefixes received)
+  - every route each router selected (protocol and next hops)
+  - whether a router is drained (max-metric router-lsa administrative, bgp graceful-shutdown)
+  - each customer's probe loss over the last 60 s (shop, web1, web2)
+It never changes anything. Writing such a script is ntest-check-prepost's subject; here it is a tool you use.
+"""
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, "/opt/copperleaf/tools")
+import probelib  # noqa: E402
+
+ROUTERS = ["edge1", "edge2", "core1", "core2"]
+unread = {}   # router: why SSH to it failed (exit code 255); a snapshot without it is not a snapshot of the network
+
+
+def vtysh(router, cmd):
+    r = subprocess.run(["ssh", router, cmd], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+    if r.returncode == 255:
+        unread.setdefault(router, r.stderr.strip() or "ssh exit code 255")
+    return r.stdout
+
+
+def incomplete():
+    """Exit 1 when a router couldn't be read: the snapshot printed and saved above is missing it."""
+    if unread:
+        for r, why in unread.items():
+            print(f"chg-check: couldn't read {r} over SSH: {why}", file=sys.stderr)
+        sys.exit(1)
+
+
+def vjson(router, cmd):
+    try:
+        return json.loads(vtysh(router, cmd) or "{}")
+    except ValueError:
+        return {}
+
+
+def snapshot():
+    snap = {"taken": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "ospf": [], "bgp": [], "routes": {},
+            "drained": {}, "probes": {}}
+    for r in ROUTERS:
+        for nbr, entries in sorted(vjson(r, "show ip ospf neighbor json").get("neighbors", {}).items()):
+            for e in entries:
+                snap["ospf"].append({"router": r, "neighbor": nbr, "state": e.get("nbrState", "").split("/")[0],
+                                     "interface": (e.get("ifaceName") or "").split(":")[0]})
+        peers = vjson(r, "show bgp summary json").get("ipv4Unicast", {}).get("peers", {})
+        for p, d in sorted(peers.items()):
+            snap["bgp"].append({"router": r, "peer": p, "description": d.get("desc", ""), "state": d.get("state"),
+                                "received": d.get("pfxRcd", 0)})
+        routes = {}
+        for pfx, alts in sorted(vjson(r, "show ip route json").items()):
+            for a in alts:
+                if a.get("selected"):
+                    hops = sorted(f"{h.get('ip', 'direct')}%{h.get('interfaceName', '')}" for h in a.get("nexthops", [])
+                                  if h.get("active"))
+                    routes[pfx] = f"{a.get('protocol')} via {', '.join(hops) or 'nothing'}"
+        snap["routes"][r] = routes
+        run = vtysh(r, "show running-config")
+        snap["drained"][r] = [x for x, line in (("ospf max-metric", " max-metric router-lsa administrative"),
+                                                ("bgp graceful-shutdown", " bgp graceful-shutdown")) if line in run.splitlines()]
+    rs = probelib.rows(since=time.time() - 61)
+    for c in ("cust1", "cust2"):
+        snap["probes"][c] = {t: probelib.loss(rs, c, t)[2] for t in ("shop", "web1", "web2")}
+    return snap
+
+
+def summary(s):
+    lines = [f"Snapshot {s['taken']}"]
+    down = [f"{a['router']}→{a['neighbor']} {a['state']}" for a in s["ospf"] if a["state"] != "Full"]
+    lines.append(f"- OSPF adjacencies: {len(s['ospf'])}, not Full: {', '.join(down) or 'none'}")
+    bad = [f"{b['router']}→{b['peer']} ({b['description']}) {b['state']}" for b in s["bgp"] if b["state"] != "Established"]
+    lines.append(f"- BGP sessions: {len(s['bgp'])}, not Established: {', '.join(bad) or 'none'}")
+    lines.append("- routes selected: " + ", ".join(f"{r} {len(v)}" for r, v in s["routes"].items()))
+    dr = [f"{r} ({', '.join(v)})" for r, v in s["drained"].items() if v]
+    lines.append(f"- drained: {', '.join(dr) or 'none'}")
+    for c, v in s["probes"].items():
+        lines.append(f"- {c} probe loss, last 60 s: shop {v['shop']}%, web1 {v['web1']}%, web2 {v['web2']}%")
+    return "\n".join(lines)
+
+
+def diff(a, b):
+    out = []
+    key = lambda x: (x["router"], x["neighbor"]) if "neighbor" in x else (x["router"], x["peer"])
+    for kind, fields in (("ospf", ("state", "interface")), ("bgp", ("state",))):
+        A, B = {key(x): x for x in a[kind]}, {key(x): x for x in b[kind]}
+        for k in sorted(set(A) | set(B)):
+            if k not in B:
+                out.append(f"{kind}: {k[0]} lost {k[1]} (was {A[k]['state']})")
+            elif k not in A:
+                out.append(f"{kind}: {k[0]} gained {k[1]} ({B[k]['state']})")
+            else:
+                for f in fields:
+                    if A[k][f] != B[k][f]:
+                        out.append(f"{kind}: {k[0]}→{k[1]} {f} {A[k][f]} → {B[k][f]}")
+    for r in ROUTERS:
+        ra, rb = a["routes"].get(r, {}), b["routes"].get(r, {})
+        for p in sorted(set(ra) | set(rb)):
+            if ra.get(p) != rb.get(p):
+                out.append(f"route: {r} {p}: {ra.get(p, 'none')} → {rb.get(p, 'none')}")
+        if a["drained"].get(r) != b["drained"].get(r):
+            out.append(f"drain: {r} {a['drained'].get(r) or 'not drained'} → {b['drained'].get(r) or 'not drained'}")
+    return out
+
+
+def attach(chg, path, text):
+    r = subprocess.run(["chg", "number", chg], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if r.returncode:
+        sys.exit(f"chg-check: chg number {chg} failed, saved {path} only:\n{r.stderr.strip()}")
+    n = r.stdout.strip()
+    if not n:
+        print(f"no change request whose title starts with {chg} in ops/tracker: saved {path} only")
+        return
+    if subprocess.run(["chg", "attach", n, str(path)], stdin=subprocess.DEVNULL).returncode:
+        sys.exit(f"chg-check: attaching {path.name} to #{n} failed (chg attach above)")
+    r = subprocess.run(["chg", "comment", n, text], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if r.returncode:
+        sys.exit(f"chg-check: the comment on #{n} failed:\n{r.stderr.strip()}")
+
+
+if len(sys.argv) < 2 or sys.argv[1] not in ("pre", "post", "diff", "show"):
+    sys.exit(__doc__)
+act = sys.argv[1]
+if act == "show":
+    s = snapshot()
+    print(summary(s))
+    incomplete()
+    sys.exit(0)
+if len(sys.argv) < 3:
+    sys.exit("usage: chg-check pre|post|diff CHG-ID")
+chg = sys.argv[2].upper()
+d = pathlib.Path(os.path.expanduser("~/changes")) / chg
+d.mkdir(parents=True, exist_ok=True)
+if act in ("pre", "post"):
+    s = snapshot()
+    if unread:   # nothing saved or posted: a pre.json or post.json without a router would pass for a real one
+        print(summary(s))
+        incomplete()
+    p = d / f"{act}.json"
+    p.write_text(json.dumps(s, indent=1) + "\n")
+    print(summary(s))
+    print(f"saved {p}")
+    text = f"**{act}-check** ({p.name} attached)\n\n" + summary(s)
+    if act == "post" and (d / "pre.json").exists():
+        ds = diff(json.loads((d / "pre.json").read_text()), s)
+        print("\nCompared with the pre-check:" + ("\n  " + "\n  ".join(ds) if ds else " no difference"))
+        text += "\n\n**Compared with the pre-check:**" + ("\n" + "\n".join(f"- {x}" for x in ds) if ds else " no difference")
+    attach(chg, p, text)
+    sys.exit(0)
+try:
+    ds = diff(json.loads((d / "pre.json").read_text()), json.loads((d / "post.json").read_text()))
+except FileNotFoundError as e:
+    sys.exit(f"no {e.filename}: run chg-check pre and post first")
+print("\n".join(ds) if ds else "no difference between the pre-check and the post-check")
+sys.exit(1 if ds else 0)

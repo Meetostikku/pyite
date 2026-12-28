@@ -1,0 +1,12 @@
+title: "Service data planes"
+uid: 01MAKE409HF506SMJTDYV865EF
+track: svc
+# the home page's Kubernetes group (labs/areas.yaml): what a Service is on the wire, EndpointSlices, kube-proxy's
+# iptables and nftables modes, traffic policies, session affinity and conntrack (docs/CURRICULUM.md, Kubernetes)
+after: k8s-routing
+requires: [platform-kubernetes-services]   # PLAN §4: Services, kube-proxy's chains and NodePort come first
+labs:   # course order (ADR-0017)
+  - primer
+  - fabric
+  - reading-ipvs
+  - troubleshooting

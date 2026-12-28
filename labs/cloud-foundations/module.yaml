@@ -1,0 +1,15 @@
+title: "Cloud networks built by hand"
+uid: 01MAJA18M6FGM7H7Q3ZZG5BG05
+track: platform   # the lessons kept their ids (platform-reading-cloud, platform-cloud-vpc-*, platform-cloud-connect-*) when they moved here from the platform module
+# the home page's Cloud networking group (labs/areas.yaml): what a VPC, a route table, a security group, NAT,
+# peering, a transit gateway and a VPN are underneath, built by hand in Linux and FRR; the later Cloud modules
+# ask for the same constructs through the AWS API with OpenTofu (docs/CURRICULUM.md, Cloud networking)
+after: auto-opentofu
+# needed first, in other areas (cloud/PLAN.md §2.2): namespaces and veth pairs, NAT and ACLs, VRF-lite, BGP
+requires: [hostnet-linux-namespaces, ip-services, routing-vrf-lite, bgp]
+labs:   # course order (ADR-0017)
+  - cloud-primer
+  - reading-cloud
+  - cloud-vpc
+  - cloud-connect
+  - cloud-troubleshooting

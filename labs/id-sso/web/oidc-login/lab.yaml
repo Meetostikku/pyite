@@ -1,0 +1,49 @@
+title: "Signing in to app1 with OpenID Connect"
+uid: 01MAK8878SDYH9M1E66R3WXDN1
+duration: 60
+summary: 'Register the intranet app app1 with the office''s identity provider, Keycloak, as a confidential OpenID Connect client with one exact redirect URI and PKCE; put app1 behind Apache''s mod_auth_openidc; sign in from the browser and from ws1''s scripted browser; and read what the ID token says about the person.'
+objectives:
+  - 'Register a confidential OpenID Connect client in Keycloak with kcadm.sh: the authorization code flow only, one exact redirect URI, PKCE with S256'
+  - 'Put an Apache site behind mod_auth_openidc from the provider''s discovery document'
+  - 'Follow a sign-in from redirect to redirect: authorization request, sign-in form, code, token exchange'
+  - 'Decode an ID token and read its issuer, audience, subject, expiry and claims, and say why decoding is not checking'
+  - 'See Keycloak refuse a redirect URI that differs from the registered one by a single character'
+
+checks:
+  - name: "Task 1: Keycloak has app1 as a confidential client: code flow only, one exact redirect URI, PKCE S256"
+    node: idp
+    via: sh
+    cmd: 'j=$(kcadm.sh get clients -r harbor -q clientId=app1 2>/dev/null); echo "$j" | grep -q "\"clientId\" : \"app1\"" || { echo "not yet: no client app1 in the realm harbor"; exit 0; }; f() { echo "$j" | grep -q "\"$1\" : $2" || echo "$1"; }; bad="$(f publicClient false)$(f standardFlowEnabled true)$(f implicitFlowEnabled false)$(f directAccessGrantsEnabled false)"; [ -z "$bad" ] || { echo "not yet: check $bad"; exit 0; }; r=$(echo "$j" | tr -d " \n" | sed -n "s/.*\"redirectUris\":\[\([^]]*\)\].*/\1/p"); [ "$r" = "\"http://sso-web--app1--80.localhost:8081/redirect_uri\"" ] || { echo "not yet: redirectUris is [$r]"; exit 0; }; echo "$j" | grep -q "\"pkce.code.challenge.method\" : \"S256\"" || { echo "not yet: PKCE S256 is not required"; exit 0; }; id=$(kcadm.sh get clients -r harbor -q clientId=app1 --fields id --format csv --noquotes); kcadm.sh get "clients/$id/default-client-scopes" -r harbor --fields name 2>/dev/null | grep -q "\"groups\"" && echo correct || echo "not yet: the groups scope is not one of app1''s default scopes"'
+    contains: correct
+    hint: 'kcadm.sh create clients -r harbor -s clientId=app1 -s publicClient=false ... with redirectUris set to the one URI, then kcadm.sh update clients/<id>/default-client-scopes/<groups scope id>.'
+  - name: "Task 2: app1 sends a visitor of /whoami to Keycloak with PKCE S256, and alice's sign-in ends at app1 as alice"
+    node: ws1
+    via: sh
+    cmd: 'l=$(curl -s -o /dev/null -w "%{http_code} %{redirect_url}" -H "Host: sso-web--app1--80.localhost:8081" http://app1/whoami); case "$l" in 302\ http://sso-web--idp--8080.localhost:8081/realms/harbor/protocol/openid-connect/auth\?*) ;; *) echo "not yet: app1 answered: $l"; exit 0;; esac; echo "$l" | grep -q "client_id=app1" && echo "$l" | grep -q "code_challenge_method=S256" || { echo "not yet: the redirect has no client_id=app1 or no S256 code challenge"; exit 0; }; o=$(pyite-sso-walk --user alice --password Alice-2026 http://sso-web--app1--80.localhost:8081/whoami 2>&1 | tail -1); echo "$o" | grep -q "user: alice" && echo correct || echo "not yet: alice''s sign-in did not finish at app1: $(echo "$o" | cut -c1-120)"'
+    contains: correct
+    hint: 'In app1.conf: OIDCProviderMetadataURL (the back-channel discovery URL), OIDCClientID, OIDCClientSecret, OIDCRedirectURI, OIDCCryptoPassphrase, OIDCPKCEMethod S256, and AuthType openid-connect with Require valid-user on /. a2enmod auth_openidc, then restart apache2. If the redirect is right but the sign-in stops at app1, app1''s error log says why (a client secret Keycloak refuses, for one).'
+  - name: "Task 3: your answer gives the subject (sub) of bob's ID token, the identifier this realm gave him"
+    node: ws1
+    via: sh
+    cmd: 'a=$(tr -d " \n" < /root/answers/bob-sub 2>/dev/null); [ -n "$a" ] || { echo "not yet: no /root/answers/bob-sub"; exit 0; }; t=$(curl -s -d grant_type=password -d client_id=admin-cli -d username=admin -d password=Admin-Lab-2026 http://idp:8080/realms/master/protocol/openid-connect/token | jq -r .access_token); s=$(curl -s -H "Authorization: Bearer $t" "http://idp:8080/admin/realms/harbor/users?username=bob&exact=true" | jq -r ".[0].id"); [ "$a" = "$s" ] && echo correct || echo "not yet: /root/answers/bob-sub is not the sub in bob''s ID token from this lab"'
+    contains: correct
+    hint: 'pyite-sso-walk --claims prints the ID token''s claims after signing in; sub is the subject. Keycloak made bob''s when his account was made, so yours can differ from the workbook''s: copy it from your own walk.'
+
+views:
+  - runs:
+      note: "After Task 1. Each run asks Keycloak to start a sign-in for app1 with the redirect URI the lever picks, and prints what Keycloak answers. Pin the run with the registered URI, switch the lever, run again and compare."
+      measured_on: "one authorization request from ws1 to Keycloak (curl), client_id app1, the lever's redirect_uri"
+      levers:
+        - id: redirect
+          label: redirect_uri in the request
+          node: ws1
+          default: exact
+          tip: "RFC 9700 §2.1 and OpenID Connect Core §3.1.2.1: the redirect URI must match a registered one exactly."
+          choices:
+            - {value: exact, label: "The registered one", cmd: "echo http://sso-web--app1--80.localhost:8081/redirect_uri > /tmp/lever-redirect"}
+            - {value: slash, label: "One extra slash", cmd: "echo http://sso-web--app1--80.localhost:8081/redirect_uri/ > /tmp/lever-redirect"}
+            - {value: other, label: "Another site", cmd: "echo http://evil.example/redirect_uri > /tmp/lever-redirect"}
+      run:
+        node: ws1
+        label: "Keycloak's answer to an authorization request for app1"
+        cmd: 'r=$(cat /tmp/lever-redirect 2>/dev/null || echo http://sso-web--app1--80.localhost:8081/redirect_uri); echo "redirect_uri: $r"; o=$(curl -s -w "\nHTTP %{http_code}" -H "Host: sso-web--idp--8080.localhost:8081" --get --data-urlencode "client_id=app1" --data-urlencode "response_type=code" --data-urlencode "scope=openid" --data-urlencode "redirect_uri=$r" --data-urlencode "code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" --data-urlencode "code_challenge_method=S256" http://idp:8080/realms/harbor/protocol/openid-connect/auth); echo "answer: $(echo "$o" | tail -1)"; echo "page: $(echo "$o" | grep -o -E "Sign in to your account|Invalid parameter: redirect_uri" | head -1)"; true'

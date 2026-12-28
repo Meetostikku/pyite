@@ -1,0 +1,14 @@
+type: reading
+title: "Why automate, and where Python fits"
+uid: 01MA3Q3JR5A58MP36XHNN72XV4
+level: foundation
+duration: 30
+tags: [automation, python, scripting, interpreter, venv, json, structured-data, screen-scraping, ansible, opentofu]
+summary: Why an engineer writes a program instead of typing the same commands on every device, what a Python script is and how the interpreter runs it, the three shapes of data every tool here uses, why structured output beats reading the screen, and where Python, Ansible and OpenTofu each fit.
+objectives:
+  - Give three reasons a repeated device task belongs in a script, and say what a script must do that a person at the keyboard does by instinct
+  - Explain what the Python interpreter does with a script file, and how that differs from typing at the >>> prompt
+  - Describe a router's facts as strings, numbers, lists and dictionaries, and pick out one value by its path
+  - Say what a virtual environment is, why the labs' controller already has one, and why nothing is installed from the internet during a lab
+  - Compare reading a router's text output with reading its JSON output, and predict where screen-scraping breaks
+  - Choose between a Python script, an Ansible playbook and an OpenTofu configuration for a given job

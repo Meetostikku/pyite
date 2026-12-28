@@ -1,0 +1,14 @@
+type: reading
+title: "Netfilter and its front ends: iptables, nftables, firewalld, ufw"
+uid: 01MAJ89T6DAE8AHC30NT5F6J47
+level: intermediate
+duration: 35
+tags: [linux, netfilter, hooks, conntrack, iptables, iptables-nft, iptables-legacy, nftables, ipset, sets, firewalld, ufw, fail2ban, firewall]
+summary: One model of Linux packet filtering, from netfilter's hooks and connection tracking through tables, chains and verdicts, to the tools that write the rules (iptables, nftables, firewalld, ufw) and why one host should have only one of them in charge.
+objectives:
+  - Trace a packet for the host, a forwarded packet and a locally sent packet through netfilter's hooks
+  - Explain how connection tracking states let a stateful ruleset judge only the first packet of each conversation
+  - Predict a packet's fate from base chains, priorities, policies and verdicts, including two chains on one hook
+  - Tell iptables-nft from iptables-legacy on a host and explain why rules written with one are missing from the other's listing
+  - Explain what nftables sets and maps replace, including ipset, and why atomic changes matter
+  - Name which back end firewalld, ufw and fail2ban write to, and decide which single manager a host should use

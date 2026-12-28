@@ -1,0 +1,60 @@
+title: "The window: drain core2, move its uplink, compare, close"
+uid: 01MAKFVR0A88H047S6BCSHQ43E
+duration: 50
+tags: [change-management, change-window, drain, ospf, max-metric, rfc6987, pipeline, post-check, netbox, gitea, frr]
+summary: Carry out CHG-1001 while the customers' probes run, drain core2 with OSPF max-metric and wait until edge2's traffic for web1 has moved, move the edge2-core2 link to the spare ports through a pull request the change gate lets through, restore core2, compare the post-check with the pre-check, move the two addresses in NetBox, and close the change request as done.
+objectives:
+  - Drain a router with OSPF max-metric and show from a neighbor's route table that the transit traffic has moved
+  - Explain why a drained router still carries traffic for its own networks, and what that means for the work
+  - Take a change through the pipeline's change gate, review and deploy, and keep the change request open until the deploy is done
+  - Restore the drain, compare the post-check with the pre-check, and tell intended differences from faults
+  - Update NetBox and close the change request with its outcome and evidence
+checks:
+  - name: "Task 1: CHG-1001 was marked chg:in-progress, and the snapshot in drained.txt shows core2 drained"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); U=http://git:3000/api/v1/repos/ops/tracker
+      n=$(curl -sS -m 10 -H "Authorization: token $T" "$U/issues?state=all&type=issues&limit=50" | jq -r '[.[] | select(.title | startswith("CHG-1001"))][0].number // empty')
+      grep -q '^- drained: .*core2 (ospf max-metric' /root/changes/CHG-1001/drained.txt 2>/dev/null && [ -n "$n" ] &&
+      curl -sS -m 10 -H "Authorization: token $T" "$U/issues/$n/timeline?limit=100" | jq -e 'any(.[]; .type == "label" and .label.name == "chg:in-progress")' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    hint: "chg show 5: was chg:in-progress added? cat ~/changes/CHG-1001/drained.txt: was it saved after max-metric on core2 (its drained: line)?"
+  - name: "Task 2: core2's OSPF neighbor edge2 (10.255.0.2) is Full on eth5, and edge2 eth3 has no address"
+    node: ctl
+    via: sh
+    cmd: |
+      ssh core2 'show ip ospf neighbor json' 2>/dev/null | jq -e '[.neighbors["10.255.0.2"][]? | select((.ifaceName // "" | startswith("eth5")) and (.nbrState // "" | startswith("Full")))] | length > 0' >/dev/null &&
+      ! ssh edge2 'show running-config' 2>/dev/null | awk '/^interface eth3$/ {f = 1; next} f && /^(exit|!|interface )/ {f = 0} f' | grep -q 'ip address' && echo correct || echo "not yet"
+    contains: correct
+    wait: 60
+    hint: "pr runs 2 on ctl: did the push run's deploy job succeed? ssh core2 'show ip ospf neighbor': on which interface is 10.255.0.2?"
+  - name: "Task 3: core2 is not drained, and CHG-1001's post-check shows its adjacency to edge2 on eth5"
+    node: ctl
+    via: sh
+    cmd: |
+      ! ssh core2 'show running-config' 2>/dev/null | grep -q '^ max-metric router-lsa administrative$' &&
+      ssh core2 'show running-config' 2>/dev/null | grep -q '^router ospf' &&
+      jq -e 'any(.ospf[]; .router == "core2" and .neighbor == "10.255.0.2" and .interface == "eth5" and .state == "Full") and (.drained.core2 | length == 0)' /root/changes/CHG-1001/post.json >/dev/null 2>&1 && echo correct || echo "not yet"
+    contains: correct
+    hint: "ssh core2 'show running-config': is max-metric still under router ospf? Then chg-check post CHG-1001, after the restore."
+  - name: "Task 4: NetBox has 10.0.0.3/31 on core2 eth5 and 10.0.0.2/31 on edge2 eth5"
+    node: ctl
+    via: sh
+    cmd: |
+      . /etc/copperleaf/env
+      for m in core2:10.0.0.3/31 edge2:10.0.0.2/31; do
+        curl -sS -m 10 -H "Authorization: Bearer $NETBOX_TOKEN" "$NETBOX_URL/api/ipam/ip-addresses/?address=${m#*:}" |
+          jq -e --arg d "${m%%:*}" '.results[0].assigned_object | .device.name == $d and .name == "eth5"' >/dev/null || { echo "not yet"; exit 0; }
+      done; echo correct
+    contains: correct
+    hint: "In NetBox (IPAM → IP addresses), which interface holds 10.0.0.3/31 and 10.0.0.2/31?"
+  - name: "Task 4: CHG-1001 is closed, labeled chg:done and no longer chg:in-progress"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); U=http://git:3000/api/v1/repos/ops/tracker
+      curl -sS -m 10 -H "Authorization: token $T" "$U/issues?state=all&type=issues&limit=50" | jq -e '[.[] | select(.title | startswith("CHG-1001"))][0]
+        | .state == "closed" and ([.labels[].name] | index("chg:done") != null and index("chg:in-progress") == null)' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    hint: "chg list all on ctl: CHG-1001's state and labels."

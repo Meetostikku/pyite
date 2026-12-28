@@ -1,0 +1,18 @@
+type: reading
+title: Incident communication and the status page
+uid: 01MAKDFKP4RATFSWX7H5Q7NCJJ
+level: intermediate
+duration: 40
+tags: [itops, incident, communication, status-page, stakeholders, customer-liaison, third-party, gatus, gitea]
+summary: "Who needs to hear what during an outage, from the team to the service owner to customers; the three parts every update carries; how often to update, and who sets the cadence; a status page's four states; how to correct an earlier update; what never goes on a status page; where all of this lives in the drill labs (Gitea issue comments and a Gatus status page); component and incident status; a provider's outage on your page; what goes wrong; and INC #2's updates, read as a review would."
+objectives:
+  - Name the audiences of an incident's updates, and say what each one needs from them
+  - Write an update with its three parts - what is affected, what is being done, when the next update comes
+  - Explain why the cadence is set by the team's policy and severity, and why every update promises the next one
+  - Move a status page through investigating, identified, monitoring and resolved, and say what each state claims
+  - Correct an earlier update so that readers can tell what changed
+  - Keep blame, guesses and internal names off a status page, and say why each one hurts
+  - Say where the record, the channel and the status page live in the drill labs
+  - Tell a component's status from an incident's status, and say what each tells a customer
+  - Communicate an outage a provider caused without blaming it, and say who stays in touch with the provider
+  - Spot silence, an always-green page, an over-claiming state, a quiet edit and leaked internal names from what readers see

@@ -1,0 +1,15 @@
+type: reading
+title: "Runbooks: written steps, and when they become automation"
+uid: 01MAKDJ5ZNHMTJJFD7SKQV3GHG
+level: intermediate
+duration: 55
+tags: [itops, operations, runbook, playbook, toil, sre, escalation, rollback, automation, dry-run, approval, gitea-actions, workflow-dispatch]
+summary: What a runbook is and isn't; its parts, from purpose and preconditions through steps with the command and its expected output, decision points, the line where you stop and escalate, verify, rollback, owner and last-tested date; toil as the Site Reliability Engineering book defines it, and why it is worth measuring; when to automate a task and when a checklist is the better answer; and how a runbook becomes automation with guard rails, and what automation can break faster than a person; what goes wrong with runbooks and how you'd see it, worked through on the stale step from rb-run-follow's trial run.
+objectives:
+  - Say what a runbook is for, who it is written for, and how it differs from a tutorial, a design note and an incident record
+  - Name the parts of a runbook and the question each part answers for the person following it
+  - Follow a step by comparing what you see with its expected output, and decide between the next step, a decision branch and stopping to escalate
+  - Test a task against the six traits of toil, and say why toil is measured in hands-on time before it is reduced
+  - Decide whether a task should be automated, kept as a runbook, or written as a checklist, and give the reason
+  - Turn a runbook into a manual workflow with guard rails (checked inputs, a dry run, a human approval, verify as the last step), and say what each guard rail stops
+  - Recognize a stale step, a step that expects nothing and an exit code trusted over the output, from what you would see

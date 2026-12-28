@@ -1,0 +1,148 @@
+title: "Ingress routing: a firewall in front of web1 with a gateway route table"
+uid: 01MAKDH3667J41VY3ZNE4GBHSJ
+duration: 60
+summary: Give the firewall appliance fw1 a network interface in vpc-web, associate a route table with the internet gateway so that traffic from the Internet for web1's subnet goes to fw1 first, watch the connection fail while web1's answers still go around the firewall, route them back through fw1 too, and then write the appliance's own policy for what the Internet may send web1.
+objectives:
+  - Add an appliance's network interface in its own subnet with source/destination checking off, and a route table for that subnet
+  - Associate a route table with an internet gateway (an edge association) and route a subnet's range to an appliance's network interface
+  - Explain why a stateful appliance drops a connection whose answers bypass it, and read the symptom in its connection table
+  - Route a subnet's answers through the same appliance, as AWS requires for gateway route tables
+  - Write an appliance policy in nftables that passes HTTP and drops SSH from the Internet, and read its counters
+
+checks:
+  - name: "Task 1: fw1's interface fw1-web in subnet inspect-a (10.30.8.10, source/destination check off), and rt-inspect with a default route to the internet gateway"
+    node: ctl
+    via: sh
+    cmd: 'cloud-show eni | grep -E " fw1-web "; cloud-show routes'
+    regex: 'fw1-web +vpc-web inspect-a us-east-1a 10\.30\.8\.10 source/destination check off(.|\n)*^rt-inspect \(\S+, vpc-web\): subnet inspect-a\n(  .*\n)*?  0\.0\.0\.0/0 +-> igw-'
+    timeout: 60
+    hint: "cloud-show eni lists every network interface with its subnet, address and source/destination check; cloud-show routes every route table with its associations. The appliance needs its own subnet, and that subnet its own route table."
+  - name: "Task 2: rt-edge is associated with the internet gateway and sends 10.30.1.0/24 to fw1-web"
+    node: ctl
+    via: sh
+    cmd: 'cloud-show routes'
+    regex: '^rt-edge \(\S+, vpc-web\): gateway igw-\S+ \(edge association\)\n(  .*\n)*?  10\.30\.1\.0/24 +-> eni-\S+ \(fw1-web\)'
+    timeout: 60
+    hint: "A gateway route table is an ordinary aws_route_table whose aws_route_table_association names gateway_id instead of subnet_id. Its route's destination must be a whole subnet's range (or the VPC's), its target a network interface."
+  - name: "Task 3: rt-web's default route targets fw1-web"
+    node: ctl
+    via: sh
+    cmd: 'cloud-show routes'
+    regex: '^rt-web \(\S+, vpc-web\): subnet web-a\n(  .*\n)*?  0\.0\.0\.0/0 +-> eni-\S+ \(fw1-web\)'
+    timeout: 60
+    hint: "Which route does web1's answer to 203.0.113.10 use? It is in the route table of web1's own subnet, in web.tf."
+  - name: "Task 3: inet fetches web1's page (and tries SSH, which gets no answer)"
+    node: inet
+    via: sh
+    # also the traffic the next two checks read on fw1
+    cmd: 'curl -s -m 4 http://198.51.100.10/ || echo "no answer on port 80"; nc -z -w 2 198.51.100.10 22 && echo "port 22 open" || echo "port 22: no answer"'
+    contains: "hello from web1"
+    baseline: true
+    timeout: 30
+    hint: "With only the gateway route table, the request passes fw1 and the answer doesn't. On fw1, conntrack -L -d 10.30.1.10 shows how far each connection got."
+  - name: "Task 3: fw1 saw inet's connection to web1's port 80 in both directions (ASSURED in its connection table)"
+    node: fw1
+    via: sh
+    cmd: 'conntrack -L -p tcp -s 203.0.113.10 -d 10.30.1.10 --dport 80 2>/dev/null | grep -c ASSURED'
+    regex: '^[1-9]'
+    wait: 20
+    timeout: 30
+    hint: "conntrack -L -d 10.30.1.10 on fw1: an entry stuck in SYN_SENT, or one without [ASSURED], means fw1 saw only one direction. Run the Tests panel's \"inet fetches web1's page\" first."
+  - name: "Task 4: fw1's table inet web counts inet's HTTP passed and its SSH dropped"
+    node: fw1
+    via: sh
+    cmd: 'nft list table inet web 2>/dev/null | grep -E "tcp dport (80|22) .*counter packets [1-9]" | grep -oE "dport (80|22)" | sort -u | tr "\n" " "'
+    contains: "dport 22 dport 80"
+    wait: 20
+    timeout: 30
+    hint: "nft list table inet web shows each rule with its counter. Counters stay at 0 until traffic from the Internet reaches fw1: run curl and nc from inet."
+
+tests:
+  - name: "inet fetches web1's page"
+    node: inet
+    cmd: 'curl -s -m 4 http://198.51.100.10/ || echo "no answer on port 80"'
+    description: From the Internet to web1's elastic IP address, through the internet gateway and whatever the gateway route table puts in between.
+  - name: "inet tries SSH to web1"
+    node: inet
+    cmd: 'nc -z -v -w 3 198.51.100.10 22 2>&1 || echo "port 22: no answer"'
+    description: A connection attempt to port 22; web1's security group allows only port 80 and ping.
+  - name: "fw1's connection table for web1"
+    node: fw1
+    cmd: conntrack -L -d 10.30.1.10 2>/dev/null || echo "no connections"
+    description: Every connection to web1 fw1 has seen, with its TCP state; [ASSURED] means fw1 saw traffic in both directions.
+  - name: "fw1's rules and counters"
+    node: fw1
+    cmd: nft list table inet fw; nft list table inet web 2>/dev/null
+    description: The stateful rules every appliance has, and the policy for web1 from Task 4, each with how many packets it matched.
+  - name: "Capture on fw1's vpc-web interface"
+    node: fw1
+    cmd: timeout 20 tcpdump -nni eth2 -c 12 host 10.30.1.10
+    description: Up to 12 packets to or from web1 crossing fw1's eth2, in and out again. Fetch the page from inet while it runs.
+
+views:
+  - runs:   # Part 3: the same connections with rt-web's default route on the internet gateway and on fw1-web (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 30
+      note: "Apply points rt-web's default route at the internet gateway or at fw1-web through the cloud's API on ctl, the same route change as Task 3 (and back), without editing web.tf, then waits a few seconds for the VPC router to follow. While it is on the internet gateway, tofu plan shows the difference. Pin a run, change the lever, run again. Reset puts the route on fw1-web, the finished design."
+      measured_on: "inet opening a connection to web1 every 2 seconds (12 in all), and fw1's firewall counters read every 4 seconds"
+      levers:
+        - id: rtweb
+          label: "rt-web's default route"
+          node: ctl
+          default: fw1
+          tip: "fw1: web1's answers go back through fw1, which saw the requests. igw: they leave straight by the internet gateway, and fw1 sees only the requests."
+          choices:
+            - {value: fw1, label: "To fw1-web"}
+            - {value: igw, label: "To the internet gateway"}
+          cmd: |
+            timeout 40 /opt/pyite/venv/bin/python3 -c '
+            import boto3
+            e = boto3.client("ec2", endpoint_url="http://api:5000", region_name="us-east-1", aws_access_key_id="pyite", aws_secret_access_key="pyite")
+            rt = e.describe_route_tables(Filters=[dict(Name="tag:Name", Values=["rt-web"])])["RouteTables"][0]
+            if "{v}" == "igw":
+                to = dict(GatewayId=e.describe_internet_gateways(Filters=[dict(Name="attachment.vpc-id", Values=[rt["VpcId"]])])["InternetGateways"][0]["InternetGatewayId"])
+            else:
+                to = dict(NetworkInterfaceId=e.describe_network_interfaces(Filters=[dict(Name="tag:Name", Values=["fw1-web"])])["NetworkInterfaces"][0]["NetworkInterfaceId"])
+            e.replace_route(RouteTableId=rt["RouteTableId"], DestinationCidrBlock="0.0.0.0/0", **to)
+            '
+            sleep 6; cloud-show routes | grep -A3 "^rt-web"
+      probes:
+        - id: flows
+          label: "inet opens a connection to web1"
+          node: inet
+          cmd: "curl -s -m 2 -o /dev/null -w '%{http_code}' http://198.51.100.10/"
+          at: 2
+          every: 2
+          count: 12
+          timeout: 5
+          ok: {match: "^200$"}
+        - id: fw1
+          label: "fw1's counters"
+          node: fw1
+          cmd: "nft list chain inet fw forward | grep -oE 'packets [0-9]+ bytes [0-9]+ (drop|comment \"new)' | awk '/drop/ {d+=$2} /new/ {n+=$2} END {print \"new\", n+0, \"drops\", d+0}'"
+          every: 4
+          metrics:
+            new: {regex: "new (\\d+)"}
+            drops: {regex: "drops (\\d+)"}
+      tiles:
+        - {id: completed, label: "Connections completed", probe: flows, value: ok_count, better: higher,
+           tip: "Of inet's 12 connections to web1, those that returned the page (HTTP 200) within 2 s"}
+        - {id: failed, label: "Connections failed", probe: flows, value: fail_count, better: lower,
+           tip: "Connections that got no page within 2 s"}
+        - {id: fw1_new, label: "New flows at fw1", probe: fw1, metric: new, value: delta,
+           tip: "How many new flows fw1's rule 'new flows inspected' counted during the run"}
+        - {id: fw1_drops, label: "Dropped at fw1", probe: fw1, metric: drops, value: delta, better: lower,
+           tip: "Packets fw1's drop rules matched during the run: no connection for the packet, or a TCP connection that didn't start with a SYN"}
+      chart: {kind: bars, title: "inet's connections to web1, and fw1's counters", tiles: [completed, failed, fw1_new, fw1_drops]}
+      verdict:
+        - if: "pinned.completed < completed"
+          say: "{completed} of inet's connections completed this time, against {pinned.completed} in the pinned run."
+          why: ["rt-web's default route went to {lever.rtweb}. fw1 counted {fw1_new} new flows and dropped {fw1_drops} packets (pinned: {pinned.fw1_new} and {pinned.fw1_drops})."]
+        - if: "completed == 0"
+          say: "None of inet's {failed} connections to web1 completed."
+          why: ["fw1 counted {fw1_new} new flows and dropped {fw1_drops} packets: packets of connections whose other direction it never saw."]
+        - if: "failed == 0"
+          say: "All {completed} of inet's connections to web1 completed."
+          why: ["fw1 counted {fw1_new} new flows and dropped {fw1_drops} packets."]
+        - say: "{completed} of inet's connections to web1 completed and {failed} failed."
+          why: ["fw1 counted {fw1_new} new flows and dropped {fw1_drops} packets."]

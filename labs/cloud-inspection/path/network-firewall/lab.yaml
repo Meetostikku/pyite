@@ -1,0 +1,122 @@
+title: "An inline IPS like AWS Network Firewall: stateless and stateful rule groups on the appliances"
+uid: 01MAQEK5D4PNR9ARKZBFW93WQF
+duration: 60
+summary: Turn Fenwick Pay's two inspection appliances into an engine modeled on AWS Network Firewall, in the same place behind the transit gateway — a stateless rule group in priority order that passes, drops or hands each packet to the stateful engine, and Suricata in IPS mode on a netfilter queue as that engine — write a stateful rule group, find that a pass rule beats a drop rule written above it, fix it, read the alert log as the evidence, and see the appliance's own address and the client's side by side in a custom-format flow log.
+objectives:
+  - Build a stateless rule group in nftables whose rules pass, drop or forward each packet to a stateful engine, in priority order
+  - Run Suricata inline in IPS mode on a netfilter queue, and reload its rules without stopping the traffic
+  - Write a stateful rule group with pass, drop and alert rules, and explain the difference between action order and strict order
+  - Read Suricata's alert log as the evidence of what the engine blocked, and say which appliance saw a flow
+  - Read a custom-format flow log on an appliance's network interface and tell srcaddr from pkt-srcaddr
+  - Say where the lab's engine differs from AWS Network Firewall
+
+checks:
+  - name: "Task 1: the stateless rule group on fw1: pass ICMP, drop vpc-app to the web tier's port 80, the rest to queue 0, with Suricata reading it"
+    node: fw1
+    via: sh
+    cmd: 'nft list chain inet nfw stateless | grep -cE "icmp .*accept|10\.40\.0\.0/16 .*tcp dport 80 .*drop|queue (flags \S+ )?(num|to) 0"; pgrep -af Suricata-Main | grep -c -- "-q 0"'
+    regex: '^3\n1\s*$'
+    timeout: 30
+    hint: "nft list table inet nfw shows the stateless rule group; pgrep -af Suricata-Main shows whether Suricata runs and on which queue. Start Suricata before the queue rule: no reader on queue 0, no traffic."
+  - name: "Task 1: the same on fw2"
+    node: fw2
+    via: sh
+    cmd: 'nft list chain inet nfw stateless | grep -cE "icmp .*accept|10\.40\.0\.0/16 .*tcp dport 80 .*drop|queue (flags \S+ )?(num|to) 0"; pgrep -af Suricata-Main | grep -c -- "-q 0"'
+    regex: '^3\n1\s*$'
+    timeout: 30
+    hint: "Each appliance gets the flows the transit gateway's hash gives it: both need the same rule groups."
+  - name: "Task 1: app1 can no longer open web1's page"
+    node: app1
+    via: sh
+    cmd: 'curl -s -m 3 http://10.30.1.10/ || echo "no answer"'
+    contains: "no answer"
+    wait: 10
+    timeout: 30
+    hint: "The priority 20 rule matches packets from vpc-app's range to the web tier's port 80. Is it in the stateless chain on both appliances?"
+  - name: "Task 1: web1 still gets app1's page, through the stateful engine"
+    node: web1
+    via: sh
+    cmd: 'curl -s -m 3 http://10.40.2.10/ || echo "no answer"'
+    contains: "hello from app1"
+    baseline: true   # it worked before Task 1; it must still work after it
+    wait: 10
+    timeout: 30
+    hint: "No answer: is Suricata running on both appliances (pgrep -af Suricata-Main)? A queue with no reader drops what it gets."
+  - name: "Task 2: the stateful rule group is loaded on fw1: 3 rules"
+    node: fw1
+    via: sh
+    cmd: 'grep -oE "[0-9]+ rules successfully loaded" /var/log/suricata/suricata.log | tail -n 1'
+    regex: '^3 rules successfully loaded'
+    wait: 20
+    timeout: 40
+    hint: "Did the reload run (kill -USR2 with Suricata's pid)? tail /var/log/suricata/suricata.log says what it loaded and which rules failed."
+  - name: "Task 2: and on fw2"
+    node: fw2
+    via: sh
+    cmd: 'grep -oE "[0-9]+ rules successfully loaded" /var/log/suricata/suricata.log | tail -n 1'
+    regex: '^3 rules successfully loaded'
+    wait: 20
+    timeout: 40
+    hint: "The same file and the same reload on the second appliance."
+  - name: "Task 3: web1 gets app1's page, and no answer for an admin page"
+    node: web1
+    via: sh
+    cmd: 'for p in / /admin; do curl -s -m 3 -o /dev/null -w "%{http_code} " http://10.40.2.10$p; done'
+    regex: '^200 000 $'
+    wait: 20
+    timeout: 60
+    hint: "An admin page still answered (404 is an answer)? Which rule matches that request first in Suricata's order, the pass or the drop?"
+  - name: "Task 3: fw1's alert log has blocked admin requests (rule 1000102)"
+    node: fw1
+    via: sh
+    cmd: 'grep "\"signature_id\":1000102" /var/log/suricata/eve.json | grep -c "\"action\":\"blocked\""'
+    regex: '^[1-9][0-9]*\s*$'
+    wait: 20
+    timeout: 40
+    hint: "Each appliance only logs the flows that reached it. Send several admin requests from web1 (the loop in Task 3), each a new connection."
+  - name: "Task 3: and fw2's"
+    node: fw2
+    via: sh
+    cmd: 'grep "\"signature_id\":1000102" /var/log/suricata/eve.json | grep -c "\"action\":\"blocked\""'
+    regex: '^[1-9][0-9]*\s*$'
+    wait: 20
+    timeout: 40
+    hint: "The transit gateway hashes each flow to one zone: sixteen new connections reach both appliances."
+  - name: "Task 4: fw1's flow log names fw1 as srcaddr and web1 as pkt-srcaddr for what fw1 passes on to app1"
+    node: ctl
+    via: sh
+    cmd: 'flow-logs flow-fw1'
+    regex: '(?m)^5 eni-\S+ egress 10\.50\.1\.10 10\.30\.1\.10 10\.40\.2\.10 10\.40\.2\.10 80 6 \d+ 1 ACCEPT$'
+    wait: 40
+    timeout: 60
+    hint: "No records yet? fw1 sees only the flows the hash gives it: open a few more connections from web1 to app1 and give the records about 10 s."
+
+tests:
+  - name: "web1 asks app1 for /admin"
+    node: web1
+    cmd: 'curl -s -m 3 -o /dev/null -w "%{http_code}\n" http://10.40.2.10/admin || true'
+    description: One HTTP request for an admin page on app1, through the inspection VPC; 000 means no answer in 3 s.
+  - name: "web1 fetches app1's page"
+    node: web1
+    cmd: curl -s -m 3 http://10.40.2.10/ || echo "no answer"
+    description: web1 to app1 through the transit gateway, one of the appliances and its two rule groups.
+  - name: "app1 fetches web1's page"
+    node: app1
+    cmd: curl -s -m 3 http://10.30.1.10/ || echo "no answer"
+    description: A connection the other way, from the app tier to the web tier's port 80.
+  - name: "fw1's stateless rule group"
+    node: fw1
+    cmd: nft list table inet nfw
+    description: The stateless rules with how many packets each matched, and the hand-off to queue 0.
+  - name: "fw1's alert log"
+    node: fw1
+    cmd: 'grep "\"event_type\":\"alert\"" /var/log/suricata/eve.json | tail -n 3'
+    description: The last three alert events of Suricata on fw1, one JSON line each, with the rule and what it did (allowed or blocked).
+  - name: "fw2's alert log"
+    node: fw2
+    cmd: 'grep "\"event_type\":\"alert\"" /var/log/suricata/eve.json | tail -n 3'
+    description: The same on fw2, which sees the other flows.
+  - name: "fw1's flow log (ctl)"
+    node: ctl
+    cmd: flow-logs flow-fw1 | tail -n 12
+    description: The last records of the custom-format flow log on fw1's network interface.

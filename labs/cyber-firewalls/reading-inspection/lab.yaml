@@ -1,0 +1,14 @@
+type: reading
+title: "Inspection: what a stateful firewall really checks"
+uid: 01MA3VFKD1BP9KR2N87E3VDDSD
+level: advanced
+duration: 30
+tags: [conntrack, nftables, synproxy, ips, suricata, alg, ftp, tftp, sip, transparent-firewall, fragments]
+summary: What conntrack checks beyond new and established (TCP windows, timers, table size), how SYN floods and SYN proxies work, fragments, asymmetric paths, helpers and ALGs and why they were made explicit, IDS against IPS, fail open against fail closed, the latency inspection costs, and transparent firewalls.
+objectives:
+  - Explain TCP window tracking, liberal and loose modes, conntrack timers and the table limit, and what each costs when it goes wrong
+  - Describe a SYN flood and how a SYN proxy with cookies protects both the server and the firewall
+  - Explain why a firewall reassembles fragments and why it must see both directions of a flow
+  - Explain what a conntrack helper or ALG does, why Linux stopped assigning helpers automatically, and why SIP ALGs are often turned off
+  - Compare an IDS with an inline IPS, choose fail open or fail closed for a zone, and name the latency and memory costs
+  - Say where a transparent firewall fits and what it gives up

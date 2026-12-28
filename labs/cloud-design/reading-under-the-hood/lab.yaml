@@ -1,0 +1,14 @@
+type: reading
+title: "Under the hood: the hosts that build a VPC"
+uid: 01MAJKG128X67QNCT4TD265AMZ
+level: advanced
+duration: 35
+tags: [cloud, sdn, host-sdn, virtual-switch, encapsulation, mapping-service, vfp, andromeda, nitro, azure, google-cloud, aws]
+summary: How public clouds build virtual networks in software on every host, as Microsoft's VFP paper (NSDI 2017) and Google's Andromeda paper (NSDI 2018) describe it and as far as AWS has published about Nitro, from the virtual switch and its flow cache to encapsulation and the mapping service, and what the providers don't publish.
+objectives:
+  - Explain why clouds put network policy in a virtual switch on every host instead of in the physical network
+  - Describe VFP's layers of match-action tables and why its unified flow table makes most packets cheap
+  - Trace a packet from a customer address to a provider address through encapsulation and a mapping lookup
+  - Compare Andromeda's preprogrammed, on-demand, gateway and Hoverboard models for programming hosts
+  - Say what AWS publishes about the Nitro System's role in VPC networking and what it doesn't
+  - Relate each piece to its stand-in in PYITE's labs (the VPC router, cloudsync and its node agents, EVPN as a mapping service)

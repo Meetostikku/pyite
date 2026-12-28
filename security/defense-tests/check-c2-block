@@ -1,0 +1,13 @@
+#!/bin/sh
+# Defense test (cyber-detect-respond, on c2): does srv1's implant still reach c2? Waits up to 25 seconds
+# for a new line in c2's beacon log; a working C2 block prints "no beacon in 25 s".
+n=$(wc -l < /var/log/c2/beacons.log)
+for _ in $(seq 25); do
+  sleep 1
+  [ "$(wc -l < /var/log/c2/beacons.log)" -gt "$n" ] && break
+done
+if [ "$(wc -l < /var/log/c2/beacons.log)" -gt "$n" ]; then
+  tail -n1 /var/log/c2/beacons.log | tee /tmp/beacon-test
+else
+  echo 'no beacon in 25 s' | tee /tmp/beacon-test
+fi

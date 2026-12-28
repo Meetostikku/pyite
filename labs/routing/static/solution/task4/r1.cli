@@ -1,0 +1,1 @@
+set / network-instance default next-hop-groups group to-r2 backup-next-hop-group to-r3

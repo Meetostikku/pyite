@@ -1,0 +1,80 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "inet1",
+      "position": {
+        "x": 620,
+        "y": 200
+      }
+    },
+    {
+      "id": "fw1",
+      "position": {
+        "x": 380,
+        "y": 200
+      }
+    },
+    {
+      "id": "pay1",
+      "position": {
+        "x": 140,
+        "y": 80
+      }
+    },
+    {
+      "id": "pos1",
+      "position": {
+        "x": 140,
+        "y": 200
+      }
+    },
+    {
+      "id": "office1",
+      "position": {
+        "x": 140,
+        "y": 330
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 800,
+        "y": 80
+      },
+      "script": "sudo labctl check compliance-pci-scoping",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 800,
+        "y": 140
+      },
+      "script": "sudo labctl solve compliance-pci-scoping",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 800,
+        "y": 200
+      },
+      "script": "sudo labctl reset compliance-pci-scoping",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

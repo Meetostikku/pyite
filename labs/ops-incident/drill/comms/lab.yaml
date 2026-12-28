@@ -1,0 +1,31 @@
+title: "Communicate: the service owner and the status page"
+uid: 01MAKDFKWGJ78QGE57DAAW82N7
+troubleshooting: drill   # an incident drill: faults sealed, no play steps, process quizzes allowed (#1854, ICD §6.7)
+duration: 35
+summary: As communications lead, keep priya, the shop's owner, informed with updates that say the impact, what is being done and when the next update comes, take the public status page from investigating to monitoring, and correct the first status update, which said more than was true.
+objectives:
+  - Write an update with its three parts (impact, what we are doing, the next update) and send it to the service owner
+  - Move the status page through its states in order, each message written for customers
+  - Correct an earlier update openly, and say what was wrong
+checks:
+  - name: "Task 1: two different updates for priya, at least 30 seconds apart, each with Impact:, Doing: and Next update:"
+    node: git
+    via: sh
+    cmd: inc-check updates
+    contains: "inc-check: pass"
+    wait: 60
+    hint: "Comment 'Update for @priya' with the three lines (inc say); the second one later, saying what changed."
+  - name: "Task 2: your status updates go in order to monitoring, claim no more than is known, use no internal names, and say when the next one comes"
+    node: git
+    via: sh
+    cmd: inc-check status
+    contains: "inc-check: pass"
+    wait: 60
+    hint: "/status investigating|monitoring: … on the incident, in customers' words; statuspage confirms each one."
+  - name: "Task 3: one of your status updates corrects the first one on the page, and says who is really affected"
+    node: git
+    via: sh
+    cmd: inc-check correction
+    contains: "inc-check: pass"
+    wait: 60
+    hint: "The first update on the page came from priya: what did it claim, and what do the probes show?"

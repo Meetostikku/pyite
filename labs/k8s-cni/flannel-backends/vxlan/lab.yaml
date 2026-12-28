@@ -1,0 +1,36 @@
+title: "vxlan: pods on an overlay"
+uid: 01MAQJ141Q2XDNCNJ8J3V537GX
+duration: 30
+summary: Run one test pod on every node of a three-node k3s cluster on flannel's default vxlan backend, read the device, routes, neighbor and forwarding entries flannel builds for each other node, and capture the largest pod packet that crosses the router, 50 bytes of headers and all.
+objectives:
+  - Explain what every flannel backend shares - a subnet per node, a lease published as node annotations, and the pod MTU in subnet.env
+  - Read flannel.1, its routes, its neighbor entries and its forwarding database, and say what each one does for a packet to another node
+  - Run one pod per node with a DaemonSet and reach pods on the same LAN and across a router
+  - Capture a VXLAN packet and account for every byte between the pod's MTU and the link's
+
+checks:
+  - name: "Baseline: all three nodes are Ready on the vxlan backend"
+    node: n1
+    via: sh
+    cmd: "kubectl get nodes --no-headers | grep -c ' Ready '; kubectl get nodes -o 'custom-columns=B:.metadata.annotations.flannel\\.alpha\\.coreos\\.com/backend-type' --no-headers | sort -u"
+    regex: "^3\\nvxlan$"
+    baseline: true
+    hint: k3s takes a minute or two to start; read /var/log/k3s.log on each node.
+  - name: "Task 1: one hop pod runs on each of n1, n2 and n3"
+    node: n1
+    via: sh
+    cmd: "kubectl get pods -l app=hop --field-selector status.phase=Running -o custom-columns=N:.spec.nodeName --no-headers | sort | tr '\\n' ' '"
+    regex: "^n1 n2 n3 $"
+    hint: Apply the DaemonSet hop from Task 1 on n1, then kubectl rollout status ds/hop.
+  - name: "Task 1: n1's hop pod reaches n2's and n3's"
+    node: n1
+    via: sh
+    cmd: 'for n in n2 n3; do nsenter --net=$(podns hop) ping -c 2 -W 2 $(hop-ip $n) | grep -c "bytes from"; done | tr "\n" " "'
+    regex: "^[12] [12] $"
+    hint: Read kubectl get pods -l app=hop -o wide, then ping with nsenter --net=$(podns hop) ping on n1.
+  - name: "Task 2: /root/vxlan.pcap holds a 1514-byte VXLAN frame from n1 to n3"
+    node: n1
+    via: sh
+    cmd: "tcpdump -enr /root/vxlan.pcap 2>/dev/null | grep 'length 1514' | grep -c '192[.]168[.]10[.]10[.][0-9]* > 192[.]168[.]20[.]13[.]8472'"
+    regex: "^[1-9]"
+    hint: Capture on n1's eth1 with tcpdump -w /root/vxlan.pcap udp port 8472 while ping -M do -s 1422 runs from n1's hop pod to n3's.

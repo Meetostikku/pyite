@@ -1,0 +1,26 @@
+title: "Find the slow hop: network time against server time"
+uid: 01MAKG0H3AD76B046J3W63JJJB
+duration: 45
+summary: "Delay one link with netem and see the time appear in front's client span but not in back's server span, find the link with ping and tc, then slow back's own code instead and see the opposite: the caller's span against the callee's tells network time from server time."
+objectives:
+  - Add delay to one link with netem and measure what it does to a request that opens a new connection
+  - Tell network time from server time by comparing a client span with the server span it called
+  - Find which link adds the delay, once the trace says it's between two services
+  - Compare runs before and after a change, by their medians
+checks:
+  - name: "Task 3: Jaeger holds an order whose call to back spent 70 ms or more between the services"
+    node: obs
+    via: sh
+    wait: 30
+    cmd: |
+      trace-table --last 500 --rows 500 --minutes 60
+    regex: '(?m)^[0-9a-f]{8} +\S+ +\S+ +\S+ +([7-9][0-9]|[1-9][0-9]{2,})\.[0-9] +ok'
+    hint: "Is the delay on r1's eth4 (tc qdisc show dev eth4 on r1)? Did you send orders after adding it? The network column is front's call minus back's own time."
+  - name: "Task 5: Jaeger holds an order where back's own server span took 70 ms or more"
+    node: obs
+    via: sh
+    wait: 30
+    cmd: |
+      trace-table --last 500 --rows 500 --minutes 60
+    regex: '(?m)^[0-9a-f]{8} +\S+ +\S+ +([7-9][0-9]|[1-9][0-9]{2,})\.[0-9] +\S+ +ok'
+    hint: "Does back run with SHOP_WORK_MS=80 (shop status on back)? It reads the value when it starts: shop restart after the change."

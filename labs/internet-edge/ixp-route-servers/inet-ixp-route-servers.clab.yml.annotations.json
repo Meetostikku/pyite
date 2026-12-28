@@ -1,0 +1,101 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "client",
+      "position": {
+        "x": 60,
+        "y": 220
+      }
+    },
+    {
+      "id": "edge",
+      "position": {
+        "x": 220,
+        "y": 220
+      }
+    },
+    {
+      "id": "ixp",
+      "position": {
+        "x": 420,
+        "y": 220
+      }
+    },
+    {
+      "id": "rs",
+      "position": {
+        "x": 420,
+        "y": 380
+      }
+    },
+    {
+      "id": "cdn",
+      "position": {
+        "x": 620,
+        "y": 100
+      }
+    },
+    {
+      "id": "video",
+      "position": {
+        "x": 800,
+        "y": 100
+      }
+    },
+    {
+      "id": "isp",
+      "position": {
+        "x": 620,
+        "y": 340
+      }
+    },
+    {
+      "id": "home",
+      "position": {
+        "x": 800,
+        "y": 340
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 980,
+        "y": 100
+      },
+      "script": "sudo labctl check inet-ixp-route-servers",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 980,
+        "y": 160
+      },
+      "script": "sudo labctl solve inet-ixp-route-servers",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 980,
+        "y": 220
+      },
+      "script": "sudo labctl reset inet-ixp-route-servers",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

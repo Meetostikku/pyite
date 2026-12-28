@@ -1,0 +1,13 @@
+1798061375.256850000112910.99.77.6037989235Dec 23 21:29:35 ws bgpd: %ADJCHANGE: neighbor 10.0.12.2 Down BGP Notification send
+1798061375.257853000211510.99.77.6050857233Dec 23 21:29:35 ws zebra: interface eth1 vrf default index 3 is down
+1798061375.259294000314210.99.77.605122544Dec 23 21:29:35 ws sshd: Failed password for invalid user admin from 10.99.77.20 port 50122 ssh2
+1798061375.260745000419010.99.77.60579202361 2026-12-23T21:29:35.260577+00:00 ws ospfd - ADJ [timeQuality tzKnown="1" isSynced="0"] Neighbor 10.255.0.2 on eth1 changed state Full -> Down
+1798061375.262244000520510.99.77.6053508321 2026-12-23T21:29:35.262078+00:00 ws watchfrr - - [timeQuality tzKnown="1" isSynced="0"][pyite@32473 lab="fixture"] bgpd state -> down : unexpected read error
+1798061375.264215000919310.99.77.60437462351 2026-12-23T21:29:35.264112+00:00 ws bgpd - ADJ [timeQuality tzKnown="1" isSynced="0"] %ADJCHANGE: neighbor 10.0.12.2 Up\n
+1798061375.2664660001711610.99.77.604376017Dec 23 21:29:35 ws app: a debug line over TCP\n
+1798061375.2679900002213910.99.77.60507391661 2026-12-23T21:29:35.267870+00:00 ws probe - - [timeQuality tzKnown="1" isSynced="0"] seq 1
+1798061375.2700130002313910.99.77.60344971661 2026-12-23T21:29:35.269543+00:00 ws probe - - [timeQuality tzKnown="1" isSynced="0"] seq 2
+1798061375.2716470002413910.99.77.60454821661 2026-12-23T21:29:35.271436+00:00 ws probe - - [timeQuality tzKnown="1" isSynced="0"] seq 3
+1798061375.2731520002513910.99.77.60339591661 2026-12-23T21:29:35.272952+00:00 ws probe - - [timeQuality tzKnown="1" isSynced="0"] seq 4
+1798061375.2746030002613910.99.77.60585021661 2026-12-23T21:29:35.274350+00:00 ws probe - - [timeQuality tzKnown="1" isSynced="0"] seq 5
+1798061375.318060000278810.99.77.613824510Dec 23 21:29:35 ws2 kernel: a second sender

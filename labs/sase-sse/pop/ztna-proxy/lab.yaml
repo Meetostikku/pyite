@@ -1,0 +1,35 @@
+title: "Zero trust access through an identity-aware proxy: Pomerium"
+uid: 01MAMBCFFV0ZPPFYH6VAWN75RF
+duration: 45
+summary: Put the same HR application behind an identity-aware proxy at the PoP, Pomerium, that signs users in at the company's identity provider (Keycloak), reaches the application through the overlay's connector, and lets only the staff group in; then compare what each shape of zero trust access can protect.
+objectives:
+  - Give an identity-aware proxy a way to a private application that opens no port at head office
+  - Sign users in at an OpenID Connect identity provider and read what the proxy relies on (issuer, client, redirect)
+  - Write a route policy on the groups claim, and show that signing in is not the same as being allowed in
+  - Say which applications suit the proxy and which the overlay
+web:
+  - {node: pop1, port: 443, label: "HR app (through the proxy)", tls: {ca: /etc/pomerium/tls/ca.crt, server_name: sse-pop--pop1--443.localhost}}
+  - {node: pop1, port: 8443, label: "the proxy's sign-in page", tls: {ca: /etc/pomerium/tls/ca.crt, server_name: sse-pop--pop1--8443.localhost}}
+  - {node: idp, port: 8081, label: "Keycloak (identity provider)", path: /realms/harbor/account/}
+checks:
+  - name: "Task 1: pop1 reaches the HR application through the overlay on port 8090, which only pop1 itself may use"
+    node: pop1
+    via: sh
+    wait: 90
+    cmd: systemctl is-active ziti-proxy; curl -s -m5 http://127.0.0.1:8090/; nft list table inet hr_proxy_port 2>&1
+    regex: '(?s)^active.*Harbor HR.*iifname != "lo" tcp dport 8090 drop'
+    hint: "journalctl -u ziti-proxy on pop1, and ziti edge list service-policies on zctl: may an identity with the attribute proxies dial hr-app? Then nft list ruleset: who else may reach port 8090?"
+  - name: "Task 2: alice signs in at the identity provider and reaches the HR application through the proxy"
+    node: home
+    via: sh
+    wait: 90
+    cmd: pyite-sso-walk --cacert /etc/ssl/certs/harbor-pop-ca.pem --user alice --password Alice-2026 https://sse-pop--pop1--443.localhost:8081/ 2>&1 | tail -4
+    regex: 'final: 200 .*Harbor HR'
+    hint: "systemctl status pomerium and journalctl -u pomerium on pop1; run the walk on home without | tail to see every redirect"
+  - name: "Task 3: dave (contractors) is refused by the proxy, alice (staff) still gets in"
+    node: home
+    via: sh
+    wait: 90
+    cmd: for u in dave:Dave-2026 alice:Alice-2026; do pyite-sso-walk --cacert /etc/ssl/certs/harbor-pop-ca.pem --user ${u%%:*} --password ${u#*:} https://sse-pop--pop1--443.localhost:8081/ 2>&1 | tail -1; done
+    regex: '(?s)final: 403 .*final: 200 .*Harbor HR'
+    hint: "the route's policy in /etc/pomerium/config.yaml on pop1: which claim does it check, and what is in dave's groups claim?"

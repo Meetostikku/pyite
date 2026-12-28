@@ -1,0 +1,16 @@
+type: reading
+title: "Which application is this? How an edge tells flows apart"
+uid: 01MAJ9PG2P4JN8D9QX3H5KCT6P
+level: advanced
+duration: 40
+tags: [sd-wan, application-identification, classification, dscp, address-lists, dns, nftset, doh, ipv6, happy-eyeballs, sni, tls, quic, ech, dpi, ndpi, conntrack, ipfix, privacy]
+summary: The ways an SD-WAN edge can tell applications apart, in order of how much of each flow it must read (ports, DSCP marks, destination address lists, addresses learned from DNS answers, the TLS server name, QUIC, signature engines, flow behavior), what each one gets wrong (shared addresses, IPv6 and DNS over HTTPS around a DNS set, encrypted ClientHello, a DPI engine that guesses, a laptop that marks itself EF), how one decision becomes a mark on the whole flow, and what classification reads and never needs to.
+objectives:
+  - List the ways an edge can classify a flow and order them by how much of the flow each must read
+  - Explain why a DSCP mark from a user's device is re-marked at the edge, and where that rule comes from (RFC 2474 §7.1, RFC 4594)
+  - Explain how DNS-learned address sets work (dnsmasq nftset= into an nftables set with a timeout) and the four ways they miss
+  - Say what the TLS server name (SNI) is, why it arrives after the flow's first packets, and what QUIC and Encrypted Client Hello change
+  - Explain how a dual-stack laptop, DNS over HTTPS and QUIC slip past a DNS-learned set or a name rule, and the sourced mitigations (a 6# set, the canary domain and browser policy, refusing whole QUIC flows)
+  - Say what a DPI signature engine needs (packets, a handshake to read) and what its guess on giving up is worth
+  - Explain why one classification decision is stored as a connection mark for the whole flow
+  - Say what classification reads, and what it never needs (content, paths, credentials), and what that means for its logs

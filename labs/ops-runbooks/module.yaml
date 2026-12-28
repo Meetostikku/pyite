@@ -1,0 +1,12 @@
+title: "Runbooks: by hand, then automated"
+uid: 01MAKDJDJN37JXSVK37W6SA60P
+track: rb
+# the home page's IT operations group (labs/areas.yaml); docs/CURRICULUM.md, IT operations.
+after: ops-docs
+lab_sequence: yes   # the labs build on each other: one runbook fixed, a second written, then automated and measured
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-safety
+  - run
+  - abort
+  - troubleshooting

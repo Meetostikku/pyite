@@ -1,0 +1,129 @@
+title: "Inspection in the path: flow logs, mirrors, gateway route tables and a central inspection VPC"
+uid: 01MAKDH32S097M44WK5SD2BPFX
+level: advanced
+tags: [cloud, aws, azure, google-cloud, inspection, firewall, flow-logs, network-acl, traffic-mirroring, vxlan, suricata, ingress-routing, gateway-load-balancer, geneve, transit-gateway, appliance-mode, opentofu, moto]
+summary: Watch and then control the traffic of Fenwick Pay's payment site on AWS-style terms, with OpenTofu against the lab's own cloud API — read VPC flow logs and tell a security group's drop from a network ACL's, mirror a web server's packets to a sensor in VXLAN, put a firewall appliance in front of a subnet with a gateway route table, spread inspection over two appliances behind a gateway load balancer with Geneve, and move it into a central inspection VPC behind the transit gateway, where appliance mode keeps both directions of a flow on one appliance, then turn the appliances into an inline intrusion prevention system modeled on AWS Network Firewall, with stateless and stateful rule groups — and compare each step with Azure and Google Cloud.
+# Memory: 15 small containers, no guest VMs: host x13 (three VPC routers, the transit gateway, the internet gateway,
+# the gateway load balancer, two VMs, two appliances, a sensor, a user on the Internet, the control network) and
+# pyite/auto x2 (ctl with OpenTofu, api with moto and cloudsync). Size S.
+
+ipam:
+  - prefix: 10.250.0.0/24
+    use: lan
+    description: the provider's control network through ctrl (OpenTofu to the API, the API to the cloud's routers); no customer traffic
+    hosts:
+      - {ip: 10.250.0.5, node: api, iface: eth1}
+      - {ip: 10.250.0.10, node: ctl, iface: eth1}
+      - {ip: 10.250.0.21, node: wrouter, iface: eth7}
+      - {ip: 10.250.0.22, node: arouter, iface: eth3}
+      - {ip: 10.250.0.23, node: irouter, iface: eth6}
+      - {ip: 10.250.0.24, node: hub, iface: eth5}
+      - {ip: 10.250.0.25, node: igw, iface: eth3}
+      - {ip: 10.250.0.26, node: gwlb, iface: eth3}
+  - prefix: 10.30.1.0/24
+    use: lan
+    description: vpc-web's subnet web-a (zone us-east-1a; the VPC is 10.30.0.0/16); the VPC router answers for .1
+    hosts:
+      - {ip: 10.30.1.10, node: web1, iface: eth1}
+  - prefix: 10.30.8.0/24
+    use: lan
+    description: vpc-web's subnet inspect-a, for the appliance's second interface and the gateway load balancer endpoint
+    hosts:
+      - {ip: 10.30.8.10, node: fw1, iface: eth2}
+      - {ip: 10.30.8.20, node: gwlb, iface: eth2}
+  - prefix: 10.30.9.0/24
+    use: lan
+    description: vpc-web's subnet tools-a, the security team's sensor (a traffic mirror target)
+    hosts:
+      - {ip: 10.30.9.10, node: sensor, iface: eth1}
+  - prefix: 10.30.255.0/31
+    use: p2p
+    description: vpc-web's router to its internet gateway (no addresses in a real cloud)
+    hosts:
+      - {ip: 10.30.255.0, node: wrouter, iface: eth4}
+      - {ip: 10.30.255.1, node: igw, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: the Internet, between the internet gateway and a user; web1's elastic IP address is 198.51.100.10
+    hosts:
+      - {ip: 203.0.113.1, node: igw, iface: eth2}
+      - {ip: 203.0.113.10, node: inet, iface: eth1}
+  - prefix: 10.40.2.0/24
+    use: lan
+    description: vpc-app's subnet app-b (zone us-east-1b; the VPC is 10.40.0.0/16)
+    hosts:
+      - {ip: 10.40.2.10, node: app1, iface: eth1}
+  - prefix: 10.50.1.0/24
+    use: lan
+    description: vpc-insp's subnet fw-a (zone us-east-1a), the first appliance
+    hosts:
+      - {ip: 10.50.1.10, node: fw1, iface: eth1}
+  - prefix: 10.50.2.0/24
+    use: lan
+    description: vpc-insp's subnet fw-b (zone us-east-1b), the second appliance
+    hosts:
+      - {ip: 10.50.2.10, node: fw2, iface: eth1}
+  - prefix: 10.50.5.0/24
+    use: lan
+    description: vpc-insp's subnet gwlb-a, the gateway load balancer's network interface
+    hosts:
+      - {ip: 10.50.5.10, node: gwlb, iface: eth1}
+  - prefix: 10.255.1.0/31
+    use: p2p
+    description: vpc-web's transit gateway attachment, zone us-east-1a (no addresses in a real cloud)
+    hosts:
+      - {ip: 10.255.1.0, node: wrouter, iface: eth5}
+      - {ip: 10.255.1.1, node: hub, iface: eth1}
+  - prefix: 10.255.2.0/31
+    use: p2p
+    description: vpc-app's transit gateway attachment, zone us-east-1b
+    hosts:
+      - {ip: 10.255.2.0, node: arouter, iface: eth2}
+      - {ip: 10.255.2.1, node: hub, iface: eth2}
+  - prefix: 10.255.3.0/31
+    use: p2p
+    description: vpc-insp's transit gateway attachment in zone us-east-1a (subnet tgw-a)
+    hosts:
+      - {ip: 10.255.3.0, node: irouter, iface: eth3}
+      - {ip: 10.255.3.1, node: hub, iface: eth3}
+  - prefix: 10.255.4.0/31
+    use: p2p
+    description: vpc-insp's transit gateway attachment in zone us-east-1b (subnet tgw-b)
+    hosts:
+      - {ip: 10.255.4.0, node: irouter, iface: eth4}
+      - {ip: 10.255.4.1, node: hub, iface: eth4}
+
+tests:
+  - name: "inet fetches web1's page by its elastic IP address"
+    node: inet
+    cmd: curl -s -m 3 http://198.51.100.10/ || echo "no answer on port 80"
+    description: From a user on the Internet to web1, through the internet gateway and whatever the route tables put in between.
+  - name: "web1 fetches app1's page"
+    node: web1
+    cmd: curl -s -m 3 http://10.40.2.10/ || echo "no answer on port 80"
+    description: From vpc-web to vpc-app through the transit gateway.
+  - name: "The VPC route tables (ctl)"
+    node: ctl
+    cmd: cloud-show routes
+    description: Every route table the API holds, with what it is associated with (a subnet, or a gateway) and its routes.
+  - name: "The transit gateway's attachments (ctl)"
+    node: ctl
+    cmd: cloud-show tgw
+    description: Each attachment's zones, appliance mode and route tables, and the static routes.
+  - name: "fw1's and fw2's firewall counters"
+    node: fw1
+    cmd: nft list table inet fw
+    description: The appliance's stateful rules with how many packets each has matched (fw2 has the same table).
+  - name: "What cloudsync did on vpc-web's router"
+    node: wrouter
+    cmd: tail -n 25 /var/log/cloudsync.log
+    description: "The node agent's last commands on the VPC router, each with the API object it comes from."
+views:
+  - tabs: [cloud-path, cloud-flowlogs]   # provider tabs (ADR-0020): the path's deciding entries; flow log records
+steps:   # course order (ADR-0017)
+  - flow-logs
+  - traffic-mirroring
+  - ingress-routing
+  - gwlb-geneve
+  - inspection-hub
+  - network-firewall

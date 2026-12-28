@@ -1,0 +1,100 @@
+title: "A RAID 1 mirror with mdadm: fail, replace, rebuild"
+uid: 01MAQE14BS1GHW0FY3EXYHKA4M
+duration: 55
+summary: Mirror two of srv1's disks with mdadm, put the office ledger on the array, fail a disk and watch the array run degraded, rebuild onto a replacement, keep the old disk as a hot spare, and save the array to mdadm.conf so it is assembled again by name.
+objectives:
+  - Create a RAID 1 array with mdadm --create and read its state in /proc/mdstat and mdadm --detail
+  - Put a file system on an md array, mount it and record a checksum of the data on it
+  - Mark a member faulty with mdadm --fail, read a degraded array, and remove the member
+  - Add a replacement, follow the recovery to a clean array, and add a hot spare
+  - Save the array in /etc/mdadm/mdadm.conf with mdadm --detail --brief, then stop it and assemble it again from that file
+  - Say why the array's md number comes from the VM's kernel, shared by every lab
+
+checks:
+  - name: "Task 1: /dev/md/office is a RAID 1 array of two devices"
+    node: srv1
+    via: sh
+    cmd: 'd=$(mdadm --detail /dev/md/office 2>&1); echo "$d" | grep -Eq "Raid Level : raid1$" && echo "$d" | grep -Eq "Raid Devices : 2$" && echo correct || echo "not yet: $(echo "$d" | head -3)"'
+    contains: correct
+    hint: "mdadm --create NAME --level=LEVEL --raid-devices=N DISK DISK. mdadm --detail /dev/md/office shows what exists."
+  - name: "Task 2: /srv/office is ext4 labeled office on the array, with the ledger and its checksum"
+    node: srv1
+    via: sh
+    cmd: 's=$(findmnt -n -o SOURCE /srv/office); [ -n "$s" ] && [ "$(readlink -f "$s")" = "$(readlink -f /dev/md/office)" ] && [ "$(findmnt -n -o FSTYPE /srv/office)" = ext4 ] && [ "$(blkid -o value -s LABEL /dev/md/office)" = office ] && [ -s /srv/office/ledger.txt ] && grep -q " /srv/office/ledger.txt$" /root/ledger.sha256 && echo correct || echo "not yet: /srv/office is from \"$s\""'
+    contains: correct
+    hint: "mkfs.ext4 -L puts a labeled file system on /dev/md/office. findmnt /srv/office shows what is mounted there; sha256sum writes the checksum file."
+  - name: "Task 3: /dev/sdc no longer holds a working slot, and the ledger still matches its checksum"
+    node: srv1
+    via: sh
+    cmd: 'd=$(mdadm --detail /dev/md/office 2>&1) || { echo "not yet: no array"; exit 0; }; echo "$d" | grep -Eq "active sync +/dev/sdc$" && { echo "not yet: /dev/sdc is still an active member"; exit 0; }; (cd / && sha256sum --quiet -c /root/ledger.sha256) >/dev/null 2>&1 && echo correct || echo "not yet: the ledger does not match /root/ledger.sha256"'
+    contains: correct
+    hint: "mdadm /dev/md/office --fail DISK, then --remove DISK. The member table at the end of mdadm --detail shows each disk's state."
+  - name: "Task 4: the array is clean on /dev/sdb and /dev/sdd, with /dev/sdc as a hot spare"
+    node: srv1
+    via: sh
+    cmd: 'd=$(mdadm --detail /dev/md/office 2>&1); m=$(basename "$(readlink -f /dev/md/office)"); echo "$d" | grep -Eq "State : clean *$" && echo "$d" | grep -Eq "Active Devices : 2$" && echo "$d" | grep -Eq "Spare Devices : 1$" && echo "$d" | grep -Eq "active sync +/dev/sdb$" && echo "$d" | grep -Eq "active sync +/dev/sdd$" && echo "$d" | grep -Eq "spare +/dev/sdc$" && grep -A1 "^$m :" /proc/mdstat | grep -q "\[2/2\] \[UU\]" && echo correct || echo "not yet: $(echo "$d" | grep -E "State :|Devices :" | tr -s " " | tr "\n" ";")"'
+    contains: correct
+    hint: "mdadm /dev/md/office --add DISK adds a disk; /proc/mdstat shows the recovery. A disk that was in the array before carries an old superblock: mdadm --zero-superblock clears it."
+  - name: "Task 5: mdadm.conf names this lab's disks and the array by its UUID, and the array is assembled and mounted"
+    node: srv1
+    via: sh
+    cmd: 'c=/etc/mdadm/mdadm.conf; u=$(mdadm --detail /dev/md/office 2>/dev/null | sed -n "s/^ *UUID : //p"); [ -n "$u" ] && grep -q "^DEVICE /dev/sd\[b-e\]$" $c && grep -Eq "^ARRAY /dev/md/office .*UUID=$u" $c && mountpoint -q /srv/office && echo correct || echo "not yet: $(grep -E "^(DEVICE|ARRAY)" $c | tr "\n" ";")"'
+    contains: correct
+    hint: "mdadm --detail --brief /dev/md/office prints the ARRAY line for one array; >> appends it. mdadm --assemble --scan reads the file."
+
+views:
+  - runs:   # Part 4, "Going deeper": a scrub of the learner's array at a chosen speed ceiling (WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 90
+      measured_on: "srv1, once a second: md's files in /sys for /dev/md/office, and lsblk for each disk"
+      note: "Needs the array from Task 1. A run writes check to the array's md/sync_action and sets only this array's md/sync_speed_max; at the end it stops a check still running and writes system back. Members, spare and data stay as the tasks left them."
+      levers:
+        - {id: speed, label: "sync_speed_max", range: [20000, 200000], step: 20000, unit: "KiB/s", default: 100000,
+           tip: "This array's own ceiling for a resync, recovery or check (md(4)); the VM-wide speed_limit_max stays as it is"}
+      steps:
+        - id: scrub
+          at: 1
+          node: srv1
+          label: "check starts"
+          cmd: >-
+            m=$(basename "$(readlink -f /dev/md/office)"); [ -d /sys/block/$m/md ] || exit 1;
+            echo {speed} > /sys/block/$m/md/sync_speed_max; echo check > /sys/block/$m/md/sync_action
+      probes:
+        - id: action
+          label: "md/sync_action"
+          node: srv1
+          every: 1
+          cmd: "cat /sys/block/$(basename \"$(readlink -f /dev/md/office)\")/md/sync_action"
+          ok: {match: "^idle"}
+        - id: disks
+          label: "srv1's disks"
+          node: srv1
+          every: 1
+          state: {disks: [sdb, sdc, sdd, sde]}
+        - id: done
+          label: "speed back to system"
+          node: srv1
+          at: end
+          cmd: >-
+            m=$(basename "$(readlink -f /dev/md/office)");
+            grep -q idle /sys/block/$m/md/sync_action || echo idle > /sys/block/$m/md/sync_action;
+            echo system > /sys/block/$m/md/sync_speed_max; echo "mismatch_cnt $(cat /sys/block/$m/md/mismatch_cnt)"
+          metrics:
+            mismatch: {regex: "mismatch_cnt (\\d+)"}
+      tiles:
+        - {id: took, label: "Scrub took", probe: action, value: first_ok, since: scrub, unit: s, better: lower,
+           tip: "Seconds from the check starting until md/sync_action read idle again"}
+        - {id: pct, label: "Furthest progress", probe: disks, metric: sdb.md_sync_pct, value: max, unit: "%",
+           tip: "md/sync_completed for the array /dev/sdb is in, as a share"}
+        - {id: mismatch, label: "Blocks that differed", probe: done, metric: mismatch, value: last,
+           tip: "md/mismatch_cnt after the check: 0 means both members held the same data"}
+        - {id: ceiling, label: "Speed ceiling", value: lever, lever: speed, show: false}
+      verdict:
+        - if: "took is missing"
+          say: "The check hadn't finished when the window closed: at {lever.speed} it reached {pct}, and the run stopped it."
+          why: ["Raise sync_speed_max, or read /proc/mdstat in the terminal for md's own estimate (finish=)."]
+        - if: "mismatch > 0"
+          say: "The check took {took} and found {mismatch} blocks that differ between the members."
+          why: ["md(4): on RAID 1 a count above 0 can come from pages that changed while being written, such as swap; repair would make the members agree."]
+        - say: "The check read both members end to end in {took} at a ceiling of {lever.speed}, and found no difference."
+          why: ["A lower ceiling leaves more of the disks for other work and makes the check last longer; md also slows it down by itself when other input and output is going on."]

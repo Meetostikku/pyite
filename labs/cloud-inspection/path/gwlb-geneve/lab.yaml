@@ -1,0 +1,149 @@
+title: "Two appliances behind a gateway load balancer, with Geneve"
+uid: 01MAKDH376QP3EJZPYWAA55SWS
+duration: 60
+summary: Put Fenwick Pay's two firewall appliances behind a gateway load balancer with OpenTofu, point the internet gateway's route table and web-a's route table at its endpoint instead of one appliance, give both appliances the same policy for what reaches them in Geneve on UDP port 6081, then watch new flows spread over both appliances while each flow keeps both its directions on one of them, and see what a failed health check changes.
+objectives:
+  - Create a gateway load balancer with a GENEVE target group of two appliances, a listener, an endpoint service and a gateway load balancer endpoint with OpenTofu
+  - Point a gateway route table and a subnet route table at a gateway load balancer endpoint, keeping both directions of a flow on the same path
+  - Read an appliance's Geneve tunnel and hand-back route, and apply the same policy to Geneve traffic on every appliance
+  - Show from the appliances' connection tables that flows spread over both appliances and that each flow's two directions crossed one appliance, with the client's own address
+  - Explain flow stickiness, health checks and target failover, and where the lab's model differs from AWS's Geneve
+
+checks:
+  - name: "Task 1: rt-edge sends web-a's range, and rt-web sends the default route, to the gateway load balancer endpoint"
+    node: ctl
+    via: sh
+    cmd: "cloud-show routes | awk '/^[^ ]/ {t=$1} /-> vpce-/ {print t, $1}' | sort"
+    contains: "rt-edge 10.30.1.0/24\nrt-web 0.0.0.0/0"
+    timeout: 60
+    hint: "cloud-show routes lists each route table with its routes. Both routes that named fw1's vpc-web network interface should name the endpoint now (vpc_endpoint_id)."
+  - name: "Task 1: gateway load balancer gwlb-insp with a GENEVE target group on port 6081 holding 10.50.1.10 and 10.50.2.10"
+    node: ctl
+    via: sh
+    cmd: |
+      /opt/pyite/venv/bin/python3 -c '
+      import boto3
+      e = boto3.client("elbv2", endpoint_url="http://api:5000", region_name="us-east-1", aws_access_key_id="pyite", aws_secret_access_key="pyite")
+      for lb in e.describe_load_balancers()["LoadBalancers"]:
+          print(lb["LoadBalancerName"], lb["Type"])
+      for tg in e.describe_target_groups()["TargetGroups"]:
+          ids = sorted(t["Target"]["Id"] for t in e.describe_target_health(TargetGroupArn=tg["TargetGroupArn"])["TargetHealthDescriptions"])
+          print(tg["TargetGroupName"], tg["Protocol"], tg["Port"], " ".join(ids))
+      '
+    regex: 'gwlb-insp gateway[\s\S]*GENEVE 6081 10\.50\.1\.10 10\.50\.2\.10'
+    timeout: 60
+    hint: "A gateway load balancer is an aws_lb with load_balancer_type gateway; its target group uses protocol GENEVE on port 6081, target_type ip, with one aws_lb_target_group_attachment per appliance."
+  - name: "Task 2: inet fetches web1's page twelve times in a row (and tries SSH twelve times)"
+    node: inet
+    via: sh
+    cmd: 'for i in $(seq 12); do curl -s -m 3 http://198.51.100.10/; done | grep -c "hello from web1"; for i in $(seq 12); do timeout 1 bash -c "</dev/tcp/198.51.100.10/22" 2>/dev/null; done; true'
+    regex: '^12\s*$'
+    timeout: 60
+    baseline: true
+    hint: "No page at all? cloud-show routes on ctl (do rt-edge and rt-web name the endpoint?) and ip -s link show gnv0 on fw1 and fw2 (are packets arriving?)."
+  - name: "Task 2: fw1 carries flows in Geneve, saw both directions of one from 203.0.113.10 to web1, and its own table drops SSH to web1"
+    node: fw1
+    via: sh
+    cmd: "ip -s -j link show gnv0 | jq '.[0].stats64.rx.packets'; conntrack -L -p tcp --orig-src 203.0.113.10 --orig-dst 10.30.1.10 --dport 80 2>/dev/null | grep -c ASSURED; nft list chain inet gwlb forward 2>/dev/null | grep -oE 'packets [0-9]+ bytes [0-9]+ drop' | cut -d' ' -f2"
+    regex: '^[1-9]\d*\n[1-9]\d*\n[1-9]\d*'
+    wait: 20
+    timeout: 60
+    hint: "Run the inet check first: its connections and SSH attempts are what these counters count. nft list table inet gwlb shows the policy and its counters; does it match what arrives on gnv0?"
+  - name: "Task 2: fw2 carries flows in Geneve, saw both directions of one from 203.0.113.10 to web1, and its own table drops SSH to web1"
+    node: fw2
+    via: sh
+    cmd: "ip -s -j link show gnv0 | jq '.[0].stats64.rx.packets'; conntrack -L -p tcp --orig-src 203.0.113.10 --orig-dst 10.30.1.10 --dport 80 2>/dev/null | grep -c ASSURED; nft list chain inet gwlb forward 2>/dev/null | grep -oE 'packets [0-9]+ bytes [0-9]+ drop' | cut -d' ' -f2"
+    regex: '^[1-9]\d*\n[1-9]\d*\n[1-9]\d*'
+    wait: 20
+    timeout: 60
+    hint: "Run the inet check first. The load balancer hashes each new flow to one healthy appliance: does fw2 have the same table as fw1, and does it answer the health check on TCP port 80?"
+  - name: "Task 3: the load balancer took fw2 out of service when its health check failed, and put it back once it answered again"
+    node: gwlb
+    via: sh
+    cmd: "awk '/healthy: 10\\.50\\.1\\.10$/ {out=1} out && /healthy: 10\\.50\\.1\\.10 10\\.50\\.2\\.10$/ {back=1} END {print (out ? \"fw2 out of service\" : \"fw2 never out of service\"), (back ? \"and back\" : \"\")}' /var/log/pyite-gwlb-health.log 2>/dev/null"
+    regex: '^fw2 out of service and back'
+    wait: 45
+    timeout: 30
+    hint: "tail /var/log/pyite-gwlb-health.log on gwlb prints a line each time the set of healthy appliances changes. Did fw2's server on port 80 stop long enough for two failed checks, and has it started again?"
+
+tests:
+  - name: "inet opens twelve connections to web1"
+    node: inet
+    cmd: for i in $(seq 12); do curl -s -m 3 http://198.51.100.10/; done
+    description: Twelve separate TCP connections from the Internet to web1's elastic IP address, each from a new source port, so each is a new 5-tuple for the load balancer to hash.
+  - name: "fw1's connection table for web1"
+    node: fw1
+    cmd: conntrack -L -p tcp --orig-dst 10.30.1.10 --dport 80 2>/dev/null; ip -s link show gnv0
+    description: The flows to web1 this appliance tracks, with the client's address and port, and the packet counters of its Geneve device.
+  - name: "fw2's connection table for web1"
+    node: fw2
+    cmd: conntrack -L -p tcp --orig-dst 10.30.1.10 --dport 80 2>/dev/null; ip -s link show gnv0
+    description: The same on the second appliance. Together the two tables hold every flow, each in one place.
+  - name: "Geneve on the wire to fw1"
+    node: fw1
+    cmd: timeout 20 tcpdump -ni eth1 -c 6 udp port 6081
+    description: Six Geneve packets between the load balancer (10.50.5.10) and fw1; run inet's twelve connections while it waits.
+  - name: "The endpoint and the load balancer in the API (ctl)"
+    node: ctl
+    cmd: cloud-show routes | grep -B1 -A4 -E "^rt-(edge|web)"
+    description: The two route tables that now name the endpoint (vpce-...).
+
+views:
+  - runs:   # Part 3: twelve new flows with fw2 answering its health check and with it silent (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 30
+      note: "Apply starts or stops the web server on fw2 that answers the load balancer's health check on TCP port 80, then waits 40 seconds: long enough for two checks, 10 seconds apart, to change fw2's health. Pin a run, change the lever, run again. Reset starts the server again, the finished design."
+      measured_on: "inet opening a connection to web1 every 2 seconds (12 in all), and the new-connection counter of table inet gwlb on fw1 and on fw2, read every 4 seconds"
+      levers:
+        - id: health
+          label: "fw2's health check server on port 80"
+          node: fw2
+          default: "on"
+          tip: "on: fw2 answers the load balancer's check and gets its share of new flows. off: two failed checks make it unhealthy, and new flows go to fw1 only."
+          choices:
+            - {value: "on", label: "Answering (on)"}
+            - {value: "off", label: "Stopped (off)"}
+          cmd: "if [ {v} = off ]; then pkill -f 'http[.]server 80'; else pgrep -f 'http[.]server 80' >/dev/null || (cd /srv && python3 -m http.serve''r 80 >/dev/null 2>&1 &); fi; sleep 40"
+      probes:
+        - id: flows
+          label: "inet opens a connection to web1"
+          node: inet
+          cmd: "curl -s -m 2 -o /dev/null -w '%{http_code}' http://198.51.100.10/"
+          at: 2
+          every: 2
+          count: 12
+          timeout: 5
+          ok: {match: "^200$"}
+        - id: fw1
+          label: "fw1's new connections from the tunnel"
+          node: fw1
+          cmd: "nft list chain inet gwlb forward | grep -oE 'packets [0-9]+ bytes [0-9]+ accept' | awk '{n+=$2} END {print \"new\", n+0}'"
+          every: 4
+          metrics:
+            new: {regex: "new (\\d+)"}
+        - id: fw2
+          label: "fw2's new connections from the tunnel"
+          node: fw2
+          cmd: "nft list chain inet gwlb forward | grep -oE 'packets [0-9]+ bytes [0-9]+ accept' | awk '{n+=$2} END {print \"new\", n+0}'"
+          every: 4
+          metrics:
+            new: {regex: "new (\\d+)"}
+      tiles:
+        - {id: completed, label: "Connections completed", probe: flows, value: ok_count, better: higher,
+           tip: "Of inet's 12 connections to web1, those that returned the page (HTTP 200) within 2 s"}
+        - {id: failed, label: "Connections failed", probe: flows, value: fail_count, better: lower,
+           tip: "Connections that got no page within 2 s"}
+        - {id: fw1_new, label: "New flows at fw1", probe: fw1, metric: new, value: delta,
+           tip: "How many new connections to web1's port 80 fw1's table inet gwlb accepted during the run"}
+        - {id: fw2_new, label: "New flows at fw2", probe: fw2, metric: new, value: delta,
+           tip: "How many new connections to web1's port 80 fw2's table inet gwlb accepted during the run"}
+      chart: {kind: bars, title: "inet's connections to web1, and where the new flows went", tiles: [completed, failed, fw1_new, fw2_new]}
+      verdict:
+        - if: "fw2_new == 0 and completed > 0"
+          say: "{completed} of inet's connections completed, and fw2 took none of them: fw1 counted {fw1_new} new flows."
+          why: ["fw2's health check server was {lever.health}. The load balancer sends new flows only to appliances it counts as healthy."]
+        - if: "pinned.fw2_new > fw2_new"
+          say: "fw2 took {fw2_new} new flows this time, against {pinned.fw2_new} in the pinned run; fw1 took {fw1_new} (pinned: {pinned.fw1_new})."
+          why: ["fw2's health check server was {lever.health}. {completed} connections completed and {failed} failed."]
+        - say: "{completed} of inet's connections completed and {failed} failed; fw1 took {fw1_new} new flows and fw2 {fw2_new}."
+          why: ["fw2's health check server was {lever.health}. Each new connection is a new 5-tuple, hashed over the healthy appliances."]

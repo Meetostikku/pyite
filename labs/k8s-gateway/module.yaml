@@ -1,0 +1,11 @@
+title: "Gateway API and the edge"
+uid: 01MAKD5W0BTCZGA61P7V79F9JJ
+track: gw
+# the home page's Kubernetes group (labs/areas.yaml): Gateway API on Cilium's Envoy, roles and
+# cross-namespace grants, TLS, matching, the Gateway's address in the fabric (docs/CURRICULUM.md, Kubernetes)
+after: k8s-policy
+requires: []     # PLAN §4: every "Assumes" target (platform-kubernetes-ingress, -bgp-fabric) is earlier in the chain
+labs:   # course order (ADR-0017)
+  - primer
+  - edge
+  - troubleshooting

@@ -1,0 +1,17 @@
+title: "Ethernet switching"
+uid: 01MA3N5Z1W60VQ57AXB9YC123J
+track: switching
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-ethernet-vlans
+  - mac
+  - vlans
+  - inter-vlan-routing
+  - reading-spanning-tree
+  - spanning-tree
+  - reading-lacp-lldp
+  - lacp-lldp
+  - reading-l2-security
+  - l2-security
+  - troubleshooting
+aliases: [02-switching]   # the module's key before ADR-0017 (check-ins, links, test-labs)

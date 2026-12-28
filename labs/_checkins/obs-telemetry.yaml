@@ -1,0 +1,89 @@
+# Check-in for obs-telemetry, streaming telemetry pipelines (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: obs-telemetry
+ask: 8
+pass: 6
+questions:
+  - q: A router behind a firewall that allows only outgoing connections is moved from gRPC Network Management Interface (gNMI) dial-in to dial-out. What changes?
+    options:
+      - The router opens the connection to the collector, but the collector still sends the Subscribe and the router answers it
+      - The router now decides which paths to send
+      - The router stops needing Transport Layer Security (TLS)
+    lab: tel-primer
+    why: Only the direction of the Transmission Control Protocol (TCP) connection flips; the cost is that every router's configuration now names a collector.
+  - q: Why might a fleet choose the PROTO encoding over JSON_IETF for counters?
+    options:
+      - Numbers travel as small binary values with no text to parse, though you can read them only through a tool that decodes them
+      - PROTO sends a whole container in one update
+      - PROTO leaves out each value's path
+    lab: tel-primer
+    why: PROTO is smaller for numbers and costs no parsing, while JSON_IETF is easier to read and debug.
+  - q: You halve the sample interval of every subscription. What happens in Prometheus?
+    options:
+      - The number of series stays the same, and the samples and the disk used per day double
+      - The number of series doubles
+      - Nothing, because Prometheus keeps one value per series
+    lab: tel-primer
+    why: A faster cadence multiplies samples, not series; series grow with leaves, label values and targets.
+  - q: gnmic's strings-as-labels option is on, and a subscribed leaf holds a last-change time. What happens to the series count?
+    options:
+      - It keeps growing, because each new value of that string makes a new set of labels, a new series
+      - It stays fixed, because labels are only the path's keys
+      - It falls, because strings are dropped from the output
+    lab: tel-primer
+    why: Every distinct set of labels is a new series, so a label whose value changes all the time explodes the count.
+  - q: A processor in gnmic deletes 14 of the 18 counters under statistics. What does that save?
+    options:
+      - Series in Prometheus, but the router still sends all 18 counters to the collector
+      - The router's work and the link's bandwidth as well
+      - Nothing, because Prometheus stores every leaf anyway
+    lab: tel-lab-pipeline
+    why: Processors run in the collector; subscribing to fewer paths is what saves the router and the link.
+  - q: Two SR Linux routers with four interfaces each give 144 series, 18 leaves per interface. With no processors, how many series does a third router like them add?
+    options:
+      - 72, four interfaces times 18 leaves
+      - 18, one per leaf
+      - 144, as many as the first two
+    lab: tel-lab-pipeline
+    why: A wildcard path multiplies interfaces by leaves, and each router brings its own set.
+  - q: A 10-second burst at 20 megabits per second (Mbit/s) crosses a link polled by SNMP every 30 seconds. What rate does SNMP show at best?
+    options:
+      - About 6.7 Mbit/s, the burst's bytes spread over the 30-second interval
+      - About 20 Mbit/s, the burst's real rate
+      - Zero, because the burst ended before the poll
+    lab: tel-lab-compare
+    why: A rate is the difference of two counter values over the time between them, so it averages over the interval; the bytes are still in the counter.
+  - q: gnmic samples every second, Prometheus scrapes its output every 15 seconds and export-timestamps is off. What does Prometheus store?
+    options:
+      - One value per series per scrape, the newest, stamped with Prometheus's own scrape time
+      - All fifteen values, each with the router's time
+      - All fifteen values, stamped with the scrape time
+    lab: tel-lab-compare
+    why: gnmic's Prometheus output keeps only the newest value of each series, and without export-timestamps the router's time is lost at the last hop.
+  - q: gnmic posts an alert straight to Alertmanager when a link goes down. Why does it need a second trigger for when the link comes back?
+    options:
+      - An alert with no end stays firing for resolve_timeout, so whoever pushed it has to send the end
+      - Alertmanager pages only on resolved alerts
+      - Prometheus deletes alerts that gnmic doesn't resolve
+    lab: tel-lab-events
+    why: An alert pushed from outside Prometheus stays on for 5 minutes by default, and a second pull in that time is no new page.
+  - q: A Prometheus rule pages on frr_exporter's BGP peer state. What does the page wait for after the session drops?
+    options:
+      - The next scrape, then the next evaluation of the rule on its own clock, then Alertmanager's group_wait
+      - Only the next scrape, because rules run at each scrape
+      - Only Alertmanager's group_wait
+    lab: tel-lab-events
+    why: Each step runs on its own schedule, so with the 1-minute defaults the worst case is minutes, where on-change gNMI pages in about a second.
+  - q: An FRR link flaps for 2 seconds between two 15-second scrapes. What does node_exporter show?
+    options:
+      - The carrier gauge reads 1 at both scrapes, but the carrier-changes counter has gone up
+      - The carrier gauge reads 0 at the next scrape
+      - Nothing at all, because neither metric changed
+    lab: tel-lab-events
+    why: A gauge is read once per scrape and hides a short loss, while a counter keeps the evidence, though not when or for how long.
+  - q: A Grafana panel built on a gnmic pipeline is wrong. What's a sound way to find the fault?
+    options:
+      - Start at the panel and walk back stage by stage towards the router until you find the value
+      - Restart every router, then the collector
+      - Rebuild the dashboard from scratch
+    lab: tel-troubleshooting
+    why: The fault lies between the last stage where you saw the value and the first where you didn't.

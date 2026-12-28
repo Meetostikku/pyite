@@ -1,0 +1,88 @@
+title: "One link's counter three ways: SNMP, an exporter and gNMI"
+uid: 01MAKGKEZCA5JQ41DJX26QDP2Y
+duration: 45
+summary: "Read the srl1–r1 link's byte counter through snmp_exporter every 30 s, through r1's node_exporter every 15 s and through a gNMI sample every second, send a 10-second burst from cli1, and see how big each pipeline says the burst was; then move the gNMI sample interval in Runs, and scrape frr_exporter once a second to see what pull costs the router."
+objectives:
+  - Scrape an SNMP agent through snmp_exporter, with a module and an auth, and say where its 30 seconds come from
+  - Subscribe to one counter at a 1-second sample with the router's own timestamps exported to Prometheus
+  - Compare the peak each pipeline shows for the same 10-second burst, and explain the difference from the interval alone
+  - Say what a faster scrape costs an FRR router and its exporter, measured from the exporter's own metrics
+checks:
+  - name: "Task 1: Prometheus has r1's eth1 counters from SNMP"
+    node: collector
+    via: sh
+    wait: 60
+    cmd: prom 'ifHCInOctets{job="r1-snmp",ifName="eth1"}'
+    regex: 'ifName=eth1.*\s[0-9]+$'
+    hint: "svc start snmp_exporter: does it run? curl -s '127.0.0.1:9116/snmp?module=if_mib&auth=lab_ro&target=172.16.3.1' | grep ifHCInOctets asks it by hand. Is /etc/prometheus/scrape.d/snmp.yml's metrics_path /snmp, with params module, auth and target? prom-reload, then wait one 30 s scrape."
+  - name: "Task 2: the fast collector stores srl1's out-octets about once a second"
+    node: collector
+    via: sh
+    wait: 30
+    cmd: prom 'count_over_time(gnmic_out_octets{job="gnmic-fast"}[20s])'
+    regex: '\s(1[2-9]|2[01])$'
+    hint: "gnmic-ctl start fast prints the first errors. Is sample-interval 1s, the output on 127.0.0.1:9805 with export-timestamps: true and the short-names processor? Is the job gnmic-fast scraped every 1s?"
+  - name: "Task 3: every pipeline saw the burst, and gNMI saw the most of it"
+    node: collector
+    via: sh
+    wait: 60
+    cmd: peaks 3
+    regex: '"snmp": [0-9.]+, "node": [0-9.]+, "gnmi": (1[5-9]|[2-9][0-9])(\.[0-9])?\}'
+    hint: "peaks reads the last 3 minutes: was the burst less than 3 minutes ago, and did iperf3 on cli1 report about 20 Mbits/sec? SNMP needs its next 30 s scrape after the burst before it shows anything."
+  - name: "Task 4: frr_exporter is scraped once a second as its own job"
+    node: collector
+    via: sh
+    wait: 40
+    cmd: prom 'count_over_time(up{job="r1-frr-1s"}[30s])'
+    regex: '\s(2[4-9]|3[01])$'
+    hint: "Is /etc/prometheus/scrape.d/r1-frr-1s.yml there with scrape_interval: 1s and scrape_timeout: 1s (the timeout can't be longer than the interval)? prom-reload, then prom 'up{job=\"r1-frr-1s\"}'."
+views:
+  - runs:   # Part 4: the gNMI sample interval against one burst (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 55
+      measured_on: "collector's Prometheus: the highest rate between two stored values of each pipeline (peaks)"
+      note: "Each run restarts the fast collector with the sample interval set here, sends a 10-second burst of 20 Mbit/s from cli1 to srv1 at 5 s, and reads the peaks at the end. Tasks 1 and 2 must be done."
+      levers:
+        - id: interval
+          label: "gNMI sample interval"
+          node: collector
+          default: "1s"
+          tip: "sample-interval in /etc/gnmic/fast.yaml; srl1 sends the counter this often"
+          choices:
+            - {value: "1s", label: "1 s", cmd: "sed -i 's/sample-interval: .*/sample-interval: 1s/' /etc/gnmic/fast.yaml; gnmic-ctl restart fast"}
+            - {value: "5s", label: "5 s", cmd: "sed -i 's/sample-interval: .*/sample-interval: 5s/' /etc/gnmic/fast.yaml; gnmic-ctl restart fast"}
+            - {value: "10s", label: "10 s", cmd: "sed -i 's/sample-interval: .*/sample-interval: 10s/' /etc/gnmic/fast.yaml; gnmic-ctl restart fast"}
+            - {value: "30s", label: "30 s", cmd: "sed -i 's/sample-interval: .*/sample-interval: 30s/' /etc/gnmic/fast.yaml; gnmic-ctl restart fast"}
+      steps:
+        - id: burst
+          at: 5
+          node: cli1
+          label: "cli1 sends 20 Mbit/s for 10 s"
+          cmd: "iperf3 -c 192.168.2.10 -b 20M -t 10"
+      probes:
+        - id: peaks
+          label: "the peak each pipeline shows"
+          node: collector
+          cmd: "peaks 1"
+          at: end
+          metrics:
+            snmp: {json: "snmp"}
+            node: {json: "node"}
+            gnmi: {json: "gnmi"}
+      tiles:
+        - {id: gnmi, label: "gNMI", probe: peaks, metric: gnmi, value: last, unit: "Mbit/s", better: higher,
+           tip: "srl1's ethernet-1/2 out-octets, at the sample interval set here"}
+        - {id: node, label: "node_exporter, 15 s", probe: peaks, metric: node, value: last, unit: "Mbit/s", better: higher,
+           tip: "r1's eth1 received bytes, scraped every 15 s"}
+        - {id: snmp, label: "SNMP, 30 s", probe: peaks, metric: snmp, value: last, unit: "Mbit/s", better: higher,
+           tip: "r1's eth1 ifHCInOctets through snmp_exporter, scraped every 30 s"}
+      chart: {kind: bars, title: "The burst's peak, by pipeline", tiles: [gnmi, node, snmp], unit: "Mbit/s"}
+      verdict:
+        - if: "gnmi > 15 and gnmi > 1.5 * snmp"
+          say: "gNMI at {lever.interval} shows the burst at {gnmi}; node_exporter at 15 s shows {node}, SNMP at 30 s {snmp}."
+          why: ["All three count the same bytes. Each rate is bytes between two values divided by the time between them, so a 10-second burst inside a 30-second interval is spread over 30 seconds.",
+                "Pin this run and try 10 s or 30 s: the gNMI peak falls toward the others as the interval grows past the burst."]
+        - if: "gnmi is present"
+          say: "At {lever.interval}, gNMI's peak is {gnmi}, close to node_exporter's {node} and SNMP's {snmp}."
+          why: ["With a sample interval as long as the burst or longer, gNMI averages it away like the scraped pipelines do. Push doesn't help by itself: the cadence decides what you see."]
+        - say: "One pipeline had no values in the last minute: run the test 'collector: what Prometheus scrapes' and check that Tasks 1 and 2 are done."

@@ -1,0 +1,87 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "mon1",
+      "position": {
+        "x": 120,
+        "y": 200
+      }
+    },
+    {
+      "id": "mon2",
+      "position": {
+        "x": 820,
+        "y": 100
+      }
+    },
+    {
+      "id": "store",
+      "position": {
+        "x": 820,
+        "y": 300
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 360,
+        "y": 200
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 580,
+        "y": 100
+      }
+    },
+    {
+      "id": "r3",
+      "position": {
+        "x": 580,
+        "y": 300
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 1000,
+        "y": 100
+      },
+      "script": "sudo labctl check auto-observability-scale",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 1000,
+        "y": 160
+      },
+      "script": "sudo labctl solve auto-observability-scale",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 1000,
+        "y": 220
+      },
+      "script": "sudo labctl reset auto-observability-scale",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

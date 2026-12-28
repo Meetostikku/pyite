@@ -1,0 +1,14 @@
+# moto, the AWS API of the Cloud networking labs (images/auto/Dockerfile), on the pyite/auto node named `api`.
+# Disabled: a lab that uses it runs `systemctl start moto cloudsync`. moto answers the EC2, Route 53 and other AWS
+# APIs on port 5000 from memory, offline (no AWS account, nothing leaves the lab); a restart forgets everything.
+[Unit]
+Description=moto (AWS API, in memory, lab use)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/opt/pyite/venv/bin/moto_server -H 0.0.0.0 -p 5000
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,2 @@
+{"10.5.0.0/16":[{"prefix":"10.5.0.0/16","prefixLen":16,"protocol":"kernel","vrfId":3,"vrfName":"tgw-rtb-a01109d","selected":true,"destSelected":true,"distance":0,"metric":0,"installed":true,"table":203,"internalStatus":16,"internalFlags":8,"internalNextHopNum":1,"internalNextHopActiveNum":1,"nexthopGroupId":20,"installedNexthopGroupId":20,"receivedNexthopGroupId":20,"uptime":"00:01:32","nexthops":[{"flags":11,"fib":true,"ip":"10.255.5.0","afi":"ipv4","interfaceIndex":36224,"interfaceName":"eth1","vrf":"tgw-west-rt","active":true,"onLink":true,"weight":1}]}]
+}

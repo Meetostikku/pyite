@@ -1,0 +1,13 @@
+type: reading
+title: "Backups you can restore: recovering from loss and ransomware"
+uid: 01MAJ7MJ36R00ET1ES7DYSBAC7
+level: intermediate
+duration: 35
+tags: [security, soc, backup, recovery, ransomware, rpo, rto, immutable, restore-test, csf-recover]
+summary: Why the copy that matters is the one you can restore; recovery point and recovery time objectives; full, incremental and differential backups and why a snapshot is not a backup; the 3-2-1 rule and a copy that ransomware can't reach; protecting the backups themselves; restore tests; and restoring to a clean point during an incident.
+objectives:
+  - Define the recovery point objective and the recovery time objective, and read them off a timeline of backups and an outage
+  - Say why a snapshot or a mounted backup share does not protect against ransomware, and what an offline or immutable copy adds
+  - Explain the 3-2-1 rule, and what to protect on the backup system itself
+  - Plan a restore test, and say what it proves that a successful backup job does not
+  - Choose the restore point during an incident, and say why the integrity of a backup is checked before it is used

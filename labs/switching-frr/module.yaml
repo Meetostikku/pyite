@@ -1,0 +1,9 @@
+title: "Ethernet switching (FRR)"
+uid: 01MA3N5Z20HZ7X6KABY7WY010W
+track: switching
+id_suffix: frr
+labs:   # course order (ADR-0017)
+  - inter-vlan-routing
+  - lacp-lldp
+  - troubleshooting
+aliases: [02-switching-frr]   # the module's key before ADR-0017 (check-ins, links, test-labs)

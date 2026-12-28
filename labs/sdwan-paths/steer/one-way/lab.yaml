@@ -1,0 +1,89 @@
+title: "One way at a time: where ping blames the wrong side"
+uid: 01MAKDWNXG6B4B0H255VXQHFT6
+duration: 35
+summary: Move the delay to the return direction and watch ping report the same slow round trip as before, while STAMP shows the branch's own traffic is fine and the trouble is head office's to steer; then lose packets on one direction and let STAMP's sequence numbers say which way they were lost.
+objectives:
+  - Show that a round trip can't say which direction is slow, and STAMP's one-way delays can
+  - Explain why an edge steers only what it sends, so a slow return direction is the far edge's to fix
+  - Tell loss on the way there from loss on the way back with a stateful STAMP reflector's sequence numbers
+checks:
+  - name: "Task 1: br1 has measured the private WAN with the delay on the way back only"
+    node: br1
+    via: sh
+    cmd: grep "10.201.0.2:" /var/log/nf-stamp.log
+    regex: 'forward avg [0-4]\.\d ms, return avg (3[5-9]|4\d)\.'
+    hint: "tc qdisc show dev eth1 and dev eth2 on mpls: which one faces br1? Then nf-stamp send 10.201.0.2 on br1. Each run's summary is in /var/log/nf-stamp.log."
+  - name: "Task 2: hq has measured toward br1's reflector and seen the delay on its way there"
+    node: hq
+    via: sh
+    cmd: grep "10.201.0.3:" /var/log/nf-stamp.log
+    regex: 'forward avg (3[5-9]|4\d)\.\d ms, return avg [0-9]\.'
+    hint: "Is a reflector running on br1 (ss -uln)? hq sends to br1's end of the tunnel, 10.201.0.3."
+  - name: "Task 3: br1 has counted loss on the way back, and none on the way there"
+    node: br1
+    via: sh
+    cmd: grep "10.201.0.2:" /var/log/nf-stamp.log
+    regex: 'lost on the way there 0, on the way back [1-9]'
+    hint: "tc qdisc show dev eth2 on mpls: is there a loss on the link toward br1? Send enough test packets (-c 50 -i 0.05) to lose some."
+  - name: "Task 4: the private WAN is clean again"
+    node: mpls
+    via: sh
+    cmd: 'echo "netem qdiscs: $(tc qdisc show | grep -c netem)"'
+    contains: "netem qdiscs: 0"
+    hint: "tc qdisc show on mpls: delete every netem qdisc (tc qdisc del dev ethN root)."
+views:
+  - runs:   # Explore: ping against STAMP, by direction (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 8
+      measured_on: "br1: ping and nf-stamp through the private-WAN tunnel to hq (10.201.0.2), five packets each"
+      note: "Use after Task 2 (a reflector on both edges). The levers set netem on mpls; Reset takes it off both of mpls's links."
+      levers:
+        - id: delay
+          label: "Delay added on mpls"
+          range: [0, 100]
+          step: 10
+          unit: ms
+          default: 40
+          tip: "netem delay on the direction the next lever picks"
+        - id: way
+          label: "Which direction"
+          node: mpls
+          default: none
+          choices:
+            - {value: none, label: "None (clean line)", cmd: "tc qdisc del dev eth1 root 2>/dev/null; tc qdisc del dev eth2 root 2>/dev/null; true"}
+            - {value: there, label: "Toward hq (br1's direction)", cmd: "tc qdisc del dev eth2 root 2>/dev/null; tc qdisc replace dev eth1 root netem delay {delay}ms"}
+            - {value: back, label: "Toward br1 (hq's direction)", cmd: "tc qdisc del dev eth1 root 2>/dev/null; tc qdisc replace dev eth2 root netem delay {delay}ms"}
+      probes:
+        - id: ping
+          label: "ping from br1"
+          node: br1
+          cmd: "ping -c 5 -i 0.2 -W 1 10.201.0.2"
+          at: 0
+          metrics:
+            rtt: {regex: "= [\\d.]+/([\\d.]+)/"}
+        - id: stamp
+          label: "nf-stamp from br1"
+          node: br1
+          cmd: "nf-stamp send 10.201.0.2 -c 5 -i 0.2"
+          at: 3
+          metrics:
+            fwd: {regex: "forward\\s+min [\\d.]+\\s+avg ([\\d.]+)"}
+            ret: {regex: "return\\s+min [\\d.]+\\s+avg ([\\d.]+)"}
+            rtt: {regex: "rtt\\s+min [\\d.]+\\s+avg ([\\d.]+)"}
+      tiles:
+        - {id: ping_rtt, label: "ping's round trip", probe: ping, metric: rtt, value: last, unit: ms}
+        - {id: fwd, label: "STAMP toward hq", probe: stamp, metric: fwd, value: last, unit: ms}
+        - {id: ret, label: "STAMP toward br1", probe: stamp, metric: ret, value: last, unit: ms}
+        - {id: srtt, label: "STAMP's round trip", probe: stamp, metric: rtt, value: last, unit: ms, show: false}
+      chart: {kind: bars, title: "One number from ping, two from STAMP", tiles: [ping_rtt, fwd, ret], unit: ms}
+      verdict:
+        - if: "ping_rtt < 5"
+          say: "A clean line: ping {ping_rtt}, STAMP {fwd} toward hq and {ret} back."
+          why: ["Pick a direction and a delay, run again, and pin this run to compare."]
+        - if: "fwd > 4 * ret"
+          say: "ping says {ping_rtt} and can't say where. STAMP puts it on the way to hq: {fwd} there, {ret} back."
+          why: ["br1 sends in that direction, so it is br1's to steer: br1's probes judge it, and the controller can move br1's traffic."]
+        - if: "ret > 4 * fwd"
+          say: "ping says {ping_rtt}, the same as with the delay toward hq. STAMP puts it on the way back: {fwd} there, {ret} back."
+          why: ["br1's own direction is clean, so br1 has nothing to steer. hq sends this way: it is hq's probes and hq's choice that can fix it."]
+        - say: "ping {ping_rtt}; STAMP {fwd} toward hq, {ret} back."

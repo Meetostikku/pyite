@@ -1,0 +1,73 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "ctl",
+      "position": {
+        "x": 100,
+        "y": 220
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 300,
+        "y": 220
+      }
+    },
+    {
+      "id": "srv1",
+      "position": {
+        "x": 520,
+        "y": 120
+      }
+    },
+    {
+      "id": "srv2",
+      "position": {
+        "x": 520,
+        "y": 320
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 700,
+        "y": 120
+      },
+      "script": "sudo labctl check ans-troubleshooting",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 700,
+        "y": 180
+      },
+      "script": "sudo labctl solve ans-troubleshooting",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 700,
+        "y": 240
+      },
+      "script": "sudo labctl reset ans-troubleshooting",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

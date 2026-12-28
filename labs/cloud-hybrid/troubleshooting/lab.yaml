@@ -1,0 +1,216 @@
+title: "Hybrid cloud troubleshooting: four tickets after a busy week"
+uid: 01MAK2MR1CZSDZFK3GAEYC88NX
+level: advanced
+duration: 75
+tags: [cloud, aws, azure, google-cloud, hybrid, troubleshooting, direct-connect, vlan, 802.1q, bgp, md5, bfd, transit-gateway, route-priority, site-to-site-vpn, opentofu, moto]
+summary: Work four tickets from Kestrel Water's hybrid network, a data center joined to its VPC by a VPN and two Direct Connect circuits, a circuit that stays dark after facility work, a circuit whose BGP session never comes up, traffic from the cloud that keeps using the VPN with both circuits up, and a new range in the cloud that the data center reaches only by the VPN, by checking each layer in turn and following each symptom to the one setting that explains it.
+# Memory: as cloud-hybrid-dc, 13 small containers, no guest VMs. Size S.
+# The healthy network is the series cloud-hybrid-dc up to dx-traffic-engineering, with a second range on vpc-app
+# (10.21.0.0/16, meter1) instead of the allowed-prefixes step's, and without the /25 of
+# dx-traffic-engineering's Task 4: a longer prefix would hide the third ticket from lan1.
+objectives:
+  - Check a private circuit layer by layer, from the port up to the BGP session, from both ends
+  - Tell from a BGP session's state where to look next
+  - Read where a transit gateway's route comes from, and make the fix in the OpenTofu code
+
+ipam:
+  - prefix: 10.250.0.0/24
+    use: lan
+    description: the provider's control network through ctrl (OpenTofu to the API, the API to the cloud routers); no customer traffic
+    hosts:
+      - {ip: 10.250.0.5, node: api, iface: eth1}
+      - {ip: 10.250.0.10, node: ctl, iface: eth1}
+      - {ip: 10.250.0.21, node: vrouter, iface: eth3}
+      - {ip: 10.250.0.23, node: hub, iface: eth6}
+  - prefix: 10.20.1.0/24
+    use: lan
+    description: vpc-app's subnet app (the VPC is 10.20.0.0/16); the VPC router answers for .1
+    hosts:
+      - {ip: 10.20.1.10, node: app1, iface: eth1}
+  - prefix: 10.21.1.0/24
+    use: lan
+    description: vpc-app's subnet meters, in the VPC's second range 10.21.0.0/16; the VPC router answers for .1
+    hosts:
+      - {ip: 10.21.1.10, node: meter1, iface: eth1}
+  - prefix: 10.255.1.0/31
+    use: p2p
+    description: vpc-app's transit gateway attachment (no addresses in a real cloud)
+    hosts:
+      - {ip: 10.255.1.0, node: vrouter, iface: eth2}
+      - {ip: 10.255.1.1, node: hub, iface: eth1}
+  - prefix: 203.0.113.10/31
+    use: p2p
+    description: the Internet to the VPN's tunnel 1 endpoint (203.0.113.11, placed by cloudsync)
+    hosts:
+      - {ip: 203.0.113.10, node: inet1, iface: eth1}
+      - {ip: 203.0.113.11, node: hub, iface: eth2}
+  - prefix: 203.0.113.12/31
+    use: p2p
+    description: the Internet to the VPN's tunnel 2 endpoint (203.0.113.13, placed by cloudsync)
+    hosts:
+      - {ip: 203.0.113.12, node: inet2, iface: eth1}
+      - {ip: 203.0.113.13, node: hub, iface: eth3}
+  - prefix: 198.51.100.0/31
+    use: p2p
+    description: the data center's first Internet uplink
+    hosts:
+      - {ip: 198.51.100.0, node: inet1, iface: eth2}
+      - {ip: 198.51.100.1, node: onprem1, iface: eth1}
+  - prefix: 198.51.100.2/31
+    use: p2p
+    description: the data center's second Internet uplink
+    hosts:
+      - {ip: 198.51.100.2, node: inet2, iface: eth2}
+      - {ip: 198.51.100.3, node: onprem1, iface: eth2}
+  - prefix: 198.51.100.10/32
+    use: loopback
+    description: the customer gateway's public address
+    hosts:
+      - {ip: 198.51.100.10, node: onprem1, iface: lo}
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: the data center LAN
+    hosts:
+      - {ip: 192.168.10.1, node: onprem1, iface: eth3}
+      - {ip: 192.168.10.10, node: lan1, iface: eth1}
+  - prefix: 192.168.255.0/31
+    use: p2p
+    description: between the data center's two routers (iBGP)
+    hosts:
+      - {ip: 192.168.255.0, node: onprem1, iface: eth4}
+      - {ip: 192.168.255.1, node: onprem2, iface: eth3}
+  - prefix: 169.254.101.0/30
+    use: p2p
+    description: transit virtual interface at location 1, VLAN 101 on the cross-connect
+    hosts:
+      - {ip: 169.254.101.1, node: dx1, iface: eth1.101}
+      - {ip: 169.254.101.2, node: onprem2, iface: eth1.101}
+  - prefix: 169.254.102.0/30
+    use: p2p
+    description: transit virtual interface at location 2, VLAN 102 on the cross-connect
+    hosts:
+      - {ip: 169.254.102.1, node: dx2, iface: eth1.102}
+      - {ip: 169.254.102.2, node: onprem2, iface: eth2.102}
+  - prefix: 10.255.101.0/31
+    use: p2p
+    description: the Direct Connect gateway, location 1 to the transit gateway (inside the cloud)
+    hosts:
+      - {ip: 10.255.101.0, node: dx1, iface: eth2}
+      - {ip: 10.255.101.1, node: hub, iface: eth4}
+  - prefix: 10.255.102.0/31
+    use: p2p
+    description: the Direct Connect gateway, location 2 to the transit gateway (inside the cloud)
+    hosts:
+      - {ip: 10.255.102.0, node: dx2, iface: eth2}
+      - {ip: 10.255.102.1, node: hub, iface: eth5}
+  - prefix: 169.254.10.0/29
+    use: p2p
+    description: the VPN tunnels' inside addresses (/30 each), chosen by cloudsync and shown by vpn-config
+    note: true
+
+checks:
+  - name: "Baseline: lan1 fetches app1's web page"
+    node: lan1
+    via: sh
+    cmd: 'curl -s -m 5 http://10.20.1.10/'
+    contains: "hello from app1"
+    baseline: true
+    wait: 60
+    timeout: 30
+    hint: "lan1 reaches app1 through the VPN at least: are both tunnels up on onprem1 (swanctl --list-sas), with a BGP session in each?"
+  - name: "Task 1: location 1's circuit carries BGP again: onprem2's session with 169.254.101.1 is Established with routes, and BFD is up"
+    node: onprem2
+    via: sh
+    cmd: 'vtysh -c "show bgp ipv4 unicast summary json" | jq -r ''.peers["169.254.101.1"] | "\(.state) \(.pfxRcd)"''; vtysh -c "show bfd peers json" | jq -r ''.[] | select(.peer == "169.254.101.1") | .status'''
+    regex: '^Established [1-9][0-9]*\nup$'
+    wait: 60
+    timeout: 60
+    hint: "Work up from the bottom on onprem2 and dx1: is the port up, does the subinterface carry what vif-dc-1.txt on ctl says, does ARP get an answer, does a ping? Only then look at BFD and BGP."
+  - name: "Task 2: location 2's circuit carries BGP again: onprem2's session with 169.254.102.1 is Established with routes"
+    node: onprem2
+    via: sh
+    cmd: 'vtysh -c "show bgp ipv4 unicast summary json" | jq -r ''.peers["169.254.102.1"] | "\(.state) \(.pfxRcd)"'''
+    regex: '^Established [1-9][0-9]*$'
+    wait: 60
+    timeout: 60
+    hint: "What works on this circuit, and where does it stop? If the path works, compare every BGP setting of the session with vif-dc-2.txt on ctl, and read what the other end saw (dx2 plays the cloud's router: here its logs are yours to read)."
+  - name: "Task 3: the transit gateway sends to the data center by location 1"
+    node: hub
+    via: sh
+    cmd: 'ip route show vrf tgw-rt 192.168.10.0/24'
+    regex: '^192\.168\.10\.0/24 (nhid \d+ )?via 10\.255\.101\.0 dev eth4 proto bgp'
+    wait: 60
+    timeout: 30
+    hint: "show ip route vrf tgw-rt 192.168.10.0/24 on hub says which source the route in use comes from; show bgp vrf tgw-rt ipv4 unicast 192.168.10.0/24 lists what BGP has. Then ask which object in the cloud's API made the one in use."
+  - name: "Task 3: the fix is in the code on ctl: a plan shows no changes"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/cloud && timeout 150 tofu plan -detailed-exitcode -input=false -no-color -lock-timeout=30s >/dev/null 2>&1; echo "plan exit $?"; cloud-show routes | grep -c "^tgw-rt: 192\.168\.10\."'
+    regex: '^plan exit 0\n0$'
+    timeout: 180
+    hint: "cloud-show on ctl shows what the API holds, tofu state list what OpenTofu manages, tofu plan what the code would change. Change the code, then apply it."
+  - name: "Task 4: onprem1 sends to the meter-data range by the circuits, and meter1 answers"
+    node: onprem1
+    via: sh
+    cmd: 'ip route show 10.21.0.0/16 | grep -o "via [0-9.]*"; ping -c 2 -W 1 -I 192.168.10.1 10.21.1.10 >/dev/null && echo answered'
+    regex: '^via 192\.168\.255\.1\nanswered$'
+    wait: 60
+    timeout: 30
+    hint: "Ask each of the data center's BGP sessions whether it brings 10.21.0.0/16, on onprem1 and on onprem2. For a session that doesn't, ask the other end what it sends, and read what vif-dc-1.txt on ctl says the cloud sends over a VIF."
+
+tests:
+  - name: "lan1 reaches app1 (ping and the web page)"
+    node: lan1
+    cmd: ping -c 2 -W 1 10.20.1.10 | tail -2; curl -s -m 3 http://10.20.1.10/ || echo "no answer on port 80"
+    description: From the data center LAN to the VM in the VPC, by whichever path the routers chose.
+  - name: "lan1 reaches meter1 (ping and the web page)"
+    node: lan1
+    cmd: ping -c 2 -W 1 10.21.1.10 | tail -2; curl -s -m 3 http://10.21.1.10/ || echo "no answer on port 80"
+    description: From the data center LAN to the meter-data platform's first server, in vpc-app's second range.
+  - name: "lan1 traces to meter1"
+    node: lan1
+    cmd: traceroute -n -q1 -w1 -T -p 80 10.21.1.10
+    trace: true
+    description: "The hops a packet takes from the data center to meter1, traced with TCP SYNs to port 80, which meter1's security group lets through."
+  - name: "lan1 traces to app1"
+    node: lan1
+    cmd: traceroute -n -q1 -w1 -T -p 80 10.20.1.10
+    trace: true
+    description: "The hops a packet takes from the data center to the VPC, traced with TCP SYNs to port 80: app1's security group lets those through, and drops the UDP probes a plain traceroute sends."
+  - name: "The transit gateway's route table tgw-rt"
+    node: hub
+    cmd: ip route show vrf tgw-rt
+    description: Every route in tgw-rt, the hub's VRF for the route table of that name, with each next hop.
+  - name: "BGP on the transit gateway"
+    node: hub
+    cmd: vtysh -c "show bgp vrf tgw-rt summary"
+    description: The hub's BGP sessions in tgw-rt (the VPN's tunnels and the Direct Connect gateway's locations), with their state.
+  - name: "The VPN's tunnels on onprem1"
+    node: onprem1
+    cmd: swanctl --list-sas 2>/dev/null | grep -E "ESTABLISHED|INSTALLED|CONNECTING" || echo "no IPsec security associations"
+    description: Each IKE and child security association (SA) onprem1 holds, with its state.
+  - name: "What the API holds (ctl)"
+    node: ctl
+    cmd: cd /root/cloud && tofu state list
+    description: Every resource in OpenTofu's state for this cloud.
+  - name: "What cloudsync did on the hub"
+    node: hub
+    cmd: tail -n 25 /var/log/cloudsync.log
+    description: The node agent's last commands on the transit gateway, each with the API object it comes from.
+  - name: "onprem2's circuits"
+    node: onprem2
+    cmd: ip -d link show eth1.101; ip -d link show eth2.102; vtysh -c "show bfd peers brief"; vtysh -c "show bgp ipv4 unicast summary"
+    description: Both VLAN subinterfaces with the 802.1Q tag each carries, the BFD sessions, and every BGP session with its state.
+  - name: "app1 traces back to lan1"
+    node: app1
+    cmd: traceroute -n -q1 -w1 192.168.10.10
+    trace: true
+    description: The cloud's way back to the data center, hop by hop.
+  - name: "The transit gateway's routes to the data center"
+    node: hub
+    cmd: vtysh -c "show ip route vrf tgw-rt 192.168.10.0/24"; vtysh -c "show bgp vrf tgw-rt ipv4 unicast 192.168.10.0/24"
+    description: The route tgw-rt uses for the data center LAN with its source, and every path BGP has for it.
+  - name: "The transit gateway in the cloud's API (ctl)"
+    node: ctl
+    cmd: cloud-show tgw; cloud-show routes
+    description: Each attachment with its association and propagations, and the static routes in each route table.

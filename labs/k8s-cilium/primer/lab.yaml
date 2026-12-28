@@ -1,0 +1,15 @@
+type: reading
+title: "Cilium: a Kubernetes network built on eBPF"
+uid: 01MAKD6Q09KZA4GHKJ8888F50H
+level: expert
+duration: 40
+tags: [kubernetes, cilium, ebpf, netkit, identity, kube-proxy, socket-lb, vxlan, geneve, native-routing, bgp, hubble, masquerade, egress-gateway, ipam, clustermesh, datacenter]
+summary: How Cilium networks pods with eBPF programs instead of bridges and iptables chains - its parts (the agent on every node, the operator, the CNI plugin, cilium-dbg), endpoints and the label-based identities its policy uses, the program on each pod's veth (or netkit device), tunnel or native routing with BGP to the fabric, Services without kube-proxy through socket load balancing, masquerading and the egress gateway for traffic that leaves the cluster, and Hubble, which shows each flow the datapath saw.
+objectives:
+  - Name Cilium's parts (agent, operator, CNI plugin, cilium-dbg, Hubble server and Relay) and say which ones a packet depends on
+  - Explain what an endpoint and a security identity are, how an identity comes from a pod's labels, and why policy keyed by identity scales better than policy keyed by address
+  - Place Cilium's eBPF programs on the path of a pod's packet - at tc on the host side of its veth, or inside a netkit device - and say what each one decides
+  - Compare tunnel (VXLAN, Geneve) and native routing, and say what the network must know in native mode and how Cilium's BGP control plane tells it
+  - Explain how Cilium replaces kube-proxy, why pod-to-Service traffic shows no address translation on the wire with socket load balancing, and where packet-level translation still happens
+  - Explain what source address a pod's traffic carries outside the cluster with masquerading, why an outside firewall can't tell pods apart by it, and how a CiliumEgressGatewayPolicy gives selected pods a fixed egress IP on a gateway node, with its requirements and limits
+  - Read a Hubble flow (source, destination, observation point, verdict) and say where Hubble's server, Relay and UI run

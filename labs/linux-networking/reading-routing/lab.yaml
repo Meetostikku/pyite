@@ -1,0 +1,15 @@
+type: reading
+title: "How a Linux host picks a route"
+uid: 01MAJ89T6D4CHH3CJ0K20RWR70
+level: intermediate
+duration: 35
+tags: [linux, routing, ip-route, ip-rule, policy-routing, rpdb, rt_tables, source-address, rfc6724, rp_filter, reverse-path, log_martians, netplan, systemd-networkd, networkmanager, vrf]
+summary: How a Linux host decides where each packet goes, from reading the main and local routing tables and asking the kernel with ip route get, through source address selection and policy rules that pick another table for a second uplink, to the reverse path filter that drops asymmetric traffic, and how the network managers write tables and rules.
+objectives:
+  - Read an ip route entry field by field and say what its destination, via, dev, proto, scope, src and metric each mean
+  - Predict which route the kernel picks for a destination, by longest prefix first and metric second, and confirm it with ip route get
+  - Explain what the local table holds, who fills it, and why the rule that reads it comes first
+  - Trace a packet through the routing policy database rule by rule, and design a source rule and table for a second uplink
+  - Explain strict and loose reverse path filtering, and say why asymmetric routing trips the strict mode
+  - Map a table and a rule to their netplan, systemd-networkd and NetworkManager settings
+  - Diagnose replies that leave by the wrong interface, reverse path drops and a second table without a default route

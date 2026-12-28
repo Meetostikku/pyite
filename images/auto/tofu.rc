@@ -1,0 +1,9 @@
+# OpenTofu's CLI configuration on pyite/auto (TF_CLI_CONFIG_FILE points here; images/auto/Dockerfile): providers
+# come only from the image's filesystem mirror, never from a registry, so `tofu init` works with no network and
+# names any provider the mirror lacks at once. /opt/pyite/tofu-mirror/.terraform.lock.hcl lists what it holds.
+provider_installation {
+  filesystem_mirror {
+    path    = "/opt/pyite/tofu-mirror"
+    include = ["*/*/*"]
+  }
+}

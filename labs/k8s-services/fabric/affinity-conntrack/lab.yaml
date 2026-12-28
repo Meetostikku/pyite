@@ -1,0 +1,46 @@
+title: "Session affinity and conntrack"
+uid: 01MAKE409ZANH15QT54J2DDRB8
+duration: 40
+summary: Pin each client to one web pod with session affinity and read the nftables sets with timeouts that remember the choice, then follow a UDP flow through the connection-tracking table - the entry that keeps every datagram on one backend, kube-proxy deleting it when that backend goes away, and a policy change kube-proxy doesn't clear, which you clear yourself with conntrack -D.
+objectives:
+  - Explain sessionAffinity ClientIP and read the affinity sets and their timeouts in kube-proxy's nftables table
+  - Read a UDP conntrack entry for a Service and name its original and reply directions, and the backend it records
+  - Show that kube-proxy deletes the conntrack entries of a UDP backend that leaves the Service
+  - Find a conntrack entry that still pins a flow after a Service change, and clear it with conntrack -D
+
+checks:
+  - name: "Baseline: every node's kube-proxy runs in nftables mode"
+    node: cp
+    via: sh
+    cmd: "for n in cp w1 w2; do kubectl get node $n -o jsonpath='{.metadata.annotations.k3s\\.io/node-args}' | grep -c 'proxy-mode=nftables'; done | tr '\\n' ' '"
+    regex: "^1 1 1 $"
+    baseline: true
+    hint: This step starts from the step before solved. Read the Test "kube-proxy's mode on each node".
+  - name: "Task 1: web-sticky sends each client pod's ten requests to one web pod"
+    node: cp
+    via: sh
+    cmd: "kubectl get svc web-sticky -o jsonpath='{.spec.sessionAffinity} {.spec.internalTrafficPolicy}{\"\\n\"}'; for c in cli-w1 cli-w2; do for i in $(seq 1 10); do kubectl exec $c -- wget -qO- -T2 http://web-sticky/; done | sort -u | wc -l; done"
+    regex: "^ClientIP Cluster\\n\\s*1\\n\\s*1$"
+    hint: Create Service web-sticky selecting app=web with sessionAffinity ClientIP; then read its affinity sets with nft list table ip kube-proxy on w1.
+  - name: "Task 2: cli-w1's datagram from port 40000 to echo is answered by a running echo pod"
+    node: cp
+    via: sh
+    cmd: "a=$(kubectl exec cli-w1 -- sh -c 'echo hi | nc -u -p 40000 -w2 10.43.100.53 9000'); echo \"answer: $a\"; [ -n \"$a\" ] && kubectl get pod \"$a\" --no-headers | awk '{print $3}'"
+    regex: "^answer: echo-\\S+\\nRunning$"
+    hint: Create the Deployment echo and the Service echo on 10.43.100.53, UDP port 9000, from Task 2; then read conntrack -L -p udp on w1.
+  - name: "Task 3: cli-w1's flow from port 40000 is answered on w1, by echo-w1"
+    node: cp
+    via: sh
+    cmd: "kubectl get svc echo -o jsonpath='{.spec.internalTrafficPolicy}{\"\\n\"}'; kubectl get pods -l app=echo --no-headers | awk '$3==\"Running\"' | wc -l; kubectl exec cli-w1 -- sh -c 'echo hi | nc -u -p 40000 -w2 10.43.100.53 9000'"
+    regex: "^Local\\n\\s*3\\necho-w1$"
+    hint: After the policy change, read conntrack -L -p udp --orig-port-src 40000 on w1. Which backend does the entry still name? Keep the policy and all three echo pods; clear the entry itself.
+
+tests:
+  - name: "cli-w1 sends five datagrams to echo from port 40000"
+    node: cp
+    cmd: for i in 1 2 3 4 5; do kubectl exec cli-w1 -- sh -c 'echo hi | nc -u -p 40000 -w2 10.43.100.53 9000'; done
+    description: Five datagrams of one UDP flow (same source port), and the echo pod that answered each.
+  - name: "w1: conntrack entries for echo"
+    node: w1
+    cmd: conntrack -L -p udp --orig-dst 10.43.100.53
+    description: The connection-tracking entries on w1 for flows to the echo Service, with the backend each one was sent to.

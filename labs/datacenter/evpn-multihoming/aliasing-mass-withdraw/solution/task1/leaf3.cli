@@ -1,0 +1,1 @@
+set / network-instance tenant-a protocols bgp-evpn bgp-instance 1 ecmp 2

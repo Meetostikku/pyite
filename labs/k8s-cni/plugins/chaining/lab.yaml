@@ -1,0 +1,49 @@
+title: "Chain plugins after your own"
+uid: 01MAJKJXDFZC2FA7TS7EK1W1V1
+duration: 30
+summary: Add the reference tuning, portmap and bandwidth plugins after pyite-cni in n1's configuration list, and see what each one adds to a pod - a sysctl inside its namespace, a hostPort that lab can reach on n1, and a traffic shaper on its host-side veth - and how each reads the result of the plugin before it; then raise new pods' MTU to fit the path to lab.
+objectives:
+  - Explain how a configuration list runs its plugins in order on ADD and in reverse on DEL, each one given the previous result
+  - Set a sysctl inside every new pod's namespace with the tuning plugin
+  - Publish a pod's port on the node with portmap and the runtime's portMappings capability, and find its NAT rules
+  - Limit a pod's traffic with bandwidth and the kubernetes.io/ingress-bandwidth annotation, and find the shaper it builds
+  - Set a pod's MTU on both ends of its veth from the main plugin, and explain why it must not exceed the smallest MTU on the path
+
+checks:
+  - name: "Baseline: pod hello runs on pyite-cni"
+    node: n1
+    via: sh
+    cmd: kubectl get pod hello -o jsonpath='{.status.phase} {.status.podIP}'
+    regex: "^Running 10\\.42\\.0\\.\\d+$"
+    baseline: true
+    hint: This step starts from write-a-plugin solved; read /var/log/pyite-cni.log on n1.
+  - name: "Task 1: pod tuned has net.core.somaxconn 512, set by tuning"
+    node: n1
+    via: sh
+    cmd: kubectl exec tuned -- cat /proc/sys/net/core/somaxconn
+    regex: "^512$"
+    hint: Add {"type":"tuning","sysctl":{"net.core.somaxconn":"512"}} after pyite-cni in /etc/cni/net.d/10-pyite.conflist, then create pod tuned. Pods made before the change keep their old value.
+  - name: "Task 2: lab reaches pod web on n1's hostPort 8080"
+    node: lab
+    via: sh
+    cmd: curl -s -m 3 http://192.168.10.10:8080/
+    regex: "^web$"
+    hint: Add portmap with "capabilities":{"portMappings":true} to the list, then create pod web with containerPort 80 and hostPort 8080.
+  - name: "Task 2: n1 has portmap's DNAT rule for TCP port 8080 to pod web"
+    node: n1
+    via: sh
+    cmd: 'ip=$(kubectl get pod web -o jsonpath="{.status.podIP}"); j=$(iptables -t nat -S CNI-HOSTPORT-DNAT 2>/dev/null | grep -c -- "--dports 8080 -j CNI-DN-"); d=$(iptables -t nat -S 2>/dev/null | grep -c -- "--dport 8080 -j DNAT --to-destination $ip:80"); echo "jump $j dnat $d"'
+    regex: "^jump [1-9]\\d* dnat [1-9]\\d*$"
+    hint: The hostPort must come from portmap in the chain, not from kubectl port-forward; iptables -t nat -S CNI-HOSTPORT-DNAT on n1 lists its rules.
+  - name: "Task 3: pod slow's host veth has a shaper from bandwidth"
+    node: n1
+    via: sh
+    cmd: 'id=$(crictl pods --name slow -q | head -1); tc qdisc show dev cni${id:0:11}'
+    regex: "qdisc tbf"
+    hint: Add bandwidth with "capabilities":{"bandwidth":true}, then create pod slow with the annotation kubernetes.io/ingress-bandwidth 1M.
+  - name: "Task 4: pod jumbo has MTU 9000 on both ends of its veth and sends 9000-byte packets with DF to lab"
+    node: n1
+    via: sh
+    cmd: 'ip=$(kubectl get pod jumbo -o jsonpath="{.status.podIP}"); id=$(crictl pods --name jumbo -q | head -1); pm=$(kubectl exec jumbo -- ip link show eth0 | grep -o "mtu [0-9]*"); hm=$(cat /sys/class/net/cni${id:0:11}/mtu 2>/dev/null); ns=$(for n in $(ip netns list | awk "{print \$1}"); do ip -n $n -o -4 addr show 2>/dev/null | grep -q " $ip/32 " && echo $n; done | head -1); ok=$(nsenter --net=/var/run/netns/$ns ping -c 2 -W 2 -M do -s 8972 192.168.10.20 2>/dev/null | grep -c "bytes from"); echo "pod $pm host $hm jumbo-to-lab $ok"'
+    regex: "^pod mtu 9000 host 9000 jumbo-to-lab [12]$"
+    hint: Add "mtu":9000 to pyite-cni's entry in /etc/cni/net.d/10-pyite.conflist, then create pod jumbo; pods made before the change keep 1500. ip link show on n1 and in the pod shows each end's mtu.

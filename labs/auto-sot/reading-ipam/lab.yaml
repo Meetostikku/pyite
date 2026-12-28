@@ -1,0 +1,14 @@
+type: reading
+title: "Prefixes, addresses and the next free one: IPAM in NetBox"
+uid: 01MA60C00RF7H6KNN1KFPPJAZY
+level: intermediate
+duration: 30
+tags: [automation, netbox, ipam, prefixes, ip-addresses, vrf, available-ips, available-prefixes, allocation, source-of-truth]
+summary: Why address planning has to live in one place, how NetBox builds its tree of aggregates, prefixes, ranges and addresses by itself, what VRFs and uniqueness checks prevent, how a /31 point-to-point link is carved out, and how "give me the next free prefix or address" works in the API, in Ansible and in OpenTofu, safely when two clients ask at once.
+objectives:
+  - Explain why "find an unused address and ping it first" is not address management, and what one shared record fixes
+  - Place an address, a prefix, a container prefix and an aggregate in NetBox's hierarchy, and predict a prefix's utilization
+  - Say when NetBox refuses a duplicate prefix or address (global table, VRF with enforce unique) and when it allows one
+  - Carve the next free /31 out of a container and give its two addresses to the two ends of a link
+  - Read an available-prefixes or available-ips request and say what NetBox does when two clients ask at the same moment
+  - Choose between state present and state new for an address allocated by Ansible, and explain why one of them is not idempotent

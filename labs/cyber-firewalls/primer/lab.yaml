@@ -1,0 +1,13 @@
+type: reading
+title: Where firewalls sit and what they decide
+uid: 01MA3TV2MYSQV1VKYGEANRPCWM
+level: intermediate
+duration: 30
+tags: [security, firewall, nftables, zones, default-deny, stateful, proxy, ngfw, security-groups, nist-sp-800-41, vendors, pf]
+summary: What a firewall decides and the kinds there are, from packet filters to cloud security groups, with the PYITE labs that show each; where firewalls are placed; NIST SP 800-41 Rev. 1 read for what holds and what has aged; the words four vendors use for zones, policies, objects, hit counts and default deny, mapped to nftables; FreeBSD pf, pfSense and OPNsense, and why the labs use Linux; and the map of this module.
+objectives:
+  - Say what a firewall decides about a flow, and the verdicts it can give
+  - Tell the kinds of firewall apart by what they read and whether they keep state, and name a PYITE lab for each
+  - Name the common placements (edge, DMZ, internal segmentation, host) and what each separates
+  - Translate zone, security policy, address and service objects, rule base, hit count and implicit deny between four vendors and nftables
+  - Say what NIST SP 800-41 Rev. 1 still gets right and where it has aged

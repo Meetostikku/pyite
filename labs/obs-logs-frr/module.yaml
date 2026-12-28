@@ -1,0 +1,13 @@
+title: "Logs from a network (FRR)"
+uid: 01MAQECZ4F5D791YQPMJ5WJ4BV
+track: syslog
+id_suffix: frr
+# the FRR version of obs-logs (CURRICULUM_STATUS § FRR versions): the same syslog-pipeline series and
+# troubleshooting lab with SR Linux's srl1 replaced by a fourth FRR router, r4, that logs through BusyBox
+# syslogd like r1 to r3. SR Linux's per-subsystem priority filter has no FRR equivalent on the router (FRR's
+# `log syslog` has one level for all its daemons), so the relay filters r4's lines instead. Every workbook
+# opens by saying what an FRR-only learner doesn't see and points to the SR Linux version. The readings
+# (syslog-primer, syslog-reading-formats) and syslog-opensearch (FRR only already) stay in obs-logs.
+labs:   # course order (ADR-0017)
+  - pipeline
+  - troubleshooting

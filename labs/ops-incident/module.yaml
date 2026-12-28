@@ -1,0 +1,12 @@
+title: "Running an incident"
+uid: 01MAKDJDT1C5TZRQ03BYEDR12N
+track: inc
+# the home page's IT operations group (labs/areas.yaml): an availability incident run from the page to the close,
+# with roles, mitigation first, stakeholder updates and a status page (docs/CURRICULUM.md, IT operations)
+after: ops-oncall
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-comms
+  - drill
+  - escalate
+  - troubleshooting

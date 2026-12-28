@@ -1,0 +1,14 @@
+title: "SRv6"
+uid: 01MA3N5Z1QEGY3CVN3A32TJJE9
+track: srv6
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-sids-and-srh
+  - locators-sids
+  - host-steering
+  - reading-vpn-and-services
+  - l3vpn
+  - reading-usid-compression
+  - usid
+  - troubleshooting
+aliases: [14-srv6]   # the module's key before ADR-0017 (check-ins, links, test-labs)

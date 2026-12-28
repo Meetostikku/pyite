@@ -1,0 +1,14 @@
+type: reading
+title: "OpenTofu beyond one folder: providers, shared state, modules, environments and tests"
+uid: 01MA67WJZAJ2TAKJT5N6M5FYYR
+level: intermediate
+duration: 40
+tags: [automation, opentofu, terraform, infrastructure-as-code, declarative, providers, lock-file, state, backend, modules, workspaces, testing, ansible]
+summary: What changes when OpenTofu code leaves one person's folder. Declarative against procedural, providers and the lock file that pins them, state as the shared record and why it is locked, modules with inputs and outputs, staging and prod as workspaces or as separate roots, tofu test, and when to reach for Ansible instead.
+objectives:
+  - Tell a declarative configuration from a procedural script, and predict what each does when it runs a second time
+  - Read a required_providers block and a .terraform.lock.hcl entry, and say why the lock file goes into Git
+  - Explain why a team's state must live in one shared, locked place, and what goes wrong with two local copies
+  - Factor resources into a module with input variables and outputs, call it twice, and move existing objects into it without recreating them
+  - Choose between workspaces and separate root modules for staging and prod, and justify the choice
+  - Read a tofu test file (run, command, assert, expect_failures) and say what it proves; decide whether a job belongs to OpenTofu or Ansible

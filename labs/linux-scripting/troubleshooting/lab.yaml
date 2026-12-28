@@ -1,0 +1,63 @@
+title: "Script troubleshooting"
+uid: 01MA3N5Z03FC8GRXD801VX7V52
+level: intermediate
+duration: 60
+tags: [linux, bash, scripting, troubleshooting, shellcheck, systemd, debugging]
+summary: Work four tickets about the office's admin scripts, a report that fails only when its timer runs it, a clean-up that leaves files behind, a count that is always zero and a summary that stops halfway, with bash -x, ShellCheck and the journal.
+objectives:
+  - Reproduce a script's failure in the conditions where it fails, including under systemd
+  - Trace a script with bash -x and read the last lines it ran before it stopped
+  - Run ShellCheck on a script and decide which of its warnings explain the fault
+  - Fix the cause with the smallest change and confirm with the user's own command
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the office LAN
+    hosts:
+      - {ip: 192.168.1.10, node: srv1, iface: eth1}
+      - {ip: 192.168.1.20, node: ws1, iface: eth1}
+
+checks:
+  - name: "Ticket 1: site-report succeeds when systemd runs it, and writes /srv/reports/sites.txt"
+    node: srv1
+    via: sh
+    cmd: 'rm -f /srv/reports/sites.txt; systemctl start site-report.service >/dev/null 2>&1; r=$(systemctl show -p Result --value site-report.service); [ "$r" = success ] && [ "$(wc -l < /srv/reports/sites.txt 2>/dev/null)" = 4 ] && echo correct || echo "not yet: result $r"'
+    contains: correct
+    hint: "Run it the way the timer does: systemctl start site-report.service, then journalctl -u site-report. Where does a systemd service start, compared with your shell?"
+  - name: "Ticket 2: archive-old moves every old file, whatever its name, and leaves new ones"
+    node: srv1
+    via: sh
+    cmd: 't=$(mktemp -d); mkdir "$t/src" "$t/dst"; for f in "a.txt" "Q4 summary.txt" "two  spaces.txt" "star*.txt"; do echo x > "$t/src/$f"; touch -d "40 days ago" "$t/src/$f"; done; echo y > "$t/src/new.txt"; /usr/local/bin/archive-old "$t/src" "$t/dst" >/dev/null 2>&1; n=$(ls "$t/dst" | wc -l); l=$(ls "$t/src"); rm -rf "$t"; [ "$n" = 4 ] && [ "$l" = new.txt ] && echo correct || echo "not yet: $n of 4 moved"'
+    contains: correct
+    hint: "Run it with bash -x and look at the mv lines it really ran for Q4 summary.txt. ShellCheck has an opinion too."
+  - name: "Ticket 3: quota-report counts the home folders it lists"
+    node: srv1
+    via: sh
+    cmd: 'out=$(/usr/local/bin/quota-report 2>&1); o=$(echo "$out" | grep -c "^over:"); echo "$out" | tail -1 | grep -qx "$o users over quota" && [ "$o" = 2 ] && echo correct || echo "not yet: $(echo "$out" | tail -1)"'
+    contains: correct
+    hint: "The loop clearly runs: it prints the over lines. Where does that loop run, and where is the last echo?"
+  - name: "Ticket 4: health-check runs to the end, reports 0 app errors and exits 0"
+    node: srv1
+    via: sh
+    cmd: 'out=$(/usr/local/bin/health-check 2>&1); rc=$?; echo "$out" | grep -qx "app errors today: 0" && echo "$out" | tail -1 | grep -qx done && [ "$rc" = 0 ] && echo correct || echo "not yet: exit $rc"'
+    contains: correct
+    hint: "Run bash -x /usr/local/bin/health-check; echo $?. Which command ran last, and what did it return?"
+
+tests:
+  - name: "Run the morning site report as the timer does"
+    node: srv1
+    cmd: systemctl start site-report.service; systemctl status --no-pager site-report.service | head -5
+    description: Starts the service the timer starts every morning at 06:00, then shows its status.
+  - name: "Archive the old reports"
+    node: srv1
+    cmd: /usr/local/bin/archive-old; echo "--- left in /srv/reports/old:"; ls /srv/reports/old
+    description: Bob's clean-up, then what is left behind.
+  - name: "Who is over quota?"
+    node: srv1
+    cmd: /usr/local/bin/quota-report
+    description: The office manager's report of home folders over 2 MiB.
+  - name: "Morning health check"
+    node: srv1
+    cmd: /usr/local/bin/health-check; echo "exit status $?"
+    description: The summary the operations team reads every morning.

@@ -1,0 +1,96 @@
+# Check-in for auto-monitoring, observability with Prometheus and Grafana. The first option is the right one; the UI shuffles.
+module: auto-monitoring
+ask: 8
+pass: 6
+questions:
+  - q: A BGP session drops and recovers before anyone looks. Which kind of metric still shows it happened?
+    options:
+      - A counter of session drops, because it only goes up
+      - A gauge of whether the session is up, because it stores the low point
+      - Neither; Prometheus keeps only the latest value
+    lab: auto-observability-exporter
+    why: A gauge returns to 1 and hides the outage; a counter keeps the evidence.
+  - q: What does it mean when a Prometheus alert is pending?
+    options:
+      - Its expression is true, but not yet for the full for duration
+      - It has fired and is waiting for someone to acknowledge it
+      - Prometheus hasn't evaluated it yet
+    lab: auto-observability-alerts
+    why: Pending filters out short blips before anyone is paged.
+  - q: A router stops answering Prometheus. Why can Prometheus tell this apart from a router that is just quiet?
+    options:
+      - Prometheus asks every target on a timer, and a target that doesn't answer is recorded as up = 0
+      - The router sends Prometheus a last message before it stops
+      - Grafana notices that the router's panel went blank and tells Prometheus
+    lab: auto-observability-stack
+    why: With pull, silence is visible; a push system can't tell a quiet device from a dead one.
+  - q: Why should a Prometheus label never hold something like a customer's Internet Protocol (IP) address?
+    options:
+      - Each new label value makes a new series, and the number of series is what costs memory
+      - Labels can only hold names that Prometheus already knows
+      - Prometheus drops any label that holds a number
+    lab: auto-observability-stack
+    why: Keep label values to small, known sets such as router and interface names, or the number of series explodes.
+  - q: r2 reboots and its byte counters start again at 0. What does rate() do with that drop?
+    options:
+      - It treats the drop as a counter reset, so it doesn't report a huge negative rate
+      - It reports a large negative rate for that minute
+      - It returns nothing for r2 until the counter passes its old value
+    lab: auto-observability-promql
+    why: When a counter's value falls, rate() treats it as a reset and adds the value from before the drop.
+  - q: Why do alerts and recording rules use rate() rather than irate()?
+    options:
+      - rate() smooths over the whole window, while irate() uses only the last two samples and jumps with every burst
+      - irate() doesn't work on counters
+      - rate() reacts faster to a short burst
+    lab: auto-observability-promql
+    why: irate() suits a fast graph you watch live; rate() gives the steady number an alert needs.
+  - q: Why does the exporter publish Border Gateway Protocol (BGP) state as frr_bgp_peer_up 0 or 1, not as a label like state="Established"?
+    options:
+      - A state label would make a new series every time the state changed, while a number can be summed and alerted on
+      - Labels can't hold text
+      - Prometheus throws away labels on gauges
+    lab: auto-observability-exporter
+    why: Labels say which thing it is, values measure it, and anything that keeps changing must never be a label.
+  - q: You add a fourth router, r4, to the routers job in prometheus.yml. What happens to the dashboard's router drop-down?
+    options:
+      - r4 appears with no change to the dashboard, because the variable asks Prometheus which router values exist
+      - You must add r4 to the dashboard's JSON file by hand
+      - The drop-down keeps only the routers that existed when the dashboard was made
+    lab: auto-observability-dashboards
+    why: A query variable fills its list from the router label's values each time the dashboard loads.
+  - q: A traffic panel's unit is set to Bps (bytes per second) by mistake, but the numbers are bits per second. What do you see?
+    options:
+      - Every graph is off by a factor of 8, and nothing looks wrong
+      - Grafana shows an error, because the unit doesn't match the data
+      - Prometheus converts the values to match the panel
+    lab: auto-observability-dashboards
+    why: Prometheus returns bare numbers, and only the panel's unit decides how they are labeled.
+  - q: r1 loses both of its BGP sessions at once. The route groups by alertname and router. How many messages reach the pager?
+    options:
+      - One message that lists both peers
+      - Two messages, one for each peer
+      - None until repeat_interval has passed
+    lab: auto-observability-alerts
+    why: Alertmanager puts alerts with the same name on the same router into one message.
+  - q: Prometheus scrapes every 30 seconds. A panel uses rate(node_network_transmit_bytes_total[10s]). What does it draw?
+    options:
+      - Nothing, because a 10-second range holds at most one sample and rate() needs at least two
+      - The same as with [1m], only less smooth
+      - Zero, because nothing changed in 10 seconds
+    lab: auto-observability-primer
+    why: The range has to span at least two scrapes; an empty result is not zero.
+  - q: Critical alerts fire in Prometheus but never reach the pager, while warnings do. Where do you look first?
+    options:
+      - Alertmanager's routing tree, with amtool config routes test severity=critical
+      - The for duration of the critical alerts
+      - The exporters on the routers
+    lab: auto-observability-primer
+    why: Prometheus did its part; the first matching child route decides the receiver, and amtool shows which one.
+  - q: Why can Prometheus tell a router whose exporter is unreachable from a router that is simply idle?
+    options:
+      - Because it does the asking, and records up 0 with the error when a scrape fails
+      - Because idle routers send a heartbeat
+      - It can't; both look like a flat line
+    lab: auto-observability-primer
+    why: In the pull model every scrape either works (up 1) or fails (up 0) with a reason on the targets page.

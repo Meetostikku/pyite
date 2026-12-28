@@ -1,0 +1,26 @@
+# the lab map of labctl/tests/test_cloudsync_net.py: network ACLs, prefix lists, a private NAT gateway, IPv6 with an
+# egress-only internet gateway, and two transit gateways in two regions joined by a peering attachment.
+# snapshot.json is a recording from moto 5.2.7 with images/auto/moto-patches applied (both regions joined).
+regions: [us-east-1, us-west-2]
+vpcs:
+  vpc-a: {router: vrouter}
+  vpc-w: {router: vrouterw}
+nodes:
+  web1: {router_port: eth1}
+  app1: {router_port: eth2}
+  app2: {router_port: eth3}
+  db1: {router_port: eth4}
+internet_gateways:
+  igw-a: {node: igw, router_port: eth6, router_addr: 10.20.255.0, addr: 10.20.255.1, outside: eth2}
+egress_only_internet_gateways:
+  eigw-a: {node: eigw, router_port: eth7, port: eth1, outside: eth2}
+nat_gateways:
+  natgw-p: {node: natgw, router_port: eth5, addr: 10.20.4.20}
+transit_gateways:
+  tgw-east: {node: hub}
+  tgw-west: {node: hub2}
+attachments:   # by VPC Name
+  vpc-a: {router_port: eth8, router_addr: 10.255.1.0, hub_port: eth1, hub_addr: 10.255.1.1}
+  vpc-w: {router_port: eth2, router_addr: 10.255.2.0, hub_port: eth1, hub_addr: 10.255.2.1}
+tgw_peerings:
+  east-west: {tgw-east: {port: eth5, addr: 10.255.200.0}, tgw-west: {port: eth5, addr: 10.255.200.1}}

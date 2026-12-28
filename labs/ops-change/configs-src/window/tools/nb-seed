@@ -1,0 +1,123 @@
+#!/opt/pyite/venv/bin/python3
+"""nb-seed: load Copperleaf's fixture (copperleaf-netbox.yml) into NetBox, from scratch.
+
+    nb-seed [FIXTURE]          default /opt/copperleaf/copperleaf-netbox.yml; NETBOX_URL and NETBOX_TOKEN from the env
+
+Safe to run again: it first deletes every object of the kinds it loads (this NetBox holds only Copperleaf), then
+creates them all, so a re-run resets NetBox to the fixture. Every write carries a change-log message
+("nb-seed: ..."), so NetBox's change log shows where the data came from. When done it writes /run/pyite-nb-seeded
+(the seconds it took), which the labs' checks wait for.
+"""
+import sys
+import time
+
+sys.path.insert(0, "/opt/copperleaf/tools")
+import docslib  # noqa: E402
+
+MSG = "nb-seed: Copperleaf fixture"
+start = time.time()
+path = sys.argv[1] if len(sys.argv) > 1 else docslib.FIXTURE
+nb = docslib.connect()
+docslib.wait_for_netbox(nb)
+data = docslib.from_fixture(path)["raw"]
+
+
+def wipe(endpoint, **flt):
+    objs = list(endpoint.filter(**flt)) if flt else list(endpoint.all())
+    if objs:
+        endpoint.delete(objs)
+
+
+def bulk(endpoint, items):
+    """Create a list of objects in one request; every item gets the change-log message."""
+    if not items:
+        return []
+    for it in items:
+        it["changelog_message"] = MSG
+    out = endpoint.create(items)
+    return out if isinstance(out, list) else [out]
+
+
+# ---- reset: the newest kinds first, so nothing is still in use when it goes
+for ep in (nb.extras.journal_entries, nb.tenancy.contact_assignments, nb.ipam.services, nb.dcim.cables):
+    wipe(ep)
+for d in nb.dcim.devices.all():                     # the primary address first, or the address can't go
+    if d.primary_ip4:
+        d.update({"primary_ip4": None})
+for ep in (nb.ipam.ip_addresses, nb.dcim.devices, nb.ipam.prefixes, nb.tenancy.contacts, nb.tenancy.contact_roles,
+           nb.dcim.platforms, nb.dcim.device_types, nb.dcim.device_roles, nb.dcim.manufacturers, nb.dcim.sites):
+    wipe(ep)
+wipe(nb.extras.custom_fields, name="depends_on")
+
+# ---- the catalogue
+site = {s.name: s.id for s in bulk(nb.dcim.sites, [dict(s) for s in data["sites"]])}
+mfr = {m.name: m.id for m in bulk(nb.dcim.manufacturers, [dict(m) for m in data["manufacturers"]])}
+dtype = {t.model: t.id for t in bulk(nb.dcim.device_types, [
+    {"model": t["model"], "slug": t["slug"], "manufacturer": mfr[t["manufacturer"]]} for t in data["device_types"]])}
+role = {r.name: r.id for r in bulk(nb.dcim.device_roles, [dict(r) for r in data["device_roles"]])}
+plat = {p.name: p.id for p in bulk(nb.dcim.platforms, [
+    {"name": p["name"], "slug": p["slug"], "manufacturer": mfr[p["manufacturer"]]} for p in data["platforms"]])}
+crole = {r.name: r.id for r in bulk(nb.tenancy.contact_roles, [dict(r) for r in data["contact_roles"]])}
+contact = {c.name: c.id for c in bulk(nb.tenancy.contacts, [dict(c) for c in data["contacts"]])}
+nb.extras.custom_fields.create({
+    "name": "depends_on", "label": "Depends on", "type": "multiobject", "related_object_type": "dcim.device",
+    "object_types": ["ipam.service"], "required": False,
+    "description": "the devices this service's traffic needs: if one fails, the service may fail"})
+
+# ---- devices, interfaces, addresses
+dev = {d.name: d.id for d in bulk(nb.dcim.devices, [
+    {"name": d["name"], "site": site[d["site"]], "role": role[d["role"]], "device_type": dtype[d["device_type"]],
+     "platform": plat.get(d.get("platform")), "status": d.get("status", "active"),
+     "description": d.get("description", "")} for d in data["devices"]])}
+ifs = []
+for d in data["devices"]:
+    for i in d.get("interfaces", []):
+        ifs.append({"device": dev[d["name"]], "name": i["name"], "type": i.get("type", "1000base-t"),
+                    "description": i.get("description", "") or "", "mgmt_only": bool(i.get("mgmt_only", False)),
+                    "enabled": i.get("enabled", True)})
+iface = {}
+for i in bulk(nb.dcim.interfaces, ifs):
+    iface[(i.device.name, i.name)] = i.id
+ips = []
+for d in data["devices"]:
+    for i in d.get("interfaces", []):
+        for a in i.get("addresses", []):
+            ips.append({"address": a, "status": "active", "assigned_object_type": "dcim.interface",
+                        "assigned_object_id": iface[(d["name"], i["name"])]})
+ipid = {(i.assigned_object.device.name, i.address): i.id for i in bulk(nb.ipam.ip_addresses, ips)}
+for d in data["devices"]:
+    if d.get("primary_ip4"):
+        nb.dcim.devices.get(dev[d["name"]]).update(
+            {"primary_ip4": ipid[(d["name"], d["primary_ip4"])], "changelog_message": MSG})
+
+# ---- cables, prefixes
+bulk(nb.dcim.cables, [
+    {"a_terminations": [{"object_type": "dcim.interface", "object_id": iface[tuple(c["a"])]}],
+     "b_terminations": [{"object_type": "dcim.interface", "object_id": iface[tuple(c["b"])]}],
+     "status": c.get("status", "connected"), "label": c.get("label", ""), "type": "cat6"} for c in data["cables"]])
+bulk(nb.ipam.prefixes, [dict(p) for p in data["prefixes"]])
+
+# ---- services (on a device: parent_object_* since NetBox 4.3), their dependencies and contacts
+svcs = bulk(nb.ipam.services, [
+    {"parent_object_type": "dcim.device", "parent_object_id": dev[s["device"]], "name": s["name"],
+     "protocol": s.get("protocol", "tcp"), "ports": s["ports"], "description": s.get("description", ""),
+     "custom_fields": {"depends_on": [dev[x] for x in s.get("depends_on", [])]}} for s in data["services"]])
+assign = []
+for s, obj in zip(data["services"], svcs):
+    for c, r in s.get("contacts", []):
+        assign.append({"object_type": "ipam.service", "object_id": obj.id, "contact": contact[c], "role": crole[r],
+                       "priority": "primary"})
+for d in data["devices"]:
+    for c, r in d.get("contacts", []):
+        assign.append({"object_type": "dcim.device", "object_id": dev[d["name"]], "contact": contact[c],
+                       "role": crole[r], "priority": "primary"})
+bulk(nb.tenancy.contact_assignments, assign)
+bulk(nb.extras.journal_entries, [
+    {"assigned_object_type": "dcim.device", "assigned_object_id": dev[j["device"]], "kind": j.get("kind", "info"),
+     "comments": j["comments"]} for j in data.get("journal", [])])
+
+took = time.time() - start
+with open("/run/pyite-nb-seeded", "w") as f:
+    f.write(f"{took:.1f}\n")
+print(f"nb-seed: {len(dev)} devices, {len(iface)} interfaces, {len(data['cables'])} cables, {len(ips)} addresses, "
+      f"{len(data['prefixes'])} prefixes, {len(svcs)} services, {len(contact)} contacts in {took:.1f} s")

@@ -1,0 +1,175 @@
+title: "One outage, from the page back to the first cause"
+uid: 01MAKH4SWD9SMH9B9H3BP3BKT2
+level: advanced
+duration: 55
+tags: [observability, noc, incident, correlation, timeline, slo, burn-rate, alertmanager, inhibition, bgp, traps, flows, syslog, frr]
+summary: "Start a drill and wait for the page: web1's error budget is burning. Walk back from it with each source in turn (the flow records show traffic moving to the backup path, the logs and traps show a BGP session's hold timer expiring, the routers' queue drops show the failing link first), build the timeline, mute the consequences with an inhibition rule, fix the link and run the drill again to compare the pages."
+objectives:
+  - Start from a page and ask each source in turn what it saw, and when, by whose clock
+  - Build a timeline from the page back to the first cause, and tell cause from consequence
+  - Write an Alertmanager inhibition rule that mutes the consequences while the cause alert fires
+  - Fix the cause, show every signal back to normal, and compare two runs of the same outage
+web:
+  - {node: noc, port: 3000, label: Grafana, path: /d/noc-router}
+  - {node: noc, port: 9090, label: Prometheus}
+  - {node: noc, port: 9093, label: Alertmanager}
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: cli1's LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: cli1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: cli2's LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: eth2}
+      - {ip: 192.168.2.10, node: cli2, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: probe1's LAN (its probes of web1 leave here)
+    hosts:
+      - {ip: 192.168.3.1, node: r1, iface: eth3}
+      - {ip: 192.168.3.10, node: probe1, iface: eth1}
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: r1 ↔ r2 (eBGP AS65001 ↔ AS65002), the primary path
+    hosts:
+      - {ip: 10.0.12.0, node: r1, iface: eth4}
+      - {ip: 10.0.12.1, node: r2, iface: eth1}
+  - prefix: 10.0.13.0/31
+    use: p2p
+    description: r1 ↔ r3 (eBGP AS65001 ↔ AS65003), the backup path
+    hosts:
+      - {ip: 10.0.13.0, node: r1, iface: eth5}
+      - {ip: 10.0.13.1, node: r3, iface: eth1}
+  - prefix: 10.0.24.0/31
+    use: p2p
+    description: r2 ↔ r4 (eBGP AS65002 ↔ AS65004)
+    hosts:
+      - {ip: 10.0.24.0, node: r2, iface: eth2}
+      - {ip: 10.0.24.1, node: r4, iface: eth1}
+  - prefix: 10.0.34.0/31
+    use: p2p
+    description: r3 ↔ r4 (eBGP AS65003 ↔ AS65004), a longer route
+    hosts:
+      - {ip: 10.0.34.0, node: r3, iface: eth2}
+      - {ip: 10.0.34.1, node: r4, iface: eth2}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: web1's LAN, the service everyone uses
+    hosts:
+      - {ip: 203.0.113.1, node: r4, iface: eth3}
+      - {ip: 203.0.113.10, node: web1, iface: eth1}
+  - prefix: 192.168.101.0/24
+    use: lan
+    description: r1's management LAN to noc (syslog, traps, IPFIX, scrapes)
+    hosts:
+      - {ip: 192.168.101.1, node: r1, iface: eth6, name: true}
+      - {ip: 192.168.101.10, node: noc, iface: eth1}
+  - prefix: 192.168.102.0/24
+    use: lan
+    description: r2's management LAN to noc
+    hosts:
+      - {ip: 192.168.102.1, node: r2, iface: eth3, name: true}
+      - {ip: 192.168.102.10, node: noc, iface: eth2}
+  - prefix: 192.168.103.0/24
+    use: lan
+    description: r3's management LAN to noc
+    hosts:
+      - {ip: 192.168.103.1, node: r3, iface: eth3, name: true}
+      - {ip: 192.168.103.10, node: noc, iface: eth3}
+  - prefix: 192.168.104.0/24
+    use: lan
+    description: r4's management LAN to noc
+    hosts:
+      - {ip: 192.168.104.1, node: r4, iface: eth4, name: true}
+      - {ip: 192.168.104.10, node: noc, iface: eth4}
+  - prefix: 192.168.105.0/24
+    use: lan
+    description: probe1's management LAN to noc (Prometheus asks for probes here)
+    hosts:
+      - {ip: 192.168.105.1, node: probe1, iface: eth2, name: true}
+      - {ip: 192.168.105.10, node: noc, iface: eth5}
+  - {prefix: 10.255.0.1/32, use: loopback, description: r1 loopback, hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]}
+  - {prefix: 10.255.0.2/32, use: loopback, description: r2 loopback, hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]}
+  - {prefix: 10.255.0.3/32, use: loopback, description: r3 loopback, hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]}
+  - {prefix: 10.255.0.4/32, use: loopback, description: r4 loopback, hosts: [{ip: 10.255.0.4, node: r4, iface: lo}]}
+checks:
+  - name: "Task 1: pager received SLOFastBurn for web1"
+    node: noc
+    via: sh
+    wait: 90
+    cmd: |
+      grep '"alertname": "SLOFastBurn"' /var/log/pager.jsonl | grep -c '"status": "firing"'
+    regex: '^[1-9]'
+    hint: "Did you run drill start on noc? The page needs the 5-minute error ratio over 14.4%: about a minute of failing probes. Watch prom 'slo:probe_errors:ratio_rate25s'."
+  - name: "Task 2: Alertmanager has an inhibition rule: LinkOutputDrops mutes BGPPeerDown on the same host"
+    node: noc
+    via: sh
+    cmd: |
+      curl -s http://127.0.0.1:9093/api/v2/status | jq -r '.config.original' | sed -n '/^inhibit_rules:/,$p'
+    regex: '(?s)source_matchers:.*LinkOutputDrops.*target_matchers:.*BGPPeerDown.*equal:\s*\n?\s*-?\s*\[?host'
+    hint: "Is the rule in /etc/alertmanager/alertmanager.yml, and did Alertmanager read it again (amtool check-config, then curl -X POST http://127.0.0.1:9093/-/reload)? Its source is the cause's alert, its targets the consequences', and equal names the label they share."
+  - name: "Task 3: r2's session to r4 is up, after the drill, with nothing dropping on eth2"
+    node: r2
+    via: sh
+    wait: 60
+    cmd: |
+      test -s /var/lib/drill-ran && ! tc qdisc show dev eth2 | grep -q loss && vtysh -c 'show bgp neighbors 10.0.24.1 json' | grep -o '"bgpState":"[A-Za-z]*"'
+    contains: '"bgpState":"Established"'
+    hint: "tc -s qdisc show dev eth2 on r2, and dev eth1 on r4: is something still dropping there? Both ends of the r2–r4 link."
+  - name: "Task 3: r4's session to r2 is up, with nothing dropping on eth1"
+    node: r4
+    via: sh
+    wait: 60
+    cmd: |
+      test -s /var/lib/drill-ran && ! tc qdisc show dev eth1 | grep -q loss && vtysh -c 'show bgp neighbors 10.0.24.0 json' | grep -o '"bgpState":"[A-Za-z]*"'
+    contains: '"bgpState":"Established"'
+    hint: "The other end of the same link: tc -s qdisc show dev eth1 on r4."
+  - name: "Task 3: r1 reaches web1 through r2 again"
+    node: r1
+    via: sh
+    wait: 60
+    cmd: |
+      test -s /var/lib/drill-last && vtysh -c 'show ip route 203.0.113.0/24'
+    regex: '\* 10\.0\.12\.1, via eth4'
+    hint: "r1 prefers r2's routes (local preference 200) once r2 has web1's prefix from r4 again: is the r2–r4 session up?"
+  - name: "Task 4: in the second drill pager got the page and no BGPPeerDown"
+    node: noc
+    via: sh
+    wait: 90
+    cmd: |
+      python3 - <<'PY'
+      import json
+      d = open("/srv/lab/drill").read().split()
+      n, t = int(d[0]), d[1].replace("Z", "")
+      page = bgp = 0
+      for l in open("/var/log/pager.jsonl"):
+          p = json.loads(l)
+          if p["received"][:19] >= t[:19] and p["status"] == "firing":
+              page += p["alertname"] == "SLOFastBurn"
+              bgp += p["alertname"] == "BGPPeerDown"
+      print(f"drill {n} page={page} bgp={bgp}")
+      PY
+    regex: 'drill ([2-9]|[1-9][0-9]+) page=[1-9][0-9]* bgp=0'
+    hint: "Run drill start again with the inhibition rule in place and wait for the page. pager.jsonl's lines after the drill's start time are that run's notifications."
+tests:
+  - name: "noc: the timeline of the last 10 minutes"
+    node: noc
+    cmd: timeline 10
+    description: Every source's records in one list, ordered by the time in each, with whose clock that is.
+  - name: "noc: what pager received"
+    node: noc
+    cmd: cut -c1-200 /var/log/pager.jsonl | tail -n 20
+    description: Alertmanager's notifications, one per line, firing and resolved.
+  - name: "noc: alerts firing now, and what is inhibited"
+    node: noc
+    cmd: |-
+      curl -s 'http://127.0.0.1:9093/api/v2/alerts?inhibited=true' | jq -r '.[] | "\(.labels.alertname)  \(.labels.host // .labels.service)  \(.status.state)  inhibited by \(.status.inhibitedBy | length)"'
+    description: Every alert Alertmanager holds, and whether an inhibition mutes it.
+  - name: "r1: the path to web1"
+    node: r1
+    cmd: vtysh -c 'show ip bgp 203.0.113.0/24'
+    description: Both paths r1 knows to web1's prefix, and which is best.

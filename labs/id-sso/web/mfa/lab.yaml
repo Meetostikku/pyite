@@ -1,0 +1,66 @@
+title: "A second factor for everyone"
+uid: 01MAKACP2SEQV8EGZ3MEKEQZZ9
+duration: 45
+summary: 'Make every person in the realm set up a one-time-code authenticator (TOTP, RFC 6238), enrol alice from ws1 the way an authenticator app does, read the realm''s code policy, ask for the code only where app1''s admin pages need it (step-up, levels of authentication), reset the authenticator of someone who lost their phone, and compare a sign-in for someone who has not set one up yet with the requirement on and off.'
+objectives:
+  - 'Require a second factor in Keycloak with the Configure OTP required action, and say what the browser flow''s conditional 2FA step does'
+  - 'Enrol an authenticator: the shared secret, the first code, and where each side keeps the secret'
+  - 'Explain how a time-based one-time password is computed from the secret and the clock (RFC 6238)'
+  - 'Read the realm''s one-time-code policy, and say what its digits, period, look-ahead window and reuse setting mean for a code'
+  - 'Ask for a second factor only where an app needs it: acr_values, Keycloak''s levels of authentication, and the acr claim'
+  - 'Reset a lost authenticator, and say what the help desk must check first'
+  - 'Say why a one-time code still falls to a phishing page, and what WebAuthn does differently'
+
+checks:
+  - name: "Task 1: everyone must set up an authenticator: carol is sent to the setup page"
+    node: ws1
+    via: sh
+    cmd: 'o=$(pyite-sso-walk --user carol --password Carol-2026 http://sso-web--app1--80.localhost:8081/whoami 2>&1); echo "$o" | grep -q "asks you to set up a one-time-code authenticator" && echo correct || echo "not yet: carol''s sign-in ended with: $(echo "$o" | tail -1 | cut -c1-120)"'
+    contains: correct
+    hint: 'kcadm.sh update authentication/required-actions/CONFIGURE_TOTP -r harbor -s defaultAction=true for new users, and requiredActions=["CONFIGURE_TOTP"] on each existing user (kcadm.sh update users/<id>).'
+  - name: "Task 2: alice has enrolled an authenticator, and a sign-in with codes from her secret works"
+    node: ws1
+    via: sh
+    cmd: '[ -s /root/alice.totp ] || { echo "not yet: no /root/alice.totp on ws1"; exit 0; }; t=$(curl -s -d grant_type=password -d client_id=admin-cli -d username=admin -d password=Admin-Lab-2026 http://idp:8080/realms/master/protocol/openid-connect/token | jq -r .access_token); uid=$(curl -s -H "Authorization: Bearer $t" "http://idp:8080/admin/realms/harbor/users?username=alice&exact=true" | jq -r ".[0].id"); curl -s -H "Authorization: Bearer $t" http://idp:8080/admin/realms/harbor/users/$uid/credentials | jq -r ".[].type" | grep -qx otp || { echo "not yet: alice has no otp credential in Keycloak"; exit 0; }; o=$(pyite-sso-walk --user alice --password Alice-2026 --totp-file /root/alice.totp http://sso-web--app1--80.localhost:8081/whoami 2>&1 | tail -1); echo "$o" | grep -q "user: alice" && echo correct || echo "not yet: with her code: $o"'
+    contains: correct
+    hint: 'pyite-sso-walk --user alice --password Alice-2026 --totp-file /root/alice.totp <app1''s /whoami>: it keeps the secret from the setup page in the file and answers the code form from it (waiting for a fresh code when the current one was used).'
+  - name: "Task 3: step-up: bob signs in to app1 with his password alone (acr silver), and /admin/ asks him for a code (acr gold)"
+    node: ws1
+    via: sh
+    cmd: 'w=$(pyite-sso-walk --user bob --password Bob-2026 --totp-file /root/bob.totp --show http://sso-web--app1--80.localhost:8081/whoami 2>&1); echo "$w" | grep -q "^final: 200.*user: bob" || { echo "not yet: bob could not sign in to app1: $(echo "$w" | grep "^final" | cut -c1-100)"; exit 0; }; echo "$w" | grep -q "asks for a one-time code" && { echo "not yet: /whoami asked bob for a code; only /admin/ should"; exit 0; }; echo "$w" | grep -q "^OIDC_CLAIM_acr=silver" || { echo "not yet: bob''s ID token for /whoami says $(echo "$w" | grep "^OIDC_CLAIM_acr=" | head -1), not acr silver"; exit 0; }; rm -f /tmp/chk-b.json; a=$(pyite-sso-walk --user bob --password Bob-2026 --totp-file /root/bob.totp --jar /tmp/chk-b.json http://sso-web--app1--80.localhost:8081/admin/ 2>&1); g=$(pyite-sso-walk --jar /tmp/chk-b.json --show http://sso-web--app1--80.localhost:8081/whoami 2>&1 | grep "^OIDC_CLAIM_acr="); rm -f /tmp/chk-b.json; echo "$a" | grep -q -E "asks for a one-time code|authenticator setup" || { echo "not yet: /admin/ did not ask bob for a code"; exit 0; }; echo "$a" | grep -q "^final: 200.*admin pages" || { echo "not yet: bob''s /admin/ ended with: $(echo "$a" | grep "^final" | cut -c1-100)"; exit 0; }; [ "$g" = OIDC_CLAIM_acr=gold ] && echo correct || echo "not yet: after /admin/, bob''s ID token says ${g:-no acr}"'
+    contains: correct
+    hint: 'On idp: a browser flow with two Condition - Level of Authentication sub-flows (level 1: Username Password Form; level 2: OTP Form, max age 0), set as the realm''s browserFlow, and the realm attribute acr.loa.map {"silver":1,"gold":2}. On app1, in <Location /admin>: OIDCPathAuthRequestParams acr_values=gold, OIDCUnAutzAction auth, and a <RequireAll> with Require claim groups:ops and Require claim acr:gold.'
+  - name: "Task 4: bob lost his phone: the help desk reset his authenticator, the old secret is refused and his new one works"
+    node: ws1
+    via: sh
+    cmd: '[ -s /root/bob-lost.totp ] || { echo "not yet: no /root/bob-lost.totp (the lost phone''s secret) on ws1"; exit 0; }; pyite-sso-walk --user bob --password Bob-2026 --totp-file /root/bob.totp http://sso-web--app1--80.localhost:8081/whoami >/dev/null 2>&1; o=$(pyite-sso-walk --user bob --password Bob-2026 --totp-file /root/bob-lost.totp http://sso-web--app1--80.localhost:8081/admin/ 2>&1); echo "$o" | grep -q "one-time code form again: refused" || { echo "not yet: the lost phone''s codes were not refused: $(echo "$o" | grep -E "page:|^final" | tail -1 | cut -c1-100)"; exit 0; }; n=$(pyite-sso-walk --user bob --password Bob-2026 --totp-file /root/bob.totp http://sso-web--app1--80.localhost:8081/admin/ 2>&1); echo "$n" | grep -q "^final: 200.*admin pages" && echo correct || echo "not yet: with his new authenticator, /admin/ ended with: $(echo "$n" | grep "^final" | cut -c1-100)"'
+    contains: correct
+    hint: 'On idp: kcadm.sh delete users/<bob''s id>/credentials/<the otp credential''s id> -r harbor, and requiredActions=["CONFIGURE_TOTP"] on bob. On ws1: keep the old secret as /root/bob-lost.totp, and enrol again with an empty /root/bob.totp.'
+
+views:
+  - runs:
+      note: "After Task 2. Each run signs in carol, who has no authenticator, and alice, who has one. Pin a run with the requirement on, turn it off for carol with the lever, run again and compare. Reset puts it back."
+      measured_on: "pyite-sso-walk on ws1: carol without a code, alice with hers"
+      levers:
+        - id: required
+          label: carol must set up an authenticator
+          node: idp
+          default: "on"
+          tip: "Keycloak's required action Configure OTP. With it off, the browser flow's Conditional 2FA step still asks a code of everyone who has an authenticator, like alice."
+          choices:
+            - value: "on"
+              label: "Required"
+              cmd: >-
+                id=$(kcadm.sh get users -r harbor -q username=carol -q exact=true --fields id --format csv --noquotes);
+                kcadm.sh update users/$id -r harbor -s 'requiredActions=["CONFIGURE_TOTP"]'
+            - value: "off"
+              label: "Not required"
+              cmd: >-
+                id=$(kcadm.sh get users -r harbor -q username=carol -q exact=true --fields id --format csv --noquotes);
+                kcadm.sh update users/$id -r harbor -s 'requiredActions=[]'
+      run:
+        node: ws1
+        label: "carol (no authenticator) and alice (with one) sign in"
+        cmd: >-
+          echo "carol: $(pyite-sso-walk --user carol --password Carol-2026 http://sso-web--app1--80.localhost:8081/whoami 2>&1 | grep -E "page: asks|^final" | head -1 | cut -c1-110)";
+          echo "alice: $(pyite-sso-walk --user alice --password Alice-2026 --totp-file /root/alice.totp http://sso-web--app1--80.localhost:8081/whoami 2>&1 | grep -E "page: asks|^final" | tr "\n" " " | cut -c1-160)"; true

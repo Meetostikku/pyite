@@ -1,0 +1,110 @@
+# Check-in for sdwan-paths (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: sdwan-paths
+ask: 8
+pass: 6
+questions:
+  - q: A path's average round trip looks fine, but calls over it break up now and then. Which measurement would show the problem best?
+    options:
+      - The spread of delays and the loss over short windows, not one average
+      - A longer average, over an hour instead of a minute
+      - The link's speed as the provider sold it
+    lab: paths-primer
+    why: Averages hide bursts. Voice suffers from the bad seconds, so the measurement has to see them.
+  - q: Why does a path's controller judge a probe window of several seconds instead of each probe on its own?
+    options:
+      - One lost probe says little; a window turns many probes into a loss rate worth acting on
+      - Probes can only be sent once per window
+      - The controller can't count faster than once per window
+    lab: paths-primer
+    why: A move has a cost, and a single sample is noise. A window trades a few seconds of reaction for a number that means something.
+  - q: Why do the probes that measure a path for voice carry voice's DSCP mark?
+    options:
+      - So every queue that can read the mark treats them like voice, and they measure what voice gets
+      - So the far end knows to answer them first
+      - Because unmarked packets can't enter the tunnel
+    lab: paths-reading-measurement
+    why: A path can be good for EF and bad for unmarked traffic, or the other way round. A probe measures only the queue it is put in, and only a queue that reads the mark (over WireGuard, the edge's own) tells them apart.
+  - q: What does a STAMP reflector add to a test packet before sending it back?
+    options:
+      - Its own receive and send timestamps, so the sender has four times for one round trip
+      - Nothing; it echoes the packet unchanged, like ping
+      - The path's loss rate over the last minute
+    lab: paths-steer-stamp
+    why: With T1 to T4 the sender can take the reflector's own time out of the round trip, and with synchronized clocks split it into the two directions.
+  - q: ping from br1 shows 40 ms. STAMP shows forward 0.8 ms and return 40.7 ms. Who should move traffic?
+    options:
+      - hq, for what it sends to br1; br1's own direction is fine
+      - br1, since its round trip is slow
+      - Both, to be safe
+    lab: paths-steer-one-way
+    why: Each edge chooses only the tunnel its own packets enter. The slow direction is hq to br1, so only hq can fix it.
+  - q: How can a STAMP sender tell that a missing answer was lost on the way back?
+    options:
+      - The stateful reflector's own count in the next answer shows it had received that test packet
+      - The reflector sends an error message for each answer it loses
+      - Lost answers take longer to time out
+    lab: paths-steer-one-way
+    why: A stateful reflector numbers what it receives. A packet it counted but whose answer never came was lost after it.
+  - q: In the lab's edges, what changes when the controller moves voice to another tunnel?
+    options:
+      - The route in voice's own routing table; the mark and the rules that send marked packets there stay
+      - The DSCP mark of voice packets
+      - BGP's routes in the main table
+    lab: paths-steer-controller-loop
+    why: The class's table is the controller's choice written as a route. One change moves every voice packet after it.
+  - q: The controller is unreachable for a minute. What do the lab's edges do?
+    options:
+      - Keep forwarding, and after ten seconds choose paths themselves with the policy they already have
+      - Stop sending traffic until it is back
+      - Take down their tunnels, since their keys can't be checked
+    lab: paths-steer-controller-loop
+    why: The policy is on the edge already. Without the controller nothing new can arrive, but the last rules still work.
+  - q: A path loses packets in bursts that come and go every 15 seconds. With a single 1% limit, what does a controller do with voice?
+    options:
+      - Moves it back and forth with the bursts (flapping)
+      - Moves it once and never back
+      - Nothing, because the average over a minute is under 1%
+    lab: paths-steer-hysteresis
+    why: One threshold fires both ways whenever the window crosses it. Each move can glitch a call.
+  - q: Voice leaves a path above 1% loss, returns only at 0% (return), and only after 30 s of that (hold). What does this buy?
+    options:
+      - Calm: a path that keeps flapping can't win voice back until it has been clean for a while
+      - Faster moves away from a bad path
+      - Fewer probes on the backup path
+    lab: paths-steer-hysteresis
+    why: Two thresholds and a time leave a gap where nothing moves. Leaving stays as fast as before; only coming back waits.
+  - q: The path a long download started on gets worse, and the controller moves its class. Why might you want the download itself to stay?
+    options:
+      - Moving a running TCP flow can reorder its packets and restart its congestion control; new flows can take the new path
+      - TCP flows can't change paths at all
+      - The controller has no say over TCP
+    lab: paths-reading-policy
+    why: Sticky flows keep each running connection where it started, by a mark kept with the connection, and send only new ones the new way.
+  - q: Why is a metered LTE link usually a last resort, probed less often than the others?
+    options:
+      - Every byte on it costs money, probes included
+      - LTE can't carry voice
+      - Probes can't cross a mobile network
+    lab: paths-reading-policy
+    why: A metered link is good to have and costly to use. A policy takes it only when nothing else meets the limits.
+  - q: Voice is marked EF at the edge and rides a WireGuard tunnel over a broadband line that is full. Where should the shaping go so that EF still counts?
+    options:
+      - On the edge's tunnel interface, a little below the line's rate, so the queue forms where the inner marks are readable
+      - On the provider's router, which reads EF in the tunnel packets' outer header
+      - On the edge's WAN port, after encryption, at the line's full rate
+    lab: paths-steer-overlay-qos
+    why: WireGuard leaves the outer DSCP at 0, so the provider's queue can't tell voice from bulk. Shaping below the line's rate moves the queue onto the edge, before the tunnel, where the marks still mean something.
+  - q: br1 reports every test packet lost on the way there, on both tunnels, while hq's probes toward br1 lose nothing. What is most likely?
+    options:
+      - Something at hq drops or doesn't answer br1's test packets, such as a filter in front of the reflector
+      - Both providers drop everything from br1
+      - br1's clock is wrong
+    lab: paths-troubleshooting
+    why: Two independent paths failing completely at once is unlikely. A filter on UDP 862 at the far end looks just like it.
+  - q: The controller's log says voice moved to the Internet at both ends, but calls still break up. What proves where the call's packets go?
+    options:
+      - The edges' counters per class and tunnel, read while a call runs
+      - The controller's log
+      - ping between the two edges
+    lab: paths-troubleshooting
+    why: A decision is not a packet. If the class doesn't match the call's media, the packets never look at the class's table.

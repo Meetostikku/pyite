@@ -1,0 +1,153 @@
+# Check-in for cloud-multicloud, two clouds and a data center (docs/CHECKIN_DESIGN.md). The first option is the
+# right one; the UI shuffles. Questions cover the primer, the net series and the troubleshooting lab.
+module: cloud-multicloud
+ask: 10
+pass: 8
+questions:
+  - q: 'Both clouds already have a VPN to your data center, so traffic between them can go through it. What does that cost as traffic grows?'
+    options:
+      - 'Every byte crosses the data center''s links twice, round trips include the trip to your building, and the clouds can''t talk while it is down'
+      - 'Nothing: the providers carry the traffic on their own backbones'
+      - 'Only BGP sessions: the data plane stays inside the clouds'
+    lab: cloud-multicloud-primer
+    why: 'A hairpin makes the data center a middle hop: in on one link, out on another, and dependent on the building being up.'
+  - q: 'A colleague sets the transit gateway''s ASN to 65515, "the same number as Azure, so we remember it". What happens?'
+    options:
+      - 'It fails: 65515 is Azure''s own default and on its reserved list, and the two ends of an external BGP session must differ anyway'
+      - 'It works, because private ASNs can be reused on both sides'
+      - 'It works once Azure''s gateway is set to active-active'
+    lab: cloud-multicloud-primer
+    why: 'Azure reserves 65515 and 65517 to 65520; pick both sides'' ASNs from the private ranges Azure accepts.'
+  - q: 'Which inside CIDR can an AWS tunnel to an Azure VPN gateway use for its BGP addresses?'
+    options:
+      - '169.254.21.0/30: Azure accepts BGP link-local addresses for VPN only from 169.254.21.0 to 169.254.22.255'
+      - '169.254.44.0/30, or any /30 AWS chooses at random'
+      - '10.255.0.0/30, because link-local addresses can''t carry BGP'
+    lab: cloud-multicloud-primer
+    why: 'AWS takes the first usable address of the /30 and Azure the second, so 169.254.21.1 and 169.254.21.2.'
+  - q: 'Why does the Azure end of one AWS VPN connection need an active-active gateway?'
+    options:
+      - 'The connection has two tunnels with two different /30s, and an active-passive gateway supports only one custom APIPA address'
+      - 'AWS refuses to bring up a tunnel to a passive instance'
+      - 'Only active-active gateways can run BGP'
+    lab: cloud-multicloud-net-cloud-to-cloud
+    why: 'With active-active, the Azure instance holds both 169.254.21.2 and 169.254.22.2, so both BGP sessions form.'
+  - q: 'Between the clouds, SSH and small API calls work, but a large file copy hangs after the first few kilobytes. What is the most likely cause?'
+    options:
+      - 'Full-size packets don''t fit the tunnel, and no ICMP Fragmentation Needed reaches the sender, so they are dropped silently'
+      - 'The BGP session flaps whenever traffic is heavy'
+      - 'The ASNs on the two sides are the same'
+    lab: cloud-multicloud-net-mtu-path
+    why: 'Small exchanges fit any packet; a bulk transfer fills packets to the agreed MSS, and every one is too big for the tunnel.'
+  - q: 'What does Azure''s VPN gateway do about TCP segment size, with no setting from you?'
+    options:
+      - 'It clamps the MSS in both directions, to 1360 bytes for IPv4 and 1340 for IPv6'
+      - 'Nothing: you must add a clamp on every VM'
+      - 'It raises the MTU of the tunnel to 9001 bytes'
+    lab: cloud-multicloud-net-mtu-path
+    why: 'That is why the lab''s hand-built Azure gateway hangs until you add the clamp the real one applies by itself.'
+  - q: 'With the MSS clamp in place, a ping of 1472 bytes with Don''t Fragment set from app1 to azvm still fails. Why?'
+    options:
+      - 'The clamp rewrites only TCP''s MSS option in handshake packets; ICMP has no MSS, so a too-big packet with DF set is still dropped'
+      - 'The clamp only works for traffic from Azure to AWS'
+      - 'ping always ignores the Don''t Fragment bit'
+    lab: cloud-multicloud-net-mtu-path
+    why: 'Clamping fixes TCP; only working Path MTU Discovery or smaller packets fix ICMP and UDP.'
+  - q: 'BGP is up on both VPNs and the transit gateway learns Azure''s prefix, yet app1 in the VPC has no route to Azure. What is missing?'
+    options:
+      - 'A static route in the VPC''s route table sending Azure''s range to the transit gateway'
+      - 'A third BGP session from app1 to the transit gateway'
+      - 'Route propagation from the transit gateway into the VPC route table'
+    lab: cloud-multicloud-primer
+    why: 'A VPC route table learns by propagation only from a virtual private gateway; routes toward a transit gateway are added by hand.'
+  - q: 'You move a VPC''s resources into a module. What keeps OpenTofu from destroying and re-creating them?'
+    options:
+      - 'A moved block per resource, from the old address to the new one, so OpenTofu changes only the address in its state'
+      - 'Running tofu apply twice'
+      - 'Deleting the state file first, so OpenTofu imports everything again'
+    lab: cloud-multicloud-net-as-code
+    why: 'Without moved blocks the plan sees one resource gone and a new one to create; with them it shows no changes.'
+  - q: 'Someone opened a port on a security group in the console. How do you find it from your code?'
+    options:
+      - 'tofu plan compares the code with what the API holds and shows the resource it wants to update in place'
+      - 'tofu state list shows the new rule'
+      - 'You can''t: OpenTofu only sees changes made through OpenTofu'
+    lab: cloud-multicloud-net-as-code
+    why: 'The plan reads every resource back from the API; a difference from the code is drift, and applying the code takes it back out.'
+  - q: 'A VM in Azure can''t resolve a name kept on the data center''s DNS server. Where do you start?'
+    options:
+      - 'Ask each server on the query''s way the same question yourself, starting with the one that holds the zone'
+      - 'Restart the VM, so it picks up a new resolver'
+      - 'Add the name to the VM''s hosts file'
+    lab: cloud-multicloud-troubleshooting
+    why: 'A query from the VM passes several resolvers and forwarders; testing each hop on its own shows which one does not do what the design says.'
+  - q: 'You fix a cloud fault in the API directly and it works. Why does the ticket ask for the fix in the OpenTofu code instead?'
+    options:
+      - 'The next tofu apply would undo a change that is not in the code; a plan with no changes proves the code and the cloud agree'
+      - 'The API rejects changes not made by OpenTofu'
+      - 'A change in the API takes effect only after a tofu apply'
+    lab: cloud-multicloud-troubleshooting
+    why: 'The code is the source of truth: anything only in the API is drift, and the next apply removes it.'
+  - q: 'Both VPNs, the data center''s and Azure''s, are associated with one transit gateway route table and propagate to it. What else happens besides each cloud reaching the other?'
+    options:
+      - 'The data center and Azure reach each other through AWS, because each VPN learns the other''s prefix from the shared table'
+      - 'Nothing: a transit gateway never passes routes between two VPN attachments'
+      - 'The two VPNs'' BGP sessions reset, because a route table can hold only one VPN'
+    lab: cloud-multicloud-net-cloud-dns
+    why: 'A shared table advertises everything in it to every associated VPN. To keep that transit out, give the VPNs separate route tables, since a transit gateway can''t filter propagated routes.'
+  - q: 'The AWS side''s BGP speaker offers a hold time of 30 seconds and Azure''s gateway 180. Which hold time does the session use?'
+    options:
+      - '30 seconds: the session takes the smaller of the two values in the OPEN messages'
+      - '180 seconds: the larger value wins, so neither side drops the session early'
+      - 'None: the session fails because the values differ'
+    lab: cloud-multicloud-net-cloud-to-cloud
+    why: 'BGP (RFC 4271) uses the smaller hold time either side proposes; differing values are normal.'
+  - q: 'Azure''s gateway clamps TCP to 1360 bytes for IPv4. Why is its IPv6 clamp 1340?'
+    options:
+      - 'The IPv6 header is 40 bytes, 20 more than IPv4''s, so 20 bytes less is left for TCP''s data in a packet of the same size'
+      - 'IPv6 packets always carry 20 bytes of extension headers'
+      - 'TCP over IPv6 has a longer header'
+    lab: cloud-multicloud-net-mtu-path
+    why: 'MSS is the packet size less the IP and TCP headers; only the IP header grows with IPv6.'
+  - q: 'You want to see what changed in the cloud outside your code, without proposing to undo it. Which command shows that?'
+    options:
+      - 'tofu plan -refresh-only: it compares the state with what the API holds and offers to update only the state'
+      - 'tofu apply -auto-approve, then read what it changed'
+      - 'tofu state list'
+    lab: cloud-multicloud-net-as-code
+    why: 'A normal plan proposes to put the code back; a refresh-only plan shows the drift itself and can accept it into the state.'
+  - q: 'How does Google''s guide join an HA VPN gateway to AWS for the 99.99% SLA?'
+    options:
+      - 'Four tunnels: two AWS VPN connections, one for each HA VPN interface, with two tunnels each and a Cloud Router BGP session in every tunnel'
+      - 'Two tunnels from one HA VPN interface, with static routes'
+      - 'One tunnel, since HA VPN is redundant inside Google''s network'
+    lab: cloud-multicloud-primer
+    why: 'Each HA VPN interface is a customer gateway to AWS; using both interfaces, with two tunnels each, is what the SLA needs.'
+  - q: 'A transit gateway has ECMP over four standard VPN tunnels. How fast can a single large TCP copy go between the clouds?'
+    options:
+      - 'About one tunnel''s worth, up to 1.25 Gbps, because ECMP hashes each flow onto one tunnel'
+      - 'Up to 5 Gbps, because ECMP sends its packets over all four tunnels in turn'
+      - 'Unlimited, since ECMP removes the per-tunnel limit'
+    lab: cloud-multicloud-primer
+    why: 'ECMP spreads flows across tunnels; one flow stays on one tunnel. Use parallel streams or larger tunnels.'
+  - q: 'AWS says its VPN tunnels carry at most 1446 bytes, yet this module''s tunnels carry 1438. Why?'
+    options:
+      - 'The module uses AES-CBC with SHA2-256, whose 16-byte vector and 16-byte block padding cost more than AES-GCM, the only suite that reaches 1446'
+      - 'The lab''s Internet link has an MTU of 1492'
+      - 'Azure''s gateway lowers every tunnel to 1438'
+    lab: cloud-multicloud-primer
+    why: 'ESP''s overhead depends on the algorithm: 60 bytes plus block padding for AES-CBC with SHA2-256, 52 plus minimal padding for AES-GCM.'
+  - q: 'azvm should resolve app1.aws.kestrel.internal through an AWS inbound Resolver endpoint. Which source must the endpoint''s security group allow?'
+    options:
+      - 'The Azure resolver''s outbound endpoint (its dedicated subnet), because the query that crosses the tunnels is the forwarder''s, not azvm''s'
+      - 'azvm''s own address, 10.30.1.10'
+      - '168.63.129.16, Azure''s DNS address'
+    lab: cloud-multicloud-net-cloud-dns
+    why: 'azvm asks Azure DNS; the ruleset forwards from the outbound endpoint, so that is the address the AWS side sees.'
+  - q: 'You created an AWS outbound endpoint and a FORWARD rule for azure.kestrel.internal, but app1 still gets no answer from its VPC''s resolver. What is most likely missing?'
+    options:
+      - 'The rule''s association with the VPC: a Resolver rule does nothing for a VPC until it is associated with it'
+      - 'A private hosted zone named azure.kestrel.internal in AWS'
+      - 'An inbound endpoint in the AWS VPC'
+    lab: cloud-multicloud-net-cloud-dns
+    why: 'Rules are applied to VPCs by association; the inbound endpoint is for queries coming in, not going out.'

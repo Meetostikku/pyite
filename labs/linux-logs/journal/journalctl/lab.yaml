@@ -1,0 +1,40 @@
+title: "Reading the journal with journalctl"
+uid: 01MA3N5YZTB2K9709K7GQ5QHEK
+duration: 45
+summary: Ask the journal the right question - one service, one priority, one time window, one field - instead of scrolling, and write your own note into it.
+objectives:
+  - Show one service's entries with journalctl -u, and only its errors with -p
+  - Limit the entries to a time window another entry reports with --since and --until, following new entries with -f until that report arrives
+  - See every field of an entry with -o verbose or -o json, and match on a field
+  - Write your own entry with logger or systemd-cat, at the priority you choose
+
+checks:
+  - name: "Task 1: the rejected batch number is in /root/answers/rejected-batch"
+    node: srv1
+    via: sh
+    cmd: 'tr -d " \n" < /root/answers/rejected-batch 2>/dev/null; echo'
+    regex: '^4471$'
+    hint: "journalctl -u ledger.service -p err shows only ledger's errors. Write just the number into the file."
+  - name: "Task 2: /root/answers/slow-window holds the first and last batch ledger logged in monitor's slow window"
+    node: srv1
+    via: sh
+    cmd: |
+      w=$(journalctl -q -t monitor -o cat --no-pager | sed -n 's/^payments were slow from \(.*\) to \(.*\)$/\1|\2/p' | tail -1)
+      [ -n "$w" ] || { echo "not yet: monitor has not reported yet"; exit 0; }
+      b=$(journalctl -q -u ledger.service --since "${w%|*}" --until "${w#*|}" -o cat --no-pager | sed -n 's/^batch \([0-9]*\) .*/\1/p')
+      want="$(echo "$b" | head -1) $(echo "$b" | tail -1)"
+      [ -n "$b" ] && [ "$(xargs < /root/answers/slow-window 2>/dev/null)" = "$want" ] && echo correct || echo "not yet"
+    contains: correct
+    hint: "journalctl -t monitor shows the window. Give journalctl -u ledger.service its two times with --since and --until, quoted, and write the first and the last batch number, first one first."
+  - name: "Task 3: the number of refunds for customer C-2291 is in /root/answers/c2291-refunds"
+    node: srv1
+    via: sh
+    cmd: 'tr -d " \n" < /root/answers/c2291-refunds 2>/dev/null; echo'
+    regex: '^3$'
+    hint: "journalctl -t refunds -o verbose shows each entry's fields. journalctl CUSTOMER=C-2291 matches on one."
+  - name: "Task 4: the journal has your change note at priority notice"
+    node: srv1
+    via: sh
+    cmd: 'journalctl -q -t change-note PRIORITY=5 -o cat --no-pager | tail -1'
+    regex: '\S'
+    hint: "logger -t change-note -p user.notice \"...\" writes an entry with that tag and priority. journalctl -t change-note -o verbose shows its PRIORITY field."

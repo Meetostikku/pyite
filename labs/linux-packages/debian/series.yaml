@@ -1,0 +1,31 @@
+title: "Debian packages: apt and dpkg"
+uid: 01MA3N5Z01PQDZ449F8FACYD8P
+level: foundation
+tags: [linux, packages, debian, apt, dpkg, deb822, repositories, gpg]
+summary: Install, remove and hold software on a Debian server from the company's own mirror with apt, look inside the package database with dpkg, repair a damaged package, install a package file with its dependencies, and add a vendor's signed repository and a local one of your own.
+
+ipam:
+  - prefix: 192.168.28.0/24
+    use: lan
+    description: the server LAN; repo1 serves its repositories over HTTP (tcp 80)
+    hosts:
+      - {ip: 192.168.28.1, node: repo1, iface: eth1}
+      - {ip: 192.168.28.10, node: srv1, iface: eth1}
+
+tests:
+  - name: "srv1: the repositories apt uses"
+    node: srv1
+    cmd: 'for f in /etc/apt/sources.list.d/*.sources; do echo "== $f"; grep -v "^#" $f; done; echo; apt-cache policy'
+    description: Every .sources file, and the priority and origin apt gives each repository.
+  - name: "srv1: what is installed from the lab's packages"
+    node: srv1
+    cmd: dpkg-query -W -f='${db:Status-Abbrev} ${Package} ${Version}\n' acme-report acme-agent acme-monitor acme-backup jq libjq1 libonig5 tree hello 2>&1
+    description: "Two letters per package: ii installed, rc removed with its configuration left, hi held, iU unpacked but not configured."
+  - name: "repo1: what the company mirror serves"
+    node: repo1
+    cmd: 'for r in debian/dists/company acme/dists/stable; do echo "== $r"; grep -E "^(Origin|Suite|Date|Architectures)" /srv/repo/$r/Release; zcat /srv/repo/$r/main/binary-*/Packages.gz | grep -E "^(Package|Version):" | paste - -; done'
+    description: The Release file and the package list of each repository.
+steps:   # course order (ADR-0017)
+  - apt
+  - dpkg
+  - repositories

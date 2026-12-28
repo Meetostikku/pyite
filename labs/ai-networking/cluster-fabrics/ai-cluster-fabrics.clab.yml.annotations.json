@@ -1,0 +1,101 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "storage",
+      "position": {
+        "x": 80,
+        "y": 70
+      }
+    },
+    {
+      "id": "fe1",
+      "position": {
+        "x": 80,
+        "y": 210
+      }
+    },
+    {
+      "id": "spine1",
+      "position": {
+        "x": 280,
+        "y": 70
+      }
+    },
+    {
+      "id": "spine2",
+      "position": {
+        "x": 500,
+        "y": 70
+      }
+    },
+    {
+      "id": "leaf1",
+      "position": {
+        "x": 280,
+        "y": 210
+      }
+    },
+    {
+      "id": "leaf2",
+      "position": {
+        "x": 500,
+        "y": 210
+      }
+    },
+    {
+      "id": "srv1",
+      "position": {
+        "x": 280,
+        "y": 360
+      }
+    },
+    {
+      "id": "srv2",
+      "position": {
+        "x": 500,
+        "y": 360
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 680,
+        "y": 70
+      },
+      "script": "sudo labctl check ai-cluster-fabrics",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 680,
+        "y": 130
+      },
+      "script": "sudo labctl solve ai-cluster-fabrics",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 680,
+        "y": 190
+      },
+      "script": "sudo labctl reset ai-cluster-fabrics",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

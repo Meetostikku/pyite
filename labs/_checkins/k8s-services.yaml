@@ -1,0 +1,103 @@
+# Check-in for k8s-services (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: k8s-services
+ask: 6
+pass: 5
+questions:
+  - q: A pod on w1 connects to a Service's ClusterIP. Where is the destination address rewritten to a pod's?
+    options:
+      - On w1 itself, by kube-proxy's rules, as the packet comes in from the pod
+      - On the node that owns the ClusterIP, after it answers ARP for it
+      - On the control-plane node, which forwards every Service packet
+    lab: svc-primer
+    why: No interface owns a ClusterIP; every node translates its own clients' traffic before routing, so the packet leaves w1 already addressed to a pod.
+  - q: An endpoint in a Service's EndpointSlice shows ready false, serving true, terminating true. What is happening to the pod?
+    options:
+      - It was deleted and is draining in its grace period while it still passes its readiness probe
+      - It is starting and hasn't passed its readiness probe yet
+      - Its readiness probe fails, so it is out of rotation for good
+    lab: svc-fabric-endpointslices
+    why: terminating comes from the pod's deletion timestamp, serving from its Ready condition; ready is serving and not terminating, so it gets no new connections.
+  - q: A web pod's readiness probe starts failing. What happens to it in the Service?
+    options:
+      - Its endpoint stays in the slice, not ready and not serving, and kube-proxy stops sending it new connections
+      - Kubernetes deletes the pod and starts a new one at once
+      - Its endpoint disappears from the slice until the Deployment is scaled
+    lab: svc-fabric-endpointslices
+    why: Readiness only decides traffic; the pod keeps running (a liveness probe is what restarts containers), and the slice keeps listing it with its conditions.
+  - q: Why does a node in nftables mode find a Service's rule faster than one in iptables mode when there are thousands of Services?
+    options:
+      - nftables looks the destination address, protocol and port up in one verdict map; iptables tries KUBE-SERVICES rule by rule
+      - nftables keeps one chain per endpoint, iptables one per Service
+      - nftables mode caches the answer in conntrack, iptables mode doesn't
+    lab: svc-fabric-nftables
+    why: The service-ips verdict map is one lookup whatever its size; the iptables chain is walked in order until a rule matches. Both modes use conntrack the same way.
+  - q: After switching a node to nftables mode, a NodePort no longer answers on one of the node's secondary addresses. Why?
+    options:
+      - In nftables mode kube-proxy accepts NodePorts on the node's primary addresses only, by default
+      - nftables mode doesn't support NodePorts
+      - The iptables rules for the NodePort are still there and block it
+    lab: svc-fabric-nftables
+    why: nftables mode's default is --nodeport-addresses primary (the nodeport-ips set); iptables mode answered on every local address.
+  - q: A Service has internalTrafficPolicy Local and the client pod's node has no ready endpoint for it. What happens?
+    options:
+      - The traffic is dropped
+      - kube-proxy falls back to endpoints on other nodes
+      - The request goes to a node in the same zone
+    lab: svc-fabric-traffic-policy
+    why: Local is a rule, not a preference; trafficDistribution PreferSameZone is the field that falls back to every endpoint when none is close.
+  - q: Why does a NodePort with externalTrafficPolicy Local let the pod see the user's real address?
+    options:
+      - kube-proxy sends the connection only to a pod on the node it arrived at, so it needs no source NAT to bring the reply back
+      - Local turns off destination NAT
+      - The pod answers the client directly through the leaf, bypassing the node
+    lab: svc-fabric-traffic-policy
+    why: With Cluster, the node masquerades so replies from a pod on another node return through it; with Local the pod is on the same node and the reply passes back through it anyway.
+  - q: A UDP client keeps sending from one source port. After you change the Service so that the client's node should use a local backend, its datagrams still go to the old pod. What fixes it?
+    options:
+      - Deleting the flow's conntrack entry on the client's node (conntrack -D), so the next datagram goes through the new rules
+      - Restarting the old pod
+      - Waiting 30 seconds while the client keeps sending
+    lab: svc-fabric-affinity-conntrack
+    why: The entry decides every later packet of the flow, and each datagram refreshes its timer; kube-proxy deletes entries only for backends that stopped serving, and the old pod still serves.
+  - q: Service orders has pods that run and are Ready, but its EndpointSlice is empty. Where do you look first?
+    options:
+      - Compare the Service's selector with the pods' labels
+      - The node's nftables rules
+      - The pods' readiness probes
+    lab: svc-troubleshooting
+    why: The EndpointSlice controller lists only pods the selector matches; Ready pods that don't match never appear, whatever the rules say.
+  - q: You plan to move a cluster from kube-proxy's IPVS mode to nftables mode. Which of these needs checking first?
+    options:
+      - Whether anything relies on an IPVS scheduler such as least connection, since nftables mode picks backends at random
+      - Whether the Services' ClusterIPs will change
+      - Whether the pods must be recreated
+    lab: svc-reading-ipvs
+    why: The mode changes only how each node translates traffic; Services, ClusterIPs and pods stay. nftables mode has no schedulers, and it also needs kernel 5.13 or later.
+  - q: A headless Service (clusterIP None) selects five ready pods and two that are not ready. What does a client get when it looks the Service's name up?
+    options:
+      - The five ready pods' own addresses, and kube-proxy writes no rules for the Service
+      - One ClusterIP that kube-proxy balances over the five ready pods
+      - All seven pod addresses, ready or not
+    lab: svc-fabric-endpointslices
+    why: With no virtual address there is nothing for kube-proxy to translate; CoreDNS answers from the EndpointSlice with the ready endpoints, unless publishNotReadyAddresses is set.
+  - q: What does kube-proxy write on a node for a Service of type ExternalName?
+    options:
+      - Nothing; the cluster's DNS answers the Service's name with a CNAME to the external name
+      - A DNAT rule from a ClusterIP to the external name's address
+      - A NodePort that forwards to the external name
+    lab: svc-primer
+    why: An ExternalName Service has no ClusterIP and no endpoints; it is only a DNS alias, and no proxying of any kind is set up.
+  - q: A busy node logs "nf_conntrack table full, dropping packet". What do its users notice?
+    options:
+      - Connections that already have an entry keep working while new ones fail, which looks like a flaky network
+      - Every connection through the node stops at once
+      - Nothing, because kube-proxy enlarges the table on demand
+    lab: svc-fabric-affinity-conntrack
+    why: A new flow needs a conntrack entry; when none can be allocated its first packet is dropped. kube-proxy only sizes the table at start (conntrack-max-per-core), and 0 leaves it alone.
+  - q: A cluster replaces kube-proxy with Cilium's eBPF datapath. Where do you look for a Service's backends on a node now?
+    options:
+      - In Cilium's eBPF maps, with cilium-dbg service list or bpftool, not in nft list ruleset
+      - In the ip kube-proxy nftables table, which Cilium keeps up to date
+      - Nowhere on the node; the backends are only in the API server
+    lab: svc-primer
+    why: The Service and EndpointSlice objects stay the same, but the translation lives in eBPF maps that Cilium's agent writes, so kube-proxy's table is no longer the place to read.

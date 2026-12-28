@@ -1,0 +1,33 @@
+title: "A web gateway at the point of presence: explicit and transparent"
+uid: 01MAKE1R8JWPXK73XN69KSMS0E
+duration: 35
+summary: Run Squid at the company's point of presence as an explicit proxy for the branch 1 laptop, publish a proxy auto-configuration file, then catch branch 2's web traffic without any setting on its tills by intercepting it where its tunnel ends.
+objectives:
+  - Run an explicit web proxy and read in its log who asked for what
+  - Explain what a PAC file tells a browser, and write one with a fallback
+  - Intercept web traffic that arrives in a branch's tunnel, so devices that can't be configured still pass the gateway
+checks:
+  - name: "Task 1: pc1 fetches www.news.example through pop1's proxy"
+    node: pc1
+    via: sh
+    cmd: curl -s -m5 -x http://pop1:3128 -D - -o /dev/null http://www.news.example/
+    regex: 'Via: 1\.1 pop1'
+    hint: "systemctl status squid on pop1: is it running, and does ss -ltn show it listening on 3128?"
+  - name: "Task 1: pop1's access log names branch 1's address and the URL"
+    node: pop1
+    via: sh
+    cmd: grep 'http://www.news.example/' /var/log/squid/access.log
+    contains: "203.0.113.2 TCP_MISS/200 GET http://www.news.example/"
+    hint: "tail /var/log/squid/access.log on pop1 after a request from pc1"
+  - name: "Task 2: pop1 serves a PAC file that sends the web to pop1, then pop2"
+    node: pc1
+    via: sh
+    cmd: curl -s -m5 -D - http://pop1/proxy.pac
+    regex: '(?s)application/x-ns-proxy-autoconfig.*PROXY pop1:3128; PROXY pop2:3128'
+    hint: "ls /var/www/pop on pop1, and curl -sI http://pop1/proxy.pac from pc1"
+  - name: "Task 3: pc2, with no proxy setting, gets www.news.example through pop1's proxy"
+    node: pc2
+    via: sh
+    cmd: curl -s -m5 -D - -o /dev/null http://www.news.example/
+    regex: 'Via: 1\.1 pop1'
+    hint: "On pop1: nft list table ip pop_intercept, and does Squid listen on 3129 (ss -ltn)?"

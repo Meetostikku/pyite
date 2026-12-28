@@ -1,0 +1,13 @@
+type: reading
+title: How 802.11 works, and what this lab's radios are
+uid: 01MA4K1HBSKAK8FMS3VDGXVPPQ
+level: intermediate
+duration: 30
+tags: [wifi, 802.11, bss, ssid, bssid, beacon, association, csma-ca, channels, hwsim]
+summary: What a Wi-Fi network really is (BSS, SSID, BSSID), how a client finds and joins one (beacons, probes, authentication, association), why one channel is shared and taken in turns, the 2.4, 5 and 6 GHz bands, and an honest account of the simulated radios this module's labs run on.
+objectives:
+  - Explain what a BSS, an SSID and a BSSID are, and read the three addresses in an 802.11 frame
+  - Walk the steps a client takes to join a network: beacon or probe, authentication, association
+  - Explain why Wi-Fi is a shared, half-duplex medium and how CSMA/CA shares it
+  - Describe the 2.4, 5 and 6 GHz bands and why only a few channels do not overlap
+  - Say what mac80211_hwsim simulates faithfully and what it leaves out, so you read this module's labs correctly

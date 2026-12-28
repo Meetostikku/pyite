@@ -1,0 +1,89 @@
+# Check-in for obs-snmp, SNMP at scale (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: obs-snmp
+ask: 8
+pass: 6
+questions:
+  - q: A collector polls every five minutes, and a link fails for 90 seconds in between. Which signal is most likely to record it?
+    options:
+      - A notification the router sends when the link changes, such as an SNMP linkDown
+      - The next poll of the link's status
+      - The link's speed, read by the next poll
+    lab: snmp-primer
+    why: Push reports the event when it happens; a poll sees only the state at the moment it asks.
+  - q: You see SNMPv2-SMI::mib-2.15.3.1.2.10.0.1.1 = INTEGER 6 in a walk. Which part names the row?
+    options:
+      - 10.0.1.1, the index added after the column's OID
+      - 15, the BGP branch
+      - 6, the value
+    lab: snmp-reading-mibs
+    why: An instance's OID is the column's OID followed by the row's index; here the index is the peer's address.
+  - q: Why does snmpbulkwalk need far fewer packets than snmpwalk for the same table?
+    options:
+      - Each GetBulk response carries many rows (up to max-repetitions), where GetNext returns one value per request
+      - GetBulk compresses the values
+      - GetBulk asks only for the columns that changed
+    lab: snmp-scale-poll
+    why: GetNext is one round trip per value; GetBulk asks for N next values in one request.
+  - q: Two polls of a byte counter are 30 seconds apart by sysUpTime and 31,000,000 bytes apart. What's the rate?
+    options:
+      - About 8.3 Mbit/s
+      - About 1 Mbit/s
+      - About 31 Mbit/s
+    lab: snmp-scale-poll
+    why: Bytes × 8 ÷ seconds; take the seconds from the agent's own uptime, not the poller's clock.
+  - q: A 1 Gbit/s link's graph is nonsense when it's busy, polled every five minutes from ifInOctets. What fixes it?
+    options:
+      - Poll ifHCInOctets, the 64-bit counter, with SNMPv2c or v3
+      - Poll ifInOctets every ten minutes instead
+      - Add 2^32 to every difference
+    lab: snmp-scale-wrap
+    why: A 32-bit byte counter wraps about every 34 seconds at 1 Gbit/s; the 64-bit one practically never.
+  - q: Between two polls, sysUpTime went down and the byte counter went up. What should the poller do?
+    options:
+      - Skip that interval and start again from the new reading: the agent restarted
+      - Report the rate as usual
+      - Add 2^32 to the counter difference
+    lab: snmp-scale-wrap
+    why: A rate needs both readings from the same run of the agent; a gap is better than a wrong number.
+  - q: A user's SNMPv3 request is answered with No Such Object for sysName. What is most likely?
+    options:
+      - sysName is outside the view of the user's group
+      - The password is wrong
+      - The request's security level is too low for the group
+    lab: snmp-scale-v3
+    why: A wrong password is an authentication failure; a level too low is authorizationError; outside the view looks like the object doesn't exist.
+  - q: What does an SNMPv3 user's localized key depend on, besides its password?
+    options:
+      - The engine ID of the agent that holds the user
+      - The manager's IP address
+      - The time of day
+    lab: snmp-scale-v3
+    why: Keys are localized per engine, so changing an engine ID orphans every user stored for it.
+  - q: Why can an inform be safer than a trap for a link-down message?
+    options:
+      - The receiver answers an inform, and the sender sends it again until it does or gives up
+      - Informs are encrypted, traps are not
+      - Informs are sent over TCP
+    lab: snmp-scale-traps
+    why: A lost trap is gone; an inform is retried, though only for a few seconds by default.
+  - q: SNMPv3 traps arrive at the receiver but aren't logged, and nothing is in the log about them. What's the first thing to check?
+    options:
+      - That the receiver's user for them was created with the sender's engine ID
+      - That the sender has the receiver's engine ID
+      - That the receiver is in the sender's view
+    lab: snmp-scale-traps
+    why: For a trap the sender is authoritative, so the receiver needs keys localized to the sender's engine ID.
+  - q: With AgentX, who checks a manager's community or SNMPv3 user?
+    options:
+      - The master agent, snmpd, before it forwards the request to a subagent
+      - The subagent that serves the object, such as bgpd
+      - Both, each with its own users
+    lab: snmp-scale-agentx
+    why: Security is the master's job; subagents only answer for the subtrees they registered.
+  - q: snmpd runs as an AgentX master, but walks of BGP4-MIB return nothing. Which is a likely cause?
+    options:
+      - FRR's daemons can't open the AgentX socket because of its permissions
+      - The manager has no BGP4-MIB file
+      - BGP4-MIB can only be read with SNMPv1
+    lab: snmp-scale-agentx
+    why: Without a subagent registered for the subtree, the master has no one to answer; a missing MIB file only means numbers instead of names.

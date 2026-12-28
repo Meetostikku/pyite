@@ -1,0 +1,25 @@
+#!/bin/bash
+# pyite-keycloak-start: the keycloak node's command. When the lab sets PYITE_TRUST_URL (a lab CA's public
+# certificate on plain http, e.g. http://ldap1/ca.crt), it waits for that certificate (up to 3 minutes), keeps
+# it in /tmp/lab-ca.pem and starts Keycloak trusting it (truststore-paths), so LDAPS to a lab directory
+# verifies. Keycloak reads its truststore only at start, and the lab's CA is made at lab start, hence the wait.
+# Then: kc.sh start --optimized (the image's build) with plain HTTP, as every lab page is behind PYITE's proxy.
+set -u
+args=(start --optimized --http-enabled=true)
+if [ -n "${PYITE_TRUST_URL:-}" ]; then
+  rest=${PYITE_TRUST_URL#http://}; hostport=${rest%%/*}; path=/${rest#*/}
+  host=${hostport%%:*}; port=80; [ "$hostport" != "$host" ] && port=${hostport#*:}
+  for _ in $(seq 180); do
+    if body=$( (exec 3<>"/dev/tcp/$host/$port" && printf 'GET %s HTTP/1.0\r\nHost: %s\r\n\r\n' "$path" "$host" >&3 && cat <&3) 2>/dev/null ) \
+        && [[ $body == *"-----BEGIN CERTIFICATE-----"* ]]; then
+      printf '%s\n' "$body" | sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p' > /tmp/lab-ca.pem
+      args+=(--truststore-paths=/tmp/lab-ca.pem)
+      echo "pyite-keycloak-start: trusting the lab CA from $PYITE_TRUST_URL"
+      break
+    fi
+    sleep 1
+  done
+  [ -s /tmp/lab-ca.pem ] || echo "pyite-keycloak-start: no certificate at $PYITE_TRUST_URL after 3 minutes; starting without it"
+fi
+# its log goes to the container log and to /tmp/keycloak.log (the node window's Log view)
+exec /opt/keycloak/bin/kc.sh "${args[@]}" "$@" > >(tee -a /tmp/keycloak.log) 2>&1

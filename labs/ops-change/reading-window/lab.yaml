@@ -1,0 +1,16 @@
+type: reading
+title: "A change window, step by step: drain, verify, roll back"
+uid: 01MAKE4W4PFN1FGJ44F895EDD7
+level: intermediate
+duration: 60
+tags: [itops, change-management, change-window, pre-check, post-check, go-no-go, rollback, rollback-trigger, drain, ospf, max-metric, stub-router, bgp, graceful-shutdown, frr, lockout, confirmed-commit, netconf, maintenance-notice]
+summary: "The parts of a change window in order: the plan, the pre-check and its snapshot, the go or no-go, the work, the verify step and the post-check; a rollback trigger written before the change as a measured condition, and the rollback itself: who calls it, on what evidence, and why rolling back beats fixing forward; draining a router first with OSPF stub-router max-metric (RFC 6987) and BGP graceful shutdown (RFC 8326) on FRR, what each side does, read from real FRR output; why the drain must settle before the work starts; management lockout, and the confirmed commit of RFC 6241 that FRR's vtysh doesn't offer; maintenance notices both ways, with the draft MAINTNOTE format; CHG-1002's trigger firing in a recorded run; and how windows go wrong and where each failure shows."
+objectives:
+  - Lay out a change window as plan, pre-check, go or no-go, implement, verify, post-check and close, and say what each step proves
+  - Write a rollback trigger as a measured condition with a metric, a threshold and a duration, before the change starts
+  - Decide between rolling back and fixing forward, and say who calls the rollback and on what evidence
+  - Drain a router from OSPF with max-metric router-lsa administrative, and read in a neighbor's database and routes that transit has moved while the router stays reachable
+  - Drain a router's BGP sessions with bgp graceful-shutdown, and say what the router itself and its eBGP and iBGP peers each do with the GRACEFUL_SHUTDOWN community and LOCAL_PREF
+  - Explain why the work waits until the drain has settled, and how to see that it has
+  - Protect a change against locking you out: a management path the change can't touch, and a confirmed commit where the platform has one
+  - Read a provider's maintenance notice against your own records and plan the change it calls for, and say who your own notices go to

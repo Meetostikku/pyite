@@ -1,0 +1,36 @@
+title: "Problems: what three different incidents share"
+uid: 01MAKE0AV5QKBX2W47T3MEJ62D
+duration: 30
+summary: Label every incident in the tracker by the path its traffic took and count them through the API, read three earlier incidents that looked different (a hanging checkout, a flapping BGP session, missing product images), find the one condition they share on the live network, open a problem record that links them, write its known error, and add the workaround runbook that passes the runbook lint.
+objectives:
+  - Label incidents by a category and count them through the tracker's API, and see why the category you choose decides whether a trend shows
+  - Tell an incident from a problem and a problem from a known error
+  - Find a shared cause across incident records by what each one's evidence has in common, then confirm it on the network
+  - Write a known error with its workaround, and a workaround runbook another engineer can follow
+
+checks:
+  - name: "Task 1: every incident carries one path: label, as its records show"
+    node: mon
+    via: sh
+    cmd: pm-check trend
+    contains: correct
+    wait: 90
+    hint: "Create the labels path:isp1 and path:isp2 in netops/ops, then give each incident issue (label incident) the one for the ISP its affected traffic went through."
+  - name: "Task 2: a problem issue links the three earlier incidents"
+    node: mon
+    via: sh
+    cmd: pm-check problem | grep -q "doesn't link\|no issue with" && pm-check problem || echo correct
+    contains: correct
+    hint: "One issue in netops/ops with the label problem; its body names #1, #2 and #3."
+  - name: "Task 3: the problem is a known error: the label and a '## Known error' section"
+    node: mon
+    via: sh
+    cmd: pm-check problem | grep -q "known-error\|doesn't link\|no issue with" && pm-check problem || echo correct
+    contains: correct
+    hint: "Add the label known-error, and a section ## Known error that says the cause you confirmed."
+  - name: "Task 4: the workaround runbook is on netops/network main and passes rb-lint"
+    node: mon
+    via: sh
+    cmd: pm-check problem
+    contains: correct
+    hint: "The problem's ## Workaround section names runbooks/<file>.md; python3 tools/rb-lint.py runbooks/<file>.md in /root/network shows what is missing."

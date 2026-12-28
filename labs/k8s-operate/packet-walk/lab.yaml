@@ -1,0 +1,150 @@
+title: "The packet walk, on two clusters"
+uid: 01MAKFFW67G460W0K5MX6NJ193
+level: expert
+duration: 75
+tags: [kubernetes, k3s, troubleshooting, flannel, kube-proxy, metallb, traefik, cilium, envoy, hubble, gateway-api, bgp, vxlan, frr, datacenter]
+summary: Follow one request from a user's machine to a shop pod in the other rack on two clusters side by side, one with k3s's defaults (flannel's VXLAN, kube-proxy, MetalLB and Traefik) and one with Cilium (native routing, its BGP control plane and its Gateway), and prove every hop with a command - the address the fabric announces, the node it enters, the proxy that takes it, the pod it goes to, how it crosses the racks and what the last hop looks like.
+objectives:
+  - Find which node a LoadBalancer address enters a cluster through, from the leaf's BGP table and the cluster's announcements
+  - Tell a Gateway that runs as a pod behind kube-proxy from one served by Cilium's per-node Envoy, with evidence from each
+  - Find the backend pod a Gateway sends a request to, from the EndpointSlice and from the traffic itself
+  - Prove how a pod packet crosses the racks, as VXLAN between node addresses or as a pod address routed by the fabric
+  - Record a hop list that a reviewer can check against the live cluster
+
+web:
+  - {node: b-cp, service: kube-system/hubble-ui, port: 80, label: Hubble UI}
+
+checks:
+  - name: "Baseline: cluster A's two nodes are Ready"
+    node: a-cp
+    via: sh
+    cmd: "kubectl get nodes --no-headers | awk '$2==\"Ready\"' | wc -l"
+    regex: "^2$"
+    baseline: true
+    hint: "k3s takes a minute or two to start; read /var/log/k3s.log on a-cp and a-w."
+  - name: "Baseline: cluster B's two nodes are Ready"
+    node: b-cp
+    via: sh
+    cmd: "kubectl get nodes --no-headers | awk '$2==\"Ready\"' | wc -l"
+    regex: "^2$"
+    baseline: true
+    hint: "Nodes go Ready once Cilium runs on them; b-cp installs it in the background, see /var/log/pyite-setup.log."
+  - name: "Baseline: cluster A's shop answers through its Gateway"
+    node: client
+    via: sh
+    cmd: "curl -s -m 3 -H 'Host: store.example' http://198.51.100.10/"
+    regex: "^shop A$"
+    baseline: true
+    wait: 90
+    hint: "a-cp sets up MetalLB, Traefik and the shop in the background; its log is /var/log/pyite-setup.log."
+  - name: "Baseline: cluster B's shop answers through its Gateway"
+    node: client
+    via: sh
+    cmd: "curl -s -m 3 -H 'Host: store.example' http://198.51.100.20/"
+    regex: "^shop B$"
+    baseline: true
+    wait: 90
+    hint: "b-cp sets up Cilium, its BGP and the shop in the background; its log is /var/log/pyite-setup.log."
+  - name: "Task 1: cluster A's front door Service is in the walk"
+    node: a-cp
+    via: sh
+    cmd: "w=$(kubectl -n traefik get svc traefik -o jsonpath='{.spec.clusterIP}'); [ -n \"$w\" ] && [ \"$(sed -n 's/^cluster_ip=//p' /root/answers/walk 2>/dev/null | tail -n 1)\" = \"$w\" ] && echo match || echo \"not yet\""
+    regex: "^match$"
+    hint: "Which Service holds 198.51.100.10 in its status? Every LoadBalancer Service has a ClusterIP too."
+  - name: "Task 1: cluster B's front door Service is in the walk"
+    node: b-cp
+    via: sh
+    cmd: "w=$(kubectl -n store get svc cilium-gateway-gw -o jsonpath='{.spec.clusterIP}'); [ -n \"$w\" ] && [ \"$(sed -n 's/^cluster_ip=//p' /root/answers/walk 2>/dev/null | tail -n 1)\" = \"$w\" ] && echo match || echo \"not yet\""
+    regex: "^match$"
+    hint: "Which Service did Cilium's operator make for the Gateway? Read its ClusterIP."
+  - name: "Task 2: cluster A's entry speaker is in the walk"
+    node: a-cp
+    via: sh
+    cmd: "w=$(kubectl -n metallb-system get pods -l component=speaker --field-selector spec.nodeName=a-w -o jsonpath='{.items[0].metadata.name}'); [ -n \"$w\" ] && [ \"$(sed -n 's/^entry_speaker=//p' /root/answers/walk 2>/dev/null | tail -n 1)\" = \"$w\" ] && echo match || echo \"not yet\""
+    regex: "^match$"
+    hint: "Ask leaf2 for its best path to cluster A's address, find the node behind the next hop, and the MetalLB speaker pod on it."
+  - name: "Task 2: cluster B's entry speaker is in the walk"
+    node: b-cp
+    via: sh
+    cmd: "w=$(kubectl -n kube-system get pods -l k8s-app=cilium --field-selector spec.nodeName=b-w -o jsonpath='{.items[0].metadata.name}'); [ -n \"$w\" ] && [ \"$(sed -n 's/^entry_speaker=//p' /root/answers/walk 2>/dev/null | tail -n 1)\" = \"$w\" ] && echo match || echo \"not yet\""
+    regex: "^match$"
+    hint: "Ask leaf2 for its best path to cluster B's address, find the node behind the next hop, and the Cilium agent pod on it."
+  - name: "Task 3: cluster A's Gateway pod is in the walk"
+    node: a-cp
+    via: sh
+    cmd: "w=$(kubectl -n traefik get pods -l app=traefik -o jsonpath='{.items[0].metadata.name}'); [ -n \"$w\" ] && [ \"$(sed -n 's/^gateway=//p' /root/answers/walk 2>/dev/null | tail -n 1)\" = \"$w\" ] && echo match || echo \"not yet\""
+    regex: "^match$"
+    hint: "Which pod answers for cluster A's Gateway? It is a Deployment in its own namespace."
+  - name: "Task 3: cluster B's proxy pod is in the walk"
+    node: b-cp
+    via: sh
+    cmd: "w=$(kubectl -n kube-system get pods -l k8s-app=cilium-envoy --field-selector spec.nodeName=b-w -o jsonpath='{.items[0].metadata.name}'); [ -n \"$w\" ] && [ \"$(sed -n 's/^gateway=//p' /root/answers/walk 2>/dev/null | tail -n 1)\" = \"$w\" ] && echo match || echo \"not yet\""
+    regex: "^match$"
+    hint: "Cluster B has no Gateway pod. Which node's Envoy takes the request? Name that cilium-envoy pod."
+  - name: "Task 4: cluster A's backend pod is in the walk"
+    node: a-cp
+    via: sh
+    cmd: "w=$(kubectl -n store get pod -l app=shop -o jsonpath='{.items[0].status.podIP}'); [ -n \"$w\" ] && [ \"$(sed -n 's/^backend_ip=//p' /root/answers/walk 2>/dev/null | tail -n 1)\" = \"$w\" ] && echo match || echo \"not yet\""
+    regex: "^match$"
+    hint: "The address the Gateway sends the request to: read the shop Service's EndpointSlice."
+  - name: "Task 4: cluster B's backend pod is in the walk"
+    node: b-cp
+    via: sh
+    cmd: "w=$(kubectl -n store get pod -l app=shop -o jsonpath='{.items[0].status.podIP}'); [ -n \"$w\" ] && [ \"$(sed -n 's/^backend_ip=//p' /root/answers/walk 2>/dev/null | tail -n 1)\" = \"$w\" ] && echo match || echo \"not yet\""
+    regex: "^match$"
+    hint: "The address the Gateway sends the request to: read the shop Service's EndpointSlice."
+  - name: "Task 5: cluster A's tunnel endpoint is in the walk"
+    node: a-cp
+    via: sh
+    cmd: "w=$(cat /sys/class/net/flannel.1/address); [ -n \"$w\" ] && [ \"$(sed -n 's/^vtep_mac=//p' /root/answers/walk 2>/dev/null | tail -n 1)\" = \"$w\" ] && echo match || echo \"not yet\""
+    regex: "^match$"
+    hint: "On a-w, which MAC address does flannel.1's forwarding database map to a-cp's node address?"
+  - name: "Task 5: cluster B's fabric route is in the walk"
+    node: b-cp
+    via: sh
+    cmd: "w=$(kubectl get node b-cp -o jsonpath='{.spec.podCIDR}'); [ -n \"$w\" ] && [ \"$(sed -n 's/^fabric_route=//p' /root/answers/walk 2>/dev/null | tail -n 1)\" = \"$w\" ] && echo match || echo \"not yet\""
+    regex: "^match$"
+    hint: "Which prefix does spine1 use to reach the shop pod's address, and who announced it?"
+  - name: "Task 6: cluster A's pod MTU is in the walk"
+    node: a-cp
+    via: sh
+    cmd: "w=$(kubectl -n store exec deploy/shop -- cat /sys/class/net/eth0/mtu); [ -n \"$w\" ] && [ \"$(sed -n 's/^mtu=//p' /root/answers/walk 2>/dev/null | tail -n 1)\" = \"$w\" ] && echo match || echo \"not yet\""
+    regex: "^match$"
+    hint: "Read the MTU of the shop pod's eth0, and compare it with the node's eth1."
+  - name: "Task 6: cluster B's pod MTU and identity are in the walk"
+    node: b-cp
+    via: sh
+    cmd: |
+      w() { sed -n "s/^$1=//p" /root/answers/walk 2>/dev/null | tail -n 1; }
+      p=$(kubectl -n store get pod -l app=shop -o jsonpath='{.items[0].metadata.name}')
+      m=$(kubectl -n store exec deploy/shop -- cat /sys/class/net/eth0/mtu)
+      [ -n "$m" ] && [ "$(w mtu)" = "$m" ] && a=match || a="not yet"
+      [ -n "$(w identity)" ] && [ "$(w identity)" = "$(kubectl -n store get cep "$p" -o jsonpath='{.status.identity.id}')" ] && b=match || b="not yet"
+      echo "$a $b"
+    regex: "^match match$"
+    hint: "Read the MTU of the shop pod's eth0, then the security identity Cilium gave the pod: kubectl -n store get ciliumendpoints."
+tests:
+  - name: "Fetch both shop pages"
+    node: client
+    cmd: "curl -s -m 3 -H 'Host: store.example' http://198.51.100.10/; curl -s -m 3 -H 'Host: store.example' http://198.51.100.20/"
+    description: One request to each cluster's Gateway, from outside both clusters.
+  - name: "The big file from each cluster"
+    node: client
+    cmd: 'for ip in 198.51.100.10 198.51.100.20; do curl -s -m 10 -o /dev/null -w "$ip %{size_download} bytes\n" -H "Host: store.example" http://$ip/img/big; done'
+    description: A 1 MiB download through each Gateway, for captures with full-size packets.
+  - name: "BGP on leaf2"
+    node: leaf2
+    cmd: show bgp ipv4 unicast summary
+    description: leaf2's sessions with the spine, a-w (MetalLB) and b-w (Cilium).
+  - name: "Routes to cluster B's pods on spine1"
+    node: spine1
+    cmd: show ip route 10.44.0.0/16 longer-prefixes
+    description: What the fabric knows about each cluster.
+  - name: "Cluster A's pods"
+    node: a-cp
+    cmd: kubectl get pods -A -o wide
+    description: Where cluster A's pods run, and their addresses.
+  - name: "Cluster B's pods"
+    node: b-cp
+    cmd: kubectl get pods -A -o wide
+    description: Where cluster B's pods run, and their addresses.

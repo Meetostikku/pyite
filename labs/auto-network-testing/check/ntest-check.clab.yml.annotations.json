@@ -1,0 +1,135 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "ctl",
+      "position": {
+        "x": 80,
+        "y": 110
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 280,
+        "y": 260
+      }
+    },
+    {
+      "id": "netbox",
+      "position": {
+        "x": 80,
+        "y": 260
+      }
+    },
+    {
+      "id": "pg",
+      "position": {
+        "x": 80,
+        "y": 410
+      }
+    },
+    {
+      "id": "valkey",
+      "position": {
+        "x": 230,
+        "y": 410
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 480,
+        "y": 70
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 480,
+        "y": 210
+      }
+    },
+    {
+      "id": "r3",
+      "position": {
+        "x": 680,
+        "y": 140
+      }
+    },
+    {
+      "id": "t1",
+      "position": {
+        "x": 480,
+        "y": 320
+      }
+    },
+    {
+      "id": "t2",
+      "position": {
+        "x": 480,
+        "y": 460
+      }
+    },
+    {
+      "id": "t3",
+      "position": {
+        "x": 680,
+        "y": 390
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 860,
+        "y": 70
+      },
+      "script": "sudo labctl check ntest-check",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 860,
+        "y": 130
+      },
+      "script": "sudo labctl solve ntest-check",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 860,
+        "y": 190
+      },
+      "script": "sudo labctl reset ntest-check",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 860,
+        "y": 250
+      },
+      "script": "sudo labctl next ntest-check",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

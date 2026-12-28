@@ -1,0 +1,85 @@
+title: "Datapath options compared: netkit, DSR and the bandwidth manager"
+uid: 01MAKD6Q0TPNXV7XKJTZ34GZBG
+duration: 45
+summary: Measure pod-to-pod throughput across the racks on veth devices, again with legacy host routing, move the pods to netkit devices and measure again, switch NodePort traffic from outside to Direct Server Return and capture the backend answering the client itself, and turn on the bandwidth manager, reading why the agent disables it on these container nodes, then measure BIG TCP and try XDP acceleration for NodePort - each change one Helm values file, each result from your own run.
+objectives:
+  - Run iperf3 between two pods in different racks and read its result - throughput, retransmissions, the interval lines
+  - Explain what changes for a packet when a pod's device is netkit instead of veth, and see the device type on the node
+  - Explain Direct Server Return, why it needs native routing, and show from a capture that the reply skips the node that took the request
+  - Compare eBPF host routing with legacy host routing on the same pods, and explain why netkit refuses the legacy mode
+  - Enable the bandwidth manager for a pod's kubernetes.io/egress-bandwidth annotation, and explain from the agent's status and log why it disables itself on nodes that are containers
+  - Check BIG TCP's requirements against this cluster, turn it on and read the devices' GSO and GRO limits and a run
+  - Try XDP acceleration for NodePort on a veth device and read what the agent and the device report
+
+checks:
+  - name: "Baseline: the BGP sessions from all three nodes are up"
+    node: spine1
+    via: sh
+    cmd: vtysh -c 'show ip route 10.42.0.0/16 longer-prefixes json' | jq 'keys | length'
+    regex: '^3$'
+    baseline: true
+    hint: This step starts from egress solved, natively routed; read cilium bgp peers on cp.
+  - name: "Task 1: a veth run is saved in /root/run-veth.txt"
+    node: cp
+    via: sh
+    cmd: grep -cE 'bits/sec.*receiver' /root/run-veth.txt 2>/dev/null || echo 0; kubectl get pod perf-client -o jsonpath='{.spec.nodeName}'
+    regex: '^3\nw1$'
+    hint: kubectl apply -f /root/k8s/perf.yaml, then kubectl exec perf-client -- iperf3 -c <perf-server's address> -n 200M | tee /root/run-veth.txt on cp.
+  - name: "Task 2: a run with legacy host routing is saved, with w1's routing line"
+    node: cp
+    via: sh
+    cmd: grep -cE '^Routing:.*Host:\s+Legacy' /root/run-legacy.txt 2>/dev/null || echo 0; grep -cE 'bits/sec.*receiver' /root/run-legacy.txt 2>/dev/null || echo 0
+    regex: '^1\n3$'
+    hint: helm upgrade with every state so far plus /root/k8s/dp-legacy.yaml, then save w1's Routing line from cilium-dbg status and a run with tee -a into /root/run-legacy.txt.
+  - name: "Task 3: w1's agent uses netkit, the perf pods have netkit devices, and a netkit run is saved"
+    node: cp
+    via: sh
+    cmd: p=$(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=w1 -o name); kubectl -n kube-system exec $p -c cilium-agent -- cilium-dbg status --verbose | grep -iE '^\s*Device Mode:'; grep -cE 'bits/sec.*receiver' /root/run-netkit.txt 2>/dev/null || echo 0
+    regex: 'Device Mode:\s+netkit[^\n]*\n3$'
+    hint: Every pod on the pod network goes first (Deployments to 0 replicas, single pods deleted); then helm upgrade with every state so far plus /opt/pyite/cilium/dp-netkit.yaml, bring the pods back, and run iperf3 into /root/run-netkit.txt.
+  - name: "Task 3: perf-client's own device on w1 is a netkit device"
+    node: w1
+    via: sh
+    cmd: i=$(cilium-dbg endpoint list -o json </dev/null 2>/dev/null | jq -r '.[] | select(any(.status.identity.labels[]?; . == "k8s:app=perf-client")) | .status.networking["interface-name"]' | head -n 1); [ -n "$i" ] && ip -d link show dev "$i" | grep -oE 'netkit mode l3'
+    regex: '^netkit mode l3$'
+    hint: perf-client must be created after the upgrade to netkit; find its device with cilium-dbg endpoint list -o json on w1, then ip -d link show dev <device>.
+  - name: "Task 4: NodePort from outside is DSR: spine1's capture has client's requests past the handshake, and no reply through it"
+    node: spine1
+    via: sh
+    cmd: tcpdump -nr /root/dsr.pcap 'dst host 192.168.1.11 and dst port 30080' 2>/dev/null | wc -l; tcpdump -nr /root/dsr.pcap 'dst host 192.168.20.100' 2>/dev/null | wc -l; tcpdump -nr /root/dsr.pcap 'dst host 192.168.1.11 and dst port 30080 and tcp[tcpflags] & tcp-syn == 0' 2>/dev/null | wc -l
+    regex: '^[1-9]\d*\n0\n[1-9]\d*$'
+    hint: In DSR mode web sees client's own address, which web-80-only (cluster only) drops; add a policy allowing 192.168.20.0/24 on port 80. Then helm upgrade adding /opt/pyite/cilium/dp-dsr.yaml, and capture on spine1's eth2 (tcp and host 192.168.20.100) into /root/dsr.pcap while client curls http://192.168.1.11:30080/ a few times.
+  # Tied to #1805: this check passes only while the agent can't read the host-wide sysctls on container nodes.
+  # When #1805 is fixed (the nodes get net.core.default_qdisc), rewrite it: BandwidthManager enabled, and
+  # cilium-dbg bpf bandwidth list on w1 showing perf-client's 50M limit (README Part 5 says the same).
+  - name: "Task 5: the bandwidth manager is enabled in the config, and w1's agent reports it disabled, with its warning"
+    node: cp
+    via: sh
+    cmd: p=$(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=w1 -o name); kubectl -n kube-system get cm cilium-config -o jsonpath='{.data.enable-bandwidth-manager}{"\n"}'; kubectl -n kube-system exec $p -c cilium-agent -- cilium-dbg status | grep -E '^BandwidthManager:'; kubectl -n kube-system logs $p -c cilium-agent | grep -c 'bandwidth manager could not read procfs'
+    regex: '^true\nBandwidthManager:\s+Disabled\n[1-9]'
+    hint: helm upgrade adding /opt/pyite/cilium/dp-bwm.yaml, replace perf-client with /root/k8s/perf-limited.yaml, then read cilium-dbg status and the agent's log on w1.
+  - name: "Task 6: a run without WireGuard is saved, with w1's encryption line"
+    node: cp
+    via: sh
+    cmd: grep -cE '^Encryption:\s+Disabled' /root/run-plain.txt 2>/dev/null || echo 0; grep -cE 'bits/sec.*receiver' /root/run-plain.txt 2>/dev/null || echo 0
+    regex: '^1\n3$'
+    hint: helm upgrade with every state so far except wireguard.yaml, then save w1's Encryption line and a run with tee -a into /root/run-plain.txt.
+  - name: "Task 7: a run with BIG TCP is saved, on perf pods created after the upgrade"
+    node: cp
+    via: sh
+    cmd: grep -cE 'bits/sec.*receiver' /root/run-bigtcp.txt 2>/dev/null || echo 0; kubectl get cm -n kube-system cilium-config -o jsonpath='{.data.enable-ipv4-big-tcp}'
+    regex: '^3\ntrue$'
+    hint: helm upgrade adding /root/k8s/dp-bigtcp.yaml, create the perf pods again, then save the BIG TCP line and a run into /root/run-bigtcp.txt.
+  - name: "Task 8: w1's agent refused XDP on eth1, and its log line is saved (the veth driver's ERANGE)"
+    node: cp
+    via: sh
+    cmd: grep -c 'XDP program.*numerical result out of range' /root/run-xdp.txt 2>/dev/null || echo 0
+    regex: '^[1-9]\d*$'
+    hint: helm upgrade adding /root/k8s/dp-xdp.yaml, then read w1's agent log for XDP (kubectl -n kube-system logs <w1's agent> -c cilium-agent); save what it says in /root/run-xdp.txt.
+  - name: "Task 8: XDP acceleration is off again, and every Cilium agent is Ready"
+    node: cp
+    via: sh
+    # a fresh lab is already at disabled and 3/3, so the check also reads that the XDP try was made (#1985)
+    cmd: if [ -s /root/run-xdp.txt ]; then echo tried; else echo not-tried; fi; kubectl -n kube-system get cm cilium-config -o jsonpath='{.data.bpf-lb-acceleration}{"\n"}'; kubectl -n kube-system get ds cilium -o jsonpath='{.status.desiredNumberScheduled} {.status.numberReady}{"\n"}'
+    regex: '^tried\n(disabled)?\n3 3$'
+    hint: helm upgrade again with every state file except /root/k8s/dp-xdp.yaml, then kubectl -n kube-system rollout status ds/cilium.

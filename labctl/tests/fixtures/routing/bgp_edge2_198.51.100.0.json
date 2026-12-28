@@ -1,0 +1,89 @@
+
+{
+  "prefix":"198.51.100.0/24",
+  "version":7,
+  "pathCount":2,
+  "paths":[
+    {
+      "aspath":{
+        "string":"65100 65300",
+        "segments":[
+          {
+            "type":"as-sequence",
+            "list":[
+              65100,
+              65300
+            ]
+          }
+        ],
+        "length":2
+      },
+      "origin":"IGP",
+      "locPrf":200,
+      "valid":true,
+      "version":7,
+      "bestpath":{
+        "overall":true,
+        "selectionReason":"Local Pref"
+      },
+      "lastUpdate":{
+        "epoch":1797219149,
+        "string":"Mon Dec 14 03:32:29 2026"
+      },
+      "nexthops":[
+        {
+          "ip":"10.255.0.1",
+          "hostname":"edge1",
+          "afi":"ipv4",
+          "metric":20,
+          "accessible":true,
+          "used":true
+        }
+      ],
+      "peer":{
+        "peerId":"10.255.0.1",
+        "routerId":"10.255.0.1",
+        "hostname":"edge1",
+        "type":"internal"
+      }
+    },
+    {
+      "aspath":{
+        "string":"65200 65300",
+        "segments":[
+          {
+            "type":"as-sequence",
+            "list":[
+              65200,
+              65300
+            ]
+          }
+        ],
+        "length":2
+      },
+      "origin":"IGP",
+      "valid":true,
+      "version":7,
+      "lastUpdate":{
+        "epoch":1797219149,
+        "string":"Mon Dec 14 03:32:29 2026"
+      },
+      "nexthops":[
+        {
+          "ip":"10.0.4.1",
+          "hostname":"isp2",
+          "afi":"ipv4",
+          "metric":0,
+          "accessible":true,
+          "used":true
+        }
+      ],
+      "peer":{
+        "peerId":"10.0.4.1",
+        "routerId":"10.255.0.4",
+        "hostname":"isp2",
+        "type":"external"
+      }
+    }
+  ]
+}

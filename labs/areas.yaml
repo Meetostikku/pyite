@@ -1,0 +1,41 @@
+# Subject areas. The home page and the lab drawer group modules under these, in this order.
+# A module picks one with `area:` in its module.yaml; without one it's in the first area.
+# Opening a new subject (Linux, automation with Ansible or Terraform, ...) is a new entry here,
+# with no code change. Fields: id, title, and optionally color (a UI color token, e.g. attack
+# for --attack, which tints the group) and note (shown next to the title).
+areas:
+  - id: networking
+    title: Networking
+    modules: [start-here, basics, switching, routing, ip-services, tcp, ospf, isis, bgp, internet-edge, multicast, qos, mpls, sr-mpls, srv6, datacenter, ai-networking, troubleshooting, big-labs, platform, wan-vpn, my-labs]
+  - id: cybersecurity
+    title: Cybersecurity
+    color: attack
+    note: "⚠ the defense tests run inside your lab only"
+    modules: [security, cyber-compliance, cyber-hardening, cyber-detect-respond, cyber-firewalls, cyber-dns-email, cyber-web, cyber-wireless]
+  - id: infrastructure
+    title: Linux                 # Linux administration: modules 25-34 (Linux)
+    modules: [linux-shell, linux-users, linux-systemd, linux-packages, linux-storage, linux-networking, linux-logs, linux-security, linux-scripting, linux-containers]
+  - id: automation
+    title: Automation            # nine modules, Python first; docs/CURRICULUM.md, Automation
+    modules: [auto-python, automation, auto-gitops, auto-iac-intro, auto-ansible, auto-sot, auto-opentofu, auto-cicd, auto-network-testing]
+  - id: observability
+    title: Observability         # metrics, logs, flow records, telemetry, alerts; docs/CURRICULUM.md, Observability
+    modules: [obs-snmp, auto-monitoring, obs-logs, obs-flows, obs-telemetry, obs-slo, obs-noc, obs-tracing]
+  - id: kubernetes
+    title: Kubernetes and container networking   # docs/CURRICULUM.md, Kubernetes
+    modules: [k8s-basics, k8s-cni, k8s-routing, k8s-services, k8s-ebpf, k8s-cilium, k8s-policy, k8s-gateway, k8s-operate]
+  - id: voip
+    title: Telephony
+    modules: [pstn, ip-telephony]
+  - id: identity
+    title: Identity              # directories, Kerberos, AD on Samba, SSO, AAA; docs/CURRICULUM.md, Identity
+    modules: [id-ldap, id-kerberos, id-ad, id-sso, id-aaa, id-operations]
+  - id: cloud
+    title: Cloud networking      # VPCs, transit, hybrid, DNS on AWS-like constructs; docs/CURRICULUM.md, Cloud networking; after Identity (user, Dec 23)
+    modules: [cloud-foundations, cloud-design, cloud-inspection, cloud-transit, cloud-hybrid, cloud-dns, cloud-multicloud]
+  - id: sdwan
+    title: SD-WAN and SASE     # five modules; docs/CURRICULUM.md, SD-WAN and SASE
+    modules: [sdwan-overlays, sdwan-paths, sdwan-apps, sase-sse, sdwan-operations]
+  - id: itops
+    title: IT operations         # docs, runbooks, change, on-call, incidents, postmortems; docs/CURRICULUM.md, IT operations
+    modules: [ops-docs, ops-runbooks, ops-change, ops-oncall, ops-incident, ops-postmortem]

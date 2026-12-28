@@ -1,0 +1,156 @@
+title: "Names in the cloud and the data center: resolvers, private zones, forwarding and endpoints"
+uid: 01MAKDE6K0CVR2RNH6959HJFNA
+level: advanced
+tags: [cloud, dns, query-logging, aws, azure, google-cloud, route-53, private-hosted-zone, split-horizon, resolver-endpoint, forwarding-rule, privatelink, vpc-endpoint, unbound, nsd, opentofu, moto]
+summary: Give Kestrel Water's two VPCs and its data center one set of names, on AWS-style terms made with OpenTofu against the lab's own cloud API — the resolver every VPC has, a private zone and the VPCs it answers in, split horizon, forwarding from the cloud to the data center through an outbound endpoint and rules, the other way through an inbound endpoint, private endpoints that put a service in your subnet, and query logs that show who asked what and where it went — and compare each step with Azure and Google Cloud.
+names: off   # the series teaches DNS: names come from its own servers (#865)
+daemons: [bgpd]   # hub's BGP to the VPN is written by cloudsync at run time, not by any lab file, so auto-detect can't see it
+# Memory: 16 small containers, no guest VMs: FRR x3 (transit gateway, the Internet, the data center router), host x11
+# (two VPC routers, two resolvers, two VMs and a service node, the Internet's DNS, the data center's DNS, the
+# control network bridge), pyite/auto x2 (ctl with OpenTofu, api with moto and cloudsync). Size S.
+
+ipam:
+  - prefix: 10.250.0.0/24
+    use: lan
+    description: the provider's control network through ctrl (OpenTofu to the API, the API to the cloud routers, the cloud's resolvers to the Internet's DNS); no customer traffic
+    hosts:
+      - {ip: 10.250.0.5, node: api, iface: eth1}
+      - {ip: 10.250.0.10, node: ctl, iface: eth1}
+      - {ip: 10.250.0.21, node: vra, iface: eth3}
+      - {ip: 10.250.0.22, node: vrb, iface: eth2}
+      - {ip: 10.250.0.23, node: hub, iface: eth3}
+      - {ip: 10.250.0.31, node: rsa, iface: eth2}
+      - {ip: 10.250.0.32, node: rsb, iface: eth2}
+      - {ip: 10.250.0.40, node: svc, iface: eth3}
+      - {ip: 10.250.0.53, node: pubdns, iface: eth1}
+  - prefix: 10.20.1.0/24
+    use: lan
+    description: vpc-app's subnet app (the VPC is 10.20.0.0/16; its resolver, 10.20.0.2 and 169.254.169.253, is rsa, behind vra eth6)
+    hosts:
+      - {ip: 10.20.1.10, node: app1, iface: eth1}
+  - prefix: 10.20.2.0/24
+    use: lan
+    description: vpc-app's subnet res-a (zone a), the resolver endpoints' first addresses (inbound 10.20.2.10, outbound 10.20.2.20, made by you)
+    note: true
+  - prefix: 10.20.3.0/24
+    use: lan
+    description: vpc-app's subnet res-b (zone b), the resolver endpoints' second addresses (inbound 10.20.3.10, outbound 10.20.3.20, made by you)
+    note: true
+  - prefix: 10.20.4.0/24
+    use: lan
+    description: vpc-app's subnet endpoints, where the monitoring service's interface endpoint gets its address (on svc eth1, made by you)
+    note: true
+  - prefix: 10.30.1.0/24
+    use: lan
+    description: vpc-data's subnet data (the VPC is 10.30.0.0/16; its resolver, 10.30.0.2, is rsb, behind vrb eth3)
+    hosts:
+      - {ip: 10.30.1.10, node: db1, iface: eth1}
+  - prefix: 10.255.1.0/31
+    use: p2p
+    description: vpc-app's transit gateway attachment (no addresses in a real cloud)
+    hosts:
+      - {ip: 10.255.1.0, node: vra, iface: eth2}
+      - {ip: 10.255.1.1, node: hub, iface: eth1}
+  - prefix: 10.255.9.0/31
+    use: p2p
+    description: the provider's own network from vpc-app's router to the object store (S3), where a gateway endpoint's route leads
+    hosts:
+      - {ip: 10.255.9.0, node: vra, iface: eth5}
+      - {ip: 10.255.9.1, node: svc, iface: eth2}
+  - prefix: 198.18.10.0/24
+    use: lan
+    description: the object store's (S3's) public range in this lab, the lab's S3 prefix list
+    hosts:
+      - {ip: 198.18.10.10, node: svc, iface: lo}
+  - prefix: 198.18.20.0/24
+    use: lan
+    description: the monitoring service's public range in this lab
+    hosts:
+      - {ip: 198.18.20.10, node: svc, iface: lo}
+  - prefix: 203.0.113.8/29
+    use: lan
+    description: the Internet to the VPN's two tunnel endpoints (203.0.113.11 and 203.0.113.13, placed by cloudsync)
+    hosts:
+      - {ip: 203.0.113.9, node: inet, iface: eth1}
+  - prefix: 203.0.113.52/31
+    use: p2p
+    description: the Internet to its DNS
+    hosts:
+      - {ip: 203.0.113.52, node: inet, iface: eth3}
+      - {ip: 203.0.113.53, node: pubdns, iface: eth2}
+  - prefix: 198.51.100.0/31
+    use: p2p
+    description: the data center's Internet uplink
+    hosts:
+      - {ip: 198.51.100.0, node: inet, iface: eth2}
+      - {ip: 198.51.100.1, node: onprem1, iface: eth1}
+  - prefix: 198.51.100.10/32
+    use: loopback
+    description: the customer gateway's public address
+    hosts:
+      - {ip: 198.51.100.10, node: onprem1, iface: lo}
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: the data center LAN
+    hosts:
+      - {ip: 192.168.10.1, node: onprem1, iface: eth2}
+      - {ip: 192.168.10.10, node: lan1, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: the data center's DNS servers
+    hosts:
+      - {ip: 192.168.20.1, node: onprem1, iface: eth3}
+      - {ip: 192.168.20.53, node: dcdns, iface: eth1}
+  - prefix: 169.254.10.0/29
+    use: p2p
+    description: the VPN tunnels' inside addresses (/30 each), from the lab's map
+    note: true
+
+tests:
+  - name: "app1 asks its resolver for a name in each place"
+    node: app1
+    cmd: 'for n in api.cloud.corp.example portal.example.com db.corp.example monitoring.us-east-1.amazonaws.com; do printf ''%s: '' $n; dig +short +time=2 +tries=1 $n A | tr ''\n'' '' ''; echo; done'
+    description: What vpc-app's resolver (10.20.0.2) answers for a private-zone name, a split-horizon name, a data center name and a cloud service's name.
+  - name: "db1 asks its resolver"
+    node: db1
+    cmd: 'for n in api.cloud.corp.example portal.example.com; do printf ''%s: '' $n; dig +short +time=2 +tries=1 $n A | tr ''\n'' '' ''; echo; done'
+    description: The same names from vpc-data, whose resolver is 10.30.0.2.
+  - name: "lan1 asks the data center's DNS server"
+    node: lan1
+    cmd: 'for n in db.corp.example api.cloud.corp.example portal.example.com; do printf ''%s: '' $n; dig +short +time=2 +tries=1 $n A | tr ''\n'' '' ''; echo; done'
+    description: What dcdns (192.168.20.53) answers the data center's machines.
+  - name: "What the API holds for DNS (ctl)"
+    node: ctl
+    cmd: cloud-show dns
+    description: Private zones and their VPCs and records, resolver endpoints, rules and the VPCs they're associated with, VPC endpoints.
+  - name: "The transit gateway's route table tgw-rt"
+    node: hub
+    cmd: ip route show vrf tgw-rt
+    description: Every route in tgw-rt, with each next hop; the data center's DNS subnet must be here for the cloud to reach it.
+  - name: "What cloudsync did on vra"
+    node: vra
+    cmd: tail -n 25 /var/log/cloudsync.log
+    description: The node agent's last commands on vpc-app's router, each with the API object it comes from.
+  - name: "What cloudsync did on rsa"
+    node: rsa
+    cmd: tail -n 25 /var/log/cloudsync.log
+    description: The node agent's last commands on vpc-app's resolver (zones, endpoints, rules), each with the API object it comes from.
+  - name: "dcdns's last queries"
+    node: dcdns
+    cmd: tail -n 15 /var/log/unbound.log
+    description: The queries the data center's server received, with the address each came from.
+  - name: "app1 asks for the billing team's API name"
+    node: app1
+    cmd: 'dig +time=2 +tries=1 api.billing.corp.example A | grep -E "status:|^api"'
+    description: What vpc-app's resolver (10.20.0.2) answers app1 for api.billing.corp.example, the billing team's private name (query-logging).
+  - name: "The last query log records (ctl)"
+    node: ctl
+    cmd: 'query-logs resolver-queries | tail -n 5'
+    description: The newest five records in the CloudWatch Logs group resolver-queries, once query logging is on (query-logging), one JSON record per line.
+steps:   # course order (ADR-0017)
+  - vpc-resolver
+  - split-horizon
+  - outbound-forwarding
+  - inbound-endpoint
+  - private-endpoints
+  - query-logging

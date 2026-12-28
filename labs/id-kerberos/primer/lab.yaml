@@ -1,0 +1,14 @@
+type: reading
+title: "Tickets instead of passwords: how Kerberos works"
+uid: 01MAJPJ3SRNV7ZX3N5KCN2EEG4
+level: intermediate
+duration: 35
+tags: [identity, kerberos, mit-kerberos, kdc, realm, principal, ticket, tgt, session-key, authenticator, keytab, ccache, clock-skew, dns, sso]
+summary: Why sending a password to every server is the problem Kerberos was built to solve, who the three parties are (client, Key Distribution Center and service), how the AS, TGS and AP exchanges turn one password typed on ws1 into tickets for srv1 and web1, what a ticket and a session key are, how principals and realms are named, and why a clock that is a few minutes off or a DNS name that doesn't match stops a sign-in.
+objectives:
+  - Explain why a password checked by every server is a risk, and how a trusted third party removes it
+  - Name the three parties of a Kerberos sign-in and say which long-term keys each one holds
+  - Follow the AS, TGS and AP exchanges message by message, and say which key protects each part
+  - Tell a ticket, a session key, a ticket-granting ticket and an authenticator apart, and say where a client keeps them
+  - Read a principal name such as host/srv1.harbor.test@HARBOR.TEST, and explain why realm names are case sensitive
+  - Explain why a server refuses a ticket when clocks differ by more than the allowed skew, and how DNS decides which service principal a client asks for

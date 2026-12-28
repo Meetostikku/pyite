@@ -1,0 +1,70 @@
+title: "Clocks and names"
+uid: 01MAJQY8VFZWJKYJJENSHKR1KN
+duration: 55
+summary: Run kinit with a clock that runs minutes ahead and read the KDC's clock-skew error, find the limit, compare it with what chrony reports, then sign in through a second DNS name and see how the client's name canonicalization decides which service principal it asks for.
+objectives:
+  - Show a clock skew error with faketime, see kdc_timesync hide it from kinit, and say which side checks the time and against what limit
+  - Read chrony's offset on a client and explain why every Kerberos host needs a time source
+  - Follow how a Kerberos client turns the name you typed into a service principal through DNS, and what dns_canonicalize_hostname changes
+  - Give a server a second principal for an alias, and say when that is better than relying on DNS
+
+checks:
+  - name: "Task 1: ws1's Kerberos library no longer corrects for the KDC's clock"
+    node: ws1
+    via: sh
+    cmd: 'grep -qE "^[[:space:]]*kdc_timesync[[:space:]]*=[[:space:]]*0" /etc/krb5.conf && echo correct || echo "not yet: kdc_timesync is still on (its default) in ws1''s /etc/krb5.conf"'
+    contains: correct
+    hint: "krb5.conf(5): kdc_timesync = 0 in [libdefaults] turns the correction off."
+  - name: "Task 1: the KDC refused a request from ws1 for clock skew"
+    node: kdc1
+    via: sh
+    cmd: 'journalctl -u krb5-kdc --no-pager 2>/dev/null | grep -q "10\.30\.0\.31: PREAUTH_FAILED: alice@HARBOR\.TEST for krbtgt/HARBOR\.TEST@HARBOR\.TEST, Clock skew too great" && echo correct || echo "not yet: the KDC journal has no clock skew refusal for alice from ws1"'
+    contains: correct
+    hint: "faketime -f +10m runs one command with a clock ten minutes ahead, and nothing else on the machine. If kinit works anyway, the library corrected for the offset: turn kdc_timesync off first."
+  - name: "Task 2: ws1 takes its time from ns1"
+    node: ws1
+    via: sh
+    cmd: 'chronyc -n sources 2>/dev/null | grep -q "^\^\* *10\.30\.0\.2 " && echo correct || echo "not yet: chronyc sources does not show ns1 (10.30.0.2) selected"'
+    contains: correct
+    hint: "ws1 has no time source yet: point chrony at ns1 in /etc/chrony/chrony.conf (chrony.conf(5): server ... iburst) and start it. chronyc sources marks the source it follows with ^*."
+  - name: "Task 3: files.harbor.test points to srv1, and alice signs in through that name"
+    node: ws1
+    via: sh
+    cmd: 'host files.harbor.test 2>/dev/null | grep -q "is an alias for srv1.harbor.test" || { echo "not yet: files.harbor.test is not an alias (CNAME) for srv1"; exit 0; }; export KRB5CCNAME=FILE:/tmp/chk-td; echo Alice-2026 | kinit alice >/dev/null 2>&1; o=$(ssh -o GSSAPIAuthentication=yes -o BatchMode=yes -o PasswordAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 alice@files.harbor.test id -un 2>&1); kdestroy 2>/dev/null; [ "$o" = alice ] && echo correct || echo "not yet: ssh alice@files.harbor.test said: $o"'
+    contains: correct
+    hint: "Add the CNAME on ns1 (its zone file is /etc/bind/db.harbor.test; raise the serial) and restart named. host files.harbor.test shows the answer."
+  - name: "Task 4: srv1 has a key for host/files.harbor.test, and the alias works with canonicalization off"
+    node: ws1
+    via: sh
+    cmd: 'grep -qE "^[[:space:]]*dns_canonicalize_hostname[[:space:]]*=[[:space:]]*false" /etc/krb5.conf || { echo "not yet: ws1 still canonicalizes names"; exit 0; }; export KRB5CCNAME=FILE:/tmp/chk-td4; echo Alice-2026 | kinit alice >/dev/null 2>&1; o=$(ssh -o GSSAPIAuthentication=yes -o BatchMode=yes -o PasswordAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 alice@files.harbor.test id -un 2>&1); k=$(klist 2>/dev/null); kdestroy 2>/dev/null; [ "$o" = alice ] || { echo "not yet: ssh alice@files.harbor.test said: $o"; exit 0; }; echo "$k" | grep -q "host/files.harbor.test@HARBOR.TEST" && echo correct || echo "not yet: the ticket was not for host/files.harbor.test"'
+    contains: correct
+    hint: "With canonicalization off, the client asks for host/ plus exactly the name you typed. srv1's keytab needs that key, and sshd must accept a key that isn't named after srv1's own host name (sshd_config(5): GSSAPIStrictAcceptorCheck)."
+
+views:
+  - timeline: kerberos
+  - runs:
+      note: "After Task 1. Each run asks for a TGT as alice with ws1's clock moved by the skew lever (only for that one command, through faketime), then signs in to srv1 with it. Pin a run, change one lever, and compare. Reset puts the skew back to none."
+      measured_on: "kinit and an SSH login as alice on ws1, run under faketime with the chosen offset"
+      levers:
+        - id: skew
+          label: ws1's clock, as kinit sees it
+          node: ws1
+          default: right
+          tip: "faketime moves the clock for the run's commands only. The container shares its real clock with every other node, so the lab never sets it."
+          choices:
+            - {value: right, label: "Right", cmd: "echo +0 > /run/pyite-skew"}
+            - {value: ahead-4m, label: "4 minutes ahead", cmd: "echo +4m > /run/pyite-skew"}
+            - {value: ahead-6m, label: "6 minutes ahead", cmd: "echo +6m > /run/pyite-skew"}
+            - {value: behind-10m, label: "10 minutes behind", cmd: "echo -10m > /run/pyite-skew"}
+        - id: timesync
+          label: kdc_timesync on ws1
+          node: ws1
+          default: "on"
+          tip: "krb5.conf(5): with kdc_timesync on, the library notes the KDC's time and corrects for the difference."
+          choices:
+            - {value: "on", label: "On (default)", cmd: "sed -i '/kdc_timesync/d' /etc/krb5.conf"}
+            - {value: "off", label: "Off", cmd: "sed -i '/kdc_timesync/d; s/^\\[libdefaults\\]$/[libdefaults]\\n    kdc_timesync = 0/' /etc/krb5.conf"}
+      run:
+        node: ws1
+        label: "kinit and ssh as alice, with ws1's clock moved"
+        cmd: 'o=$(cat /run/pyite-skew 2>/dev/null || echo +0); export KRB5CCNAME=FILE:/tmp/run-skew; kdestroy 2>/dev/null; echo "offset: $o"; k=$(echo Alice-2026 | faketime -f "$o" kinit alice 2>&1 | grep -v "^Password for"); echo "kinit: ${k:-ticket issued}"; s=$(faketime -f "$o" ssh -n -o GSSAPIAuthentication=yes -o BatchMode=yes -o PasswordAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 alice@srv1.harbor.test id -un 2>&1 | tail -1); echo "ssh: $s"; kdestroy 2>/dev/null; true'

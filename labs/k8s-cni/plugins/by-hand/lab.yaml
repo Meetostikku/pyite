@@ -1,0 +1,56 @@
+title: "Run a CNI plugin by hand"
+uid: 01MAJKJXB46PG9XS4G3R6KMGA4
+duration: 45
+summary: Write a network configuration list for the reference bridge and host-local plugins, attach a network namespace to it with cnitool, take another through ADD, CHECK and DEL, call the bridge plugin yourself with the CNI environment variables, then give a namespace an IPv4 and an IPv6 address, publish a port through cnitool's CAP_ARGS, and run CNI 1.1's STATUS and GC.
+objectives:
+  - Write a network configuration list for the bridge and host-local plugins and read every field
+  - Attach a network namespace with cnitool add and read the result, the veth, the bridge and the lease file
+  - Run CHECK and DEL and show that DEL removes the interface and frees the lease
+  - Call a plugin directly with CNI_COMMAND, CNI_CONTAINERID, CNI_NETNS, CNI_IFNAME and CNI_PATH and a configuration on standard input
+  - Give one namespace an IPv4 and an IPv6 address with two host-local range sets, and read the two ips entries and the two last_reserved_ip files
+  - Pass a per-attachment port mapping to portmap through CAP_ARGS and runtimeConfig, and reach it from another node
+  - Run STATUS and GC on a 1.1.0 list and explain why GC with no valid attachments removes healthy attachments
+
+checks:
+  - name: "Task 1: namespace blue has eth0 on labnet, from host-local"
+    node: lab
+    via: sh
+    cmd: ip netns exec blue ip -4 -o addr show eth0; ip -br link show master cni-lab0 | wc -l
+    regex: "inet 10\\.88\\.0\\.\\d+/24[\\s\\S]*\\n[1-9]"
+    hint: Write /etc/cni/net.d/10-labnet.conflist (bridge cni-lab0, host-local 10.88.0.0/24), make namespace blue with ip netns add, then run cnitool add labnet /var/run/netns/blue with CNI_PATH=/opt/cni/bin.
+  - name: "Task 2: namespace green went through ADD, CHECK and DEL"
+    node: lab
+    via: sh
+    cmd: 'ip netns list | grep -qw green || { echo "no green"; exit 0; }; id=cnitool-$(printf %s /var/run/netns/green | sha512sum | cut -c1-20); echo "add: $(jq -r ''[.ips[0].address, ([.interfaces[] | select(.sandbox) | .sandbox][0])] | join(" ")'' /root/green-add.json 2>/dev/null)"; echo "check: $(cat /root/green-check.txt 2>/dev/null)"; ip netns exec green ip link show eth0 >/dev/null 2>&1 && echo "green still has eth0"; grep -qs "^$id" /var/lib/cni/networks/labnet/* && echo "lease still held"; [ -e /var/lib/cni/results/labnet-$id-eth0 ] && echo "result still cached"; n=$(ls /var/lib/cni/networks/labnet | grep -c "^10\.88\.0\."); u=$(for ns in $(ip netns list | cut -d" " -f1); do ip netns exec $ns ip -4 -o addr show eth0 2>/dev/null; done | grep -c "inet 10\.88\.0\."); echo "leases $n in-use $u"'
+    regex: "^add: 10\\.88\\.0\\.\\d+/24 /var/run/netns/green\\ncheck: CHECK exit 0\\nleases ([1-9]) in-use \\1$"
+    hint: Make namespace green, then run cnitool add (result in /root/green-add.json), cnitool check (its exit code in /root/green-check.txt) and cnitool del on it, in that order. After DEL, green has no eth0 and labnet keeps no lease or cached result for it.
+  - name: "Task 3: namespace red got its address from the bridge plugin run by hand, container ID red"
+    node: lab
+    via: sh
+    cmd: 'ip netns exec red ip -4 -o addr show eth0; a=$(jq -r ''.ips[0].address'' /root/red-add.json 2>/dev/null); echo "result $a"; echo "lease $(head -n 1 /var/lib/cni/networks/labnet/${a%/*} 2>/dev/null | tr -d "\r")"'
+    regex: "inet (10\\.88\\.0\\.\\d+)/24[\\s\\S]*\\nresult \\1/24\\nlease red$"
+    hint: Make namespace red, then run /opt/cni/bin/bridge yourself with CNI_COMMAND=ADD, CNI_CONTAINERID=red, CNI_NETNS, CNI_IFNAME=eth0 and CNI_PATH set, one network configuration (not a list) on standard input, and its output saved to /root/red-add.json. The lease file for red's address holds the container ID you chose; cnitool would choose its own.
+  - name: "Task 4: namespace yellow has an IPv4 and an IPv6 address from two range sets"
+    node: lab
+    via: sh
+    cmd: 'ip netns exec yellow ip -o addr show eth0 scope global; echo "ips $(jq -r ''.ips | length'' /root/yellow-add.json 2>/dev/null)"; ls /var/lib/cni/networks/dualnet 2>/dev/null | grep last_reserved'
+    regex: "inet 10\\.89\\.0\\.\\d+/24[\\s\\S]*inet6 fd00:88::[0-9a-f:]+/64[\\s\\S]*\\nips 2\\nlast_reserved_ip\\.0\\nlast_reserved_ip\\.1$"
+    hint: Write /etc/cni/net.d/20-dualnet.conflist (bridge cni-lab1, host-local ranges [[10.89.0.0/24],[fd00:88::/64]]), make namespace yellow and run cnitool add dualnet on it, with the result saved in /root/yellow-add.json.
+  - name: "Task 5: portmap has a DNAT rule for lab's port 8081 to pink, port 80"
+    node: lab
+    via: sh
+    cmd: iptables -t nat -S | grep -e "--dport 8081 -j DNAT"; ip netns exec pink ip -4 -o addr show eth0
+    regex: "--dport 8081 -j DNAT --to-destination (10\\.90\\.0\\.\\d+):80[\\s\\S]*inet \\1/24"
+    hint: Write /etc/cni/net.d/30-portnet.conflist (bridge cni-lab2 with host-local 10.90.0.0/24, then portmap with the portMappings capability), make namespace pink and run cnitool add portnet on it with CAP_ARGS='{"portMappings":[{"hostPort":8081,"containerPort":80,"protocol":"tcp"}]}'. Look with iptables -t nat -S | grep 8081.
+  - name: "Task 5: n1 fetches pink's page from lab's port 8081"
+    node: n1
+    via: sh
+    cmd: curl -s -m 3 http://192.168.10.20:8081/
+    regex: "^pink$"
+    hint: Inside namespace pink, serve /srv/pink (index.html holding pink) on port 80, for example with python3 -m http.server 80 --directory /srv/pink started in the background with ip netns exec pink.
+  - name: "Task 6: STATUS and GC ran on gcnet, and GC removed grey's attachment"
+    node: lab
+    via: sh
+    cmd: 'cat /root/gcnet-status.txt /root/gcnet-gc.txt 2>/dev/null; echo "add: $(jq -r ''.cniVersion + " " + .ips[0].address'' /root/grey-add.json 2>/dev/null)"; ip netns exec grey ip link show eth0 >/dev/null 2>&1 && echo "grey still has eth0"; echo "leases $(ls /var/lib/cni/networks/gcnet 2>/dev/null | grep -c "^10\.")"; [ -e /var/lib/cni/networks/gcnet/last_reserved_ip.0 ] && echo "range used"; echo "cached $(ls /var/lib/cni/results 2>/dev/null | grep -c "^gcnet-")"'
+    regex: "^STATUS exit 0\\nGC exit 0\\nadd: 1\\.1\\.0 10\\.91\\.0\\.\\d+/24\\nleases 0\\nrange used\\ncached 0$"
+    hint: Write /etc/cni/net.d/40-gcnet.conflist with cniVersion 1.1.0 (bridge cni-lab3, host-local 10.91.0.0/24), make namespace grey, then run cnitool status gcnet (exit code in /root/gcnet-status.txt), cnitool add gcnet (result in /root/grey-add.json) and cnitool gc gcnet (exit code in /root/gcnet-gc.txt).

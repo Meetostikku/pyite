@@ -1,0 +1,194 @@
+title: "Two zones behind one load balancer: a zone goes down, the service stays up"
+uid: 01MAKDCH6QY5AF0XWZRY674FQ5
+duration: 60
+summary: Give vpc-prod an internet gateway and a public subnet in each availability zone, put an internet-facing Application Load Balancer in both with a web server per zone behind it, tune its health checks, then take zone a down and watch the load balancer stop sending to it and take it back when it returns; last, give each zone a NAT gateway and a private route table of its own, and measure zone b's servers keeping the Internet while zone a is dark, against one shared NAT gateway.
+objectives:
+  - Route two public subnets, one per zone, to an internet gateway with one route table
+  - Build an Application Load Balancer, a target group of IP targets in two zones and a listener with OpenTofu
+  - Explain what a load balancer node per enabled zone, cross-zone load balancing and fail-open mean for a zone failure
+  - Set a target group's health check interval and thresholds, and work out how long a failed target keeps getting requests
+  - Take a zone down and read from the load balancer's own counters when it stopped and resumed sending to that zone
+  - Build a public NAT gateway and a private route table per zone, and measure what one shared NAT gateway costs the other zone when its own zone fails
+checks:
+  - name: "Task 1: the public subnets' route table sends 0.0.0.0/0 to the internet gateway"
+    node: vrouter
+    via: sh
+    cmd: 'ip route show table rt-public 2>/dev/null | grep "^default"'
+    regex: '^default via 10\.255\.10\.1 dev eth5'
+    wait: 30
+    timeout: 60
+    hint: "One aws_route_table for vpc-prod with a default route to the internet gateway, associated with both public subnets. On vrouter, ip rule show tells which table each port uses; cloudsync names the table after its Name tag."
+  - name: "Task 2: from the Internet, the load balancer's zone a address answers from both web servers"
+    node: user
+    via: sh
+    cmd: 'for i in 1 2 3 4 5 6; do curl -s -m 3 http://198.51.100.80/; done | sort -u | tr "\n" " "'
+    contains: "hello from web1 hello from web2"
+    wait: 45
+    timeout: 90
+    hint: "The load balancer needs a listener on port 80 forwarding to a target group with both web servers' addresses. Does the web security group let port 80 in from the load balancer's group? On api, curl -s http://127.0.0.1:5001/files/lb-lb-web.txt lists what cloudsync built."
+  - name: "Task 2: the zone b address answers too"
+    node: user
+    via: sh
+    cmd: 'curl -s -m 3 http://198.51.100.81/ || echo "no answer"'
+    regex: '^hello from web[12]$'
+    wait: 30
+    timeout: 60
+    hint: "An Application Load Balancer has a node in every subnet you give it: both public subnets, one per zone."
+  - name: "Task 3: health checks every 5 s, out after 2 failures, back after 2 successes"
+    node: lb
+    via: sh
+    cmd: 'grep -h "default-server" /etc/haproxy/cs-lb-web.cfg 2>/dev/null | sort -u'
+    regex: '^  default-server inter 5s fall 2 rise 2$'
+    wait: 30
+    timeout: 60
+    hint: "The target group's health_check block holds interval, timeout, healthy_threshold and unhealthy_threshold. cloudsync turns them into HAProxy's inter, fall and rise on the lb node."
+  - name: "Task 4: the load balancer took web1 (zone a) out once and has it back; web2 (zone b) never left"
+    node: lb
+    via: sh
+    cmd: 'echo "show stat" | socat - /run/haproxy-cs-lb-web.sock 2>/dev/null | awk -F, ''$1 == "tg-web" && $2 ~ /^10\.32\./ {print $2, $18, $23}'' | sort'
+    regex: '^10\.32\.0\.10 UP [1-9][0-9]*\n10\.32\.16\.10 UP 0$'
+    wait: 45
+    timeout: 60
+    hint: "Take zone a down (both ports of za, or the Faults lever's node off on za) for longer than two health check intervals, then bring it back. On lb, show stat lists each target's status and, in the chkdown column, how often it went from up to down."
+  - name: "Task 4: zone a really went dark: the VPC router's port to zone a lost its link, zone b's didn't"
+    node: vrouter
+    via: sh
+    cmd: 'a=$(cat /sys/class/net/eth1/carrier_down_count); b=$(cat /sys/class/net/eth2/carrier_down_count); [ "$a" -gt "$b" ] && echo "zone a down $a, zone b down $b" || echo "zone a never went down (zone a $a, zone b $b)"'
+    regex: '^zone a down [1-9][0-9]*, zone b down \d+$'
+    timeout: 30
+    hint: "The kernel counts each time a port loses its link (carrier_down_count in /sys/class/net/<port>). vrouter's eth1 faces za, eth2 faces zb: take both of za's ports down (or power za off from the Faults menu), not only the web server."
+  - name: "Task 5: each zone's private route table sends 0.0.0.0/0 to the NAT gateway in its own zone"
+    node: vrouter
+    via: sh
+    cmd: 'for t in rt-private-a rt-private-b; do echo "$t $(ip route show table $t 2>/dev/null | grep "^default")"; done'
+    regex: '^rt-private-a default via 10\.32\.240\.20 dev eth1\.240 onlink\s*\nrt-private-b default via 10\.32\.241\.20 dev eth2\.241 onlink'
+    wait: 60
+    timeout: 90
+    hint: "Two aws_route_table resources, one per zone, each associated with its zone's private subnet and with 0.0.0.0/0 to that zone's NAT gateway. cloudsync names each table after its Name tag; the NAT gateways' Name tags must be natgw-a and natgw-b for the lab to place them on za and zb."
+  - name: "Task 5: web2, in zone b's private subnet, fetches user's page from the Internet"
+    node: web2
+    via: sh
+    cmd: 'curl -s -m 3 http://203.0.113.10/ || echo "no answer"'
+    regex: '^hello from user$'
+    wait: 60
+    timeout: 90
+    hint: "No answer: does b-private use rt-private-b (ip rule show on vrouter, the rule for eth2)? Is there a NAT gateway in b-public with an elastic IP address, and does igw map that address (nft list table ip igw)? On zb, nft list table ip natgw_natgw counts what zone b's NAT gateway translated."
+
+tests:
+  - name: "web2 fetches a page from the Internet"
+    node: web2
+    cmd: curl -s -m 3 http://203.0.113.10/
+    description: "web2 (zone b, private subnet) asks user's web server; after Task 5 the request leaves through zone b's NAT gateway and the internet gateway."
+  - name: "Ask the load balancer from the Internet"
+    node: user
+    cmd: for i in 1 2 3 4; do curl -s -m 3 http://198.51.100.80/; done
+    description: Four requests to the load balancer's zone a address, each answered by one of the web servers.
+  - name: "What the load balancer node built"
+    node: lb
+    cmd: cat /etc/haproxy/cs-lb-web.cfg; echo "show stat" | socat - /run/haproxy-cs-lb-web.sock | awk -F, '$1=="tg-web" {print $1, $2, $18, $23, $24, $25}'
+    description: The HAProxy configuration cloudsync wrote from the API, then the tg-web backend and each target with its status, transitions to down, seconds since the last change and total downtime.
+  - name: "The VPC router's tables"
+    node: vrouter
+    cmd: ip rule show; ip route show table rt-public
+    description: Which route table each port uses, and the public subnets' routes.
+  - name: "What the internet gateway maps"
+    node: igw
+    cmd: nft list table ip igw
+    description: The one-to-one translations of the internet gateway, including the load balancer's two public addresses.
+
+views:
+  - runs:   # Parts 3-5, "Measure it": zone a down for 42 s, a customer asking every second, web2 fetching every second (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 75
+      note: "Each run takes both of za's ports down 3 s in and brings them back at 45 s, while user asks the zone a address once a second and lb's target status is read once a second. Nothing is set for you: the run measures tg-web's health checks as they are now. Run it after Task 2 and pin it, do Task 3, run again. After Task 5, web2 (zone b) also fetches user's page once a second; the lever picks the NAT gateway b-private uses (Apply runs tofu apply on ctl): pin a run with zone a's, run again with zone b's."
+      measured_on: "user's requests to 198.51.100.80, HAProxy's status of each target on lb (show stat), the health check settings cloudsync wrote on lb, and web2's requests to user's web server"
+      levers:
+        - id: nat
+          label: "NAT gateway for b-private (after Task 5)"
+          node: ctl
+          default: b
+          tip: "b: zone b's own NAT gateway, the design AWS recommends. a: zone a's, one NAT gateway shared by both zones. Before Task 5 the lever changes nothing."
+          choices:
+            - {value: b, label: "natgw-b (its own zone)"}
+            - {value: a, label: "natgw-a (zone a's, shared)"}
+          cmd: "[ -f /root/cloud/egress.tf ] || exit 0; echo 'private_nat = {a = \"a\", b = \"{v}\"}' > /root/cloud/terraform.tfvars && cd /root/cloud && timeout -k 30 300 tofu apply -auto-approve -input=false -no-color > /var/log/nat-lever.log 2>&1 && sleep 6"
+      steps:
+        - id: down
+          at: 3
+          node: za
+          label: "zone a goes dark (both of za's ports down)"
+          cmd: "ip link set eth2 down; ip link set eth1 down"
+        - id: up
+          at: 45
+          node: za
+          label: "zone a is back"
+          cmd: "ip link set eth1 up; ip link set eth2 up"
+      probes:
+        - id: settings
+          label: "tg-web's health checks as lb runs them"
+          node: lb
+          cmd: "grep -h default-server /etc/haproxy/cs-lb-web.cfg | sort -u"
+          metrics:
+            inter_s: {regex: "inter (\\d+)s"}
+            fall: {regex: "fall (\\d+)"}
+            rise: {regex: "rise (\\d+)"}
+        - id: req
+          label: "user asks 198.51.100.80"
+          node: user
+          cmd: "curl -s -m 2 http://198.51.100.80/"
+          every: 1
+          ok: {match: "^hello from web[12]"}
+          metrics:
+            web1: {count: "hello from web1"}
+        - id: egress
+          label: "web2 (zone b) fetches user's page"
+          node: web2
+          cmd: "curl -s -m 2 http://203.0.113.10/"
+          every: 1
+          ok: {match: "^hello from user"}
+        - id: out
+          label: "lb has web1 out of service"
+          node: lb
+          cmd: "echo 'show stat' | socat - /run/haproxy-cs-lb-web.sock | awk -F, '$1 == \"tg-web\" && $2 == \"10.32.0.10\" {print $18}'"
+          every: 1
+          ok: {nomatch: "^UP|^$"}
+        - id: back
+          label: "lb has web1 in service again"
+          node: lb
+          at: 46
+          cmd: "echo 'show stat' | socat - /run/haproxy-cs-lb-web.sock | awk -F, '$1 == \"tg-web\" && $2 == \"10.32.0.10\" {print $18}'"
+          every: 1
+          ok: {match: "^UP$"}
+      tiles:
+        - {id: inter, label: "Check interval", probe: settings, metric: inter_s, value: first, unit: s,
+           tip: "HAProxy's inter, from the target group's interval"}
+        - {id: fall, label: "Failures to go out", probe: settings, metric: fall, value: first,
+           tip: "HAProxy's fall, from unhealthy_threshold"}
+        - {id: rise, label: "Successes to come back", probe: settings, metric: rise, value: first,
+           tip: "HAProxy's rise, from healthy_threshold"}
+        - {id: out_after, label: "web1 out of service after", probe: out, value: first_ok, since: down, unit: s, better: lower,
+           tip: "From the moment zone a went dark to the first second lb showed web1 as down"}
+        - {id: failed, label: "Requests that failed", probe: req, value: fail_count, better: lower,
+           tip: "user asks once a second and gives up after 2 s; a request lb sent to the dead web1 fails"}
+        - {id: back_after, label: "web1 back in service after", probe: back, value: first_ok, since: up, unit: s, better: lower,
+           tip: "From the moment zone a came back to the first second lb showed web1 as up again"}
+        - {id: egress_ok, label: "web2's fetches answered", probe: egress, value: ok_count, better: higher,
+           tip: "web2, in zone b's private subnet, fetches user's page once a second and gives up after 2 s; none answer before Task 5"}
+        - {id: egress_failed, label: "web2's fetches that failed", probe: egress, value: fail_count, better: lower,
+           tip: "Fetches from zone b that got no page: the way out failed, while zone b itself was up"}
+      chart: {kind: bars, title: "Seconds, and requests lost", tiles: [out_after, back_after, failed, egress_failed]}
+      verdict:
+        - if: "egress_ok > 0 and egress_failed > 2"
+          say: "web2 in zone b lost the Internet while zone a was dark: {egress_failed} of its fetches failed, {egress_ok} were answered."
+          why: ["b-private sent its Internet traffic to natgw-{lever.nat}. A NAT gateway lives in one zone, and zone a's went down with zone a, though nothing in zone b failed.", "lb took web1 out {out_after} after zone a went dark; {failed} customer requests failed."]
+        - if: "egress_ok > 0 and pinned.egress_failed > egress_failed"
+          say: "web2 in zone b kept the Internet through zone a's outage: {egress_failed} fetches failed, against {pinned.egress_failed} in the pinned run."
+          why: ["b-private sent its Internet traffic to natgw-{lever.nat}, in its own zone.", "lb took web1 out {out_after} after zone a went dark; {failed} customer requests failed."]
+        - if: "out_after is missing"
+          say: "lb never took web1 out during the 42 s zone a was dark: {failed} requests failed."
+          why: ["With checks every {inter} and {fall} failures needed, web1 would have been out only after about {fall} intervals; the outage was shorter than that, so lb kept sending web1 its share of requests the whole time."]
+        - if: "pinned.failed > 2 * failed"
+          say: "{failed} requests failed this time, against {pinned.failed} in the pinned run: lb took web1 out after {out_after} (pinned: {pinned.out_after})."
+          why: ["Checks every {inter}, out after {fall} failures, back after {rise} successes. web1 was back in service {back_after} after zone a returned."]
+        - say: "lb took web1 out {out_after} after zone a went dark, and {failed} requests failed before and while it did; web1 was back {back_after} after the zone returned."
+          why: ["Checks every {inter}, out after {fall} failures in a row, back after {rise} successes. Every request after web1 was out went to web2 in zone b."]

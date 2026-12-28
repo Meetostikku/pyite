@@ -1,0 +1,14 @@
+#!/bin/sh
+# defense-test-web NAME: the one-click defense tests of the cyber-web WAF labs, run on attacker from
+# Tests. Each replays the requests the shop's last security review found and prints one line per
+# request: the status (200 reached the shop, 403 the WAF stopped it, 000 no answer) and the request.
+set -u
+case "${1:-}" in
+  through-waf)   # the nine requests to http://waf; more arguments pick single requests by name
+    shift; exec waf-check "$@" ;;
+  around-waf)    # the same nine requests to the shop's own address, around the WAF
+    exec waf-check --target http://shop ;;
+  *)
+    echo "usage: defense-test-web through-waf [request ...] | around-waf" >&2
+    exit 2 ;;
+esac

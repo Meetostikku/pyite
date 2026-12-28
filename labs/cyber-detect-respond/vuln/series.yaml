@@ -1,0 +1,37 @@
+title: "Vulnerability management: scan, rank, patch, scan again"
+uid: 01MA3PX632MHDE4FT1PBJ77RKA
+level: intermediate
+tags: [security, soc, vulnerability-management, oval, openscap, cve, cvss, kev, patching, dnf, almalinux]
+summary: Scan two AlmaLinux servers for missing security updates with OpenSCAP and AlmaLinux's own OVAL data, join what you find with CISA's Known Exploited Vulnerabilities list and CVSS scores, rank it by exposure, patch from the site's signed mirror, and prove the fix with a second scan.
+
+web:
+  - {node: scan1, port: 8000, label: Scan reports}
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the server LAN, behind sw1
+    hosts:
+      - {ip: 192.168.1.5, node: repo1, iface: eth1}
+      - {ip: 192.168.1.10, node: srv1, iface: eth1}
+      - {ip: 192.168.1.11, node: srv2, iface: eth1}
+      - {ip: 192.168.1.20, node: scan1, iface: eth1}
+
+tests:
+  - name: "Which sudo and git-core do srv1 and srv2 run?"
+    node: scan1
+    cmd: 'for h in srv1 srv2; do echo "$h: $(ssh $h rpm -q sudo git-core | tr "\n" " ")"; done'
+    description: Asks each server's package database, over SSH from the scanner.
+  - name: "What is on the mirror?"
+    node: scan1
+    cmd: 'curl -s -m 5 http://repo1/ | grep -o "href=\"[^\"]*\"" | grep -v "[.][.]/"'
+    description: The directory listing repo1's web server gives for the mirror.
+  - name: "Which data does the scanner use?"
+    node: scan1
+    cmd: cat /opt/pyite/vulndata/SNAPSHOT
+    description: The dates and sources of the OVAL file and the KEV list baked into the lab image.
+steps:   # course order (ADR-0017)
+  - scan
+  - rank
+  - patch
+  - rescan

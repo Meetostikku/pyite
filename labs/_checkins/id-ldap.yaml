@@ -1,0 +1,138 @@
+# Check-in for id-ldap (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: id-ldap
+ask: 8
+pass: 6
+questions:
+  - q: Which question does a directory answer, and which does it leave to the server a person signs in to?
+    options:
+      - It says who the person is and which groups they are in; the server decides whether they may use it
+      - It decides which servers each person may sign in to; the servers only check passwords
+      - It keeps each server's local accounts in step by copying /etc/passwd
+    lab: ldap-primer
+    why: The directory holds identities and groups; access is decided where the service runs, from those groups.
+  - q: Why is a person's entry named uid=alice,ou=people,dc=harbor,dc=test and not just alice?
+    options:
+      - A DN names the entry by its whole path from the top of the tree, so it is unique in the directory
+      - LDAP can't search by a short name
+      - The suffix is there only for TLS certificates
+    lab: ldap-reading-design
+    why: The leftmost part (the RDN) is unique among its siblings; the rest is the path to its parent.
+  - q: ldapadd stops with No such object (32) and matched DN dc=harbor,dc=test. What is wrong?
+    options:
+      - The entry's parent doesn't exist yet; the tree has to be loaded from the top down
+      - The entry already exists
+      - The administrator's password is wrong
+    lab: ldap-directory-tree
+    why: An entry can only be added under an existing parent, and the matched DN shows how far down the name exists.
+  - q: A search from ou=groups with scope one returns nothing for a group that is in ou=groups. Which scope did the search need?
+    options:
+      - It had the right scope; the filter didn't match the group
+      - base
+      - sub, because one never includes children
+    lab: ldap-directory-tree
+    why: Scope one is exactly the children of the base, so the group was in scope; the filter decided.
+  - q: slapd has olcSecurity simple_bind=128. A client binds as alice on port 389 without StartTLS. What happens to her password?
+    options:
+      - It crosses the network in the clear, then slapd refuses the bind with Confidentiality required (13)
+      - The client encrypts it because the server demands strength 128
+      - slapd refuses the connection before the client sends anything
+    lab: ldap-directory-protect
+    why: The server's rule stops the bind but can't unsend it; only the client using TLS keeps the password off the wire.
+  - q: ldapwhoami -ZZ to ldap://10.20.0.11 fails while ldap://ldap1.harbor.test works, with the CA trusted. Why?
+    options:
+      - The certificate names ldap1.harbor.test, not the address, so the client can't confirm it reached that server
+      - slapd only answers StartTLS from clients that use its name
+      - Port 389 doesn't accept connections by address
+    lab: ldap-directory-protect
+    why: The client checks the name or address in the URL against the certificate's subjectAltName entries.
+  - q: The rules are {0} to attrs=userPassword … by * none, then {2} to * by users read. Can the sssd account read userPassword?
+    options:
+      - No, rule {0} matches userPassword first and gives everyone except the owner and anonymous binds none
+      - Yes, rule {2} lets every signed-in user read everything
+      - Yes, because the rules are combined and read wins
+    lab: ldap-directory-protect
+    why: For each attribute, the first rule whose to matches decides, so narrow rules go first.
+  - q: How does SSSD on srv1 check alice's password when she signs in with SSH?
+    options:
+      - It binds to the directory as alice with the password she typed
+      - It reads her userPassword hash and compares it
+      - It compares it with /etc/shadow on srv1
+    lab: ldap-directory-sssd
+    why: With auth_provider = ldap, a successful bind is the check; the service account can't read hashes.
+  - q: alice's password is right, but srv2 refuses her. srv2's sssd.conf has access_provider = simple and simple_allow_groups = ops. Where is the refusal logged?
+    options:
+      - In srv2's journal, as the account step denying her, not as a wrong password
+      - On ldap1, as a failed bind
+      - Nowhere; ssh shows the reason to the client
+    lab: ldap-directory-sssd
+    why: Authentication and access are separate PAM steps; the server's log names the one that said no.
+  - q: The directory is down. Who can still sign in to srv1, which has cache_credentials = true?
+    options:
+      - People who signed in to srv1 before, with the password they used then
+      - Everyone in the directory, because SSSD caches all of it
+      - Nobody, because the directory checks every password
+    lab: ldap-directory-sssd
+    why: SSSD keeps a hash of passwords that worked, for the people who used this server.
+  - q: dave was removed from ops in the directory a minute ago, but srv1 still lets him run sudo as root. What is the cause?
+    options:
+      - srv1's SSSD still has his old groups cached; sss_cache -u dave -g ops expires them
+      - The sudo rule still names dave
+      - The change hasn't been saved on the directory yet
+    lab: ldap-directory-sudo
+    why: The rule names %ops; srv1 trusts its cached groups for up to 90 minutes by default.
+  - q: A sudoRole for the ops team has sudoUser ops. Who does it apply to?
+    options:
+      - A user named ops; a group needs %ops
+      - Every member of the ops group
+      - Nobody, because sudoUser needs a DN
+    lab: ldap-directory-sudo
+    why: In sudoers and in sudoUser, a group is written with a % in front.
+  - q: An application sends a change to ldap2, a syncrepl consumer, and gets Referral (10). What should it do?
+    options:
+      - Send the change to the provider the referral names; it reaches ldap2 by replication
+      - Retry on ldap2 until the change is accepted
+      - Nothing, because ldap2 forwarded the change
+    lab: ldap-directory-replication
+    why: A consumer with olcUpdateRef doesn't take writes; it answers with the provider's address.
+  - q: How can you tell that ldap2 holds the same directory as ldap1?
+    options:
+      - Their contextCSN values on the suffix entry are equal
+      - Both answer ldapwhoami
+      - Their olcSyncrepl settings are the same
+    lab: ldap-directory-replication
+    why: contextCSN is the newest change a server holds; equal values mean the copies are in step.
+  - q: The helpdesk's rule on ou=people gives it =w on userPassword. What can carol do with dave's password?
+    options:
+      - Set a new one, but not read the old hash or compare against it
+      - Read the hash, so she can check what dave typed
+      - Nothing, because w is weaker than read
+    lab: ldap-directory-protect
+    why: =w is exactly write, without the read, search, compare and auth below it, so a reset gives away nothing about the old password.
+  - q: The policy has pwdMaxFailure 3 and pwdLockout TRUE. bob types a wrong password three times, then the right one. What does slapd answer?
+    options:
+      - Invalid credentials (49), the same as a wrong password, until the lock ends or the helpdesk removes it
+      - Success, because the last password was right
+      - A message saying the account is locked
+    lab: ldap-directory-accounts
+    why: The third failure sets pwdAccountLockedTime; a locked account answers like a wrong password so a guesser learns nothing.
+  - q: dave's contract ended. Why set pwdAccountLockedTime to 000001010000Z instead of deleting his entry?
+    options:
+      - His entry keeps his uidNumber and history, so the number can't go to a joiner who would own his files
+      - A deleted entry stays on ldap2
+      - ldapdelete can't remove people
+    lab: ldap-directory-accounts
+    why: 000001010000Z locks the account until someone removes it; deleting comes later, after the files and the audit.
+  - q: cn=wiki-admins names cn=wiki-editors, which names alice. dynlist is set to member+memberOf@groupOfNames*. What is alice's memberOf?
+    options:
+      - cn=wiki-editors and cn=wiki-admins
+      - cn=wiki-editors only
+      - Nothing, because memberOf needs the memberof overlay
+    lab: ldap-directory-sudo
+    why: The * follows nested groups; dynlist works memberOf out at search time and can replace the memberof overlay.
+  - q: An administrator deletes ou=sudoers on ldap1 by mistake. Where can the rules come back from?
+    options:
+      - From a slapcat backup taken before the delete; ldap2 copied the delete within a second
+      - From ldap2, which still has them
+      - From slapd, which keeps deleted entries for a day
+    lab: ldap-directory-replication
+    why: Replication copies mistakes as fast as fixes; only a copy that doesn't follow the original is a backup.

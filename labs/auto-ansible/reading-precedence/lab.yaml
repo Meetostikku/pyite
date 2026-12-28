@@ -1,0 +1,13 @@
+type: reading
+title: "Where a variable's value comes from: Ansible's precedence"
+uid: 01MA60FSY4K1THTSW23AX0B8JR
+level: intermediate
+duration: 30
+tags: [automation, ansible, variables, precedence, inventory, group_vars, host_vars, roles, extra-vars, ansible-inventory, debugging]
+summary: Why one variable name set in several places is normal, the 22 levels Ansible puts them in and which ones a project meets, how groups merge (parent and child, alphabetical order, ansible_group_priority), why a dictionary set twice is replaced and not merged, why -u loses to the inventory and -e always wins, and a method for finding which value a host really got.
+objectives:
+  - Place any variable source a project uses in Ansible's precedence order, and predict the value a host ends up with
+  - Predict which group's value a host in two groups gets, and how ansible_group_priority changes it
+  - Explain why a dictionary set in group_vars and again in host_vars loses keys, and choose a fix
+  - Say why a role's vars/main.yml beats host_vars while its defaults/main.yml loses to everything
+  - Find the source of a variable's value with ansible-inventory --host, --graph --vars and a debug task, and say what each one can and can't see

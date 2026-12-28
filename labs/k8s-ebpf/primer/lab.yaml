@@ -1,0 +1,16 @@
+type: reading
+title: "eBPF: programs the kernel runs at its own hooks"
+uid: 01MAKD2FQJ1P772MGAPHVMXZP8
+level: expert
+duration: 40
+tags: [linux, kubernetes, ebpf, bpf, verifier, jit, maps, btf, co-re, xdp, tc, cgroup, sockops, bpftool, cilium]
+summary: What eBPF is to a network engineer - small programs loaded into the Linux kernel with the bpf() system call, proved safe by the verifier, compiled to machine code by the JIT, keeping state in maps and reaching the kernel through helpers, made portable by BTF and CO-RE - where the network hooks sit on the Linux stack (XDP, tc ingress and egress, cgroup socket hooks, socket operations), what keeps a program alive, and why a CNI such as Cilium builds its data plane from them.
+objectives:
+  - Describe an eBPF program's life from the bpf() system call through the verifier and the JIT to its hook
+  - Explain what the verifier proves before a program runs, and read a rejection such as an unchecked map lookup
+  - Explain how maps hold state shared between programs and user space, and what helpers are for
+  - Say what BTF and CO-RE solve, and why a prebuilt object can load on another kernel
+  - Place XDP, tc ingress and egress, the cgroup socket hooks and socket operations on the Linux receive and send paths, and say what each sees
+  - Explain what keeps a program loaded (file descriptors, attachments, BPF links, pins in bpffs) and why that matters after an uninstall
+  - Read what is loaded and where it is attached with bpftool, and say which attachments bpftool net leaves to bpftool cgroup
+  - Explain why a CNI such as Cilium attaches programs to each pod's veth and to the cgroup root

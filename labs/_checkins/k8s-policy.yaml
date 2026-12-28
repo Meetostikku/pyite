@@ -1,0 +1,146 @@
+# Check-in for k8s-policy (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+# Each question names the lab that teaches it.
+module: k8s-policy
+ask: 8
+pass: 6
+questions:
+  - q: Namespace shop has two NetworkPolicies that select pod api. One allows TCP 8080 from web, the other allows TCP 9090 from probe. What may reach api?
+    options:
+      - web on 8080 and probe on 9090, the union of the two
+      - Only what the newer policy allows
+      - Nothing, because the two policies conflict
+    lab: netpol-calico-zero-trust
+    why: NetworkPolicies are additive; a selected pod accepts the union of what every policy that selects it allows.
+  - q: web's egress policy allows TCP 8080 to api, but api's namespace has a default deny and no allow for web. Does web reach api?
+    options:
+      - No, because the destination's ingress must allow the connection too
+      - Yes, because the source allowed it first
+      - Yes, because both pods are in the cluster
+    lab: netpol-calico-zero-trust
+    why: For a connection between pods, both the source's egress and the destination's ingress policy must allow it.
+  - q: An ingress peer is written as one list item with namespaceSelector (team ops) and podSelector (app monitor). Which pods match?
+    options:
+      - Pods labeled app=monitor in namespaces labeled team=ops
+      - Every pod in team=ops namespaces, and app=monitor pods in the policy's own namespace
+      - Only app=monitor pods in the policy's own namespace
+    lab: netpol-calico-zero-trust
+    why: Both selectors in one item must both hold; written as two items they would each match on their own.
+  - q: A CiliumNetworkPolicy allows GET under /api/ on port 8080 of api. web sends a POST to /api/items. What does web see?
+    options:
+      - An HTTP 403 answer from the node's Envoy proxy; api never sees the request
+      - A TCP connection that times out
+      - The request reaches api, which refuses it
+    lab: netpol-cilium-l7
+    why: Layer 7 rules are enforced in Envoy, which answers a request no rule allows with 403 instead of dropping packets.
+  - q: A Cilium policy allows toFQDNs repo.example but no egress to the cluster's DNS pods. Why does the pod never reach repo.example?
+    options:
+      - Its lookup isn't allowed, and Cilium learns a name's addresses only from answers it sees through its DNS proxy
+      - toFQDNs works for ingress only
+      - Cilium resolves names only when the policy is created
+    lab: netpol-cilium-dns-egress
+    why: toFQDNs depends on a separate DNS rule that sends the pod's queries through the agent's DNS proxy.
+  - q: In Calico, a security tier with order 300 holds one policy selecting api with a single Allow rule from ops. Why do all other flows to api stop, though the default tier's NetworkPolicies allow them?
+    options:
+      - The tier ends with an implicit deny for the pods its policies select, unless a rule or the tier's defaultAction says Pass
+      - Calico ignores Kubernetes NetworkPolicies once tiers exist
+      - The order 300 is lower than the default tier's, so it replaces it
+    lab: netpol-calico-tiers
+    why: Tiers are evaluated in order, and a tier that selects a pod decides for it unless it passes evaluation on.
+  - q: The platform team wants pay closed to every namespace unless pay's own team allows a flow. Which ClusterNetworkPolicy fits?
+    options:
+      - tier Baseline, subject pay, ingress Deny from all namespaces
+      - tier Admin, subject pay, ingress Deny from all namespaces
+      - tier Admin, subject pay, ingress Accept from all namespaces
+    lab: netpol-calico-cluster
+    why: Baseline is evaluated after NetworkPolicy, so the team's allows win; an Admin Deny could never be opened by the team.
+  - q: An Admin-tier ClusterNetworkPolicy rule says Pass for traffic from namespace ops. What decides an ops pod's connection?
+    options:
+      - The NetworkPolicies that select the destination, and the Baseline tier if none does
+      - Nothing; Pass allows it
+      - The next Admin rule by priority
+    lab: netpol-calico-cluster
+    why: Pass skips the rest of the Admin tier and hands the decision to the NetworkPolicy tier, then Baseline.
+  - q: A new NetworkPolicy's podSelector has a typo, so it matches no pod. What does Kubernetes do when you apply it?
+    options:
+      - Accepts it without a warning; the policy simply selects nothing
+      - Rejects it, because the selector matches no pod
+      - Applies it to every pod in the namespace
+    lab: netpol-primer
+    why: A selector is only matched against labels; one that matches nothing is valid, so the mistake shows up only as traffic that is still refused or still allowed.
+  - q: A pod runs with hostNetwork true on w1 and listens on TCP 9100. Namespace ops, where it lives, gets a default-deny NetworkPolicy. On Calico, who can still reach TCP 9100?
+    options:
+      - Anyone who could before; the pod uses w1's own address, and a Calico HostEndpoint is what protects the node's ports
+      - Nobody, because the pod is in ops
+      - Only other pods in ops
+    lab: netpol-calico-cluster
+    why: NetworkPolicy behavior for hostNetwork pods is undefined; in the common case their traffic is treated as the node's, which host endpoints protect.
+  - q: Calico creates a HostEndpoint for w1's eth1 and no policy selects it yet. What reaches w1 on eth1?
+    options:
+      - Only the failsafe ports, such as SSH and BGP; everything else to w1 itself is denied
+      - Everything, until a policy selects the endpoint
+      - Nothing at all
+    lab: netpol-calico-cluster
+    why: A host endpoint starts with a default deny; failsafe ports keep the node reachable whatever policy says.
+  - q: Under a default deny on Calico, a pod must call the API server through the kubernetes Service (ClusterIP 10.43.0.1, port 443; endpoint 192.168.1.10:6443). Which egress ipBlock works?
+    options:
+      - 192.168.1.10/32 on TCP 6443, the endpoint after kube-proxy's rewrite
+      - 10.43.0.1/32 on TCP 443, the Service's address
+      - Either one; Calico checks both
+    lab: netpol-calico-zero-trust
+    why: Felix checks the pod's egress after kube-proxy's destination rewrite, so the rule must name the address and port the packet really carries.
+  - q: On Cilium, which egress rule lets a pod reach the Kubernetes API server as Cilium's documentation advises?
+    options:
+      - toEntities kube-apiserver, with the API server's port
+      - toCIDR with the control-plane node's address
+      - toServices default/kubernetes
+    lab: netpol-cilium-dns-egress
+    why: CIDR selectors don't match nodes by default, and the docs advise the kube-apiserver entity over a toServices rule.
+  - q: A Cilium DNS rule must allow every name under cluster.local, at any depth. Which pattern does it in Cilium 1.20?
+    options:
+      - "**.cluster.local"
+      - "*.cluster.local"
+      - "cluster.local*"
+    lab: netpol-cilium-dns-egress
+    why: A single * stays within one label; the **. prefix matches any number of subdomain labels.
+  - q: repo.example and files.example share one address. web's policy has toFQDNs repo.example on TCP 80. What stops web from using files.example?
+    options:
+      - An HTTP rule with host repo.example on that port, checked by Envoy
+      - Nothing more is needed; toFQDNs checks the name in each packet
+      - A second toFQDNs rule that names files.example
+    lab: netpol-cilium-dns-egress
+    why: toFQDNs allows the addresses a name resolved to; only a layer 7 rule sees the name the request carries.
+  - q: You test a new policy. Which test set proves it the most?
+    options:
+      - New connections for every flow that must work and for flows that must stay refused, by name and by address
+      - One curl of the flow the ticket asked for
+      - kubectl get networkpolicy shows the policy, so it is applied
+    lab: netpol-primer
+    why: A who-reaches-whom matrix with must-work and must-fail lines catches both a policy that is too narrow and one that is too wide.
+  - q: k3s runs its built-in kube-router policy controller. You install Calico to enforce policy. What must you change in k3s?
+    options:
+      - Start it with --disable-network-policy, so only one engine enforces policy
+      - Nothing; both engines share the work
+      - Remove every NetworkPolicy first
+    lab: netpol-primer
+    why: k3s's documentation says to disable its embedded policy controller when another engine enforces policy, to avoid conflicts.
+  - q: On Cilium, a pod has an open download from repo.example when the record's TTL runs out. What happens to it?
+    options:
+      - It keeps working; Cilium doesn't expire addresses of live connections, but a new connection needs a current answer
+      - It is cut at once
+      - It keeps working, and so do new connections to that address forever
+    lab: netpol-primer
+    why: Cilium 1.20 respects DNS TTLs for new connections, and live connections are not expired until they end.
+  - q: Whisker shows a flow dev/probe → shop/api with action deny and reporter Dst. Which node's Felix reported it?
+    options:
+      - The node api runs on, which enforces its ingress policy
+      - The node probe runs on
+      - The node Goldmane runs on
+    lab: netpol-calico-whisker
+    why: Reporter Dst is the destination's side; the Felix on api's node evaluated api's ingress policy and denied the connection. Goldmane only collects the reports.
+  - q: A staged policy shows pending Deny on a flow whose action is allow. What happened to the connection?
+    options:
+      - It was allowed; the staged policy would deny it if enforced
+      - It was denied
+      - It will be denied from the next connection on
+    lab: netpol-calico-whisker
+    why: A staged policy never drops a packet; Felix only evaluates it and reports the result as pending, next to the enforced verdict that decided the connection.

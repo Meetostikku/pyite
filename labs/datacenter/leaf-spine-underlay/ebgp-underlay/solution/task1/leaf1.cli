@@ -1,0 +1,10 @@
+set / routing-policy policy accept-all default-action policy-result accept
+set / network-instance default protocols bgp autonomous-system 65101
+set / network-instance default protocols bgp router-id 10.255.0.11
+set / network-instance default protocols bgp afi-safi ipv4-unicast admin-state enable
+set / network-instance default protocols bgp group spines import-policy [ accept-all ]
+set / network-instance default protocols bgp group spines export-policy [ accept-all ]
+set / network-instance default protocols bgp neighbor 10.0.1.1 peer-group spines
+set / network-instance default protocols bgp neighbor 10.0.1.1 peer-as 65001
+set / network-instance default protocols bgp neighbor 10.0.2.1 peer-group spines
+set / network-instance default protocols bgp neighbor 10.0.2.1 peer-as 65002

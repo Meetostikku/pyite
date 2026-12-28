@@ -1,0 +1,76 @@
+title: "Keeping the keys healthy"
+uid: 01MAJQY8WPG146ZTM7CAMKZ96F
+duration: 75
+summary: Read which encryption types each key in the realm has, rotate srv1's host key with kadmin while the keytab keeps both versions, then remove the old key and watch srv1 refuse a ticket from before the change, make every host AES only, and change the key of krbtgt itself without breaking anyone's TGT.
+objectives:
+  - Read a principal's key versions and encryption types with getprinc and a keytab's with klist -k -e
+  - Rotate a service key with kadmin's ktadd and explain why the keytab keeps the old version for a while
+  - Show that a new ticket uses the new key version, and that a ticket from before the rotation is refused once the old key is gone
+  - Remove old keys with ktremove, read a ticket's encryption type with klist -e, and say why the realm offers AES keys only
+  - Limit every host to AES with permitted_enctypes, and show an RC4 session key refused
+  - Change the krbtgt key with cpw -randkey -keepold, and show that a TGT from before still works
+
+checks:
+  - name: "Task 1: a spare ticket for srv1 from before the change waits in /tmp/old-cc on ws1"
+    node: ws1
+    via: sh
+    cmd: 'KRB5CCNAME=FILE:/tmp/old-cc klist 2>/dev/null | grep -q "host/srv1.harbor.test@HARBOR.TEST" && echo correct || echo "not yet: /tmp/old-cc holds no ticket for host/srv1.harbor.test"'
+    contains: correct
+    hint: "As root on ws1: KRB5CCNAME=FILE:/tmp/old-cc kinit alice, then KRB5CCNAME=FILE:/tmp/old-cc kvno host/srv1.harbor.test."
+  - name: "Task 2: the KDC issues srv1's tickets with a newer key than the spare ticket's"
+    node: ws1
+    via: sh
+    cmd: 'cp /tmp/old-cc /tmp/chk-old 2>/dev/null || { echo "not yet: do Task 1 first (/tmp/old-cc)"; exit 0; }; o=$(kvno -c FILE:/tmp/chk-old --cached-only host/srv1.harbor.test 2>/dev/null | sed -n "s/.*kvno = //p"); rm -f /tmp/chk-old; export KRB5CCNAME=FILE:/tmp/chk-keys2; echo Alice-2026 | kinit alice >/dev/null 2>&1; v=$(kvno host/srv1.harbor.test 2>/dev/null | sed -n "s/.*kvno = //p"); kdestroy 2>/dev/null; [ -n "$o" ] && [ -n "$v" ] && [ "$v" -gt "$o" ] 2>/dev/null && echo correct || echo "not yet: new tickets have key version ${v:-none}, the spare ticket ${o:-none}"'
+    contains: correct
+    hint: "ktadd in kadmin (as alice/admin, on srv1) makes a new random key in the KDC and adds it to the keytab next to the old ones. klist -k on srv1 shows every version the keytab holds."
+  - name: "Task 3: alice's own ticket for srv1 is a new one, with the KDC's newest key version, and she still signs in"
+    node: ws1
+    via: sh
+    cmd: 'cp /tmp/old-cc /tmp/chk-old3 2>/dev/null || { echo "not yet: do Task 1 first (/tmp/old-cc)"; exit 0; }; p=$(kvno -c FILE:/tmp/chk-old3 --cached-only host/srv1.harbor.test 2>/dev/null | sed -n "s/.*kvno = //p"); rm -f /tmp/chk-old3; cp /tmp/krb5cc_1000 /tmp/chk-own 2>/dev/null || { echo "not yet: alice has no ticket cache"; exit 0; }; a=$(kvno -c FILE:/tmp/chk-own --cached-only host/srv1.harbor.test 2>/dev/null | sed -n "s/.*kvno = //p"); rm -f /tmp/chk-own; [ -n "$a" ] && [ -n "$p" ] && [ "$a" -gt "$p" ] 2>/dev/null || { echo "not yet: the srv1 ticket in alice''s cache has key version ${a:-none}, no newer than the spare ticket''s ${p:-none}"; exit 0; }; export KRB5CCNAME=FILE:/tmp/chk-keys; echo Alice-2026 | kinit alice >/dev/null 2>&1; v=$(kvno host/srv1.harbor.test 2>/dev/null | sed -n "s/.*kvno = //p"); o=$(ssh -n -o GSSAPIAuthentication=yes -o BatchMode=yes -o PasswordAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 alice@srv1.harbor.test id -un 2>&1); kdestroy 2>/dev/null; [ -n "$a" ] && [ "$a" = "$v" ] || { echo "not yet: the srv1 ticket in alice''s cache has key version ${a:-none}, the KDC issues ${v:-none}"; exit 0; }; [ "$o" = alice ] && echo correct || echo "not yet: ssh said: $o"'
+    contains: correct
+    hint: "kdestroy and kinit as alice throw away the old service ticket; kvno host/srv1.harbor.test then asks for a new one and prints its key version."
+  - name: "Task 4: srv1's keytab holds only the KDC's newest host key"
+    node: srv1
+    via: sh
+    cmd: 'k=$(klist -k /etc/krb5.keytab 2>/dev/null | awk "/host\/srv1.harbor.test@/ {print \$1}" | sort -u); n=$(echo "$k" | grep -c .); d=$(kadmin -p alice/admin -w Admin-2026 -q "getprinc host/srv1.harbor.test" 2>/dev/null | sed -n "s/^Key: vno \([0-9]*\),.*/\1/p" | sort -u | tail -1); [ "$n" = 1 ] && [ "$k" = "$d" ] && echo correct || echo "not yet: the keytab holds $n host/srv1 key version(s) ($(echo $k)); the KDC''s is ${d:-unknown}"'
+    contains: correct
+    hint: "ktremove ... old in kadmin removes every key version but the newest. In a real realm, wait until no ticket issued with the old key can still be in use. klist -k shows which version is left."
+  - name: "Task 5: ws1 permits AES only, and asks for an RC4 session key in vain"
+    node: ws1
+    via: sh
+    cmd: 'grep -qE "^[[:space:]]*permitted_enctypes[[:space:]]*=[[:space:]]*aes256-cts-hmac-sha1-96 aes128-cts-hmac-sha1-96 aes256-cts-hmac-sha384-192 aes128-cts-hmac-sha256-128[[:space:]]*$" /etc/krb5.conf || { echo "not yet: ws1 has no AES-only permitted_enctypes line"; exit 0; }; export KRB5CCNAME=FILE:/tmp/chk-rc4; echo Alice-2026 | kinit alice >/dev/null 2>&1; kvno -e arcfour-hmac host/srv1.harbor.test >/dev/null 2>&1; r=$?; kdestroy 2>/dev/null; [ $r != 0 ] && echo correct || echo "not yet: kvno -e arcfour-hmac got a ticket"'
+    contains: correct
+    hint: "permitted_enctypes in [libdefaults] of krb5.conf(5); default_tkt_enctypes and default_tgs_enctypes follow it since release 1.18."
+  - name: "Task 5: kdc1 permits AES only, and has seen a request offering only AES from ws1"
+    node: kdc1
+    via: sh
+    cmd: 'grep -qE "^[[:space:]]*permitted_enctypes[[:space:]]*=[[:space:]]*aes256-cts-hmac-sha1-96 aes128-cts-hmac-sha1-96 aes256-cts-hmac-sha384-192 aes128-cts-hmac-sha256-128[[:space:]]*$" /etc/krb5.conf || { echo "not yet: kdc1 has no AES-only permitted_enctypes line"; exit 0; }; journalctl -u krb5-kdc --no-pager 2>/dev/null | grep -E "AS_REQ \([0-9]+ etypes \{[^}]*\}\) 10\.30\.0\.31: " | grep -v -e DEPRECATED -e camellia | grep -q "ISSUE" && echo correct || echo "not yet: no AS request from ws1 that offered AES only"'
+    contains: correct
+    hint: "The KDC journal lists the enctypes each request offered. After the change, a new kinit on ws1 offers only the AES types."
+  - name: "Task 5: srv1 permits AES only"
+    node: srv1
+    via: sh
+    cmd: 'grep -qE "^[[:space:]]*permitted_enctypes[[:space:]]*=[[:space:]]*aes256-cts-hmac-sha1-96 aes128-cts-hmac-sha1-96 aes256-cts-hmac-sha384-192 aes128-cts-hmac-sha256-128[[:space:]]*$" /etc/krb5.conf && echo correct || echo "not yet: srv1 has no AES-only permitted_enctypes line"'
+    contains: correct
+    hint: "Every host that uses Kerberos gets the same line in [libdefaults]."
+  - name: "Task 5: web1 permits AES only"
+    node: web1
+    via: sh
+    cmd: 'grep -qE "^[[:space:]]*permitted_enctypes[[:space:]]*=[[:space:]]*aes256-cts-hmac-sha1-96 aes128-cts-hmac-sha1-96 aes256-cts-hmac-sha384-192 aes128-cts-hmac-sha256-128[[:space:]]*$" /etc/krb5.conf && echo correct || echo "not yet: web1 has no AES-only permitted_enctypes line"'
+    contains: correct
+    hint: "Every host that uses Kerberos gets the same line in [libdefaults]."
+  - name: "Task 6: krbtgt has a new key, and the old one is kept"
+    node: kdc1
+    via: sh
+    cmd: 'v=$(kadmin.local -q "getprinc krbtgt/HARBOR.TEST" 2>/dev/null | sed -n "s/^Key: vno \([0-9]*\),.*/\1/p" | sort -un); n=$(echo "$v" | grep -c .); h=$(echo "$v" | tail -1); [ "$n" -ge 2 ] && [ "$h" -ge 2 ] && echo correct || echo "not yet: krbtgt holds key version(s) $(echo $v)"'
+    contains: correct
+    hint: "kadmin.local on kdc1: cpw -randkey -keepold krbtgt/HARBOR.TEST. Without -keepold, every TGT already issued stops working."
+  - name: "Task 6: the spare TGT from before the change still gets a new service ticket"
+    node: ws1
+    via: sh
+    cmd: 'cp /tmp/old-cc /tmp/chk-tgt 2>/dev/null || { echo "not yet: /tmp/old-cc is gone"; exit 0; }; o=$(kvno -c FILE:/tmp/chk-tgt HTTP/web1.harbor.test 2>&1); rm -f /tmp/chk-tgt; case "$o" in *"kvno = "*) echo correct;; *) echo "not yet: with the old TGT, kvno said: $o";; esac'
+    contains: correct
+    hint: "A TGT names the krbtgt key version that locked it. With -keepold, the KDC still holds that version and opens the old TGT."
+
+views:
+  - timeline: kerberos

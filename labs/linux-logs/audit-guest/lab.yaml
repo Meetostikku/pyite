@@ -1,0 +1,66 @@
+title: "Auditing a real server with auditd"
+uid: 01MAQDZYAHMMQGHW98Z3FC781P
+level: advanced
+duration: 60
+prereqs: [logs-reading-audit]
+tags: [linux, audit, auditd, auditctl, augenrules, ausearch, aureport, auid, loginuid, sudoers, almalinux, rhel, virtual-machine, security, compliance]
+summary: Work on a real AlmaLinux 9.9 server, a virtual machine with its own kernel, where auditd runs. Read the audit system's status, add a file watch on /etc/sudoers and a system call rule for refused opens, make both permanent with augenrules, cause the events as the learner, find them with ausearch and read who did it, and sum them up with aureport.
+objectives:
+  - Tell why auditd needs a guest virtual machine with its own kernel and not a container, and check that it is running
+  - Read the kernel's audit status with auditctl -s (enabled, the daemon's process, the backlog and its limit, lost records)
+  - Add a file watch on /etc/sudoers for writes and attribute changes, with a key, and read it back with auditctl -l
+  - Add a system call rule for openat calls refused with EACCES to logged-in users, and say why it names arch=b64
+  - Make the rules last across a restart in /etc/audit/rules.d and load them with augenrules --load
+  - Find the events by key and user with ausearch, and read a record's type, time and serial, auid against uid, success, exe and key
+  - Sum up the failed file accesses with aureport
+
+checks:
+  - name: "Task 1: answers/backlog-limit holds the kernel's audit backlog limit, and auditd is running"
+    node: srv1
+    cmd: 'b=$(auditctl -s | awk ''$1 == "backlog_limit" {print $2}''); p=$(auditctl -s | awk ''$1 == "pid" {print $2}''); [ -n "$b" ] && [ "${p:-0}" != 0 ] && [ "$(tr -d " \n" < /home/learner/answers/backlog-limit 2>/dev/null)" = "$b" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "sudo auditctl -s prints one setting per line; the backlog limit is a number on its own line (Task 1's block)."
+  - name: "Task 2: the kernel has a watch on /etc/sudoers for writes and attribute changes, key sudoers-change"
+    node: srv1
+    cmd: 'auditctl -l | grep -Eq -- "^-w /etc/sudoers -p (wa|aw) -k sudoers-change$" && echo correct || echo "not yet: $(auditctl -l | head -n 5)"'
+    contains: correct
+    hint: "sudo auditctl -l lists the rules the kernel holds now, one per line."
+  - name: "Task 3: the kernel has a 64-bit openat rule for EACCES refusals of logged-in users, key access-denied"
+    node: srv1
+    cmd: 'auditctl -l | grep -- "-k access-denied\|key=access-denied" | grep -- "-a always,exit" | grep -- "arch=b64" | grep -- "-S openat" | grep -- "exit=-EACCES" | grep -q -- "auid>=1000" && echo correct || echo "not yet: $(auditctl -l | head -n 5)"'
+    contains: correct
+    hint: "sudo auditctl -l shows each system call rule with its arch, -S calls and -F fields."
+  - name: "Task 4: both rules are in a file in /etc/audit/rules.d, and augenrules has loaded them"
+    node: srv1
+    cmd: 'cat /etc/audit/rules.d/*.rules 2>/dev/null | grep -Eq -- "^-w /etc/sudoers -p (wa|aw) -k sudoers-change" && cat /etc/audit/rules.d/*.rules | grep -- "access-denied" | grep -q -- "-S openat" && grep -q -- "sudoers-change" /etc/audit/audit.rules && grep -q -- "access-denied" /etc/audit/audit.rules && augenrules --check 2>&1 | grep -q "No change" && echo correct || echo "not yet: $(augenrules --check 2>&1)"'
+    contains: correct
+    hint: "augenrules --check says whether audit.rules matches the files in /etc/audit/rules.d."
+  - name: "Task 5: ausearch finds the learner's change to /etc/sudoers (with sudo) and the learner's own refused cat of /etc/shadow"
+    node: srv1
+    cmd: 'u=$(id -u learner); ausearch --input-logs -k sudoers-change -ua "$u" -x /usr/bin/chmod >/dev/null 2>&1 && ausearch --input-logs -k access-denied -ui "$u" -x /usr/bin/cat -sv no -f /etc/shadow >/dev/null 2>&1 && echo correct || echo "not yet"'
+    contains: correct
+    hint: "sudo ausearch -k <key> -i shows the events a rule recorded, if there are any yet."
+  - name: "Task 6: answers/changed-by names the login user audit recorded for the change to /etc/sudoers"
+    node: srv1
+    cmd: 'a=$(ausearch --input-logs -k sudoers-change -x /usr/bin/chmod -i 2>/dev/null | grep -o " auid=[^ ]*" | tail -n 1 | cut -d= -f2); [ -n "$a" ] && [ "$(tr -d " \n" < /home/learner/answers/changed-by 2>/dev/null)" = "$a" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "In the SYSCALL record of that event, two fields name a user: one who ran the program, one who logged in."
+  - name: "Task 7: answers/failed-files.txt is aureport's report of failed file accesses, and it lists /etc/shadow"
+    node: srv1
+    cmd: 'f=/home/learner/answers/failed-files.txt; grep -q "File Report" "$f" 2>/dev/null && grep -q "/etc/shadow" "$f" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "aureport -f reports file events; --failed keeps only those that did not work."
+
+tests:
+  - name: "Audit status"
+    node: srv1
+    cmd: auditctl -s
+    description: The kernel's audit settings and counters, as auditctl prints them.
+  - name: "Rules in the kernel"
+    node: srv1
+    cmd: auditctl -l
+    description: The audit rules the kernel holds now, one per line.
+  - name: "The latest sudoers changes"
+    node: srv1
+    cmd: ausearch --input-logs -k sudoers-change -i 2>&1 | tail -n 6
+    description: The last records the sudoers-change key collected, with names instead of numbers (-i).

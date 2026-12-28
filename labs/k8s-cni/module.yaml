@@ -1,0 +1,11 @@
+title: "The CNI contract"
+uid: 01MAJKJX7EGQXWBCX1X5D5FXTX
+track: cni
+# the home page's Kubernetes group (labs/areas.yaml): what a CNI plugin is, run by hand, written in bash,
+# chained and multiplied with Multus, and flannel's three backends compared (docs/CURRICULUM.md, Kubernetes)
+after: k8s-basics
+labs:   # course order (ADR-0017)
+  - primer
+  - plugins
+  - flannel-backends
+  - troubleshooting

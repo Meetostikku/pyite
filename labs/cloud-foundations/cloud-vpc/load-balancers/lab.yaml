@@ -1,0 +1,97 @@
+title: "Load balancers: layer 4 and layer 7"
+uid: 01MA3N5Z12G00NG49SPWHY5PQT
+duration: 30
+summary: Put a layer 7 load balancer (HAProxy) and a layer 4 pass-through load balancer (nftables in the VPC router) in front of the app servers, and compare what the backends see, how health checks work and which security rules each one needs.
+objectives:
+  - Explain the difference between a proxy load balancer and a pass-through one, and what each backend sees as the source address
+  - Run HAProxy with active health checks and X-Forwarded-For, and read its server states
+  - Build a pass-through load balancer with destination NAT and explain why its replies must come back through it
+
+web:
+  - {node: lb, port: 8404, label: HAProxy stats, path: /stats}
+
+checks:
+  - name: "Task 1: through the layer 7 load balancer, the app sees the proxy and the client in X-Forwarded-For"
+    node: inet
+    via: sh
+    cmd: curl -s -m 3 http://198.51.100.30:8080/
+    regex: "client=10\\.20\\.1\\.30:\\d+ xff=203\\.0\\.113\\.10"
+    hint: Is HAProxy running on lb (pgrep haproxy) with a frontend bound to port 8080, option forwardfor and both app servers as backends?
+  - name: "Task 2: through the layer 4 load balancer, the app sees the client's own address"
+    node: inet
+    via: sh
+    cmd: curl -s -m 3 http://198.51.100.100:8080/
+    contains: "client=203.0.113.10"
+    hint: Check the DNAT rule in table ip vpc_lb on vrouter, the elastic IP 198.51.100.100 on igw, sg-app's rule for clients, and the fwmark 100 rule that sends replies to rt-public.
+
+tests:
+  - name: "inet asks the layer 7 load balancer"
+    node: inet
+    cmd: for i in 1 2; do curl -s -m 3 http://198.51.100.30:8080/ || echo "no answer (curl exit $?)"; done
+    description: Two requests through HAProxy. Each one is a new connection from lb to an app server.
+
+views:
+  - runs:   # "What if a backend dies?", measured: both load balancers while app2's server stops (WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 24
+      note: "Each run stops app2's web server 3 s in and starts it again at 22 s. Use it after Task 2, with both load balancers built. Pin a run, change HAProxy's check interval, run again."
+      measured_on: "inet asking each load balancer twice a second, and HAProxy's server states read twice a second on lb"
+      levers:
+        - id: inter
+          label: "HAProxy's health check interval (inter)"
+          node: lb
+          range: [1, 5]
+          step: 1
+          unit: s
+          default: 2
+          cmd: "sed -i 's/inter [0-9]*s/inter {v}s/' /etc/haproxy/haproxy.cfg && pkill haproxy; for i in $(seq 50); do pgrep -x haproxy >/dev/null || break; sleep 0.2; done; haproxy -D -f /etc/haproxy/haproxy.cfg"
+      steps:
+        - id: stop
+          at: 3
+          node: app2
+          label: "app2's web server stops"
+          cmd: "pkill -f whoami.py; true"
+        - id: start
+          at: 22
+          node: app2
+          label: "app2's web server starts again"
+          cmd: "pgrep -f whoami.py >/dev/null || (nohup python3 /usr/local/bin/whoami.py </dev/null >/dev/null 2>&1 &)"
+      probes:
+        - id: l7
+          label: "inet asks the layer 7 load balancer (HAProxy)"
+          node: inet
+          cmd: "curl -s -f -m 1 http://198.51.100.30:8080/"
+          every: 0.5
+        - id: l4
+          label: "inet asks the layer 4 load balancer (nftables)"
+          node: inet
+          cmd: "curl -s -f -m 1 http://198.51.100.100:8080/"
+          every: 0.5
+        - id: down
+          label: "HAProxy has marked app2 down"
+          node: lb
+          cmd: "echo 'show servers state app' | socat - UNIX:/run/haproxy.sock"
+          every: 0.5
+          until: ok
+          ok: {match: " app2 10\\.20\\.2\\.11 0 "}
+      tiles:
+        - {id: inter_s, label: "Check interval", value: lever, lever: inter, unit: s,
+           tip: "HAProxy's inter for both servers, applied before the run; fall 2 means two failed checks mark a server down"}
+        - {id: down_after, label: "HAProxy marked app2 down after", probe: down, value: first_ok, since: stop, unit: s, better: lower,
+           tip: "From the moment app2's server stopped to the first read of HAProxy's state that shows app2 down (operational state 0)"}
+        - {id: l7_failed, label: "Failed requests, layer 7", probe: l7, value: fail_count, better: lower,
+           tip: "Requests through HAProxy that failed or got an HTTP error, two a second for the whole run"}
+        - {id: l4_failed, label: "Failed requests, layer 4", probe: l4, value: fail_count, better: lower,
+           tip: "Requests through the nftables balancer that failed, two a second for the whole run; it has no health checks"}
+      chart: {kind: bars, title: "Failed requests while app2 was down", tiles: [l7_failed, l4_failed]}
+      verdict:
+        - if: "down_after is missing"
+          say: "HAProxy never marked app2 down in the window: {l7_failed} layer 7 and {l4_failed} layer 4 requests failed."
+          why: ["Is HAProxy running on lb with checks on both servers (Task 1), and did app2's server really stop? Open the probes below for HAProxy's last state."]
+        - if: "pinned.down_after > 0 and down_after < pinned.down_after"
+          say: "With checks every {inter_s}, HAProxy took app2 out after {down_after}, against {pinned.down_after} in the pinned run; {l7_failed} layer 7 requests failed, against {pinned.l7_failed}."
+          why: ["HAProxy marks a server down after fall 2 failed checks, so the interval sets how long clients keep being sent to a dead server. The layer 4 balancer failed {l4_failed} requests either way: it has no checks to learn from."]
+        - if: "l4_failed > l7_failed"
+          say: "HAProxy stopped sending to app2 after {down_after}, with {l7_failed} failed requests; the layer 4 balancer failed {l4_failed}, about every second request until app2 came back."
+          why: ["HAProxy checks every {inter_s} and gives up on a server after two failures; until then it still sends app2 its turns. The nftables balancer picks a backend per connection with no health check, so it kept sending to the dead server."]
+        - say: "HAProxy marked app2 down after {down_after}; {l7_failed} layer 7 and {l4_failed} layer 4 requests failed."

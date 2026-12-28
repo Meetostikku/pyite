@@ -1,0 +1,72 @@
+title: "Servers that use the directory: SSSD"
+uid: 01MAJ9XZE67P87A0SB8G6G19AS
+duration: 75
+summary: Point srv1 and srv2 at the directory with SSSD over TLS, sign in to srv1 over SSH as a directory user who has no local account, let only the ops group into srv2, and watch a login succeed from SSSD's cache while the directory is down.
+objectives:
+  - Write an sssd.conf domain that reads the directory with its own service account over StartTLS, and say what each line does
+  - Follow a directory login through sshd, PAM, NSS and SSSD, and find a home folder made at the first login
+  - Limit who may log in to one server with SSSD's access provider, and read the refusal in the logs
+  - Test a person's access without a password with sssctl user-checks, and ask sssctl which directory server SSSD is using
+  - Explain what SSSD's cache answers when the directory is unreachable, and why someone who never logged in is still refused
+
+checks:
+  - name: "Task 1: srv1 knows the directory's accounts and groups"
+    node: srv1
+    via: sh
+    cmd: 'getent passwd alice | grep -q "^alice:\*:10001:20001:" && id -nG bob 2>/dev/null | grep -qw ops && echo correct || echo "not yet"'
+    contains: correct
+    hint: "systemctl status sssd and journalctl -u sssd say whether SSSD started; sssctl config-check checks the file."
+  - name: "Task 2: alice signs in to srv1 over SSH with her directory password, and gets a home folder"
+    node: ws1
+    via: sh
+    cmd: 'sshpass -p Alice-2026 ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no -o ConnectTimeout=5 alice@srv1.harbor.test "id -u; pwd" 2>/dev/null | tr "\n" " " | grep -q "^10001 /home/alice" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "On srv1, journalctl -u ssh -n 20 shows why sshd refused, and the SSSD logs are in /var/log/sssd."
+  - name: "Task 3: bob (ops) signs in to srv2; alice is refused there"
+    node: ws1
+    via: sh
+    cmd: 'L="sshpass -p %s ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no -o ConnectTimeout=5"; b=$($(printf "$L" Bob-2026) bob@srv2.harbor.test id -u 2>/dev/null); a=$($(printf "$L" Alice-2026) alice@srv2.harbor.test id -u 2>/dev/null); [ "$b" = 10002 ] || { echo "not yet: bob cannot sign in to srv2"; exit 0; }; [ -z "$a" ] && echo correct || echo "not yet: alice can sign in to srv2"'
+    contains: correct
+    hint: "access_provider decides who may log in once the password is right. sssctl user-checks bob -s sshd -a acct, on srv2, runs the account step of a login without a password."
+  - name: "Task 4: with the directory out of reach, alice still signs in to srv1 from SSSD's cache"
+    node: srv1
+    via: sh
+    cmd: 'grep -Eq "^[[:space:]]*cache_credentials[[:space:]]*=[[:space:]]*(true|True)" /etc/sssd/sssd.conf || { echo "not yet: cache_credentials is off"; exit 0; }; for a in 10.20.0.11 10.20.0.12; do ip route add prohibit $a/32 2>/dev/null; done; o=$(sshpass -p Alice-2026 ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no -o ConnectTimeout=10 alice@localhost id -u 2>/dev/null); for a in 10.20.0.11 10.20.0.12; do ip route del prohibit $a/32 2>/dev/null; done; pkill -USR2 -x sssd 2>/dev/null; [ "$o" = 10001 ] && echo correct || echo "not yet: no cached login for alice (has she signed in to srv1 once?)"'
+    contains: correct
+    hint: "SSSD can keep a hash of a password that worked; that cache is what answers when no directory server does."
+
+views:
+  - timeline: ldap
+  - runs:
+      note: "After Task 4. Each run sets the levers, then signs alice in to srv1 from ws1 over SSH and times it. Pin a run and change one lever to compare. Reset puts everything back (no delay, cache as it is, ldap1 reachable) before you move on to the next lab."
+      measured_on: "an SSH login as alice from ws1 to srv1, timed on ws1 from the first packet to the shell's answer"
+      levers:
+        - id: delay
+          label: Delay on ldap1's link
+          node: ldap1
+          range: [0, 400]
+          step: 50
+          unit: ms
+          default: 0
+          tip: "netem on ldap1's LAN port: every packet ldap1 sends waits this long before it leaves."
+          cmd: "tc qdisc replace dev eth1 root netem delay {v}ms"
+        - id: cache
+          label: srv1's SSSD cache
+          node: srv1
+          default: warm
+          tip: "Emptied marks every cached user and group out of date (sss_cache -E), so SSSD must ask the directory again. Cached password hashes stay."
+          choices:
+            - {value: warm, label: "As it is", cmd: "true"}
+            - {value: cold, label: "Marked out of date", cmd: "sss_cache -E"}
+        - id: reach
+          label: ldap1, seen from srv1
+          node: srv1
+          default: up
+          tip: "Unreachable adds a route on srv1 that refuses every packet to ldap1, as in Task 4."
+          choices:
+            - {value: up, label: Reachable, cmd: "ip route del prohibit 10.20.0.11/32 2>/dev/null; true"}
+            - {value: down, label: Unreachable, cmd: "ip route replace prohibit 10.20.0.11/32"}
+      run:
+        node: ws1
+        label: "Sign alice in to srv1, timed"
+        cmd: 's=$(date +%s%N); o=$(sshpass -p Alice-2026 ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no -o ConnectTimeout=30 alice@srv1.harbor.test id -un 2>&1); e=$(date +%s%N); echo "signed in as: ${o:-refused}"; echo "took $(( (e - s) / 1000000 )) ms"'

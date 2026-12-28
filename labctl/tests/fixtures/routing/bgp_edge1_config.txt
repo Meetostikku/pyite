@@ -1,0 +1,20 @@
+router bgp 65001
+ bgp router-id 10.255.0.1
+ bgp bestpath compare-routerid
+ neighbor 10.0.1.1 remote-as 65100
+ neighbor 10.0.1.1 description isp1
+ neighbor 10.0.2.1 remote-as 65200
+ neighbor 10.0.2.1 description isp2
+ neighbor 10.255.0.2 remote-as 65001
+ neighbor 10.255.0.2 description edge2
+ neighbor 10.255.0.2 update-source lo
+ !
+ address-family ipv4 unicast
+  network 192.168.1.0/24
+  neighbor 10.0.1.1 route-map import-isp1 in
+  neighbor 10.0.1.1 route-map export-ebgp out
+  neighbor 10.0.2.1 route-map import-isp2 in
+  neighbor 10.0.2.1 route-map export-ebgp out
+  neighbor 10.255.0.2 next-hop-self
+ exit-address-family
+exit

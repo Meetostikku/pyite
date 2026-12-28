@@ -1,0 +1,16 @@
+type: reading
+title: "PBX, SIP trunks and numbering: dial plans, E.164, ENUM, PAI and emergency calls"
+uid: 01MA3N5YYH54SFTX6T9GKAQ733
+level: intermediate
+duration: 45
+tags: [pbx, asterisk, freeswitch, dialplan, sip-trunk, did, e164, nanp, enum, naptr, srv, rfc3263, pai, rfc3325, rfc6116, history-info, rfc7044, diversion, options, failover, cac, emergency]
+summary: How an enterprise PBX routes calls with dial plans and SIP trunks, finds the carrier with NAPTR and SRV, reads E.164 and NANP numbers and ENUM, carries trusted caller ID and forwarding history, keeps trunks healthy with call limits and OPTIONS pings, and how VoIP emergency calling works.
+objectives:
+  - Explain what a Private Branch Exchange (PBX) does as a Back-to-Back User Agent and how dial-plan contexts isolate internal and external call routing
+  - Distinguish IP-authenticated and registration-based SIP trunks and trace Direct Inward Dialing (DID) routing
+  - Read an ITU-T E.164 number and its NANP parts, and convert it into an RFC 6116 ENUM DNS query under e164.arpa
+  - Explain the role of P-Asserted-Identity (RFC 3325) and Privacy (RFC 3323) in trusted caller ID presentation
+  - Follow an RFC 3263 NAPTR and SRV lookup from a SIP domain to a transport, server and port, and say what makes the client try the next server
+  - Read a forwarded call's Diversion and History-Info headers (RFC 5806, RFC 7044) and the RFC 4458 voicemail URI
+  - Explain how call admission control, a 503 from a full trunk and OPTIONS qualify pings each lead to failover
+  - Describe why nomadic VoIP complicates emergency calling and how PSAP routing and location data (PIDF-LO) address it

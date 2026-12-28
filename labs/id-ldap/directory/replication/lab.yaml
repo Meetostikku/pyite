@@ -1,0 +1,64 @@
+title: "A second directory server: replication"
+uid: 01MAJ9XZEBM7ACP6A5AHPGFFND
+duration: 75
+summary: Make ldap1 a replication provider, give ldap2 a replication account and a copy that keeps itself up to date, add a new joiner and watch him arrive on ldap2, see ldap2 refuse a write with a referral, and keep srv1 and srv2 signing people in while ldap1 is down.
+objectives:
+  - Explain what syncrepl's provider and consumer each do, and what the syncprov overlay and the contextCSN are for
+  - Give a replication account exactly what it needs to read, passwords included, and nothing to write
+  - Configure a consumer with olcSyncrepl over StartTLS, and compare the two servers' contextCSN
+  - Read a referral, and say why a read-only copy must not take writes
+  - List two directory servers in SSSD and show it fails over when the first is unreachable
+  - Back up both of slapd's databases with slapcat, put deleted entries back with ldapadd, and say why a replica is not a backup
+
+checks:
+  - name: "Task 1: ldap1 runs the syncprov overlay, and the replicator account can read passwords"
+    node: ws1
+    via: sh
+    cmd: 'r=$(ldapsearch -LLL -x -ZZ -H ldap://ldap1.harbor.test -D cn=replicator,ou=services,dc=harbor,dc=test -w Repl-2026 -b uid=bob,ou=people,dc=harbor,dc=test -s base userPassword 2>/dev/null); echo "$r" | grep -q "^userPassword" || { echo "not yet: the replicator cannot read bob''s password"; exit 0; }; printf "dn: uid=bob,ou=people,dc=harbor,dc=test\nchangetype: modify\nreplace: loginShell\nloginShell: /bin/sh\n" | ldapmodify -x -ZZ -H ldap://ldap1.harbor.test -D cn=replicator,ou=services,dc=harbor,dc=test -w Repl-2026 >/dev/null 2>&1 && { echo "not yet: the replicator can write"; exit 0; }; echo correct'
+    contains: correct
+    hint: "The replicator needs read on everything, userPassword included. A rule in front of the others that names only it, ending in by * break, lets everyone else go on to the rules after it."
+  - name: "Task 1: the overlay is on ldap1's database"
+    node: ldap1
+    via: sh
+    cmd: 'ldapsearch -Q -LLL -Y EXTERNAL -H ldapi:/// -b "olcDatabase={1}mdb,cn=config" "(objectClass=olcSyncProvConfig)" dn 2>/dev/null | grep -q "^dn: olcOverlay=.*syncprov," && echo correct || echo "not yet"'
+    contains: correct
+    hint: "An overlay is an entry under its database, olcOverlay=syncprov,olcDatabase={1}mdb,cn=config, and its module must be loaded first."
+  - name: "Task 2: ldap2 holds the same directory as ldap1 (equal contextCSN)"
+    node: ws1
+    via: sh
+    cmd: 'U="-x -ZZ -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026 -LLL -s base -b dc=harbor,dc=test contextCSN"; a=$(ldapsearch -H ldap://ldap1.harbor.test $U 2>/dev/null | grep contextCSN); b=$(ldapsearch -H ldap://ldap2.harbor.test $U 2>/dev/null | grep contextCSN); [ -n "$a" ] && [ "$a" = "$b" ] && echo correct || echo "not yet: ldap1 $a, ldap2 ${b:-none}"'
+    contains: correct
+    hint: "On ldap2, journalctl -u slapd shows syncrepl's attempts (do_syncrepl) and why they fail."
+  - name: "Task 3: frank, added on ldap1, is on ldap2, and ldap2 sends writes to ldap1"
+    node: ws1
+    via: sh
+    cmd: 'U="-x -ZZ -H ldap://ldap2.harbor.test -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026"; ldapsearch -LLL $U -b ou=people,dc=harbor,dc=test "(uid=frank)" uidNumber 2>/dev/null | grep -q "uidNumber: 10006" || { echo "not yet: frank is not on ldap2"; exit 0; }; o=$(printf "dn: uid=frank,ou=people,dc=harbor,dc=test\nchangetype: modify\nreplace: loginShell\nloginShell: /bin/sh\n" | ldapmodify $U 2>&1); case "$o" in *"Referral (10)"*ldap://ldap1.harbor.test*) echo correct;; *) echo "not yet: ldap2 did not answer a write with a referral";; esac'
+    contains: correct
+    hint: "olcUpdateRef on the consumer is the server it sends writes to."
+  - name: "Task 4: with ldap1 out of reach, srv1 fetches frank from ldap2"
+    node: srv1
+    via: sh
+    cmd: 'grep -q "ldap2.harbor.test" /etc/sssd/sssd.conf || { echo "not yet: srv1 knows only ldap1"; exit 0; }; ip route add prohibit 10.20.0.11/32 2>/dev/null; sss_cache -u frank 2>/dev/null; o=$(timeout 30 getent passwd frank); a=$(sssctl domain-status harbor --active-server 2>/dev/null); ip route del prohibit 10.20.0.11/32 2>/dev/null; case "$o" in frank:*:10006:*) ;; *) echo "not yet: srv1 did not find frank"; exit 0;; esac; echo "$a" | grep -q "LDAP: ldap2.harbor.test" && echo correct || echo "not yet: SSSD is not using ldap2"'
+    contains: correct
+    hint: "ldap_uri takes a list; SSSD tries them in order and stays on the one that answers. sssctl domain-status harbor --active-server says which one it uses."
+  - name: "Task 4: srv2 lists both directory servers"
+    node: srv2
+    via: sh
+    cmd: 'grep -E "^[[:space:]]*ldap_uri" /etc/sssd/sssd.conf | grep -q "ldap2.harbor.test" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Both servers need the second directory server."
+  - name: "Task 5: ldap1 has a backup of both databases"
+    node: ldap1
+    via: sh
+    cmd: 'for f in config data; do [ -s /root/backup/$f.ldif ] || { echo "not yet: no /root/backup/$f.ldif"; exit 0; }; done; grep -q "^olcDatabase: {1}mdb" /root/backup/config.ldif && grep -q "^dn: cn=ops-admins,ou=sudoers,dc=harbor,dc=test" /root/backup/data.ldif && echo correct || echo "not yet: the files do not hold both databases"'
+    contains: correct
+    hint: "slapcat -n0 writes cn=config, slapcat -n1 the directory; -l names the file."
+  - name: "Task 5: the sudo rules were deleted and restored, on both servers"
+    node: ldap1
+    via: sh
+    cmd: 'export LDAPTLS_CACERT=/etc/pyite/ca/ca.crt; U="-LLL -x -ZZ -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026 -b cn=ops-admins,ou=sudoers,dc=harbor,dc=test -s base entryUUID"; old=$(awk "/^dn: cn=ops-admins,ou=sudoers,/,/^\$/" /root/backup/data.ldif 2>/dev/null | sed -n "s/^entryUUID: //p"); a=$(ldapsearch -H ldap://ldap1.harbor.test $U 2>/dev/null | sed -n "s/^entryUUID: //p"); b=$(ldapsearch -H ldap://ldap2.harbor.test $U 2>/dev/null | sed -n "s/^entryUUID: //p"); [ -n "$a" ] || { echo "not yet: ldap1 has no sudo rule cn=ops-admins"; exit 0; }; [ "$a" != "$old" ] || { echo "not yet: cn=ops-admins is the entry from before the backup"; exit 0; }; [ "$a" = "$b" ] && echo correct || echo "not yet: ldap2 does not have the restored rule"'
+    contains: correct
+    hint: "Take the lines of the three entries from data.ldif, leave out the attributes slapd writes itself (entryUUID, entryCSN, creatorsName …), and ldapadd them on ldap1."
+
+views:
+  - timeline: ldap

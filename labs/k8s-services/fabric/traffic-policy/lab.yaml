@@ -1,0 +1,47 @@
+title: "Traffic policies: local, external and by rack"
+uid: 01MAKE409VQ6GA0JSSNPZY0S05
+duration: 40
+summary: Keep a Service's traffic close to the client three ways - internalTrafficPolicy Local for pods that must stay on their own node, externalTrafficPolicy Local on a NodePort so a backend sees the user's real address, and trafficDistribution PreferSameZone with the rack labels the nodes already carry - and read how each one changes kube-proxy's nftables rules on a node.
+objectives:
+  - Explain internalTrafficPolicy Local and show that a client pod reaches only the backends on its own node
+  - Show that externalTrafficPolicy Local on a NodePort keeps the client's source address and serves only from the node it arrived at
+  - Explain trafficDistribution, the zone label and EndpointSlice hints, and show that requests stay in the client's rack
+  - Read each policy's effect in w1's and w2's kube-proxy table
+
+checks:
+  - name: "Baseline: every node's kube-proxy runs in nftables mode"
+    node: cp
+    via: sh
+    cmd: "for n in cp w1 w2; do kubectl get node $n -o jsonpath='{.metadata.annotations.k3s\\.io/node-args}' | grep -c 'proxy-mode=nftables'; done | tr '\\n' ' '"
+    regex: "^1 1 1 $"
+    baseline: true
+    hint: This step starts from the step before solved. Read the Test "kube-proxy's mode on each node".
+  - name: "Task 1: all twelve requests from cli-w1 to web-local are answered on w1"
+    node: cp
+    via: sh
+    cmd: "kubectl get svc web-local -o jsonpath='{.spec.internalTrafficPolicy} {.spec.selector}{\"\\n\"}'; for i in $(seq 1 12); do kubectl exec cli-w1 -- wget -qO- -T2 http://web-local/; done | awk '{n++} $3!=\"w1\" {o++} END {print n+0, o+0}'"
+    regex: "^Local \\{\"app\":\"web\"\\}\\n12 0$"
+    hint: Create Service web-local, selecting app=web, with internalTrafficPolicy Local; then read its chain in nft list table ip kube-proxy on w1.
+  - name: "Task 2: client reaches web-np on w2's port 30080, answered on w2, with its own address"
+    node: client
+    via: sh
+    cmd: curl -s -m3 http://192.168.2.12:30080/cgi-bin/who
+    regex: "^web-\\S+ on w2 from 192\\.168\\.20\\.100$"
+    hint: Create Service web-np of type NodePort on 30080 with externalTrafficPolicy Local; /cgi-bin/who prints the pod, its node and the address it saw.
+  - name: "Task 3: web-near keeps cli-w2's requests in rack 2 and cli-w1's in rack 1"
+    node: cp
+    via: sh
+    cmd: "kubectl get svc web-near -o jsonpath='{.spec.trafficDistribution} {.spec.internalTrafficPolicy} {.spec.selector}{\"\\n\"}'; for c in cli-w2 cli-w1; do for i in $(seq 1 12); do kubectl exec $c -- wget -qO- -T2 http://web-near/; done | awk -v c=$c '{n++} (c==\"cli-w2\" && $3!=\"w2\") || (c==\"cli-w1\" && $3==\"w2\") {o++} END {print n+0, o+0}'; done"
+    regex: "^PreferSameZone Cluster \\{\"app\":\"web\"\\}\\n12 0\\n12 0$"
+    hint: Create Service web-near with trafficDistribution PreferSameZone, then read its EndpointSlice's hints and the node labels topology.kubernetes.io/zone.
+
+tests:
+  - name: "Where web-local, web-near and web answer cli-w2"
+    node: cp
+    cmd: for s in web-local web-near web; do echo "== $s"; for i in $(seq 1 12); do kubectl exec cli-w2 -- wget -qO- -T2 http://$s/; done | sort | uniq -c; done
+    description: Twelve requests from w2's client pod to each Service, counted by the pod that answered.
+  - name: "client through web-np on each node"
+    node: client
+    cmd: for n in 192.168.1.10 192.168.1.11 192.168.2.12; do echo "== $n"; curl -s -m3 http://$n:30080/cgi-bin/who || echo "(no answer)"; done
+    record: 1m
+    description: The users' machine through NodePort 30080 of cp, w1 and w2; with externalTrafficPolicy Local each answer comes from the node it arrived at.

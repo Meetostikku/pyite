@@ -1,0 +1,14 @@
+type: reading
+title: "Services: the address that doesn't belong to anyone"
+uid: 01MAKE40A5AMR1S4FVZZMKNQ4J
+level: expert
+duration: 35
+tags: [kubernetes, services, clusterip, endpointslices, kube-proxy, iptables, nftables, ipvs, conntrack, dnat]
+summary: What a Kubernetes Service is in the data plane - a virtual address no interface owns, an EndpointSlice that lists the pods behind it with their ready, serving and terminating conditions, and kube-proxy on every node turning both into destination NAT rules - with the proxy's modes and where each stands in Kubernetes 1.37, and what replacing kube-proxy means.
+objectives:
+  - Explain a ClusterIP as a virtual address that only exists as NAT rules on every node, and why no interface answers ARP for it
+  - Read an EndpointSlice and explain the ready, serving and terminating conditions of an endpoint
+  - Describe the kube-proxy contract - watch Services and EndpointSlices, program the node, keep conntrack clean
+  - Compare kube-proxy's iptables, nftables and IPVS modes and state where each stands, from the Kubernetes sources
+  - Say what kube-proxy writes for each Service type, and which endpoints a node uses under each traffic policy and under traffic distribution
+  - Explain what replacing kube-proxy keeps and what it changes, with Cilium's socket load balancing as the example

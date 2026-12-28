@@ -1,0 +1,149 @@
+# RPKI route origin validation: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: inet-rpki-rov
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.1.10 client client-eth1
+        10.255.0.1 edge edge-lo
+        10.0.1.0 edge-eth1
+        10.0.3.0 edge-eth2
+        192.168.1.1 edge-eth3
+        192.168.9.1 edge-eth4
+        10.255.0.2 transit transit-lo
+        10.0.1.1 transit-eth1
+        10.0.2.0 transit-eth2
+        10.255.0.3 bank bank-lo
+        10.0.2.1 bank-eth1
+        203.0.113.1 bank-eth2
+        203.0.113.10 web web-eth1
+        10.255.0.4 rogue rogue-lo
+        10.0.3.1 rogue-eth1
+        192.168.9.10 rpki rpki-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    client:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: client · your users
+      binds:
+      - configs/client.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    edge:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: edge · AS65001 (you)
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/edge.conf:/etc/pyite/start.conf:ro
+    transit:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: transit · AS65002
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/transit.conf:/etc/pyite/start.conf:ro
+    bank:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: bank · AS65003
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/bank.conf:/etc/pyite/start.conf:ro
+    web:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: web · real bank server
+      binds:
+      - configs/web.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    rogue:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: rogue · AS65004
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/rogue.conf:/etc/pyite/start.conf:ro
+    fake:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: fake · impostor
+      binds:
+      - configs/fake.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    rpki:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: rpki · RTR cache
+      binds:
+      - configs/rpki.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - edge:eth1
+    - transit:eth1
+  - endpoints:
+    - transit:eth2
+    - bank:eth1
+  - endpoints:
+    - bank:eth2
+    - web:eth1
+  - endpoints:
+    - edge:eth2
+    - rogue:eth1
+  - endpoints:
+    - rogue:eth2
+    - fake:eth1
+  - endpoints:
+    - edge:eth3
+    - client:eth1
+  - endpoints:
+    - edge:eth4
+    - rpki:eth1

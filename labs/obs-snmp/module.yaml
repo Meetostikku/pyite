@@ -1,0 +1,13 @@
+title: "SNMP at scale"
+uid: 01MAJB03107XKVGCX08F7RPZSQ
+track: snmp
+# the Observability area's first module (labs/areas.yaml): MIB structure, polling interface tables with
+# GetBulk, counter width and wraps, SNMPv3's USM and VACM in depth, traps against informs, and FRR's own
+# protocol MIBs through AgentX (pyite/frr-snmp). Assumes services-logging-snmp (docs/CURRICULUM.md, Observability)
+after: ip-services
+requires: [services-logging-snmp]   # its readings start past that lab's Get, walk and first trap (#1478)
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-mibs
+  - scale
+  - troubleshooting

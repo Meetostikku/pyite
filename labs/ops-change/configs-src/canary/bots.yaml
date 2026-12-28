@@ -1,0 +1,140 @@
+# The colleagues in lab series chg-window and lab chg-canary (pyite-bots, docs/ITOPS_COMPONENTS.md): what each says and does, and when.
+#   sam    network engineer: reviews every change request when it is opened, approves your pull requests to
+#          netops/network, and reviews an emergency change once it is closed
+#   priya  the shop's service owner: approves a change request (chg:approved) when it is /ready and its rollback
+#          trigger can be measured; answers /go and /no-go
+#   lee    IT operations manager: answers when an incident is opened
+# "Can be measured" is read the simple way a person skimming would: the Rollback trigger field holds a number.
+gitea: http://127.0.0.1:3000
+reader_token_file: /root/.gitea-admin-token
+poll_seconds: 3
+existing: skip
+bots:
+  sam: {token_file: /root/.gitea-sam-token}
+  priya: {token_file: /root/.gitea-priya-token}
+  lee: {token_file: /root/.gitea-lee-token}
+repos: [ops/tracker, netops/network]
+rules:
+  # ---- a change request is opened: sam reads it (a standard change is pre-approved, an emergency one is reviewed
+  # after it closes: he reads neither when it opens)
+  - id: sam-review-trigger-vague
+    on: issue_opened
+    repo: ops/tracker
+    labels: [change]
+    if: "'chg:standard' not in event.labels and 'chg:emergency' not in event.labels and not ('### Rollback trigger' in event.body and (event.body.split('### Rollback trigger')[1].split('###')[0] | select('in', '0123456789') | list | length) > 0)"
+    as: sam
+    delay: 5
+    do:
+      - comment: |
+          Read it, thanks. One thing before priya looks at it: the **Rollback trigger** isn't something we can
+          measure in the window. Write it as a condition chg-watch or chg-check can show: which metric, the
+          threshold, and for how long (for example a customer's probe loss over some percent for some seconds,
+          or a BGP session to an ISP going down). Then we never argue in the middle of the window about whether
+          it's bad enough. Edit the request and comment `/ready` when it's done.
+  - id: sam-review-ok
+    on: issue_opened
+    repo: ops/tracker
+    labels: [change]
+    if: "'chg:standard' not in event.labels and 'chg:emergency' not in event.labels and '### Rollback trigger' in event.body and (event.body.split('### Rollback trigger')[1].split('###')[0] | select('in', '0123456789') | list | length) > 0"
+    as: sam
+    delay: 5
+    do:
+      - comment: |
+          Read it: the plan, the checks and the rollback trigger are clear to me. Comment `/ready` and priya
+          will look at it.
+
+  # ---- /ready: priya approves when the trigger names a number
+  - id: priya-approves
+    on: comment
+    repo: ops/tracker
+    labels: [change]
+    kind: issue
+    match: '^/ready\s*$'
+    if: "'chg:approved' not in event.labels and '### Rollback trigger' in event.body and (event.body.split('### Rollback trigger')[1].split('###')[0] | select('in', '0123456789') | list | length) > 0"
+    as: priya
+    delay: 5
+    do:
+      - label_add: [chg:approved]
+      - comment: |
+          Approved for its window. The shop's busy hours are 12:00-14:00 shop time (America/Chicago); keep
+          the window outside them, and tell me at go and at the end.
+  - id: priya-waits
+    on: comment
+    repo: ops/tracker
+    labels: [change]
+    kind: issue
+    match: '^/ready\s*$'
+    if: "'chg:approved' not in event.labels and not ('### Rollback trigger' in event.body and (event.body.split('### Rollback trigger')[1].split('###')[0] | select('in', '0123456789') | list | length) > 0)"
+    as: priya
+    delay: 5
+    do:
+      - comment: |
+          Not yet: sam's point stands. I can't tell from the Rollback trigger when you would stop. I approve it
+          once it names a measured condition.
+
+  # ---- the decision before the window
+  - id: priya-go
+    on: comment
+    repo: ops/tracker
+    labels: [change]
+    kind: issue
+    match: '^/go\b'
+    as: priya
+    delay: 3
+    do:
+      - comment: "Go noted. I've told the shop team the window is open. Tell me when it closes."
+  - id: priya-no-go
+    on: comment
+    repo: ops/tracker
+    labels: [change]
+    kind: issue
+    match: '^/no-go\b'
+    as: priya
+    delay: 3
+    do:
+      - comment: "No-go noted, thanks for stopping. The approval stands: tell me when the problem is fixed and you're ready again."
+
+  # ---- your pull requests to netops/network: sam reads and approves them
+  - id: sam-approves-pr
+    on: pr_opened
+    repo: netops/network
+    base: main
+    if: "event.user not in ['sam', 'jo', 'priya', 'lee']"
+    as: sam
+    delay: 5
+    do:
+      - approve: "Read the diff. It matches its change request. Approved; the pipeline deploys it once merged."
+  - id: sam-approves-pr-update
+    on: pr_updated
+    repo: netops/network
+    base: main
+    if: "event.user not in ['sam', 'jo', 'priya', 'lee']"
+    as: sam
+    delay: 5
+    do:
+      - approve: "Read the update. Still approved."
+
+  # ---- an incident is opened: lee answers
+  - id: lee-incident
+    on: issue_opened
+    repo: ops/tracker
+    labels: [incident]
+    as: lee
+    delay: 5
+    do:
+      - comment: |
+          Thanks for opening it. Stop the damage first: if a fix can't wait for a normal review, make it an
+          emergency change (label `chg:emergency`) and link it to this incident. sam reviews it afterward.
+
+  # ---- an emergency change is closed: sam reviews it afterward
+  - id: sam-reviews-emergency
+    on: issue_closed
+    repo: ops/tracker
+    labels: [chg:emergency]
+    as: sam
+    delay: 5
+    do:
+      - comment: |
+          Review after the fact: I read what was changed, why it couldn't wait, and the incident it stopped.
+          Reviewed. If something about this change surprised you, put it in the incident's review.
+      - label_add: [chg:reviewed]

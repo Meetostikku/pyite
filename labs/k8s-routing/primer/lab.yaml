@@ -1,0 +1,12 @@
+type: reading
+title: "Calico: routing pods with BGP"
+uid: 01MAJWRAS4WQW1BJ6VWNG7NWS1
+level: advanced
+duration: 35
+tags: [kubernetes, calico, felix, bird, confd, bgp, ipam, ipip, vxlan, route-reflector, datacenter]
+summary: How Calico networks pods without a shared bridge - its parts (Felix, BIRD, confd, the CNI and IPAM plugins), IP pools carved into blocks with one blackhole route each, a route per pod to its own veth, the choice between IP-in-IP, VXLAN, CrossSubnet and plain routing, and how BIRD shares the blocks over BGP - a full mesh, route reflectors, or a session with each top-of-rack switch.
+objectives:
+  - Name Calico's parts on a node (Felix, BIRD, confd, the CNI and IPAM plugins) and what each one does
+  - Explain how Calico's IPAM hands out pod addresses in blocks, and why each node keeps a blackhole route for its own block
+  - Compare IP-in-IP, VXLAN, CrossSubnet and no encapsulation, and say what each needs from the network underneath
+  - Explain the BGP full mesh between nodes, route reflectors, and peering with the top-of-rack switch, and when each fits

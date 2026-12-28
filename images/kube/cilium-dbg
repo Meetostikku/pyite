@@ -1,0 +1,9 @@
+#!/bin/sh
+# cilium-dbg for the Cilium labs: the agent's own debug CLI, asked on the node you type it on. cilium-dbg lives in
+# the cilium-agent container (quay.io/cilium/cilium) and talks to that agent over its local socket, so this runs
+# it there with k3s's crictl: `cilium-dbg status` on w2 shows w2's agent, without kubectl or a pod name.
+set -eu
+id=$(crictl ps -q --name '^cilium-agent$' --state Running 2>/dev/null | head -n 1)
+[ -n "$id" ] || { echo "cilium-dbg: no running cilium-agent container on this node (is Cilium installed?)" >&2; exit 1; }
+if [ -t 0 ] && [ -t 1 ]; then exec crictl exec -it "$id" cilium-dbg "$@"; fi
+exec crictl exec -i "$id" cilium-dbg "$@"

@@ -1,0 +1,121 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "client",
+      "position": {
+        "x": 60,
+        "y": 120
+      }
+    },
+    {
+      "id": "attacker",
+      "position": {
+        "x": 60,
+        "y": 300
+      }
+    },
+    {
+      "id": "ra",
+      "position": {
+        "x": 220,
+        "y": 210
+      }
+    },
+    {
+      "id": "fw1",
+      "position": {
+        "x": 400,
+        "y": 210
+      }
+    },
+    {
+      "id": "web",
+      "position": {
+        "x": 400,
+        "y": 60
+      }
+    },
+    {
+      "id": "ftp1",
+      "position": {
+        "x": 560,
+        "y": 60
+      }
+    },
+    {
+      "id": "rb",
+      "position": {
+        "x": 580,
+        "y": 300
+      }
+    },
+    {
+      "id": "br1",
+      "position": {
+        "x": 740,
+        "y": 300
+      }
+    },
+    {
+      "id": "srv1",
+      "position": {
+        "x": 900,
+        "y": 300
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 1080,
+        "y": 60
+      },
+      "script": "sudo labctl check firewall-inspection",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 1080,
+        "y": 120
+      },
+      "script": "sudo labctl solve firewall-inspection",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 1080,
+        "y": 180
+      },
+      "script": "sudo labctl reset firewall-inspection",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 1080,
+        "y": 240
+      },
+      "script": "sudo labctl next firewall-inspection",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

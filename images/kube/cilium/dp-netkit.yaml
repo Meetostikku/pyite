@@ -1,0 +1,9 @@
+# Cilium 1.20.6 state "dp-netkit": only the keys this state changes, layered on the base values:
+#   helm upgrade cilium /opt/pyite/charts/cilium-1.20.6.tgz -n kube-system -f /opt/pyite/cilium-values.yaml \
+#     -f /opt/pyite/cilium/dp-netkit.yaml
+# Helm merges the files left to right (a later file wins). A state that builds on another lists both, in order:
+#   ... -f /opt/pyite/cilium-values.yaml -f /opt/pyite/cilium/maglev.yaml -f /opt/pyite/cilium/native.yaml -f /opt/pyite/cilium/dp-netkit.yaml
+# rollOutCiliumPods (in the base) restarts the agents when the cilium-config ConfigMap changes.
+# netkit devices for the pods instead of veth pairs (kernel 6.8 or later).
+bpf:
+  datapathMode: netkit

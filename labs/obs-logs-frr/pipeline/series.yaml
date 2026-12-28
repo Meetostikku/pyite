@@ -1,0 +1,87 @@
+title: "A network's logs, end to end"
+uid: 01MAQECZP58TH4NZV7KEDK2CQ3
+level: advanced
+tags: [syslog, rsyslog, relay, rfc5424, rfc3164, udp, tcp, disk-queue, loki, promtail, logql, grafana, prometheus, alertmanager, frr, bgp]
+summary: "Send four FRR routers' syslog through a relay to a collector, rewrite the old format into RFC 5424 and filter by program on the way, compare UDP and TCP with numbered messages and watch the relay's disk queue ride out a collector outage, turn BGP lines into fields with LogQL, and count them into a metric with an alert and a dashboard that links back to the lines."
+web:
+  - {node: logs, port: 3000, label: Grafana}
+  - {node: logs, port: 9090, label: Prometheus}
+  - {node: logs, port: 9093, label: Alertmanager}
+ipam:
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: r1 ↔ r2 (eBGP AS65001 ↔ AS65002)
+    hosts:
+      - {ip: 10.0.12.0, node: r1, iface: eth1}
+      - {ip: 10.0.12.1, node: r2, iface: eth1}
+  - prefix: 10.0.23.0/31
+    use: p2p
+    description: r2 ↔ r3 (eBGP AS65002 ↔ AS65003)
+    hosts:
+      - {ip: 10.0.23.0, node: r2, iface: eth2}
+      - {ip: 10.0.23.1, node: r3, iface: eth1}
+  - prefix: 10.0.34.0/31
+    use: p2p
+    description: r3 ↔ r4 (eBGP AS65003 ↔ AS65004)
+    hosts:
+      - {ip: 10.0.34.0, node: r3, iface: eth2}
+      - {ip: 10.0.34.1, node: r4, iface: eth1}
+  - prefix: 192.168.11.0/24
+    use: lan
+    description: r1's log LAN to relay (syslog, UDP 514)
+    hosts:
+      - {ip: 192.168.11.1, node: relay, iface: eth1}
+      - {ip: 192.168.11.2, node: r1, iface: eth3}
+  - prefix: 192.168.12.0/24
+    use: lan
+    description: r2's log LAN to relay
+    hosts:
+      - {ip: 192.168.12.1, node: relay, iface: eth2}
+      - {ip: 192.168.12.2, node: r2, iface: eth3}
+  - prefix: 192.168.13.0/24
+    use: lan
+    description: r3's log LAN to relay
+    hosts:
+      - {ip: 192.168.13.1, node: relay, iface: eth3}
+      - {ip: 192.168.13.2, node: r3, iface: eth3}
+  - prefix: 192.168.14.0/24
+    use: lan
+    description: r4's log LAN to relay
+    hosts:
+      - {ip: 192.168.14.1, node: relay, iface: eth4}
+      - {ip: 192.168.14.2, node: r4, iface: eth3}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: relay ↔ logs, the collector's LAN (UDP or TCP 514, TLS 6514)
+    hosts:
+      - {ip: 192.168.20.1, node: relay, iface: eth5}
+      - {ip: 192.168.20.10, node: logs, iface: eth1}
+  - {prefix: 10.255.0.1/32, use: loopback, description: r1 loopback, hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]}
+  - {prefix: 10.255.0.2/32, use: loopback, description: r2 loopback, hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]}
+  - {prefix: 10.255.0.3/32, use: loopback, description: r3 loopback, hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]}
+  - {prefix: 10.255.0.4/32, use: loopback, description: r4 loopback, hosts: [{ip: 10.255.0.4, node: r4, iface: lo}]}
+tests:
+  - name: "relay: newest line from each sender"
+    node: relay
+    cmd: |-
+      for f in /var/log/senders/*.log; do echo "== $f"; tail -n 1 "$f"; done 2>/dev/null
+    description: The last line relay received from each router, as it rewrote it.
+  - name: "logs: lines in Loki per host, last 15 minutes"
+    node: logs
+    cmd: |-
+      for h in r1 r2 r3 r4; do printf '%-5s ' $h; lq "{host=\"$h\"}" --since=15m --limit=5000 2>/dev/null | wc -l; done
+    description: How many lines Loki holds from each router.
+  - name: "logs: BGP lines, last 10 minutes"
+    node: logs
+    cmd: |-
+      lq '{app="bgpd"}' --since=10m --limit=20
+    description: The newest BGP lines from every router, with their labels.
+  - name: "r2: BGP sessions"
+    node: r2
+    cmd: vtysh -c 'show bgp summary'
+    description: r2's two eBGP sessions.
+steps:   # course order (ADR-0017)
+  - collect
+  - transport
+  - parse
+  - metrics

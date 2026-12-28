@@ -1,0 +1,14 @@
+type: reading
+title: "Infrastructure as code: what Ansible and OpenTofu each do"
+uid: 01MABJZ6NC7YTTB5FJ2421HWKV
+level: intermediate
+duration: 30
+tags: [automation, infrastructure-as-code, ansible, opentofu, desired-state, idempotence, inventory, handlers, check-mode, plan, state, drift, import, pipeline]
+summary: Describing the state you want instead of typing the steps, what idempotent means and why changed=0 on a quiet run matters, how Ansible reaches a router and renders its configuration, how OpenTofu's plan, apply and state work for DNS records, how each tool finds drift and what each remembers, which tool fits which job, and one source of truth delivered through a validate, apply and verify pipeline.
+objectives:
+  - Tell a description of the desired state from a list of steps, and say why only the first is safe to run twice
+  - Read an Ansible recap line, and explain how a template task and its handler stay quiet on a run with nothing to do
+  - Say which inventory values decide how Ansible logs in to a host, and how to see the values it really uses
+  - Describe what tofu plan compares, what its exit codes mean, and what the state records
+  - Compare how Ansible and OpenTofu find drift and handle objects they didn't make
+  - Choose Ansible or OpenTofu for a job, and lay out the validate, apply and verify stages of a pipeline

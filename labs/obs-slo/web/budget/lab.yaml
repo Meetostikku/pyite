@@ -1,0 +1,43 @@
+title: "An SLO as a file: Sloth's rules and the error budget"
+uid: 01MAKF8XHS5KKTFG6F9ZPW4FH3
+duration: 45
+summary: "Write web1's availability SLO as a Sloth file, generate its recording and alerting rules with this lab's scaled-down windows, load them and read every rule, then put the error budget on a Grafana dashboard and watch a 5-second outage of one path spend part of it."
+objectives:
+  - Write an SLO for Sloth with its objective, SLI query and page and ticket alerts
+  - Explain why this lab's windows are the SRE workbook's divided by 120, and what that changes and what it doesn't
+  - Read every rule Sloth generated and say what it computes, and which window each alert condition uses
+  - Read the error budget left and the burn rate per window on a dashboard, and say why a young Prometheus overstates what a fault spent
+checks:
+  - name: "Task 1: Sloth generated web1's rules with the lab's 6-hour windows"
+    node: monitor
+    via: sh
+    cmd: |
+      f=/etc/prometheus/rules/web1-slo.yml
+      promtool check rules $f >/dev/null 2>&1 && echo valid
+      grep -cE 'sloth_window: (2s500ms|15s|30s|1m|3m|12m|36m|6h)$' $f 2>/dev/null
+      grep -o 'vector(0.25)' $f 2>/dev/null | head -n 1
+    regex: 'valid\n8\nvector\(0\.25\)'
+    hint: "Did sloth generate get --default-slo-period=6h and --slo-period-windows-path=/etc/sloth/windows? Without them it uses its 30-day catalog (vector(30), windows up to 3d). promtool check rules says what is wrong with the file."
+  - name: "Task 2: Prometheus has loaded web1's SLO rules"
+    node: monitor
+    via: sh
+    wait: 20
+    cmd: |
+      curl -s http://127.0.0.1:9090/api/v1/rules | jq -r '.data.groups[].name' | grep -c '^sloth-slo-.*-web1-availability$'
+      prom 'slo:objective:ratio{sloth_service="web1"}'
+    regex: '^3\n.* 0\.99$'
+    hint: "prom-reload, and read what it says. Prometheus loads every file in /etc/prometheus/rules/ that ends in .yml."
+  - name: "Task 3: Grafana has the web1 SLO dashboard"
+    node: monitor
+    via: sh
+    wait: 20
+    cmd: curl -s -u admin:pyite-lab http://127.0.0.1:3000/api/dashboards/uid/web1-slo | jq -r '.dashboard.title // "no dashboard"'
+    regex: '^web1 SLO$'
+    hint: "ls -l /var/lib/grafana/dashboards/: is the file there, with \"uid\": \"web1-slo\"? Grafana reads that folder every 10 s; tail /var/log/grafana/grafana.log says if the JSON is broken."
+  - name: "Task 3: part of web1's error budget has been spent"
+    node: monitor
+    via: sh
+    wait: 30
+    cmd: prom 'slo:period_error_budget_remaining:ratio{sloth_service="web1"} < 1'
+    regex: 'sloth_service=web1 .*-?[0-9.e-]+$'
+    hint: "Did site B's probes fail? On r2 the outage is tc qdisc replace dev eth1 root netem loss 100%, then tc qdisc del dev eth1 root a few seconds later. prom 'probe_success{site=\"b\"}' shows each probe."

@@ -1,0 +1,30 @@
+title: "Segments: a guest network apart from staff"
+uid: 01MAJ9P877XWAEMZN8GB07T4PJ
+duration: 35
+summary: Carry a guest segment across the same overlay on its own tunnels and in its own routing table (a Linux VRF with its own BGP), prove a guest can reach another guest but no staff address, then send guest traffic through head office instead of directly between branches.
+objectives:
+  - Add a segment to the intent and explain what the edges build for it (a VRF, its own tunnels, per-VRF BGP)
+  - Prove that one segment can't reach another, from the routing tables and with traffic
+  - Give a segment its own topology and say why a guest segment might go through the hub
+checks:
+  - name: "Task 1: g1 reaches g2 across the overlay, and no staff address"
+    node: g1
+    via: sh
+    cmd: "ping -c3 -W1 10.102.0.10 >/dev/null && ! ping -c2 -W1 10.2.0.10 >/dev/null && echo isolated"
+    contains: "isolated"
+    wait: 90
+    hint: "ip route show vrf guest on br1: which routes are in the guest table? show bgp vrf guest summary."
+  - name: "Task 2: guest traffic goes through hq, with no guest tunnel between branches"
+    node: br1
+    via: sh
+    cmd: "wg show interfaces | tr ' ' '\\n' | grep '^gu' | sort | tr '\\n' ' '"
+    regex: '^gui-hq $'
+    wait: 90
+    hint: "sdwan-ctl render br1 on ctl: which guest tunnels does br1 get? Is the change published?"
+  - name: "Task 2: g1's traffic to g2 crosses hq's guest tunnel"
+    node: g1
+    via: sh
+    cmd: traceroute -n -w1 -q1 10.102.0.10
+    regex: '10\.212\.0\.2 (.|\n)*10\.102\.0\.10 '
+    wait: 90
+    hint: "ip route get 10.102.0.10 vrf guest on br1."

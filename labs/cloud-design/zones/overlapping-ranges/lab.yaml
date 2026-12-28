@@ -1,0 +1,101 @@
+title: "Two VPCs with the same range, joined through private NAT gateways"
+uid: 01MAKDCH8SFT86KJX0TVHAEKWQ
+duration: 60
+summary: Give each of the two inherited 10.0.0.0/16 VPCs a routable range from the address plan with a private NAT gateway in it, attach all three VPCs to a transit gateway that learns only vpc-prod's range and holds static routes for the routable ones, and let both VMs, which have the same address, reach web1 at the same time.
+objectives:
+  - Explain why two VPCs with the same range can't both be routed by one transit gateway, and what AWS does with the second one's routes
+  - Add a routable secondary range to a VPC and put a private NAT gateway in a subnet from it
+  - Build a transit gateway route table with propagation off for the overlapping VPCs and static routes for their routable ranges
+  - Route each side's subnets so traffic goes VM, NAT gateway, transit gateway and back, and say which route table each hop uses
+  - Allow the translated addresses in a security group, and show which source addresses the server actually sees
+checks:
+  - name: "Task 1: the API has two private NAT gateways, natx and naty"
+    node: ctl
+    via: sh
+    cmd: 'cloud-show nat | awk "{print \$1, \$3, \$4}" | sort | tr "\n" " "'
+    contains: "natx private available naty private available"
+    timeout: 60
+    hint: "cloud-show nat on ctl lists every NAT gateway with its connectivity type. Each one sits in a subnet from its VPC's routable range, which must be associated with the VPC first."
+  - name: "Task 1: natx has its address, 10.39.1.10, in vpc-x's routable subnet"
+    node: natx
+    via: sh
+    cmd: 'ip -br -4 addr show eth1'
+    contains: "10.39.1.10/24"
+    wait: 30
+    timeout: 60
+    hint: "cloudsync builds the NAT gateway named natx on this node once it exists in a subnet of 10.39.1.0/24; tail /var/log/cloudsync.log on natx shows what it did, and cloudsync warnings on api what it couldn't."
+  - name: "Task 1: vmx's subnet sends vpc-prod's range to natx"
+    node: rx
+    via: sh
+    cmd: 'ip route show table all 10.32.0.0/16'
+    contains: "via 10.39.1.10 dev eth2"
+    wait: 30
+    timeout: 60
+    hint: "ip rule show on rx says which table vmx's port (eth1) uses; ip route show table all shows that table's routes. Is the app subnet associated with a route table of its own?"
+  - name: "Task 2: tgw-rt holds vpc-prod's range and both routable ranges, and no 10.0.0.0/16"
+    node: hub
+    via: sh
+    cmd: 'ip route show vrf tgw-rt | awk "{print \$1}" | grep -v "^10\.255\." | sort | tr "\n" " "'
+    regex: '^10\.32\.0\.0/16 10\.39\.1\.0/24 10\.39\.2\.0/24 $'
+    wait: 30
+    timeout: 60
+    hint: "ip route show vrf tgw-rt on hub is the transit gateway route table as the lab builds it; cloud-show tgw and cloud-show routes on ctl show the associations, propagations and static routes behind it."
+  - name: "Task 2: both of vpc-prod's private route tables send both routable ranges to the transit gateway"
+    node: vrouter
+    via: sh
+    cmd: 'ip route show table all | grep -cE "^10\.39\.[12]\.0/24 via 10\.255\.1\.1 dev eth6"'
+    regex: '^4$'
+    wait: 30
+    timeout: 60
+    hint: "web1's reply goes to an address in 10.39.1.0/24. ip rule show on vrouter says which table each private subnet's port uses; rt-private-a and rt-private-b each need a route for each routable range, four routes in all."
+  - name: "Task 3: vmx fetches the page from web1"
+    node: vmx
+    via: sh
+    cmd: 'curl -s -m 5 http://10.32.0.10/ || echo "no answer"'
+    contains: "hello from web1"
+    wait: 30
+    timeout: 60
+    hint: "If Task 2's checks pass, the path is there. What source address does the request have when it reaches web1, and does web's security group allow it?"
+  - name: "Task 3: vmy, with the same address, fetches the page from web1 too"
+    node: vmy
+    via: sh
+    cmd: 'curl -s -m 5 http://10.32.0.10/ || echo "no answer"'
+    contains: "hello from web1"
+    wait: 30
+    timeout: 60
+    hint: "vmy's path is vmx's, through ry, naty and the other static route. Compare cloud-show nat and ip route show table all on ry with rx's."
+  - name: "Task 3: natx answered for 10.0.1.10 with its own address, 10.39.1.10"
+    node: natx
+    via: sh
+    cmd: 'conntrack -L -p tcp --dport 80 2>/dev/null | grep ASSURED | sed -nE "s/.*src=(10\.0\.1\.10) dst=10\.32\.0\.10 .* dst=(10\.39\.[0-9]+\.10) sport=80 .*/\1 as \2/p" | sort -u'
+    regex: '^10\.0\.1\.10 as 10\.39\.1\.10$'
+    timeout: 30
+    hint: "conntrack -L on natx lists each connection it translated: the original direction from the VM, the reply direction to the NAT gateway's own address. A connection that got an answer is marked ASSURED. Fetch the page from vmx first, then look within a minute."
+  - name: "Task 3: naty answered for 10.0.1.10 with its own address, 10.39.2.10"
+    node: naty
+    via: sh
+    cmd: 'conntrack -L -p tcp --dport 80 2>/dev/null | grep ASSURED | sed -nE "s/.*src=(10\.0\.1\.10) dst=10\.32\.0\.10 .* dst=(10\.39\.[0-9]+\.10) sport=80 .*/\1 as \2/p" | sort -u'
+    regex: '^10\.0\.1\.10 as 10\.39\.2\.10$'
+    timeout: 30
+    hint: "conntrack -L on naty lists each connection it translated: the original direction from the VM, the reply direction to the NAT gateway's own address. A connection that got an answer is marked ASSURED. Fetch the page from vmy first, then look within a minute."
+tests:
+  - name: "vmx fetches web1's page every second for 30 seconds"
+    node: vmx
+    cmd: for i in $(seq 1 30); do echo "$(date +%T) $(curl -s -m 2 http://10.32.0.10/ || echo 'no answer')"; sleep 1; done
+    description: One small HTTP request a second from vmx (10.0.1.10). Start it together with vmy's test.
+  - name: "vmy fetches web1's page every second for 30 seconds"
+    node: vmy
+    cmd: for i in $(seq 1 30); do echo "$(date +%T) $(curl -s -m 2 http://10.32.0.10/ || echo 'no answer')"; sleep 1; done
+    description: The same from vmy, which also has the address 10.0.1.10.
+  - name: "Who opens connections to web1"
+    node: web1
+    cmd: timeout 40 tcpdump -lnni eth1 -c 12 'tcp dst port 80 and tcp[tcpflags] & tcp-syn != 0'
+    description: The first packet (SYN) of every new connection to web1's port 80 for 40 seconds, with its source address. Start it, then the two fetch tests.
+  - name: "natx's translations"
+    node: natx
+    cmd: conntrack -L -p tcp --dport 80 2>/dev/null | tail -n 6
+    description: The NAT gateway's connection table, one line per connection it translated, original direction first, then the reply direction.
+  - name: "The transit gateway route table tgw-rt"
+    node: hub
+    cmd: ip route show vrf tgw-rt
+    description: Every route of tgw-rt as the lab builds it, with the attachment link each one leaves by (eth1 vpc-prod, eth2 vpc-x, eth3 vpc-y).

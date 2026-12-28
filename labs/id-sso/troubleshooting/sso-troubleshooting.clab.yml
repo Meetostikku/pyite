@@ -1,0 +1,121 @@
+# Single sign-on troubleshooting: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: sso-troubleshooting
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.50.0.10 idp idp-eth1
+        10.50.0.21 app1 app1-eth1
+        10.50.0.22 app2 app2-eth1
+        10.50.0.23 api1 api1-eth1
+        10.50.0.31 ws1 ws1-eth1
+  groups:
+    keycloak:
+      kind: linux
+      image: pyite/keycloak:latest
+      labels:
+        nf-kind: keycloak
+      exec:
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    idp:
+      group: keycloak
+      labels:
+        graph-level: 1
+        pyite-label: idp · Keycloak (identity provider)
+      env:
+        KC_HOSTNAME: ${PYITE_WEB_ORIGIN_IDP_8080:=http://sso-troubleshooting--idp--8080.localhost:8081}
+        KC_HOSTNAME_BACKCHANNEL_DYNAMIC: 'true'
+      binds:
+      - configs/idp.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    sw1:
+      group: host
+      labels:
+        graph-level: 2
+        pyite-label: sw1 · LAN switch
+      binds:
+      - configs/sw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    app1:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 3
+        pyite-label: app1 · intranet (OpenID Connect)
+      env:
+        PYITE_PAGE_ORIGIN: ${PYITE_WEB_ORIGIN_APP1_80:=http://sso-troubleshooting--app1--80.localhost:8081}
+      binds:
+      - configs/app1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    app2:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 3
+        pyite-label: app2 · expenses (SAML)
+      env:
+        PYITE_PAGE_ORIGIN: ${PYITE_WEB_ORIGIN_APP2_80:=http://sso-troubleshooting--app2--80.localhost:8081}
+      binds:
+      - configs/app2.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    api1:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 3
+        pyite-label: api1 · orders API
+      binds:
+      - configs/api1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    ws1:
+      group: host
+      image: pyite/ident:latest
+      labels:
+        graph-level: 3
+        pyite-label: ws1 · staff workstation
+      binds:
+      - configs/ws1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+  links:
+  - endpoints:
+    - idp:eth1
+    - sw1:eth1
+  - endpoints:
+    - app1:eth1
+    - sw1:eth2
+  - endpoints:
+    - app2:eth1
+    - sw1:eth3
+  - endpoints:
+    - api1:eth1
+    - sw1:eth4
+  - endpoints:
+    - ws1:eth1
+    - sw1:eth5

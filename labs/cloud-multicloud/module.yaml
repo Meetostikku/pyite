@@ -1,0 +1,15 @@
+title: "Two clouds and a data center"
+uid: 01MAKD7JVWQ5BGD279PET54NBM
+track: cloud-multicloud
+# the home page's Cloud networking group (labs/areas.yaml): an AWS-style cloud and an Azure-style cloud joined by
+# two VPN tunnels with BGP, the data center from cloud-hybrid behind the AWS side, the segment size across the
+# tunnels, the AWS side as OpenTofu modules with remote state, and a final incident across all three
+# (cloud/PLAN.md §4 "cloud-multicloud")
+# placed after cloud-hybrid, whose network it extends (docs/CURRICULUM.md, module order)
+after: cloud-hybrid
+# needed first, in other areas: IPsec with BGP over tunnels, TCP's segment size, OpenTofu
+requires: [wan-ipsec, tcp-segments-latency, auto-opentofu]
+labs:   # course order (ADR-0017)
+  - primer
+  - net
+  - troubleshooting

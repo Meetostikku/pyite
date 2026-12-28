@@ -1,0 +1,148 @@
+title: "A change window on a live network"
+uid: 01MAKFVQX94EYN6Q5Q0ZG51QGZ
+level: intermediate
+tags: [operations, itops, change-management, change-request, change-window, pre-check, post-check, rollback, rollback-trigger, go-no-go, drain, ospf, max-metric, rfc6987, bgp, graceful-shutdown, rfc8326, standard-change, emergency-change, freeze, netbox, gitea, gitea-actions, pipeline, frr]
+summary: Run changes on Copperleaf Outfitters' live network from request to close. Write a change request in Gitea's form with a blast radius read from NetBox and a rollback trigger that can be measured, run the pre-check and stop for a fault that was already there, drain core2 and move its uplink while the customers' probes run, roll a second change back when its trigger fires, measure a maintenance with and without the drain, and make the edge drain a standard change before an emergency change during a short incident.
+daemons: [bgpd, ospfd, staticd]
+# Memory: TO MEASURE (docker stats). Copperleaf's plan minus mon: no alerting in this module; the customers' probes
+# are read by probe-history on ctl. web1 and web2 run pyite/linux as in the other IT operations modules.
+# Next lab redeploys and applies the earlier labs' solutions (labctl series_goto): they open issues and pull requests
+# in Gitea, and on top of a learner's own they would duplicate them and shift every number the workbook names (#1052)
+next: redeploy
+
+web:
+  - {node: git, port: 3000, label: Gitea}
+  - {node: netbox, port: 80, label: NetBox}
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: ops LAN through sw1 (ctl, git, the NetBox nodes, the routers' SSH and deploy API, the web servers, the customers' probe metrics); management only, not routed
+    hosts:
+      - {ip: 192.168.0.10, node: ctl, iface: eth1}
+      - {ip: 192.168.0.11, node: git, iface: eth1}
+      - {ip: 192.168.0.20, node: netbox, iface: eth1}
+      - {ip: 192.168.0.21, node: pg, iface: eth1}
+      - {ip: 192.168.0.22, node: valkey, iface: eth1}
+      - {ip: 192.168.0.1, node: edge1, iface: eth1, name: true}
+      - {ip: 192.168.0.2, node: edge2, iface: eth1, name: true}
+      - {ip: 192.168.0.3, node: core1, iface: eth1, name: true}
+      - {ip: 192.168.0.4, node: core2, iface: eth1, name: true}
+      - {ip: 192.168.0.31, node: web1, iface: eth1, name: true}
+      - {ip: 192.168.0.32, node: web2, iface: eth1, name: true}
+      - {ip: 192.168.0.41, node: cust1, iface: eth1, name: true}
+      - {ip: 192.168.0.42, node: cust2, iface: eth1, name: true}
+  - prefix: 198.51.100.0/26
+    use: lan
+    description: shop LAN Harbor Street (core1, web1)
+    hosts:
+      - {ip: 198.51.100.1, node: core1, iface: eth4}
+      - {ip: 198.51.100.10, node: web1, iface: eth2}
+  - prefix: 198.51.100.64/26
+    use: lan
+    description: shop LAN Millbrook (core2, web2)
+    hosts:
+      - {ip: 198.51.100.65, node: core2, iface: eth4}
+      - {ip: 198.51.100.74, node: web2, iface: eth2}
+  - prefix: 10.0.0.0/31
+    use: p2p
+    description: edge1–core1, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.0, node: edge1, iface: eth3}
+      - {ip: 10.0.0.1, node: core1, iface: eth2}
+  - prefix: 10.0.0.2/31
+    use: p2p
+    description: edge2–core2, OSPF area 0 (CHG-1001 moves it to edge2 eth5 – core2 eth5)
+    hosts:
+      - {ip: 10.0.0.2, node: edge2, iface: eth3}
+      - {ip: 10.0.0.3, node: core2, iface: eth2}
+  - prefix: 10.0.0.4/31
+    use: p2p
+    description: core1–core2, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.4, node: core1, iface: eth3}
+      - {ip: 10.0.0.5, node: core2, iface: eth3}
+  - prefix: 10.0.0.6/31
+    use: p2p
+    description: edge1–edge2, OSPF area 0 (cost 100) and the path of their iBGP session
+    hosts:
+      - {ip: 10.0.0.6, node: edge1, iface: eth4}
+      - {ip: 10.0.0.7, node: edge2, iface: eth4}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: Copperleaf's router loopbacks and router IDs (edge1 .1, edge2 .2, core1 .3, core2 .4), in OSPF
+    hosts:
+      - {ip: 10.255.0.1, node: edge1, iface: lo}
+      - {ip: 10.255.0.2, node: edge2, iface: lo}
+      - {ip: 10.255.0.3, node: core1, iface: lo}
+      - {ip: 10.255.0.4, node: core2, iface: lo}
+  - prefix: 100.64.1.0/31
+    use: p2p
+    description: edge1–isp1 circuit, eBGP AS 64500–AS 64511
+    hosts:
+      - {ip: 100.64.1.0, node: isp1, iface: eth1}
+      - {ip: 100.64.1.1, node: edge1, iface: eth2}
+  - prefix: 100.64.2.0/31
+    use: p2p
+    description: edge2–isp2 circuit, eBGP AS 64500–AS 64512
+    hosts:
+      - {ip: 100.64.2.0, node: isp2, iface: eth1}
+      - {ip: 100.64.2.1, node: edge2, iface: eth2}
+  - prefix: 100.64.0.0/31
+    use: p2p
+    description: isp1–isp2 peering (the providers', not Copperleaf's)
+    hosts:
+      - {ip: 100.64.0.0, node: isp1, iface: eth2}
+      - {ip: 100.64.0.1, node: isp2, iface: eth2}
+  - prefix: 10.255.1.0/24
+    use: loopback
+    description: the providers' loopbacks (isp1 .1, isp2 .2)
+    hosts:
+      - {ip: 10.255.1.1, node: isp1, iface: lo}
+      - {ip: 10.255.1.2, node: isp2, iface: lo}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: isp1's customers (cust1)
+    hosts:
+      - {ip: 203.0.113.1, node: isp1, iface: eth3}
+      - {ip: 203.0.113.10, node: cust1, iface: eth2}
+  - prefix: 192.0.2.0/24
+    use: lan
+    description: isp2's customers (cust2)
+    hosts:
+      - {ip: 192.0.2.1, node: isp2, iface: eth3}
+      - {ip: 192.0.2.10, node: cust2, iface: eth2}
+
+tests:
+  - name: "What the customers see"
+    node: ctl
+    cmd: chg-watch --once
+    description: Each customer's loss of the shop over the last 30 seconds, from probe-history's record.
+  - name: "Change requests"
+    node: ctl
+    cmd: chg list all
+    description: The change requests in ops/tracker, open and closed, with their labels.
+  - name: "Pipeline runs"
+    node: ctl
+    cmd: pr runs 4
+    description: The last four pipeline runs on netops/network, each with its jobs and their state.
+  - name: "Snapshot of the network now"
+    node: ctl
+    cmd: chg-check show
+    description: OSPF adjacencies, BGP sessions, routes and drains on the four routers, and the probes' loss, as the pre-check sees them.
+  - name: "OSPF neighbors of core2"
+    node: core2
+    cmd: vtysh -c "show ip ospf neighbor"
+    description: core2's adjacencies to edge2 and core1, and on which interface each runs.
+  - name: "BGP sessions on edge2"
+    node: edge2
+    cmd: vtysh -c "show bgp summary"
+    description: edge2's sessions to isp2 and to edge1, with the prefixes each sends.
+
+steps:   # course order (ADR-0017)
+  - request
+  - precheck
+  - run
+  - rollback
+  - drain
+  - standard

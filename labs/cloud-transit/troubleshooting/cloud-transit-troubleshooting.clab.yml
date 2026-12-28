@@ -1,0 +1,268 @@
+# Transit troubleshooting: a spoke cut off, a page that won't load, and one VPC with no way out: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: cloud-transit-troubleshooting
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.250.0.10 ctl ctl-eth1
+        10.250.0.5 api api-eth1
+        10.250.0.21 r-prod r-prod-eth3
+        10.255.1.0 r-prod-eth2
+        10.1.1.10 prod1 prod1-eth1
+        10.250.0.22 r-dev r-dev-eth3
+        10.255.2.0 r-dev-eth2
+        10.2.1.10 dev1 dev1-eth1
+        10.250.0.23 r-shared r-shared-eth3
+        10.255.3.0 r-shared-eth2
+        10.3.1.10 shared1 shared1-eth1
+        10.250.0.24 r-egress r-egress-eth3
+        10.255.4.0 r-egress-eth2
+        10.4.255.0 r-egress-eth4
+        10.250.0.41 natgw natgw-eth2
+        10.4.1.20 natgw-eth1
+        10.250.0.42 igw igw-eth3
+        10.4.255.1 igw-eth1
+        192.0.2.1 igw-eth2
+        203.0.113.80 inet inet-lo
+        192.0.2.0 inet-eth1
+        10.250.0.31 hub hub-eth6
+        10.255.1.1 hub-eth1
+        10.255.2.1 hub-eth2
+        10.255.3.1 hub-eth3
+        10.255.4.1 hub-eth4
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    ctl:
+      group: host
+      image: pyite/auto:latest
+      labels:
+        graph-level: 1
+        pyite-label: you · OpenTofu
+      binds:
+      - configs/ctl.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    api:
+      group: host
+      image: pyite/auto:latest
+      labels:
+        graph-level: 1
+        pyite-label: cloud API · moto + cloudsync
+      binds:
+      - configs/api.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    ctrl:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: provider control network
+      binds:
+      - configs/ctrl.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    r-prod:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: VPC router · vpc-prod 10.1.0.0/16
+      env:
+        PYITE_CTRL: 10.250.0.21
+      binds:
+      - configs/vrouter.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    prod1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: VM · 10.1.1.10
+      env:
+        PYITE_ADDR: 10.1.1.10
+      binds:
+      - configs/vm.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    r-dev:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: VPC router · vpc-dev 10.2.0.0/16
+      env:
+        PYITE_CTRL: 10.250.0.22
+      binds:
+      - configs/vrouter.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    dev1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: VM · 10.2.1.10
+      env:
+        PYITE_ADDR: 10.2.1.10
+      binds:
+      - configs/vm.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    r-shared:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: VPC router · vpc-shared 10.3.0.0/16
+      env:
+        PYITE_CTRL: 10.250.0.23
+      binds:
+      - configs/vrouter.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    shared1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: VM · 10.3.1.10
+      env:
+        PYITE_ADDR: 10.3.1.10
+      binds:
+      - configs/vm.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    r-egress:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: VPC router · vpc-egress 10.4.0.0/16
+      env:
+        PYITE_CTRL: 10.250.0.24
+      binds:
+      - configs/vrouter.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    natgw:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: NAT gateway node · vpc-egress
+      binds:
+      - configs/natgw.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    igw:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: internet gateway node · vpc-egress
+      binds:
+      - configs/igw.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    inet:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: the Internet · www 203.0.113.80
+      binds:
+      - configs/inet.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    hub:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: transit gateway · AS 64512
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/hub.conf:/etc/pyite/start.conf:ro
+      - configs/hub-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+  links:
+  - endpoints:
+    - ctl:eth1
+    - ctrl:eth1
+  - endpoints:
+    - api:eth1
+    - ctrl:eth2
+  - endpoints:
+    - r-prod:eth3
+    - ctrl:eth3
+  - endpoints:
+    - r-dev:eth3
+    - ctrl:eth4
+  - endpoints:
+    - r-shared:eth3
+    - ctrl:eth5
+  - endpoints:
+    - r-egress:eth3
+    - ctrl:eth6
+  - endpoints:
+    - hub:eth6
+    - ctrl:eth7
+  - endpoints:
+    - natgw:eth2
+    - ctrl:eth8
+  - endpoints:
+    - igw:eth3
+    - ctrl:eth9
+  - endpoints:
+    - r-prod:eth1
+    - prod1:eth1
+  - endpoints:
+    - r-dev:eth1
+    - dev1:eth1
+  - endpoints:
+    - r-shared:eth1
+    - shared1:eth1
+  - endpoints:
+    - r-prod:eth2
+    - hub:eth1
+  - endpoints:
+    - r-dev:eth2
+    - hub:eth2
+  - endpoints:
+    - r-shared:eth2
+    - hub:eth3
+  - endpoints:
+    - r-egress:eth2
+    - hub:eth4
+  - endpoints:
+    - r-egress:eth1
+    - natgw:eth1
+  - endpoints:
+    - r-egress:eth4
+    - igw:eth1
+  - endpoints:
+    - igw:eth2
+    - inet:eth1

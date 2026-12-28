@@ -1,0 +1,82 @@
+title: "Encrypting a disk with LUKS2: keyslots and the header"
+uid: 01MAQE14E14308CS3KWR51NCQ4
+duration: 50
+summary: Format srv1's fourth disk with LUKS2 and read its header, open it as officesafe and put the payroll on it, see that the raw disk holds no readable data, rotate its keyslots to a key file and a new recovery passphrase, and back up the header.
+objectives:
+  - Format a disk with cryptsetup luksFormat --type luks2 and read keyslots, the argon2id key derivation and the cipher in luksDump
+  - Explain why this lab lowers the key derivation's memory cost with --pbkdf-memory, and what that trades
+  - Open a LUKS device to a device-mapper name, read cryptsetup status, and put a mounted file system on it
+  - Add a key file and a new passphrase as keyslots and remove the first passphrase, without re-encrypting the data
+  - Back up the LUKS header with luksHeaderBackup, close the device, and open it again with the key file
+
+checks:
+  - name: "Task 1: /dev/sde is LUKS2, aes-xts-plain64, with argon2id keyslots at 65536 KiB"
+    node: srv1
+    via: sh
+    cmd: 'cryptsetup isLuks --type luks2 /dev/sde 2>/dev/null || { echo "not yet: /dev/sde has no LUKS2 header"; exit 0; }; d=$(cryptsetup luksDump /dev/sde); echo "$d" | grep -Eq "cipher: +aes-xts-plain64" && echo "$d" | grep -Eq "PBKDF: +argon2id" && ! echo "$d" | grep -E "^\s+Memory:" | grep -vq "65536$" && echo correct || echo "not yet: $(echo "$d" | grep -E "PBKDF:|Memory:|cipher:" | tr -s " " | tr "\n" ";")"'
+    contains: correct
+    hint: "cryptsetup luksFormat --type luks2 --pbkdf-memory KiB DEVICE. cryptsetup luksDump /dev/sde prints the header."
+  - name: "Task 2: officesafe is an open LUKS2 device, mounted on /srv/vault with the payroll file"
+    node: srv1
+    via: sh
+    cmd: 's=$(cryptsetup status officesafe 2>&1); echo "$s" | grep -q "is active" && echo "$s" | grep -Eq "type: +LUKS2" && [ "$(findmnt -n -o SOURCE /srv/vault)" = /dev/mapper/officesafe ] && [ "$(blkid -o value -s LABEL /dev/mapper/officesafe)" = vault ] && grep -q "^payroll" /srv/vault/payroll.txt && echo correct || echo "not yet: $(echo "$s" | head -1)"'
+    contains: correct
+    hint: "cryptsetup open DEVICE NAME makes /dev/mapper/NAME; put ext4 labeled vault on that, not on /dev/sde. cryptsetup status officesafe shows whether it is open."
+  - name: "Task 3: the key file and the new passphrase open /dev/sde, the first passphrase no longer does"
+    node: srv1
+    via: sh
+    cmd: 'cryptsetup open --test-passphrase --key-file /root/officesafe.key /dev/sde </dev/null 2>/dev/null || { echo "not yet: /root/officesafe.key does not open /dev/sde"; exit 0; }; printf "%s\n" Seven-Quiet-Ferns-31 | cryptsetup open --test-passphrase /dev/sde 2>/dev/null || { echo "not yet: the new passphrase does not open /dev/sde"; exit 0; }; printf "%s\n" Copper-Kettle-1987 | cryptsetup open --test-passphrase /dev/sde 2>/dev/null && echo "not yet: the first passphrase still opens /dev/sde" || echo correct'
+    contains: correct
+    timeout: 90   # up to three argon2id derivations, slow on a loaded host (#1930)
+    hint: "cryptsetup luksAddKey adds a keyslot, luksRemoveKey removes the one a passphrase opens. luksDump lists the keyslots in use."
+  - name: "Task 4: a LUKS2 header backup of /dev/sde is in /root, and officesafe is open again on /srv/vault"
+    node: srv1
+    via: sh
+    cmd: 'f=/root/sde-luks-header.img; [ -s $f ] && cryptsetup isLuks --type luks2 $f 2>/dev/null && [ "$(cryptsetup luksUUID $f)" = "$(cryptsetup luksUUID /dev/sde)" ] && [ "$(stat -c %a $f)" = 600 ] && cryptsetup status officesafe | grep -q "is active" && mountpoint -q /srv/vault && echo correct || echo "not yet: $(ls -l $f 2>&1)"'
+    contains: correct
+    hint: "cryptsetup luksHeaderBackup DEVICE --header-backup-file FILE; chmod 600 keeps it to root. cryptsetup open --key-file FILE opens without a prompt."
+
+views:
+  - runs:   # Concepts, "Why opening the disk is slow on purpose": argon2id's memory cost against its iterations
+      workload: probes
+      seconds: 20
+      measured_on: "srv1: cryptsetup benchmark, in a unit of its own (pyite-kdf)"
+      note: "Each run times argon2id in memory only, as cryptsetup benchmark does; it touches no disk and no keyslot. It runs as its own unit, pyite-kdf, capped at 600 MiB."
+      levers:
+        - {id: mem, label: "--pbkdf-memory", range: [32768, 262144], step: 32768, unit: KiB, default: 65536,
+           tip: "The memory each derivation must fill (cryptsetup-benchmark(8)); this lab's keyslots use 65536"}
+      probes:
+        - id: kdf
+          label: "cryptsetup benchmark"
+          node: srv1
+          timeout: 18
+          cmd: >-
+            systemctl reset-failed pyite-kdf 2>/dev/null;
+            systemd-run --quiet --pipe --wait --unit=pyite-kdf -p MemoryMax=600M
+            cryptsetup benchmark --pbkdf argon2id --pbkdf-memory {mem}
+          ok: {match: "iterations"}
+          metrics:
+            iterations: {regex: "(\\d+) iterations"}
+            memory: {regex: "(\\d+) memory"}
+        - id: disks
+          label: "/dev/sde"
+          node: srv1
+          every: 2
+          state: {disks: [sde]}
+      tiles:
+        - {id: iterations, label: "Iterations in 2 s", probe: kdf, metric: iterations, value: first,
+           tip: "How many argon2id passes fit in the iteration time at this memory cost"}
+        - {id: memory, label: "Memory per guess (KiB)", probe: kdf, metric: memory, value: first,
+           tip: "The memory cost the benchmark used; cryptsetup lowers it when the machine has too little"}
+        - {id: asked, label: "Memory asked", value: lever, lever: mem, show: false}
+      verdict:
+        - if: "iterations is missing"
+          say: "The benchmark gave no result in the window."
+        - if: "memory < asked"
+          say: "cryptsetup lowered the memory cost to {memory} KiB from the {lever.mem} asked: {iterations} iterations."
+          why: ["cryptsetup-benchmark(8): when the iterations can't fit the time at the memory asked, the benchmark lowers the memory cost."]
+        - if: "pinned.iterations is present and iterations < pinned.iterations"
+          say: "{memory} per guess: {iterations} iterations fit in the same time, against {pinned.iterations} at {pinned.memory}."
+          why: ["The time per guess stays at the iteration time; more memory makes each pass heavier, so fewer fit. For an attacker each parallel guess now needs {memory}."]
+        - say: "At {memory} per guess, {iterations} argon2id iterations fill the iteration time."
+          why: ["Pin this run, then raise --pbkdf-memory: the time stays the same and the iterations fall, while every guess needs more memory."]

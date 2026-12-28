@@ -1,0 +1,52 @@
+#!/bin/sh
+# defense-test-switching NAME: the one-click defense tests of the switching-l2-security labs.
+# Each one puts on rogue's link what sw1's defense must catch or refuse,
+# and prints one line for the Tests panel. Lab links only (eth1); nothing leaves the lab.
+set -u
+name=${1:-}
+
+case "$name" in
+  # switching-l2-security-port-security: 100 frames from 100 made-up source MACs, 20 a second
+  mac-limit)
+    exec python3 -c "
+import random
+from scapy.all import Ether, sendp, Raw
+mac = lambda: '02:%02x:%02x:%02x:%02x:%02x' % tuple(random.randrange(256) for _ in range(5))
+sendp([Ether(src=mac(), dst='ff:ff:ff:ff:ff:ff', type=0x88b5)/Raw(b'x'*46) for _ in range(100)], iface='eth1', inter=0.05, verbose=0)
+print('sent 100 frames from 100 made-up addresses')" ;;
+
+  # switching-l2-security-dhcp-snooping: a DHCP server on the visitor's desk (.200-.210, router .66)
+  dhcp-snooping)
+    [ -f /tmp/rogue.pid ] && kill "$(cat /tmp/rogue.pid)" 2>/dev/null
+    cat > /tmp/rogue.conf <<'CONF'
+port=0
+interface=eth1
+dhcp-authoritative
+no-ping
+dhcp-range=192.168.1.200,192.168.1.210,255.255.255.0,10m
+dhcp-option=option:router,192.168.1.66
+dhcp-leasefile=/tmp/rogue.leases
+CONF
+    dnsmasq --conf-file=/tmp/rogue.conf --pid-file=/tmp/rogue.pid &&
+      echo "a DHCP server on rogue now offers 192.168.1.200-.210 with 192.168.1.66 as the router" ;;
+
+  # switching-l2-security-arp-inspection: three forged ARP replies sent to pc1, one a second, saying
+  # .1 is at rogue's MAC. Sent to pc1 itself (not broadcast): Linux lets a reply addressed to it
+  # replace an existing entry's MAC once the entry's locktime (1 s) has passed; a broadcast one
+  # only marks the entry STALE (#1214).
+  arp-inspection)
+    exec python3 -c "
+from scapy.all import Ether, ARP, sendp
+sendp(Ether(src='02:00:00:00:00:66', dst='02:00:00:00:00:11')/ARP(op=2, hwsrc='02:00:00:00:00:66', psrc='192.168.1.1', hwdst='02:00:00:00:00:11', pdst='192.168.1.11'), iface='eth1', count=3, inter=1, verbose=0)
+print('sent 3 fake ARP replies to pc1')" ;;
+
+  # switching-l2-security-arp-inspection: 100 broadcasts in 5 seconds
+  storm-control)
+    exec python3 -c "
+from scapy.all import Ether, sendp, Raw
+sendp(Ether(src='02:00:00:00:00:66', dst='ff:ff:ff:ff:ff:ff', type=0x88b5)/Raw(b'x'*46), iface='eth1', count=100, inter=0.05, verbose=0)
+print('sent 100 broadcasts in 5 seconds')" ;;
+
+  *)
+    echo "usage: defense-test-switching mac-limit|dhcp-snooping|arp-inspection|storm-control" >&2; exit 2 ;;
+esac

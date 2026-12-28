@@ -1,0 +1,34 @@
+title: "Scan again, prove the fix, record the exception"
+uid: 01MA3PX632KP6B5FR64KYGFC12
+duration: 40
+summary: Scan both servers again with the same data, compare the results before and after, write the counts and the fixed advisories into a report, and record one finding you can't fix this week as an exception with a compensating control, an owner and a review date.
+objectives:
+  - Prove a fix with a second scan from the same data, not with the package manager's word
+  - Compare two scans and say what was fixed, what is left and why
+  - Write an exception with its reason, compensating control, owner and review date
+
+checks:
+  - name: "Task 1: /srv/scans/srv1-2.xml is a fresh scan of srv1, and the sudo and git advisories from the first scan are gone"
+    node: scan1
+    via: sh
+    cmd: /usr/local/libexec/pyite/vuln-check rescan srv1 /srv/scans/srv1-1.xml /srv/scans/srv1-2.xml
+    contains: correct
+    hint: "The same oscap-ssh command as in soc-vuln-scan, with -2 in the file names."
+  - name: "Task 1: /srv/scans/srv2-2.xml is a fresh scan of srv2, and the sudo and git advisories from the first scan are gone"
+    node: scan1
+    via: sh
+    cmd: /usr/local/libexec/pyite/vuln-check rescan srv2 /srv/scans/srv2-1.xml /srv/scans/srv2-2.xml
+    contains: correct
+    hint: "The same command for srv2."
+  - name: "Task 2: /srv/scans/rescan-report.txt gives each server's counts and the advisories fixed, as the scans say"
+    node: scan1
+    via: sh
+    cmd: /usr/local/libexec/pyite/vuln-check report /srv/scans/rescan-report.txt
+    contains: correct
+    hint: "A line HOST before N after M per server, then a line fixed HOST ADVISORY for each advisory true before and not after. comm -23 prints lines only in the first file."
+  - name: "Task 3: /srv/scans/exceptions.csv records a finding still open, with every field filled in"
+    node: scan1
+    via: sh
+    cmd: /usr/local/libexec/pyite/vuln-check exceptions /srv/scans/exceptions.csv
+    contains: correct
+    hint: "Header advisory,host,reason,compensating_control,owner,review_by; the advisory must still be true in that host's second scan, and the review date in the next 90 days."

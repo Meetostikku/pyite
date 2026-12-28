@@ -1,0 +1,82 @@
+# Drain or restore an edge router, by hand from Gitea's Actions page ("Run workflow"), never by a push.
+# The runbook runbooks/edge-drain.md, automated (ops-runbooks): the inputs are checked before any router is touched,
+# a dry run prints the plan on the ticket, and the real run needs the ticket's approval.
+name: edge-drain
+on:
+  workflow_dispatch:
+    inputs:
+      edge:
+        description: "Which edge router"
+        type: choice
+        options: [edge1, edge2]
+        required: true
+      action:
+        description: "Drain it, or restore it"
+        type: choice
+        options: [drain, restore]
+        required: true
+      dry_run:
+        description: "Only print the plan on the ticket"
+        type: boolean
+        default: true
+      ticket:
+        description: "The ops/tracker issue this work is for (its number)"
+        type: number
+        required: true
+jobs:
+  inputs:
+    runs-on: pyite
+    steps:
+      - name: The inputs are what the script accepts
+        run: |
+          case "${{ inputs.edge }}" in edge1|edge2) ;; *) echo "refused: edge must be edge1 or edge2"; exit 1 ;; esac
+          case "${{ inputs.action }}" in drain|restore) ;; *) echo "refused: action must be drain or restore"; exit 1 ;; esac
+          case "${{ inputs.ticket }}" in ''|*[!0-9]*) echo "refused: ticket must be an issue number"; exit 1 ;; esac
+          echo "ok: ${{ inputs.action }} ${{ inputs.edge }} for ops/tracker#${{ inputs.ticket }}, dry run ${{ inputs.dry_run }}"
+  plan:
+    needs: inputs
+    runs-on: pyite
+    steps:
+      - name: Check out main
+        env:
+          TOKEN: ${{ gitea.token }}
+        run: |
+          git init -q . && git fetch -q "http://ci:${TOKEN}@git:3000/${{ gitea.repository }}.git" main && git checkout -q --detach FETCH_HEAD
+      - name: The plan, on the ticket
+        env:
+          OPS_TOKEN: ${{ secrets.OPS_TOKEN }}
+        run: |
+          plan=$(ops/edge-drain.sh "${{ inputs.edge }}" "${{ inputs.action }}" --dry-run | tail -n +2)
+          echo "$plan"
+          body=$(printf 'Plan for %s %s (run %s by %s):\n```\n%s\n```' "${{ inputs.action }}" "${{ inputs.edge }}" "${{ gitea.run_number }}" "${{ gitea.actor }}" "$plan")
+          curl -sS --max-time 20 --retry 3 -o /dev/null -H "Authorization: token $OPS_TOKEN" -H "Content-Type: application/json" -X POST \
+            "http://git:3000/api/v1/repos/ops/tracker/issues/${{ inputs.ticket }}/comments" -d "$(jq -n --arg b "$body" '{body: $b}')"
+  approval:
+    needs: plan
+    if: ${{ inputs.dry_run != true && inputs.dry_run != 'true' }}
+    runs-on: pyite
+    steps:
+      - name: Check out main
+        env:
+          TOKEN: ${{ gitea.token }}
+        run: |
+          git init -q . && git fetch -q "http://ci:${TOKEN}@git:3000/${{ gitea.repository }}.git" main && git checkout -q --detach FETCH_HEAD
+      - name: The ticket is approved by someone other than who runs this
+        env:
+          OPS_TOKEN: ${{ secrets.OPS_TOKEN }}
+        run: python3 tools/ticket-approved.py "${{ inputs.ticket }}" "${{ gitea.actor }}"
+  run:
+    needs: approval
+    runs-on: pyite
+    steps:
+      - name: Check out main
+        env:
+          TOKEN: ${{ gitea.token }}
+        run: |
+          git init -q . && git fetch -q "http://ci:${TOKEN}@git:3000/${{ gitea.repository }}.git" main && git checkout -q --detach FETCH_HEAD
+      - name: Run it
+        run: ops/edge-drain.sh "${{ inputs.edge }}" "${{ inputs.action }}"
+      - name: Verify
+        run: |
+          case "${{ inputs.action }}" in drain) want=drained ;; *) want=restored ;; esac
+          ops/edge-verify.sh "${{ inputs.edge }}" "$want"

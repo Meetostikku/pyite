@@ -1,0 +1,12 @@
+title: "Blameless postmortems and problems"
+uid: 01MAKDJDVM9VV0Y30C9WMMKMW8
+track: pm
+# the home page's IT operations group (labs/areas.yaml); docs/CURRICULUM.md, IT operations. The last module of the
+# area: the review of the incident ops-incident's drill ran, its actions, and the problem behind earlier incidents.
+after: ops-incident
+requires: [soc-incident-lessons, soc-triage-time]
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-actions
+  - review
+  - troubleshooting

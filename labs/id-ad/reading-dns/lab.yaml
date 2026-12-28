@@ -1,0 +1,16 @@
+type: reading
+title: "How a client finds a domain controller: DNS for AD"
+uid: 01MAJZ6SHH21ABX2A652XP20WY
+level: intermediate
+duration: 45
+tags: [identity, active-directory, samba, samba-ad-dc, dns, srv, rfc2782, msdcs, dc-locator, sites, dynamic-update, gss-tsig, tkey, tsig, sssd, dyndns, internal-dns, bind9-dlz, forwarder, multi-homed, split-horizon, ldap-ping, cldap, site-link, subnet, kcc, scavenging]
+summary: Why every Active Directory client must use the domain's own DNS, how SRV records such as _ldap._tcp.dc._msdcs.ad.harbor.test and _kerberos._udp.ad.harbor.test tell a client which domain controllers exist and on which port, how site names in SRV records steer a client to a nearby DC, how a member registers its own A record by secure dynamic update (GSS-TSIG, RFC 3645), why a DC with two network interfaces must be told which one is its LAN, when Samba's internal DNS is enough and when BIND9_DLZ is needed, and why the AD zone is kept apart from Internet DNS with forwarders for everything else.
+objectives:
+  - Explain why every domain member must use a DNS server that answers for the AD zones, and name the two zones a Samba DC creates
+  - Read an SRV record (RFC 2782) field by field, and say which SRV names a client asks for to find an LDAP server, a domain controller and a Kerberos KDC
+  - Explain how site-specific SRV names such as _ldap._tcp.Default-First-Site-Name._sites.dc._msdcs steer a client to a nearby domain controller
+  - Read an LDAP ping's answer (adcli info) for the DC's site, the client's site and the DC's flags, and say how a DC maps a client to a site through subnet objects
+  - Explain what a site link's cost, interval and schedule do, and why an unmapped subnet sends clients to an arbitrary DC
+  - Follow a secure dynamic update (TKEY negotiation, then a TSIG-signed UPDATE) and say what SSSD's dyndns options control
+  - Explain why a multi-homed DC registers the wrong addresses unless interfaces and bind interfaces only are set, and how to spot it from a client
+  - Choose between Samba's internal DNS and BIND9_DLZ, and explain why the AD zone is a subdomain such as ad.harbor.test that Internet DNS never answers for

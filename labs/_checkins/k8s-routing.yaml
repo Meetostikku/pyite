@@ -1,0 +1,82 @@
+# Check-in for k8s-routing (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: k8s-routing
+ask: 6
+pass: 5
+questions:
+  - q: Which part of calico-node writes the routes to other nodes' pod blocks into the node's routing table when BGP is used?
+    options:
+      - BIRD, the BGP daemon, from the routes its peers send it
+      - Felix, from the Kubernetes Service list
+      - The Calico CNI plugin, once per pod
+    lab: calico-primer
+    why: BIRD exchanges blocks over BGP and installs what it learns (proto bird); Felix programs the node's own pod routes, interfaces and policy; the CNI plugin wires one pod.
+  - q: A node owns the block 10.42.242.64/26 and has a route "blackhole 10.42.242.64/26". What is it for?
+    options:
+      - Packets to addresses in the block that no pod on this node uses are dropped here instead of following the default route
+      - It stops other nodes from using the block
+      - It sends the block's traffic into the IP-in-IP tunnel
+    lab: calico-fabric-install
+    why: Each pod has its own more specific /32 route to its veth; the blackhole catches the rest of the block so it never loops back out.
+  - q: The IP pool's vxlanMode is CrossSubnet. Which traffic is encapsulated?
+    options:
+      - Only pod traffic between nodes in different IP subnets; nodes on the same subnet route it plainly
+      - All pod traffic between nodes
+      - Only traffic leaving the cluster
+    lab: calico-fabric-encap
+    why: CrossSubnet encapsulates only when the next node is beyond the local subnet, where the routers in between don't know the pod blocks.
+  - q: With no encapsulation, a pod on a node in rack 1 can reach pods in its own rack but not in rack 2. What is missing?
+    options:
+      - Routes to the other rack's pod blocks on the routers between the racks
+      - An IP-in-IP tunnel interface on the pod
+      - A second IP pool for rack 2
+    lab: calico-fabric-encap
+    why: Without encapsulation the packet keeps the pod's addresses, so every router on the path must know the pod blocks, which is what peering with the fabric provides.
+  - q: A cluster of 50 nodes uses Calico's full node-to-node mesh. How many BGP sessions does that make, and what replaces it?
+    options:
+      - 1,225 sessions (50 × 49 ÷ 2); route reflectors, so each node needs only a session with each reflector
+      - 50 sessions; nothing needs to replace it
+      - 2,450 sessions; a second IP pool
+    lab: calico-fabric-route-reflector
+    why: A full mesh needs a session for every pair, n(n-1)/2; a route reflector (RFC 4456) passes routes learned from one client to the others.
+  - q: You make a node a route reflector. Which two things does Calico need?
+    options:
+      - A routeReflectorClusterID on the node, and BGPPeers that select it as the peer (for example by label)
+      - A second BGPConfiguration and a new AS number
+      - The node must be the control-plane node and have the full mesh on
+    lab: calico-fabric-route-reflector
+    why: The cluster ID marks the node as a reflector; BGPPeer resources with a peerSelector tell the other nodes to peer with it.
+  - q: Every node is in AS 64512 and peers over eBGP with its leaf. Rack 1's pod blocks reach w2 in rack 2 through leaf2, but w2 never installs them. Why?
+    options:
+      - The AS path already holds 64512, so w2 rejects the routes as a loop
+      - leaf2 never forwards routes learned from the spine
+      - w2 accepts only routes from its route reflector
+    lab: calico-fabric-bgp-tor
+    why: BGP drops a route whose AS path contains its own AS (RFC 4271); as-override on the leaves, allowas-in on the nodes, or an AS per rack avoids it.
+  - q: Users can't reach a pod's address from outside the cluster, though the pod is Running. In what order do you work through Calico's layers?
+    options:
+      - calico-node on the pod's node first, then that node's BGP sessions from both ends, then the pod's block hop by hop before and after each router's policy, then the packet's way back
+      - The pod's container logs first, then restart calico-node everywhere
+      - The spine's routing table first, then the pod
+    lab: calico-troubleshooting
+    why: Each layer needs the one before it - no session without calico-node, no route without a session - so starting from the node and keeping the half of the path where the answer changes finds the break fastest.
+  - q: Two Runs of calico-fabric-encap send the same 20 MB between pods on cp and w1, one with the default pool in VXLAN and one with no encapsulation. Why does the VXLAN run put more bytes on leaf1's port?
+    options:
+      - Every packet carries outer Ethernet, IPv4, UDP and VXLAN headers around the pod's frame, and the smaller MTU means more packets, each with its headers
+      - VXLAN sends every packet to all nodes
+      - VXLAN retransmits each segment
+    lab: calico-fabric-encap
+    why: Calico's MTU guide counts 50 bytes for VXLAN over IPv4; the route MTU drops by the same amount.
+  - q: A dual-stack cluster's pods each have an IPv4 and an IPv6 address, but pods in rack 2 can't reach rack 1's pods over IPv6, while IPv4 works. What is the likeliest gap?
+    options:
+      - The IPv6 /122 blocks aren't carried by the fabric - no IPv6 BGP sessions from the nodes, the family not activated on the leaves, or no IPv6 filter letting them in
+      - The IPv6 pool's block size is too small
+      - kube-proxy has no ip6 table
+    lab: calico-dual-stack
+    why: With no encapsulation each family's blocks need their own sessions (or family), filter and as-override; the IPv4 half working says nothing about the IPv6 half.
+  - q: A Service has ipFamilyPolicy RequireDualStack and ipFamilies [IPv6, IPv4]. What does .spec.clusterIPs hold?
+    options:
+      - An IPv6 ClusterIP first, then an IPv4 one; .spec.clusterIP is the IPv6 one
+      - Only an IPv6 address, because IPv6 is listed first
+      - Two IPv4 addresses, one per node family
+    lab: calico-dual-stack
+    why: The Service gets one address per family in ipFamilies' order, and the first is its primary family.

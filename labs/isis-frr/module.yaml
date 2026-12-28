@@ -1,0 +1,12 @@
+title: "IS-IS in depth (FRR)"
+uid: 01MA3N5YZMZ2B0ZDHPM7ACY3RY
+track: isis
+id_suffix: frr
+labs:   # course order (ADR-0017)
+  - fundamentals
+  - broadcast-dis
+  - levels
+  - ipv6-multi-topology
+  - operations-convergence
+  - troubleshooting
+aliases: [07-isis-frr]   # the module's key before ADR-0017 (check-ins, links, test-labs)

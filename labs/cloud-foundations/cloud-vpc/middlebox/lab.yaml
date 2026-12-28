@@ -1,0 +1,50 @@
+title: "East-west inspection: a route more specific than the local route"
+uid: 01MAQWZVV833Q1C9TEKA2X2Q2V
+duration: 30
+summary: Put an inspection appliance in a subnet of its own and send the traffic between the public and the private subnet through it, with routes more specific than the VPC's local route, in both directions, and see what a one-way route and the source/destination check do to a stateful firewall.
+objectives:
+  - Explain how a subnet route table can override the local route since 2021, and which destinations and targets AWS allows for it
+  - Turn off the source/destination check on an appliance's interface and say why the appliance needs it
+  - Route both directions of a conversation through a stateful appliance, and show with its counters and connection table that it saw both
+  - Compare east-west inspection in AWS, Azure and Google Cloud
+
+checks:
+  - name: "Task 1: the appliance fw reaches web1 from the inspection subnet"
+    node: fw
+    via: sh
+    cmd: ping -c 2 -W 1 10.20.1.10
+    contains: " 0% packet loss"
+    hint: On vrouter, is eth7 up with 10.20.3.1/32, a /32 route to 10.20.3.10 and proxy ARP? Is fw's address in the eni_addrs set, or does the source/destination check drop it (nft list chain inet vpc prerouting)?
+  - name: "Task 2: the public subnet's traffic to the private subnet goes to the appliance, and its port may forward"
+    node: vrouter
+    via: sh
+    cmd: ip route get 10.20.2.10 from 10.20.1.10 iif eth1; nft list set inet vpc srcdst_check_off
+    regex: "via 10\\.20\\.3\\.10 dev eth7[\\s\\S]*\"eth7\""
+    hint: Run ip rule show and ip route show table rt-public on vrouter. Which rule is read before rule 10, and does rt-public have a route for 10.20.2.0/24? Then read the set srcdst_check_off.
+  - name: "Task 3: web1 reaches the app on app1, and both directions pass the appliance"
+    node: web1
+    via: sh
+    cmd: curl -s -m 3 http://10.20.2.10:8080/ | grep -q server=app1 && traceroute -n -T -p 8080 -q 1 -w 1 -m 5 10.20.2.10
+    regex: "\\n\\s*2\\s+10\\.20\\.3\\.10\\s"
+    hint: If curl hangs, read fw's counters (nft list chain inet appliance forward). Does the "private subnet to public subnet" counter move, or do the replies take another way?
+  - name: "Task 3: the appliance counted the replies from the private subnet"
+    node: fw
+    via: sh
+    cmd: nft list chain inet appliance forward
+    regex: "counter packets [1-9][0-9]* bytes [0-9]+ comment \"seen: private subnet to public subnet\""
+    hint: Run ip route get 10.20.1.10 from 10.20.2.10 iif eth4 on vrouter. Does the way back go to 10.20.3.10?
+
+tests:
+  - name: "web1 asks app1 for the app"
+    node: web1
+    cmd: curl -s -m 3 http://10.20.2.10:8080/ || echo "no answer (curl exit $?)"
+    description: One HTTP request from the public subnet to the private subnet. With the routes in place it crosses the appliance.
+  - name: "web1 traces to app1 on TCP 8080"
+    node: web1
+    cmd: traceroute -n -T -p 8080 -q 1 -w 1 -m 5 10.20.2.10
+    trace: true
+    description: TCP probes with a growing time to live; each hop that answers is a router or appliance on the way.
+  - name: "The appliance's counters"
+    node: fw
+    cmd: nft list chain inet appliance forward
+    description: What fw has seen in each direction, and what its stateful policy dropped.

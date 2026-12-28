@@ -1,0 +1,49 @@
+title: "The pre-check: go, or no-go for a fault that was already there"
+uid: 01MAKFVQYNZDPJQWKRZV78ME6C
+duration: 40
+tags: [change-management, pre-check, go-no-go, snapshot, configuration-drift, bgp, frr, gitea]
+summary: Take CHG-1001's pre-check, find edge2's session to isp2 shut and cust2 losing probes before any work started, call no-go, trace the fault to a line typed during last night's provider maintenance that Git never had, restore the reviewed configuration under a ticket of its own, then take a clean pre-check and call go.
+objectives:
+  - Take a pre-check snapshot and read what it says about sessions, adjacencies, drains and the customers' probes
+  - Explain why a fault that was there before the change is a no-go, even when the change doesn't touch it
+  - Find configuration drift by comparing a router's running configuration with its record in Git, and the ticket that explains it
+  - Restore the reviewed configuration under its own ticket, and take a clean snapshot before calling go
+checks:
+  - name: "Task 1: a pre-check posted on CHG-1001 shows edge2's session to isp2 not Established"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); U=http://git:3000/api/v1/repos/ops/tracker
+      n=$(curl -sS -m 10 -H "Authorization: token $T" "$U/issues?state=all&type=issues&limit=50" | jq -r '[.[] | select(.title | startswith("CHG-1001"))][0].number // empty')
+      [ -n "$n" ] && curl -sS -m 10 -H "Authorization: token $T" "$U/issues/$n/comments?limit=50" | jq -e 'any(.[]; .user.login == "you" and (.body | startswith("**pre-check**")) and (.body | contains("100.64.2.0 (isp2)")))' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    hint: "chg-check pre CHG-1001 on ctl posts its summary on the change request. chg show 5 lists the comments."
+  - name: "Task 2: you called no-go on CHG-1001, with a reason"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); U=http://git:3000/api/v1/repos/ops/tracker
+      n=$(curl -sS -m 10 -H "Authorization: token $T" "$U/issues?state=all&type=issues&limit=50" | jq -r '[.[] | select(.title | startswith("CHG-1001"))][0].number // empty')
+      [ -n "$n" ] && curl -sS -m 10 -H "Authorization: token $T" "$U/issues/$n/comments?limit=50" | jq -e 'any(.[]; .user.login == "you" and (.body | test("^/no-go\\s+\\S")))' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    hint: "A comment on CHG-1001 that starts with /no-go and says why."
+  - name: "Task 3: edge2's session to isp2 is Established again, and the fault has a ticket of its own"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); U=http://git:3000/api/v1/repos/ops/tracker
+      [ "$(ssh edge2 'show bgp summary json' 2>/dev/null | jq -r '.ipv4Unicast.peers["100.64.2.0"].state // empty')" = Established ] &&
+      curl -sS -m 10 -H "Authorization: token $T" "$U/issues?state=all&type=issues&labels=ticket&limit=50" | jq -e 'any(.[]; .user.login == "you" and ((.title + " " + (.body // "")) | test("edge2")))' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    wait: 30
+    hint: "ssh edge2 'show bgp summary': what is the state of 100.64.2.0? Compare ssh edge2 'show running-config' with routers/edge2.conf in /root/network. And chg list doesn't show tickets: chg show 6."
+  - name: "Task 4: CHG-1001's saved pre-check has every BGP session Established, and you called go"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); U=http://git:3000/api/v1/repos/ops/tracker
+      n=$(curl -sS -m 10 -H "Authorization: token $T" "$U/issues?state=all&type=issues&limit=50" | jq -r '[.[] | select(.title | startswith("CHG-1001"))][0].number // empty')
+      jq -e '(.bgp | length) >= 4 and all(.bgp[]; .state == "Established") and all(.ospf[]; .state == "Full")' /root/changes/CHG-1001/pre.json >/dev/null 2>&1 &&
+      [ -n "$n" ] && curl -sS -m 10 -H "Authorization: token $T" "$U/issues/$n/comments?limit=50" | jq -e 'any(.[]; .user.login == "you" and (.body | test("^/go\\b")))' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    hint: "jq .bgp ~/changes/CHG-1001/pre.json: was the pre-check taken again after the fix? Then a comment /go on CHG-1001."

@@ -1,0 +1,103 @@
+title: "Processor and memory"
+uid: 01MA3N5YZX6171WH4VHYPAE2VQ
+duration: 45
+summary: Read the load average, top, vmstat and free on a slow server, trace a processor hog back to the cron job that keeps restarting it, cap a leaking service's memory, and read the out-of-memory killer's work in the journal.
+objectives:
+  - Read the load average against the number of processors, and the processor and memory lines of top, vmstat and free
+  - Trace a busy process to the unit that started it with ps -o unit and systemctl status PID, and stop it coming back
+  - Find a leaking service by its resident memory, and cap it with MemoryMax= so a leak can't take the server down
+  - Read an out-of-memory kill in the journal, from the kernel (journalctl -k) and from systemd (journalctl -u), and fix its cause
+
+checks:
+  - name: "Task 1: indexer is stopped and no cron job starts it again"
+    node: srv1
+    via: sh
+    cmd: 'if grep -qs "^[^#]*indexer" /etc/cron.d/indexer; then echo "not yet (the cron job is still there)"; elif pgrep -x indexer >/dev/null; then echo "not yet (indexer is still running)"; else echo correct; fi'
+    contains: correct
+    hint: "ps -o pid,ppid,unit,cmd -C indexer shows which unit started it. journalctl -u cron shows each command cron ran."
+  - name: "Task 2: cachesvc is held to 64 MB of memory, saved for future boots"
+    node: srv1
+    via: sh
+    cmd: 'm=$(systemctl show -p MemoryMax --value cachesvc); if [ "$m" != infinity ] && [ "$m" -le 67108864 ] 2>/dev/null && grep -rqs "^MemoryMax=" /etc/systemd/system.control/cachesvc.service.d /etc/systemd/system/cachesvc.service.d /etc/systemd/system/cachesvc.service; then echo correct; else echo "not yet (MemoryMax=$m)"; fi'
+    contains: correct
+    hint: "systemctl show -p MemoryMax cachesvc shows its ceiling. systemctl set-property changes it on a running unit."
+  - name: "Task 3: cachesvc runs with a cache of at most 20 price lists"
+    node: srv1
+    via: sh
+    cmd: 'i=$(systemctl show -p InvocationID --value cachesvc); m=$(journalctl -u cachesvc _SYSTEMD_INVOCATION_ID=$i -o cat | sed -n "s/^cachesvc starting: cache_mb=//p" | tail -1); if [ "$(systemctl is-active cachesvc)" = active ] && [ "${m:-0}" -ge 1 ] 2>/dev/null && [ "$m" -le 20 ]; then echo correct; else echo "not yet (the running cachesvc started with cache_mb=${m:-unknown})"; fi'
+    contains: correct
+    hint: "journalctl -u cachesvc shows what each start read from /etc/cachesvc.conf, and every out-of-memory kill since."
+
+tests:
+  - name: "srv1's busiest processes"
+    node: srv1
+    cmd: top -b -n1 -o %CPU -w 100 | head -14
+    description: One snapshot of top on srv1, sorted by processor use.
+  - name: "srv1's biggest processes by memory"
+    node: srv1
+    cmd: top -b -n1 -o %MEM -w 100 | head -12
+    description: One snapshot of top on srv1, sorted by resident memory.
+  - name: "vmstat, five samples"
+    node: srv1
+    cmd: vmstat -S M 2 5
+    description: Five vmstat lines two seconds apart; the first is the average since the VM started.
+
+views:
+  - runs:   # Part 3, "Measure it": a host-state pilot (labctl/pyite/probes.py and hoststate.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 14
+      measured_on: "srv1's systemd, once a second: systemctl show and the unit's cgroup files"
+      note: "Each run starts a 10-second load on srv1 as its own unit, pyite-load, with the limits set here. It never touches cachesvc or the tasks."
+      levers:
+        - {id: hold, label: "Memory the load holds", range: [10, 90], step: 10, unit: MiB, default: 60,
+           tip: "The load keeps this much in memory for 10 seconds, while sha1sum keeps one processor busy"}
+        - {id: mem, label: "MemoryMax=", range: [20, 120], step: 10, unit: MiB, default: 100,
+           tip: "The ceiling on pyite-load's cgroup (systemd.resource-control(5))"}
+        - {id: cpu, label: "CPUQuota=", range: [10, 100], step: 10, unit: "%", default: 100,
+           tip: "The share of one processor pyite-load's cgroup may use (systemd.resource-control(5))"}
+      steps:
+        - id: start
+          at: 1
+          node: srv1
+          label: "pyite-load starts"
+          cmd: >-
+            systemctl stop pyite-load 2>/dev/null; systemctl reset-failed pyite-load 2>/dev/null;
+            systemd-run --unit=pyite-load --description="Runs tab load" -p MemoryMax={mem}M -p MemorySwapMax=0 -p CPUQuota={cpu}%
+            sh -c '{ head -c {hold}M /dev/zero; sleep 10; } | tail >/dev/null & timeout 10 sha1sum /dev/zero; wait'
+      probes:
+        - id: load
+          label: "pyite-load"
+          node: srv1
+          every: 1
+          state: {units: [pyite-load]}
+          ok: {match: "ActiveState=active"}
+        - id: srv1
+          label: "srv1"
+          node: srv1
+          every: 2
+          state: {units: [cachesvc], load: true}
+      tiles:
+        - {id: cpu_used, label: "Processor", probe: load, metric: pyite-load.cpu_s, value: rate, scale: 100, unit: "%",
+           tip: "Processor seconds pyite-load used per second, as a share of one processor (CPUUsageNSec)"}
+        - {id: mem_peak, label: "Memory, at most", probe: load, metric: pyite-load.mem_peak_mib, value: max, unit: MiB,
+           tip: "The cgroup's memory.peak while the unit ran"}
+        - {id: oom, label: "Ended by the out-of-memory killer", probe: load, metric: pyite-load.oom_ended, value: max,
+           tip: "1 when systemd says pyite-load ended with Result=oom-kill"}
+        - {id: ran, label: "Seconds it ran", probe: load, value: ok_count, unit: s,
+           tip: "Samples, one a second, that found pyite-load active"}
+        - {id: quota, label: "CPUQuota=", value: lever, lever: cpu, unit: "%", show: false}
+      chart: {kind: series, title: "pyite-load's memory, each second", probe: load, metrics: [pyite-load.mem_mib], unit: MiB, labels: ["MemoryCurrent"]}
+      verdict:
+        - if: "oom >= 1 and mem_peak is present"
+          say: "The out-of-memory killer ended the load: it needed more than MemoryMax={lever.mem}."
+          why: ["The load holds {lever.hold}, and its cgroup reached {mem_peak}. Over the ceiling, the kernel killed the biggest process in the group and systemd marked the unit failed with Result=oom-kill. journalctl -u pyite-load says so too.",
+                "A ceiling doesn't make a program need less. It decides where it stops: here, inside pyite-load instead of anywhere on srv1."]
+        - if: "oom >= 1"
+          say: "The out-of-memory killer ended the load within its first second: {lever.hold} doesn't fit under MemoryMax={lever.mem}."
+          why: ["It died before the first sample could read its memory. Over the ceiling, the kernel killed the biggest process in the group and systemd marked the unit failed with Result=oom-kill. journalctl -u pyite-load says so too.",
+                "A ceiling doesn't make a program need less. It decides where it stops: here, inside pyite-load instead of anywhere on srv1."]
+        - if: "quota < 100 and cpu_used > 0.8 * quota"
+          say: "CPUQuota={lever.cpu} held the load to {cpu_used} of one processor."
+          why: ["sha1sum would use a whole processor. CPUQuota= gives the unit's cgroup that share of each period (cpu.max); once it is used up, the unit waits for the next period.",
+                "Its memory reached {mem_peak}, under MemoryMax={lever.mem}, so it ran its full {ran}."]
+        - say: "No limit held the load back: {cpu_used} of one processor and {mem_peak} of memory at most."

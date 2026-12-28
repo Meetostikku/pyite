@@ -1,0 +1,47 @@
+title: "Collections: where modules come from, and which version"
+uid: 01MA611HFCZ6XFP6RQ0M7NZX4T
+duration: 50
+summary: Find which collections and versions ctl has, pin them in a requirements file that installs nothing new offline, use modules from ansible.posix and community.general by their fully qualified names, and install the team's own collection at the version the playbook needs.
+objectives:
+  - Explain what a collection is, what a fully qualified collection name (FQCN) says, and why ansible.builtin is a collection too
+  - List the installed collections and their versions with ansible-galaxy and read where each one is
+  - Pin a project's collections in a requirements file and check it against ctl offline
+  - Use modules from ansible.posix and community.general, and say which collection each task depends on
+  - Install a collection from a release tarball into the project and show which copy Ansible uses
+checks:
+  - name: "Task 1: collections/requirements.yml pins ansible.posix, community.general, frr.frr and nokia.srlinux to the versions ctl has"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ans 2>/dev/null && f=collections/requirements.yml && [ -f $f ] && inst=$(ansible-galaxy collection list --format json 2>/dev/null | jq -c "[.[] | to_entries[] | {(.key): .value.version}] | add") && python3 -c "import json,sys,yaml; want=yaml.safe_load(open(\"$f\"))[\"collections\"]; inst=json.loads(sys.argv[1]); pins={c[\"name\"]: str(c.get(\"version\")) for c in want if c.get(\"type\",\"galaxy\")==\"galaxy\"}; need={\"ansible.posix\",\"community.general\",\"frr.frr\",\"nokia.srlinux\"}; bad=[n for n,v in pins.items() if inst.get(n)!=v]; print(\"correct\" if need<=set(pins) and not bad else \"not yet: \"+\" \".join(sorted(need-set(pins))+bad))" "$inst" && timeout 60 ansible-galaxy collection install -r $f --offline >/dev/null 2>&1 || echo "not yet"'
+    contains: correct
+    hint: "ansible-galaxy collection list shows each collection's version. Does every name in the file have version: with exactly that value?"
+  - name: "Task 2: ctl logs in to srv1 and srv2 with its key, and the inventory has no SSH password"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ans 2>/dev/null && ! grep -rqs "^ansible_password:" group_vars/servers/ && for s in 192.168.0.21 192.168.0.22; do timeout 15 ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR ansible@$s true || { echo "no key login to $s"; exit 0; }; done && echo correct || echo "not yet"'
+    contains: correct
+    hint: "From ctl, ssh -o BatchMode=yes ansible@srv1 true fails if no key is accepted. Is ansible_password still in group_vars/servers/?"
+  - name: "Task 2: on srv1, webadmins may run systemctl reload nginx with sudo and no password"
+    node: srv1
+    via: sh
+    cmd: 'sudo -l -U webadmin 2>&1'
+    contains: "NOPASSWD: /usr/bin/systemctl reload nginx"
+    hint: "sudo -l -U webadmin on srv1 lists what webadmin may run. ls /etc/sudoers.d shows the rule files."
+  - name: "Task 3: lab.ops 1.1.0 is in the project's collections folder, and it is the copy Ansible uses"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ans 2>/dev/null && ansible-galaxy collection list lab.ops --format json 2>/dev/null | jq -r "to_entries[0] | .key + \" \" + .value[\"lab.ops\"].version"'
+    contains: "/root/ans/collections/ansible_collections 1.1.0"
+    hint: "Run ansible-galaxy collection list lab.ops in /root/ans: which folder is listed first, and at which version?"
+  - name: "Task 3: /etc/motd on srv1 names the contact"
+    node: srv1
+    via: sh
+    cmd: 'cat /etc/motd 2>&1'
+    contains: "Contact: Lab operations, ops@lab.example"
+    hint: "Is there a Contact: line in /etc/motd? motd_contact is new in lab.ops 1.1.0."
+  - name: "Task 3: /etc/motd on srv2 names the contact"
+    node: srv2
+    via: sh
+    cmd: 'cat /etc/motd 2>&1'
+    contains: "Contact: Lab operations, ops@lab.example"
+    hint: "Did the Login message play run on both servers?"

@@ -1,0 +1,37 @@
+title: "Running the Harbor directory"
+uid: 01MAJ9XZDYDGBC3B70PHYR28R2
+level: intermediate
+tags: [identity, ldap, openldap, slapd, cn=config, ldif, ldapsearch, tls, starttls, ldaps, acl, sssd, nss, pam, sudo, ppolicy, dynlist, syncrepl, replication, backup]
+summary: Build the Harbor office's OpenLDAP directory from LDIF, search it with filters and scopes, protect it with TLS and access rules, sign in to two Linux servers as directory users through SSSD, hand out sudo from the directory, give accounts a password policy, lockout and a way to switch a leaver off, and add a second server that keeps a copy.
+
+ipam:
+  - prefix: 10.20.0.0/24
+    use: lan
+    description: the Harbor office LAN, behind sw1
+    hosts:
+      - {ip: 10.20.0.11, node: ldap1, iface: eth1}
+      - {ip: 10.20.0.12, node: ldap2, iface: eth1}
+      - {ip: 10.20.0.21, node: srv1, iface: eth1}
+      - {ip: 10.20.0.22, node: srv2, iface: eth1}
+      - {ip: 10.20.0.31, node: ws1, iface: eth1}
+
+tests:
+  - name: "What is in the directory?"
+    node: ws1
+    cmd: 'ldapsearch -LLL -x -ZZ -H ldap://ldap1.harbor.test -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026 -b dc=harbor,dc=test dn 2>/dev/null || ldapsearch -LLL -x -H ldap://ldap1.harbor.test -b dc=harbor,dc=test dn 2>&1'
+    description: The name (DN) of every entry in ldap1's directory, read with the servers' own account over TLS once it exists, anonymously before.
+  - name: "Who does srv1 know?"
+    node: srv1
+    cmd: 'for u in alice bob carol dave frank; do getent passwd $u || echo "$u: not known"; done'
+    description: Asks srv1's name service (NSS) for each account. A directory account appears only once SSSD is set up.
+  - name: "Who may use sudo on srv1?"
+    node: srv1
+    cmd: 'for u in alice bob carol dave; do sudo -l -U $u 2>&1 | tail -n +1 | grep -E "not allowed|^    \(" | sed "s/^/$u: /"; done'
+    description: What sudo, with SSSD's rules from the directory, lets each person run on srv1.
+steps:   # course order (ADR-0017)
+  - tree
+  - protect
+  - sssd
+  - sudo
+  - accounts
+  - replication

@@ -1,0 +1,144 @@
+title: "What a tunnel hides: a smaller MTU, and a path that dies quietly"
+uid: 01MAQEYDM3HWKT0NH3E2FBATWB
+duration: 45
+summary: Measure the packet size the overlay's tunnels carry, watch a download from head office stall when the server's firewall drops the ICMP message that would have told it to send smaller packets, fix it for every TCP connection with MSS clamping on the edges, then have the controller run BFD over every tunnel and time how long a silent private WAN takes to leave the routing table with BFD and without it.
+objectives:
+  - Explain where WireGuard's 60 bytes of overhead go and why the tunnel interface's MTU is 1420
+  - Find the largest packet a path carries with ping and the Don't Fragment bit, and explain Path MTU Discovery and how it fails when ICMP is filtered
+  - Clamp TCP's maximum segment size to the route's MTU with nftables, and show it in the handshake
+  - Have the controller render BFD for every overlay session, watch it detect a silent path, and compare the failover time with and without it in Explore
+checks:
+  - name: "Task 1: pc1 has recorded the largest packet that crosses br1's tunnels"
+    node: pc1
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/tunnel-mtu 2>/dev/null)" = 1420 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "On pc1, ping -M do -c2 -W1 -s <size> 10.0.0.10 sends one size with Don't Fragment set. What does br1 answer for a size that doesn't fit? The packet is the size plus 28 bytes of ICMP and IP headers."
+  - name: "Task 2: srv's firewall has dropped a fragmentation-needed message from hq"
+    node: srv
+    via: sh
+    cmd: nft list chain inet hostfw input 2>&1
+    regex: 'destination-unreachable counter packets [1-9]\d* bytes \d+ drop'
+    hint: "nft list ruleset on srv: is the hostfw table there? Then ping -M do -c2 -W1 -s 1472 10.1.0.10 on srv sends a packet too big for hq's tunnel to br1."
+  - name: "Task 3: br1 clamps the MSS of every TCP handshake it forwards to the route's MTU"
+    node: br1
+    via: sh
+    cmd: nft list ruleset 2>&1
+    regex: 'tcp flags syn .*tcp option maxseg size set rt mtu'
+    hint: "nft list ruleset on br1: is there a forward chain with tcp option maxseg size set rt mtu?"
+  - name: "Task 3: pc1 downloads all of report.bin, and srv's SYN-ACK reaches pc1 with an MSS of 1380"
+    node: pc1
+    via: sh
+    cmd: "rm -f /tmp/synack; timeout 12 tcpdump -lc1 -nvi eth1 'src host 10.0.0.10 and tcp[13] & 2 != 0' > /tmp/synack 2>/dev/null & sleep 1; curl -s -o /dev/null -m 10 -w 'bytes %{size_download}\\n' http://10.0.0.10/report.bin; wait; cat /tmp/synack"
+    regex: '(?s)bytes 2000000\b.*mss 1380\b'
+    timeout: 40
+    hint: "Run pc1 downloads report.bin from Tests. nft list ruleset on hq and br1: does each clamp SYNs in its forward chain? hq's clamp sets the MSS in srv's SYN-ACK, br1's the one in pc1's SYN."
+  - name: "Task 4: br1 runs BFD with hq over both tunnels, as the controller rendered it"
+    node: br1
+    cmd: show bfd peers json
+    jq: '[.[] | select(.status == "up")] | length'
+    equals: 2
+    wait: 90
+    hint: "sdwan-ctl render br1 on ctl: does each neighbor have bfd? Is the change published? show bfd peers on br1."
+  - name: "Task 5: br1's BFD session with hq over the private WAN went down when the path went silent"
+    node: br1
+    via: sh
+    cmd: vtysh -c 'show bfd peers counters' | grep -A8 'peer 10.201.0.2 '
+    regex: 'Session down events: [1-9]'
+    wait: 30
+    hint: "show bfd peers counters on br1, while mpls drops the WireGuard packets between br1 and hq (nft list ruleset on mpls)."
+tests:
+  - name: pc1 downloads report.bin
+    node: pc1
+    cmd: "curl -s -o /dev/null -m 10 -w 'bytes %{size_download} in %{time_total} s\\n' http://10.0.0.10/report.bin"
+    description: A 2 MB file from head office's server; curl gives up after 10 s.
+views:
+  - runs:   # Explore: the private WAN goes silent between br1 and hq, BFD on and off (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 215
+      measured_on: "br1's route to head office's LAN and hq's route to br1's LAN, read once a second"
+      note: "Use after Task 5. Each run sets BFD on ctl as the lever says (the agents apply it within about 5 s), silences the private WAN between br1 and hq 15 s in (mpls drops their WireGuard packets; every link stays up) and gives it back at 205 s. A run takes about four minutes."
+      levers:
+        - id: bfd
+          label: "BFD in the controller's intent"
+          node: ctl
+          default: "on"
+          tip: "On: bfd: true in /etc/sdwan/intent.yaml, published, so every edge runs BFD on its overlay sessions. Off: the line removed and published again"
+          choices:
+            - value: "on"
+              label: "On"
+              cmd: "sed -i '/^bfd:/d' /etc/sdwan/intent.yaml; echo 'bfd: true' >> /etc/sdwan/intent.yaml; sdwan-ctl publish"
+            - value: "off"
+              label: "Off"
+              cmd: "sed -i '/^bfd:/d' /etc/sdwan/intent.yaml; sdwan-ctl publish"
+      steps:
+        - id: silence
+          at: 15
+          node: mpls
+          label: "br1–hq over the private WAN goes silent"
+          cmd: "nft add table ip cut; nft 'add chain ip cut silence { type filter hook forward priority -10; policy accept; }'; nft add rule ip cut silence ip saddr 172.16.1.2 ip daddr 172.16.0.2 drop; nft add rule ip cut silence ip saddr 172.16.0.2 ip daddr 172.16.1.2 drop"
+        - id: heal
+          at: 205
+          node: mpls
+          label: "the private WAN is back"
+          cmd: "nft delete table ip cut 2>/dev/null; true"
+      probes:
+        - id: bfdup
+          label: "br1's BFD sessions just before the silence"
+          node: br1
+          at: 12
+          cmd: "vtysh -c 'show bfd peers brief'"
+          metrics:
+            up: {count: " up "}
+        - id: timers
+          label: "br1's hold time with hq over the private WAN"
+          node: br1
+          at: 12
+          cmd: "vtysh -c 'show bgp neighbors 10.201.0.2 json'"
+          metrics:
+            hold_s: {regex: "\"bgpTimerHoldTimeMsecs\":(\\d+)", scale: 0.001}
+        - id: br1
+          label: "br1's route to 10.0.0.0/24 has left wgm-hq"
+          node: br1
+          at: 15
+          every: 1
+          until: ok
+          cmd: "ip route show 10.0.0.0/24"
+          ok: {nomatch: "wgm-hq"}
+        - id: hq
+          label: "hq's route to 10.1.0.0/24 has left wgm-br1"
+          node: hq
+          at: 15
+          every: 1
+          until: ok
+          cmd: "ip route show 10.1.0.0/24"
+          ok: {nomatch: "wgm-br1"}
+        - id: back
+          label: "br1 uses wgm-hq again"
+          node: br1
+          at: end
+          timeout: 60
+          cmd: "for i in $(seq 55); do ip route show 10.0.0.0/24 | grep -q wgm-hq && break; sleep 1; done; ip route show 10.0.0.0/24"
+          ok: {match: "wgm-hq"}
+      tiles:
+        - {id: bfd_up, label: "BFD sessions up on br1", probe: bfdup, metric: up, value: first,
+           tip: "Sessions br1 had up 12 s into the run, just before the silence: 2 with BFD on (one per tunnel to hq), 0 with it off"}
+        - {id: hold, label: "BGP hold time", probe: timers, metric: hold_s, value: first, unit: s,
+           tip: "The hold time br1 and hq agreed for the session over the private WAN: BGP gives up on a session that sends nothing for this long"}
+        - {id: br1_moved, label: "br1 off the silent tunnel after", probe: br1, value: first_ok, since: silence, unit: s, better: lower,
+           tip: "From the silence to the first second br1's route to head office's LAN no longer used wgm-hq"}
+        - {id: hq_moved, label: "hq off the silent tunnel after", probe: hq, value: first_ok, since: silence, unit: s, better: lower,
+           tip: "From the silence to the first second hq's route to br1's LAN no longer used wgm-br1"}
+      chart: {kind: bars, title: "Seconds from the silence until each end stopped using the dead tunnel", tiles: [br1_moved, hq_moved]}
+      verdict:
+        - if: "br1_moved is missing or hq_moved is missing"
+          say: "A dead tunnel was still in the routing table when the path came back."
+          why: ["br1 moved after {br1_moved}, hq after {hq_moved}. Open the probes below for the last route each end had."]
+        - if: "pinned.br1_moved > 10 * br1_moved"
+          say: "br1 left the silent tunnel after {br1_moved} this time, against {pinned.br1_moved} in the pinned run."
+          why: ["BFD sessions up before the silence: {bfd_up} now, {pinned.bfd_up} in the pinned run. BFD declares a path down after three missed packets; BGP alone waits for its hold time, {hold}."]
+        - if: "bfd_up > 0"
+          say: "With BFD, br1 left the silent tunnel after {br1_moved} and hq after {hq_moved}."
+          why: ["Each end expects a BFD packet every 300 ms. After three intervals with none, BFD declares the session down and BGP drops the session over that tunnel at once, so only wgi is left in the route."]
+        - say: "Without BFD, br1 left the silent tunnel after {br1_moved} and hq after {hq_moved}."
+          why: ["WireGuard has no link state, so nothing on either edge changed when the path went silent. BGP noticed only when its hold time, {hold}, ran out since the last keepalive it had heard. Pin this run and run it again with BFD on."]

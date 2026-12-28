@@ -1,0 +1,76 @@
+title: "IS-IS fundamentals on FRR"
+uid: 01MA3N5YZJ41PQT9T796BJSWCB
+level: intermediate
+tags: [isis, igp, frr, link-state]
+summary: Build a Level 2 IS-IS backbone on four FRR routers, catch an MTU mismatch with hello padding, trace LSP flooding, and steer traffic with wide metrics.
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (north-west)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth1}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r3 (south-west)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: eth2}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r4 (north-east)
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: eth2}
+      - {ip: 10.0.3.1, node: r4, iface: eth1}
+  - prefix: 10.0.4.0/31
+    use: p2p
+    description: r3 ↔ r4 (south-east)
+    hosts:
+      - {ip: 10.0.4.0, node: r3, iface: eth2}
+      - {ip: 10.0.4.1, node: r4, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback (NET 49.0001.0000.0000.0001.00)
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback (NET 49.0001.0000.0000.0002.00)
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback (NET 49.0001.0000.0000.0003.00)
+    hosts:
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+  - prefix: 10.255.0.4/32
+    use: loopback
+    description: r4 loopback (NET 49.0001.0000.0000.0004.00)
+    hosts:
+      - {ip: 10.255.0.4, node: r4, iface: lo}
+
+tests:
+  - name: "Traceroute r1 → r4 (loopback)"
+    node: r1
+    cmd: traceroute -n -q1 -w1 -s 10.255.0.1 10.255.0.4
+    trace: true
+    description: Trace the active IS-IS path from r1's loopback to r4's loopback.
+  - name: "Traceroute r4 → r1 (loopback)"
+    node: r4
+    cmd: traceroute -n -q1 -w1 -s 10.255.0.4 10.255.0.1
+    trace: true
+    description: Trace the return path from r4's loopback to r1's loopback to confirm symmetry.
+  - name: "Steady ping r1 → r4 (30 s)"
+    node: r1
+    cmd: ping -i0.2 -c150 -I 10.255.0.1 10.255.0.4 | tail -3
+    description: Send continuous ICMP traffic between r1 and r4 while testing link or metric changes.
+  - name: "Steady ping r4 → r1 (30 s)"
+    node: r4
+    cmd: ping -i0.2 -c150 -I 10.255.0.4 10.255.0.1 | tail -3
+    description: Send continuous ICMP traffic in the reverse direction from r4 to r1.
+steps:   # course order (ADR-0017)
+  - below-ip-three-way
+  - interop-padding-timers
+  - lsps-flooding-spf
+  - wide-metrics-steering

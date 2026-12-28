@@ -1,0 +1,19 @@
+/* viewer-streams.css: syslog and IPFIX/NetFlow counters, chart and newest records (viewer-streams.js) */
+.sv-pane { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--line); padding: 8px 0; }
+.sv-tiles { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 10px 8px; }
+.sv-tile { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; min-width: 7em; display: flex; flex-direction: column; }
+.sv-tile b { font-size: 1.25em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.sv-tile span { color: var(--muted); font-size: .86em; }
+.sv-tile.bad { border-color: var(--bad); } .sv-tile.bad b { color: var(--bad); }
+.sv-chartwrap { padding: 0 12px; }
+.sv-ctitle, .sv-ttitle { font-weight: 600; padding: 4px 10px 2px; }
+.sv-chartwrap .sv-ctitle { padding-left: 0; }
+.sv-legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: .9em; }
+.sv-table td.sv-msg, .sv-table td.sv-first { font-family: var(--mono, ui-monospace, monospace); font-size: .92em; word-break: break-word; }
+.sv-table td:first-child { min-width: 6em; white-space: nowrap; }
+.sv-table tr.sv-bad td.sv-severity { color: var(--bad); font-weight: 600; }
+.sv-table tr.sv-warn td.sv-severity { color: var(--warn); }
+/* the sender colors of viewer-runs.css (.cv-legend .k in viewer-timeline.css would reset them) */
+.sv-legend .k.rv-c0 { border-color: var(--ok); } .sv-legend .k.rv-c1 { border-color: var(--accent); }
+.sv-legend .k.rv-c2 { border-color: var(--warn); } .sv-legend .k.rv-c3 { border-color: #a371f7; }
+.sv-legend .k.rv-c4 { border-color: var(--bad); }

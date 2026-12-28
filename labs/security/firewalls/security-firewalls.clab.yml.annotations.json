@@ -1,0 +1,86 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "pc1",
+      "position": {
+        "x": 90,
+        "y": 200
+      }
+    },
+    {
+      "id": "fw",
+      "position": {
+        "x": 330,
+        "y": 200
+      }
+    },
+    {
+      "id": "web",
+      "position": {
+        "x": 330,
+        "y": 370
+      }
+    },
+    {
+      "id": "inet",
+      "position": {
+        "x": 570,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 750,
+        "y": 200
+      },
+      "script": "sudo labctl check security-firewalls",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 750,
+        "y": 260
+      },
+      "script": "sudo labctl solve security-firewalls",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 750,
+        "y": 320
+      },
+      "script": "sudo labctl reset security-firewalls",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 750,
+        "y": 380
+      },
+      "script": "sudo labctl next security-firewalls",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

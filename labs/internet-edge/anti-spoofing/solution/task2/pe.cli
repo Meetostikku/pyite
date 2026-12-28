@@ -1,0 +1,12 @@
+set / acl acl-filter cust-in type ipv4 description "cust may send from the prefixes it announces to us"
+set / acl acl-filter cust-in type ipv4 entry 10 description "cust's announced prefix"
+set / acl acl-filter cust-in type ipv4 entry 10 match ipv4 source-ip prefix 203.0.113.0/24
+set / acl acl-filter cust-in type ipv4 entry 10 action accept
+set / acl acl-filter cust-in type ipv4 entry 20 description "the link itself: BGP, traceroute replies"
+set / acl acl-filter cust-in type ipv4 entry 20 match ipv4 source-ip prefix 10.0.1.0/31
+set / acl acl-filter cust-in type ipv4 entry 20 action accept
+set / acl acl-filter cust-in type ipv4 entry 30 description "anything else is spoofed"
+set / acl acl-filter cust-in type ipv4 entry 30 action drop
+set / acl interface ethernet-1/2.0 interface-ref interface ethernet-1/2
+set / acl interface ethernet-1/2.0 interface-ref subinterface 0
+set / acl interface ethernet-1/2.0 input acl-filter cust-in type ipv4

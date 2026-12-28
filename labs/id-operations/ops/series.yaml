@@ -1,0 +1,48 @@
+title: "Running identity for the Harbor office"
+uid: 01MAKD0FJNT4ZVNVHC3461RCC3
+level: expert
+tags: [identity, iam, lifecycle, joiner-mover-leaver, joiner, mover, leaver, access-review, audit, rsyslog, service-accounts, least-privilege, rotation, samba, active-directory, keycloak, openid-connect, sssd, kerberos, radius, tacacs]
+summary: Run identity for a whole office whose directory is Active Directory on Samba, with Keycloak for the web apps, SSSD and Kerberos on a Linux server, and RADIUS and TACACS+ for the network. Bring people in and move them by role, take one person through leaving and measure when each system really stops letting her in, put every sign-in and change in one log, give each service account only what it needs, and review who really has access.
+names: off   # AD and Kerberos build names from DNS: every node's names come from the DC's zone ad.harbor.test (#865)
+
+ipam:
+  - prefix: 10.60.0.0/24
+    use: lan
+    description: the Harbor office LAN, behind sw1
+    hosts:
+      - {ip: 10.60.0.1, node: r1, iface: e1-1}
+      - {ip: 10.60.0.10, node: idp, iface: eth1}
+      - {ip: 10.60.0.11, node: dc1, iface: eth1}
+      - {ip: 10.60.0.21, node: app1, iface: eth1}
+      - {ip: 10.60.0.22, node: srv1, iface: eth1}
+      - {ip: 10.60.0.31, node: ws1, iface: eth1}
+      - {ip: 10.60.0.41, node: radius1, iface: eth1}
+      - {ip: 10.60.0.42, node: tacacs1, iface: eth1}
+      - {ip: 10.60.0.50, node: log1, iface: eth1}
+
+# the identity provider and the intranet app at fixed addresses in the browser (LAB_FORMAT "Web pages"); the
+# issuer and app1's redirect URI are these origins exactly: the .clab.yml passes them to the nodes as
+# PYITE_WEB_ORIGIN_IDP_8080 and PYITE_WEB_ORIGIN_APP1_80 (#1565).
+web:
+  - {node: idp, port: 8080, label: "Keycloak admin console", path: /admin/master/console/}
+  - {node: app1, port: 80, label: "app1 (intranet)"}
+
+tests:
+  - name: "Is alice's account enabled in the domain?"
+    node: dc1
+    cmd: 'samba-tool user show alice --attributes=userAccountControl,lastLogonTimestamp 2>&1'
+    description: The account flags of alice's user object (512 normal, 514 disabled).
+  - name: "Who can sign in to srv1?"
+    node: srv1
+    cmd: 'id alice@ad.harbor.test 2>&1; sssctl domain-status ad.harbor.test 2>&1 | head -8'
+    description: alice as srv1 sees her through SSSD, and whether SSSD reaches the domain.
+  - name: "Sign in to app1 as alice, the way a browser does"
+    node: ws1
+    cmd: 'pyite-sso-walk --user alice --password Alice-2026 ${PYITE_WEB_ORIGIN_APP1_80:-http://iam-ops--app1--80.localhost:8081}/whoami 2>&1 | tail -8'
+    description: Every redirect of a sign-in to the intranet, from ws1's scripted browser.
+steps:   # course order (ADR-0017)
+  - joiner-mover
+  - lifecycle
+  - audit
+  - service-accounts
+  - review

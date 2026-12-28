@@ -1,0 +1,14 @@
+title: "Tracing with OpenTelemetry"
+uid: 01MAKG0GBCGZM6SQQP62WHED4T
+track: trace
+# the Observability area's tracing module (labs/areas.yaml): spans, traces and W3C Trace Context, the
+# OpenTelemetry data model and Collector, head and tail sampling, and exemplars from a latency histogram to a
+# trace and its log lines. Two small Python services on pyite/otel (the OpenTelemetry SDK, the Collector,
+# Jaeger), FRR routers between them (docs/CURRICULUM.md, Observability)
+after: obs-noc   # area chain: ... obs-slo, obs-noc, obs-tracing (module 8, PLAN.md §4.8)
+requires: [auto-monitoring, tcp]   # Prometheus and its histograms; what a TCP handshake costs on a slow path
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-sampling
+  - shop
+  - troubleshooting

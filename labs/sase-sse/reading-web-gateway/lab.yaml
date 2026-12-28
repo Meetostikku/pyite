@@ -1,0 +1,16 @@
+type: reading
+title: "The web gateway: proxies, the TLS decision, and malware scanning"
+uid: 01MAJ9PG8NQJ987H5BJS3PQS51
+level: advanced
+duration: 40
+tags: [sse, swg, proxy, squid, pac, wpad, http-connect, proxy-auth, tls-inspection, ssl-bump, tls13, ech, quic, url-filtering, icap, clamav, eicar, logging, siem]
+summary: How a secure web gateway at a point of presence gets web traffic (an explicit proxy with HTTP CONNECT and PAC files, auto-discovery and its risks, or transparent interception), how it knows the user or only the site, how it decides per connection whether to decrypt (Squid's peek, splice and bump, what TLS 1.3 hides, a never-decrypt list), what goes around it (QUIC, Encrypted Client Hello), how URL categories work, how it hands downloads to a malware scanner over ICAP, and how its logs reach a SIEM.
+objectives:
+  - Explain how a browser uses an explicit proxy, for HTTP with the full URL and for HTTPS with the CONNECT method (RFC 9110 §9.3.6)
+  - Read a PAC file and say which requests go to the proxy and what happens when the proxy is down
+  - Compare an explicit proxy with a transparent, intercepting one, and say what interception breaks
+  - Follow Squid's three SslBump steps and design a never-decrypt list that is spliced by server name while the rest is decrypted
+  - Explain how a proxy hands a download to a scanner over ICAP (RFC 3507), and why the lab's EICAR-only scanner shows the mechanism, not protection
+  - Say what a gateway knows about the user with proxy sign-in, an agent, or interception, and choose per-user or per-site policy
+  - Explain why a peeking gateway can't read a TLS 1.3 server certificate, and how QUIC and Encrypted Client Hello get around a gateway
+  - Read the gateway's log line field by field and say what a SIEM must join to it

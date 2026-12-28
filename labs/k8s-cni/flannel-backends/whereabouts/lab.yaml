@@ -1,0 +1,54 @@
+title: "Whereabouts: one address range for a whole cluster"
+uid: 01MAR635DP9PD753K449ZNY2E7
+duration: 35
+summary: Put Multus in front of k3s's flannel on two nodes of a shared LAN and install Whereabouts, the IPAM plugin that keeps its records in the Kubernetes API - then give pods on different nodes addresses from one range, see host-local hand out the same address twice, and read the IPPool and OverlappingRangeIPReservation objects that keep Whereabouts' addresses unique.
+objectives:
+  - Explain why host-local can't share a range between nodes, and how Whereabouts' IPPool and OverlappingRangeIPReservation objects keep allocations unique cluster-wide
+  - Install Whereabouts' DaemonSet on k3s, adjusted for k3s's CNI directories, and put Multus in front of flannel's list
+  - Give pods on two nodes macvlan interfaces on one LAN with addresses from one Whereabouts range
+  - Say which traffic a secondary network takes outside the cluster network and its encryption
+
+checks:
+  - name: "Baseline: the cluster runs wireguard-native on all three nodes"
+    node: n1
+    via: sh
+    cmd: "kubectl get nodes -o 'custom-columns=B:.metadata.annotations.flannel\\.alpha\\.coreos\\.com/backend-type' --no-headers | sort -u | tr '\\n' ' '"
+    regex: "^wireguard $"
+    baseline: true
+    hint: This step starts from cni-flannel-backends-wireguard solved.
+  - name: "Task 1: the Whereabouts DaemonSet runs on every node and put its plugin in /opt/k3s/bin"
+    node: n1
+    via: sh
+    cmd: 'kubectl -n kube-system get ds whereabouts -o jsonpath="{.status.numberReady}/{.status.desiredNumberScheduled}"; echo; ls /opt/k3s/bin/whereabouts /etc/cni/net.d/whereabouts.d/whereabouts.kubeconfig'
+    regex: "^3/3\\n/etc/cni/net\\.d/whereabouts\\.d/whereabouts\\.kubeconfig\\n/opt/k3s/bin/whereabouts$"
+    hint: Apply /opt/pyite/whereabouts/daemonset-install.yaml with its plugin hostPath changed from /opt/cni/bin to /opt/k3s/bin, after the CRDs.
+  - name: "Task 1: Multus has its own account - a kubeconfig on every node from multus-kubeconfig, and pods/status for multus but not for whereabouts"
+    node: n1
+    via: sh
+    cmd: 'kubectl -n kube-system get ds multus-kubeconfig -o jsonpath="{.status.numberReady}/{.status.desiredNumberScheduled} {.spec.template.spec.serviceAccountName}"; echo; grep -c "token: ." /etc/cni/net.d/multus.d/multus.kubeconfig; for sa in multus whereabouts; do echo "$sa $(kubectl auth can-i update pods/status --as=system:serviceaccount:kube-system:$sa)"; done'
+    regex: "^3/3 multus\\n1\\nmultus yes\\nwhereabouts no$"
+    hint: Apply the ServiceAccount, ClusterRole and ClusterRoleBinding multus and the DaemonSet multus-kubeconfig from Task 1; give the whereabouts account no extra rules.
+  - name: "Task 1: on n1, Multus is first in k3s's CNI directory and delegates to flannel"
+    node: n1
+    via: sh
+    cmd: 'd=/var/lib/rancher/k3s/agent/etc/cni/net.d; ls $d | head -1; jq -r ".type, .binDir, .kubeconfig, .delegates[0].plugins[0].type" $d/00-multus.conf; ls /opt/k3s/bin/multus /opt/k3s/bin/macvlan'
+    regex: "^00-multus\\.conf\\nmultus\\n/opt/k3s/bin\\n/etc/cni/net\\.d/multus\\.d/multus\\.kubeconfig\\nflannel\\n/opt/k3s/bin/macvlan\\n/opt/k3s/bin/multus$"
+    hint: Copy multus and macvlan from /opt/cni/bin to /opt/k3s/bin, and write 00-multus.conf in /var/lib/rancher/k3s/agent/etc/cni/net.d with flannel's list as its delegate and /etc/cni/net.d/multus.d/multus.kubeconfig as its kubeconfig.
+  - name: "Task 1: on n2, Multus is first in k3s's CNI directory and delegates to flannel"
+    node: n2
+    via: sh
+    cmd: 'd=/var/lib/rancher/k3s/agent/etc/cni/net.d; ls $d | head -1; jq -r ".type, .kubeconfig, .delegates[0].plugins[0].type" $d/00-multus.conf; ls /opt/k3s/bin/multus /opt/k3s/bin/macvlan'
+    regex: "^00-multus\\.conf\\nmultus\\n/etc/cni/net\\.d/multus\\.d/multus\\.kubeconfig\\nflannel\\n/opt/k3s/bin/macvlan\\n/opt/k3s/bin/multus$"
+    hint: Do on n2 what you did on n1.
+  - name: "Task 2: rack-a (n1) and rack-b (n2) have different net1 addresses from the Whereabouts range"
+    node: n1
+    via: sh
+    cmd: 'for p in rack-a rack-b; do echo "$(kubectl get pod $p -o jsonpath={.spec.nodeName}) $(kubectl exec $p -- ip -4 -o addr show net1 | grep -oE "192[.]168[.]10[.]20[0-9]/24")"; done'
+    regex: "^n1 (192\\.168\\.10\\.20\\d)/24\\nn2 (?!\\1/)192\\.168\\.10\\.20\\d/24$"
+    hint: Create NAD rack (macvlan on eth1, ipam type whereabouts, range 192.168.10.0/24, range_start .200, range_end .209), and pods rack-a with nodeName n1 and rack-b with nodeName n2.
+  - name: "Task 2: Whereabouts' IPPool holds both pods' allocations, and they reach each other on net1"
+    node: n1
+    via: sh
+    cmd: 'kubectl get ippools.whereabouts.cni.cncf.io -A -o json | jq -r "[.items[] | select(.spec.range == \"192.168.10.0/24\") | .spec.allocations | length] | add"; kubectl exec rack-a -- ping -c 2 -W 2 $(kubectl exec rack-b -- ip -4 -o addr show net1 | grep -oE "192[.]168[.]10[.]20[0-9]") | grep -c "bytes from"'
+    regex: "^2\\n[12]$"
+    hint: kubectl get ippools.whereabouts.cni.cncf.io -A -o yaml lists the allocations; both pods must still exist.

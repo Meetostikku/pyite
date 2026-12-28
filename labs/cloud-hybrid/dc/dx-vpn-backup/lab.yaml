@@ -1,0 +1,142 @@
+title: "The circuit first, the VPN as its backup"
+uid: 01MAJZCQPNVY264X9RMSHZ8TE4
+duration: 55
+summary: Make the data center prefer the Direct Connect circuits over the VPN for the cloud's range, as the transit gateway already does in the other direction, then fail both circuits, watch traffic move to the VPN and back, and measure the same failure with BFD on and off.
+objectives:
+  - Explain how a transit gateway chooses between the same prefix from a Direct Connect gateway and from a VPN
+  - Make the data center's routers prefer the circuits with local preference, so both directions use the same path
+  - Fail the circuits and follow the traffic to the VPN and back, with BFD on the way down and BGP's connect retry on the way up
+  - Measure the same failure with BFD on and off, from both ends, and explain why BFD needs both ends to help either
+  - Trace through a security group with TCP SYNs to the port it allows
+checks:
+  - name: "Task 1: onprem1 reaches the cloud's 10.20.0.0/16 through onprem2's circuits, not its own tunnels"
+    node: onprem1
+    via: sh
+    cmd: 'vtysh -c "show ip route 10.20.0.0/16 json" | jq -r ''.["10.20.0.0/16"][] | select(.selected) | [.protocol, (.nexthops[] | select(.active) | .ip)] | join(" ")'''
+    regex: '^bgp 192\.168\.255\.1$'
+    wait: 30
+    timeout: 30
+    hint: "show bgp ipv4 unicast 10.20.0.0/16 on onprem1 lists both kinds of path with their local preference, and says which rule chose the best one."
+  - name: "Task 1: lan1's path to app1 goes through onprem2"
+    node: lan1
+    via: sh
+    cmd: 'traceroute -n -q1 -w1 -T -p 80 10.20.1.10'
+    contains: "192.168.255.1"
+    wait: 30
+    timeout: 30
+    hint: "The Tests panel's traceroute shows each hop. Which router does onprem1 hand the packet to?"
+  - name: "Task 2: you wrote the transit gateway's next hop to the data center while both circuits were dark"
+    node: ctl
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/backup-next-hop 2>/dev/null)" = 169.254.10.2 ] && echo correct || echo "not yet"'
+    contains: correct
+    timeout: 20
+    hint: "Run the test Both circuits go dark for 30 seconds, and within those 30 s run ip route show vrf tgw-rt 192.168.10.0/24 on hub. Write the next hop's address into /root/answers/backup-next-hop on ctl."
+
+tests:
+  - name: "Both circuits go dark for 30 seconds"
+    node: onprem2
+    cmd: sh -c 'nft add table inet dxcut; for h in input output forward; do nft "add chain inet dxcut $h { type filter hook $h priority -10; policy accept; }"; done; for h in input forward; do nft add rule inet dxcut $h iifname "{ \"eth1.101\", \"eth2.102\" }" drop; done; for h in output forward; do nft add rule inet dxcut $h oifname "{ \"eth1.101\", \"eth2.102\" }" drop; done; echo "$(date +%T) both circuits dark (ports still up)"; sleep 30; nft delete table inet dxcut; echo "$(date +%T) circuits back"'
+    description: onprem2 drops everything on both VLAN subinterfaces for 30 seconds while the ports stay up, like a failure in the colocation facility. BFD notices, not the interfaces.
+  - name: "lan1 pings app1 five times a second for 45 seconds"
+    node: lan1
+    cmd: ping -D -i 0.2 -c 225 -W 1 10.20.1.10
+    description: Start it, then start the outage test. Each missing sequence number is 0.2 s without a path.
+  - name: "app1 traces back to lan1"
+    node: app1
+    cmd: traceroute -n -q1 -w1 192.168.10.10
+    trace: true
+    description: The cloud's way back to the data center, hop by hop (lan1 has no security group, so plain UDP probes get their answers).
+
+views:
+  - runs:   # Part 3, "Measure it": both circuits dark, timed from both ends, with BFD as the lever (WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 110
+      note: "Each run makes both circuits go dark 3 s in (onprem2 drops everything on eth1.101 and eth2.102; the ports and VLANs stay up) and gives them back at 100 s. Pin a run with BFD on, set BFD off on onprem2, and run again."
+      measured_on: "lan1 pinging app1 once a second, onprem1's route to 10.20.0.0/16 and the transit gateway's route to 192.168.10.0/24, read once a second"
+      levers:
+        - id: bfd
+          label: "BFD on onprem2's circuit sessions"
+          node: onprem2
+          default: "on"
+          tip: "On: the profile dx from cloud-hybrid-dc-direct-connect (300 ms, multiplier 3). Off: onprem2's sessions run without BFD, and both ends wait for BGP's hold time"
+          choices:
+            - value: "on"
+              label: "On (300 ms × 3)"
+              cmd: "vtysh -c 'configure terminal' -c 'router bgp 65010' -c 'neighbor 169.254.101.1 bfd profile dx' -c 'neighbor 169.254.102.1 bfd profile dx' -c 'end'; sleep 3"
+            - value: "off"
+              label: "Off"
+              cmd: "vtysh -c 'configure terminal' -c 'router bgp 65010' -c 'no neighbor 169.254.101.1 bfd' -c 'no neighbor 169.254.102.1 bfd' -c 'end'; sleep 3"
+      steps:
+        - id: dark
+          at: 3
+          node: onprem2
+          label: "both circuits go dark"
+          cmd: "nft add table inet dxcut; for h in input output forward; do nft \"add chain inet dxcut $h { type filter hook $h priority -10; policy accept; }\"; done; for h in input forward; do nft add rule inet dxcut $h iifname '{ \"eth1.101\", \"eth2.102\" }' drop; done; for h in output forward; do nft add rule inet dxcut $h oifname '{ \"eth1.101\", \"eth2.102\" }' drop; done"
+        - id: light
+          at: 100
+          node: onprem2
+          label: "the circuits are back"
+          cmd: "nft delete table inet dxcut"
+      probes:
+        - id: hold
+          label: "onprem2's hold time with location 1"
+          node: onprem2
+          cmd: "vtysh -c 'show bgp neighbors 169.254.101.1 json'"
+          metrics:
+            hold_s: {regex: "\"bgpTimerHoldTimeMsecs\":(\\d+)", scale: 0.001}
+        - id: ping
+          label: "lan1 pings app1"
+          node: lan1
+          cmd: "ping -c 1 -W 1 10.20.1.10"
+          at: 4
+          every: 1
+        - id: dc
+          label: "onprem1's route to the cloud is on the VPN"
+          node: onprem1
+          cmd: "ip route show 10.20.0.0/16"
+          every: 1
+          ok: {match: "dev tunnel"}
+        - id: cloud
+          label: "the transit gateway's route to the data center is on the VPN"
+          node: hub
+          cmd: "ip route show vrf tgw-rt 192.168.10.0/24"
+          every: 1
+          ok: {match: "dev vpn0t"}
+        - id: back
+          label: "onprem2 sends to the cloud by the circuits again"
+          node: onprem2
+          at: end
+          timeout: 150
+          cmd: "for i in $(seq 140); do vtysh -c 'show ip route 10.20.0.0/16 json' | grep -q '\"ip\":\"169.254.10[12].1\"' && break; [ $i = 15 ] && for n in 169.254.101.1 169.254.102.1; do vtysh -c \"show bgp neighbors $n json\" | grep -q '\"bgpState\":\"Established\"' || vtysh -c \"clear ip bgp $n\" >/dev/null; done; sleep 1; done; ip route show 10.20.0.0/16"
+          ok: {match: "via 169\\.254\\.10[12]\\.1"}
+      tiles:
+        - {id: hold, label: "Hold time agreed", probe: hold, metric: hold_s, value: first, unit: s,
+           tip: "The hold time onprem2's session with location 1 agreed: what BGP waits for without BFD"}
+        - {id: dc_moved, label: "onprem1 on the VPN after", probe: dc, value: first_ok, since: dark, unit: s, better: lower,
+           tip: "From the moment the circuits went dark to the first second onprem1's route to 10.20.0.0/16 pointed into a tunnel"}
+        - {id: cloud_moved, label: "The cloud on the VPN after", probe: cloud, value: first_ok, since: dark, unit: s, better: lower,
+           tip: "From the moment the circuits went dark to the first second the transit gateway's route to 192.168.10.0/24 pointed into a tunnel"}
+        - {id: answered, label: "Pings answered again after", probe: ping, value: first_ok, since: dark, unit: s, better: lower,
+           tip: "From the moment the circuits went dark to lan1's first answered ping (one a second, from 1 s after it)"}
+        - {id: lost, label: "Pings lost", probe: ping, value: fail_count, better: lower,
+           tip: "lan1 sends one ping a second and waits 1 s for each answer"}
+        - {id: back_s, label: "Circuits in use again after the light", probe: back, metric: elapsed_ms, value: first, scale: 0.001, unit: s,
+           tip: "After the circuits came back at 100 s: how long until onprem2 sent to the cloud by a circuit again (the run helps a session that waits for its retry timer after 15 s)"}
+      chart: {kind: bars, title: "Seconds from the dark circuits to the VPN", tiles: [dc_moved, cloud_moved, answered]}
+      verdict:
+        - if: "dc_moved is missing or cloud_moved is missing"
+          say: "Traffic hadn't moved to the VPN by the end of the window."
+          why: ["onprem1 on the VPN: {dc_moved}; the cloud on the VPN: {cloud_moved}. With BFD {lever.bfd}, is the VPN's tunnel 1 up with its BGP session Established? Open the probes below for the last route each end had."]
+        - if: "pinned.answered > 5 * answered"
+          say: "Pings came back after {answered} this time, against {pinned.answered} in the pinned run, with BFD {lever.bfd}."
+          why: ["Without BFD, nothing noticed the dark circuits until BGP's hold time, {hold}, ran out since the last keepalive each end heard. With BFD, three missed packets 300 ms apart closed both sessions in about a second."]
+        - if: "answered > 5 * pinned.answered"
+          say: "Pings came back only after {answered} this time, against {pinned.answered} in the pinned run, with BFD {lever.bfd}."
+          why: ["Without BFD, each end waited for BGP's hold time, {hold}, to run out since the last keepalive it had heard: up to {hold}, and less when a keepalive had just been missed."]
+        - if: "answered > 10"
+          say: "Both directions moved to the VPN, onprem1 after {dc_moved} and the cloud after {cloud_moved}: lan1's pings came back after {answered}, with {lost} lost."
+          why: ["With BFD {lever.bfd}, the dark circuits were noticed only when BGP's hold time, {hold}, ran out. Pin this run and compare one with BFD on."]
+        - say: "Both directions moved to the VPN about a second after the circuits went dark: onprem1 after {dc_moved}, the cloud after {cloud_moved}, pings back after {answered}, {lost} lost."
+          why: ["BFD on both ends missed three packets 300 ms apart and closed both circuits' BGP sessions at once; the VPN's routes, there all along, became best. Pin this run, set BFD off, and run again."]
+

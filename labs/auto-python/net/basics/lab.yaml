@@ -1,0 +1,28 @@
+title: "Python basics: a script that reads the router list"
+uid: 01MA3Q8C6N1GJJFV0Y9GYQPYME
+duration: 60
+summary: Run Python on the controller, first one line at a time and then as a script file, and write a script that reads the team's router list from JSON, loops over it, decides with if, uses a function and writes a report file.
+objectives:
+  - Run Python interactively at the >>> prompt and run a script file with python3, and tell the two apart
+  - Use strings, numbers, lists and dictionaries, and read a JSON file into them with the json module
+  - Loop over a list with for and decide with if, elif and else
+  - Put a check into a function that returns a value, and write the results to a file
+checks:
+  - name: "Task 1: /root/py/basics/hello.py prints which Python runs it"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/py/basics 2>/dev/null && [ "$(timeout 20 python3 hello.py 2>&1)" = "ctl runs Python $(python3 -c "import platform; print(platform.python_version())")" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run python3 hello.py in /root/py/basics: does it print exactly one line, ctl runs Python and the version?"
+  - name: "Task 2: inventory.py prints each router's name, address and platform"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/py/basics 2>/dev/null && [ "$(timeout 20 python3 inventory.py 2>&1)" = "$(printf "r1 192.168.0.1 frr\nr2 192.168.0.2 frr\nsrl1 192.168.0.3 srlinux\nr4 192.168.0.4 frr")" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run python3 inventory.py: each line needs three things, the name, the management address and the platform, with one space between them."
+  - name: "Task 3: report.py uses a function and writes report.txt with one verdict per router"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/py/basics 2>/dev/null && grep -q "^def check_router(" report.py && rm -f report.txt && timeout 20 python3 report.py >/dev/null 2>&1 && [ "$(cat report.txt)" = "$(printf "r1 OK 2 BGP peers: r2, srl1\nr2 OK 2 BGP peers: r1, srl1\nsrl1 OK 2 BGP peers: r1, r2\nr4 SKIP status is planned")" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run python3 report.py, then cat report.txt. Is r4 skipped because of its status, and does every line end with a newline?"

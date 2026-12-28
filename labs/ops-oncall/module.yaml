@@ -1,0 +1,13 @@
+title: "On-call: who gets the page"
+uid: 01MAKDJDR05RM2X8ENZSYXJVZZ
+track: oncall
+# the home page's IT operations group (labs/areas.yaml); docs/CURRICULUM.md, IT operations. Alert design is
+# Observability's (auto-observability-alerts); this module teaches the people side: rotations, escalation,
+# acknowledgement, handover, and alert fatigue measured over a shift.
+after: ops-change
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-fatigue
+  - shift
+  - watchdog
+  - troubleshooting

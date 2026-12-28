@@ -1,0 +1,59 @@
+title: "Play a shift, count the pages, tune it"
+uid: 01MAKG3AP8B1JBSCV78KAK2HGY
+duration: 60
+summary: "Play a compressed shift of real faults on Copperleaf's network, a flapping core link, a disk filling on web1, a BGP blip and a real outage at night, and count what reached a person: pages, duplicates, pages in quiet hours, pages that needed nothing and whether the outage paged. Then tune your configuration (group by what matters, hold back the per-server alerts under the outage) and play the same shift again; pin and compare."
+objectives:
+  - "Measure alert fatigue over a shift: pages, duplicates, after-hours pages and pages that needed no action"
+  - "Say which configuration change removes which kind of page: severity routing, grouping, repeat interval, inhibition"
+  - "Tune without going blind: prove from a second run that the real outage still pages"
+
+views:
+  - runs:
+      workload: shift
+      seconds: 1020
+      measured_on: "pyite-pager's log on mon, for the shift's window"
+      play: {node: mon, cmd: "oncall-shift play --json"}
+      pager: {node: mon, log: /var/log/pyite-pager.jsonl, clock: /var/lib/oncall/clock.json}
+      outage: [ShopDownFromCustomer]
+      acted: [ShopDownFromCustomer, DiskFilling]
+      record: /var/lib/oncall/shift-results.jsonl
+      levers:
+        - id: alerts
+          label: Alert configuration
+          node: mon
+          default: found
+          choices:
+            - {value: found, label: "As the team found it", cmd: "oncall-alerts use found"}
+            - {value: yours, label: "Yours (/root/oncall)", cmd: "oncall-alerts use yours"}
+      verdict:
+        - if: "outage_paged == 0"
+          say: "The real outage paged nobody: this configuration is quiet because it is blind."
+          why: ["{pages} pages in the shift, none of them for the outage."]
+        - if: "pages < pinned.pages"
+          say: "{pages} pages against {pinned.pages}, and the outage still paged."
+          why: ["Duplicates {duplicates} against {pinned.duplicates}; pages that needed nothing {no_action} against {pinned.no_action}.",
+                "The outage's first page came {outage_page_s} after the fault went in."]
+        - say: "{pages} pages in one shift: {duplicates} duplicates, {after_hours} in quiet hours, {no_action} that needed nothing."
+          why: ["The outage paged: {outage_paged}; its first page came {outage_page_s} after the fault went in."]
+
+checks:
+  - name: "Task 1: a shift was played with the configuration as found"
+    node: mon
+    via: sh
+    cmd: "oncall-check shifts | grep -q 'no shift played with the configuration as found' && echo 'not yet' || echo correct"
+    contains: correct
+    wait: 90
+    hint: "oncall-shift list shows the shifts played and the configuration each ran with."
+  - name: "Task 2: your configuration groups by what matters, does not page again within the outage, holds WebDown back under it and lets every ending reach the pager"
+    node: mon
+    via: sh
+    cmd: oncall-check tuned
+    contains: correct
+    hint: "amtool check-config /root/oncall/alertmanager.yml; then oncall-alerts use yours. Look at group_by, repeat_interval and inhibit_rules."
+  - name: "Task 3: a shift with yours paged at most half as often as the found one, and the outage still paged"
+    node: mon
+    via: sh
+    cmd: oncall-check shifts
+    contains: correct
+    wait: 90
+    hint: "oncall-shift pages <shift id> lists what each shift paged."

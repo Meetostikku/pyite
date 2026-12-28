@@ -1,0 +1,13 @@
+title: "SD-WAN overlays: mesh, hubs, a controller"
+uid: 01MAJ9P8164149JSCQJJHVWQRK
+track: wan   # shared with wan-vpn: reading-sd-wan and sd-wan-by-hand moved here from wan-vpn and kept their ids
+# the first module of the SD-WAN and SASE area (labs/areas.yaml): from two sites by hand to a mesh of
+# sites built by a small controller, with zero-touch provisioning and segments (docs/CURRICULUM.md, SD-WAN)
+after: wan-vpn
+labs:   # course order (ADR-0017)
+  - reading-sd-wan
+  - sd-wan-by-hand
+  - reading-overlay-scale
+  - reading-overlay-control
+  - overlay-mesh
+  - overlay-troubleshooting

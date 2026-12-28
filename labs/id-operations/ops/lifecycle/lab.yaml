@@ -1,0 +1,117 @@
+title: "One leaver, every system"
+uid: 01MAKD0FM8HEET16JXSJGBTWMQ
+duration: 75
+summary: 'alice leaves Harbor today. Disable her account in the domain, then measure when each system really stops letting her in: a new Kerberos sign-in, srv1 with the ticket she already holds, app1 with the session she already has, the Wi-Fi through RADIUS, the router r1 through TACACS+, and the terminals she left open. Then close three ways in that outlast the disable: app1''s session, SSSD''s cache on srv1, and the TACACS+ server''s cache.'
+objectives:
+  - 'Disable an account in Active Directory and read what userAccountControl says'
+  - 'Measure, per system, how long access lasts after the disable, and say which credential or cache explains each'
+  - 'Make an OpenID Connect app ask the identity provider again while a session lasts, so a disabled user is signed out within seconds'
+  - 'Shorten how long SSSD trusts its cached copy of a user, flush the cache, and end a session that is still open'
+  - 'Find the cache in the network team''s TACACS+ server that kept letting a leaver log in to the router, and turn it off'
+  - 'Compare two measured runs one setting apart, and say which ways in the setting changes and which it cannot'
+  - 'Finish a leaver runbook: SSH keys and cron jobs on servers, offline tokens at the identity provider, and open sessions on network devices'
+  - 'Write the order of a leaver runbook that leaves no way back in'
+
+checks:
+  - name: "Task 1: alice's account is disabled in the domain"
+    node: dc1
+    via: sh
+    cmd: 'u=$(samba-tool user show alice --attributes=userAccountControl 2>/dev/null | sed -n "s/^userAccountControl: //p"); [ -n "$u" ] && [ $(( u & 2 )) = 2 ] && echo correct || echo "not yet: alice''s userAccountControl is ${u:-unknown} (512 is a normal, enabled account)"'
+    contains: correct
+    hint: 'samba-tool user disable alice on dc1, then samba-tool user show alice: the flag ACCOUNTDISABLE (2) makes 512 into 514.'
+  - name: "Task 2: you read, from your own office-probe run, how long srv1 kept letting alice in with her ticket"
+    node: ws1
+    via: sh
+    cmd: 'a=$(tr -dc 0-9 < /root/answers/still-in 2>/dev/null); [ -n "$a" ] || { echo "not yet: /root/answers/still-in should hold one number, in seconds"; exit 0; }; for f in /var/lib/office-probe/run-*.txt; do grep -Eqs "srv1 over SSH, with the ticket already held: +(STILL IN|refused) after $a s" "$f" && { echo correct; exit 0; }; done; ls /var/lib/office-probe/run-*.txt >/dev/null 2>&1 || { echo "not yet: no office-probe run yet (run office-probe alice 75 on ws1)"; exit 0; }; echo "not yet: no run of yours has $a s on the row for srv1 with the ticket already held"'
+    contains: correct
+    hint: 'Run office-probe alice 75 on ws1. The row "srv1 over SSH, with the ticket already held" ends in STILL IN after N s: write N, e.g. echo 75 > /root/answers/still-in.'
+  - name: "Task 3: app1 asks Keycloak again, at least once a minute, while a session lasts, signs out a user it refuses, and runs that setting now"
+    node: app1
+    via: sh
+    cmd: 'c=$(cat /etc/apache2/sites-enabled/*.conf 2>/dev/null | sed "s/#.*//" | grep -iE "^[[:space:]]*OIDCRefreshAccessTokenBeforeExpiry[[:space:]]" | tail -1); echo "$c" | grep -qiE "[[:space:]](logout|authenticate)_on_error" || { echo "not yet: app1.conf has no OIDCRefreshAccessTokenBeforeExpiry ... logout_on_error"; exit 0; }; n=$(echo "$c" | awk "{print \$2}"); [ "$n" -ge 240 ] 2>/dev/null || { echo "not yet: with ${n:-no number}, app1 refreshes only when the 300 s token has less than that left: once in $(( 300 - ${n:-0} )) s"; exit 0; }; apache2ctl -t >/dev/null 2>&1 || { echo "not yet: apache2ctl -t finds an error"; exit 0; }; f=$(stat -L -c %Y /etc/apache2/sites-enabled/*.conf | sort -n | tail -1); p=$(cat /run/apache2/apache2.pid 2>/dev/null); e=$(ps -o etimes= --ppid "$p" 2>/dev/null | sort -n | head -1); [ -n "$e" ] && [ $(( $(date +%s) - e )) -ge "$f" ] && echo correct || echo "not yet: Apache has not read app1.conf since it was changed (systemctl reload apache2)"'
+    contains: correct
+    hint: 'In app1.conf, OIDCRefreshAccessTokenBeforeExpiry with a number of seconds close to the access token lifetime (300 s) and logout_on_error, then apache2ctl -t and systemctl reload apache2.'
+  - name: "Task 4: srv1 no longer lets alice in, nothing of hers runs there, and SSSD trusts its copy of a user for 5 minutes at most"
+    node: srv1
+    via: sh
+    cmd: 'systemctl is-active -q sssd || { echo "not yet: sssd is not running on srv1"; exit 0; }; t=$(sed -n "s/^[[:space:]]*entry_cache_timeout[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p" /etc/sssd/sssd.conf | tail -1); [ -n "$t" ] && [ "$t" -le 300 ] || { echo "not yet: sssd.conf entry_cache_timeout is ${t:-not set (5400 s)}"; exit 0; }; p=$(pgrep -u alice@ad.harbor.test 2>/dev/null | wc -l); [ "$p" = 0 ] || { echo "not yet: $p processes of alice still run on srv1"; exit 0; }; o=$(sssctl user-checks -a acct -s sshd alice@ad.harbor.test 2>&1 | grep -i "pam_acct_mgmt"); echo "$o" | grep -qi "permission denied" && echo correct || echo "not yet: SSSD does not refuse alice ($o)"'
+    contains: correct
+    hint: 'In sssd.conf, entry_cache_timeout under the domain; restart sssd; sss_cache -u alice@ad.harbor.test; then end what alice still runs (ps -u alice@ad.harbor.test, pkill -u ...).'
+
+  - name: "Task 5: tacacs1 no longer keeps a person's directory answer after a sign-in, so r1 asks the domain every time"
+    node: tacacs1
+    via: sh
+    cmd: 'c=/etc/tac_plus-ng/tac_plus-ng.cfg; t=$(sed -n "s/^[[:space:]]*mavis cache timeout[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p" $c | tail -1); [ -n "$t" ] && [ "$t" -le 10 ] || { echo "not yet: tac_plus-ng keeps MAVIS answers for ${t:-the default 120} s"; exit 0; }; /usr/local/sbin/tac_plus-ng -P $c >/dev/null 2>&1 || { echo "not yet: tac_plus-ng -P finds errors in $c"; exit 0; }; ss -ltn | grep -q ":49 " || { echo "not yet: nothing listens on TCP 49 (start tac_plus-ng again)"; exit 0; }; e=$(ps -o etimes= -C tac_plus-ng | sort -n | tail -1 | tr -d " "); m=$(( $(date +%s) - $(stat -c %Y $c) )); [ -n "$e" ] && [ "$e" -le "$m" ] && echo correct || echo "not yet: the running tac_plus-ng is older than its file: it still has the old settings (pgrep -a tac_plus-ng)"'
+    contains: correct
+    hint: 'tac_plus-ng caches what MAVIS (its LDAP back end) answered for each user: mavis cache timeout, 120 s by default (the tac_plus-ng manual, User back-end options). Set it to 0 in tac_plus-ng.cfg, check the file with tac_plus-ng -P, then restart tac_plus-ng.'
+
+  - name: "Task 6: alice's SSH key and her cron job are gone from srv1"
+    node: srv1
+    via: sh
+    cmd: 'h=$(getent passwd alice@ad.harbor.test | cut -d: -f6); [ -n "$h" ] || h=/home/alice@ad.harbor.test; [ -s "$h/.ssh/authorized_keys" ] && { echo "not yet: $h/.ssh/authorized_keys still lets a key in"; exit 0; }; crontab -l -u alice@ad.harbor.test 2>/dev/null | grep -qv "^#" && { echo "not yet: alice still has a crontab on srv1"; exit 0; }; echo correct'
+    contains: correct
+    hint: 'ls -la ~alice@ad.harbor.test/.ssh/ and crontab -l -u alice@ad.harbor.test on srv1; remove the key file and the crontab (crontab -r -u ...).'
+  - name: "Task 6: Keycloak holds no offline token of alice's for the mail app"
+    node: idp
+    via: sh
+    cmd: 'U="^[0-9a-f-]{36}$"; for try in 1 2 3; do id=$(kcadm.sh get users -r harbor -q username=alice -q exact=true --fields id --format csv --noquotes 2>/dev/null | grep -E "$U" | head -1); c=$(kcadm.sh get clients -r harbor -q clientId=mailapp --fields id --format csv --noquotes 2>/dev/null | grep -E "$U" | head -1); [ -n "$id" ] && [ -n "$c" ] && break; done; [ -n "$id" ] && [ -n "$c" ] || { echo "not yet: Keycloak does not answer for alice or mailapp yet"; exit 0; }; n=$(kcadm.sh get users/$id/offline-sessions/$c -r harbor 2>/dev/null | grep -c "\"userId\""); [ "$n" = 0 ] && echo correct || echo "not yet: alice still has $n offline session(s) for mailapp"'
+    contains: correct
+    hint: 'kcadm.sh get users/ID/offline-sessions/CLIENT-ID -r harbor lists them; kcadm.sh delete users/ID/consents/mailapp -r harbor revokes the consent and the offline tokens.'
+
+views:
+  - timeline: kerberos
+  - runs:
+      note: "After Task 4. Each run gives alice working sessions, disables her in the domain, and tries every few seconds the ways she still could get in, for 75 s; then it puts her account back as it found it. Pin a run, change a lever, run again and compare."
+      measured_on: "office-probe on ws1: kinit, ssh to srv1 with a held ticket, pyite-sso-walk to app1 with a held session and with a new sign-in, radclient to radius1, SSH to r1 through TACACS+, and open SSH sessions on srv1 and r1"
+      levers:
+        - id: recheck
+          label: app1 asks Keycloak again during a session
+          node: app1
+          default: "on"
+          tip: "mod_auth_openidc's OIDCRefreshAccessTokenBeforeExpiry: when the access token has less than 290 s left (it lives 300 s), app1 refreshes it at Keycloak on the next request; logout_on_error ends the session when Keycloak refuses."
+          choices:
+            - value: "on"
+              label: "yes, about every 10 s (refresh, logout_on_error)"
+              cmd: >-
+                grep -q OIDCRefreshAccessTokenBeforeExpiry /etc/apache2/sites-available/app1.conf ||
+                sed -i '/OIDCRemoteUserClaim/a\  OIDCRefreshAccessTokenBeforeExpiry 290 logout_on_error' /etc/apache2/sites-available/app1.conf;
+                systemctl reload apache2
+            - value: "off"
+              label: "no: the session cookie is enough (the module's default)"
+              cmd: >-
+                sed -i '/OIDCRefreshAccessTokenBeforeExpiry/d' /etc/apache2/sites-available/app1.conf; systemctl reload apache2
+        - id: cache
+          label: How long srv1's SSSD trusts its copy of a user
+          node: srv1
+          default: "30"
+          tip: "sssd.conf entry_cache_timeout, in seconds (sssd.conf(5): 5400 by default). A login with an expired copy makes SSSD read the user from the domain again, and see the disable."
+          choices:
+            - value: "30"
+              label: "30 s"
+              cmd: >-
+                sed -i '/^entry_cache_timeout/d' /etc/sssd/sssd.conf; sed -i '/^cache_credentials/a entry_cache_timeout = 30' /etc/sssd/sssd.conf;
+                systemctl restart sssd; sss_cache -E
+            - value: "5400"
+              label: "5400 s (SSSD's default)"
+              cmd: >-
+                sed -i '/^entry_cache_timeout/d' /etc/sssd/sssd.conf; systemctl restart sssd; sss_cache -E
+        - id: tgt
+          label: How long dc1's KDC makes a person's ticket (TGT) last
+          node: dc1
+          default: "10"
+          tip: "Samba's kdc:user ticket lifetime, in whole hours, 10 by default (read in Samba's lib/param/util.c). office-probe prints how long the ticket it got is still valid. Each choice restarts samba-ad-dc, about 20 s."
+          choices:
+            - value: "10"
+              label: "10 h (Samba's default)"
+              cmd: >-
+                sed -i '/kdc:user ticket lifetime/d' /etc/samba/smb.conf; systemctl restart samba-ad-dc;
+                for i in $(seq 60); do samba-tool domain info 127.0.0.1 >/dev/null 2>&1 && break; sleep 2; done
+            - value: "1"
+              label: "1 h"
+              cmd: >-
+                sed -i '/kdc:user ticket lifetime/d' /etc/samba/smb.conf; sed -i '/^\[global\]/a\	kdc:user ticket lifetime = 1' /etc/samba/smb.conf;
+                systemctl restart samba-ad-dc; for i in $(seq 60); do samba-tool domain info 127.0.0.1 >/dev/null 2>&1 && break; sleep 2; done
+      run:
+        node: ws1
+        label: "alice is disabled: who still lets her in, and for how long"
+        cmd: "office-probe alice 75 2>&1"

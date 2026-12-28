@@ -1,0 +1,21 @@
+/* viewer-tab-flowlogs.js: V4 Flow logs. A record's 14 version 2 fields need more room than the 480 px every provider
+   tab gets, so this tab alone widens the sidebar while it is open; the table still scrolls sideways when the window
+   is narrow. "decided by" (not part of the record) is its own italic line
+   under each record, tagged "recorded" or "derived". */
+.vw:has(#vSideBody .ptab[data-p="cloud-flowlogs"]) { grid-template-columns: min(calc(860px * var(--ui-scale, 1)), 62vw) 1fr; }
+.ptab[data-p="cloud-flowlogs"] .fl-scroll { overflow-x: auto; }
+.ptab[data-p="cloud-flowlogs"] .fl-table { width: auto; font-family: var(--mono, ui-monospace, monospace);
+  font-size: calc(11px * var(--ui-scale, 1)); border-collapse: collapse; }
+.ptab[data-p="cloud-flowlogs"] .fl-table th,
+.ptab[data-p="cloud-flowlogs"] .fl-table tr.fl-rec td { white-space: nowrap; padding: 2px 4px; }
+.ptab[data-p="cloud-flowlogs"] .fl-table tr.fl-rec td { border-top: 1px solid var(--line, #ddd); }
+.ptab[data-p="cloud-flowlogs"] .fl-table tr.fl-dec td { font-family: var(--sans, inherit); font-style: italic;
+  color: var(--muted); padding: 0 4px 3px 14px; cursor: pointer; }
+.ptab[data-p="cloud-flowlogs"] .fl-table tr.fl-dec.ok td { background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.ptab[data-p="cloud-flowlogs"] .fl-table tr.fl-dec.bad td { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.ptab[data-p="cloud-flowlogs"] .fl-table tr.pt-detail td { white-space: normal; font-family: var(--sans, inherit); }
+.ptab[data-p="cloud-flowlogs"] .fl-key { font-size: calc(12px * var(--ui-scale, 1)); color: var(--muted); }
+.ptab[data-p="cloud-flowlogs"] .fl-dec-label { font-style: italic; }
+.ptab[data-p="cloud-flowlogs"] .fl-how { font-style: normal; font-size: calc(10px * var(--ui-scale, 1));
+  border: 1px solid var(--line, #ccc); border-radius: 3px; padding: 0 3px; margin-right: 2px; }
+.ptab[data-p="cloud-flowlogs"] .fl-how.fl-recorded { border-color: var(--fg, currentColor); color: var(--fg, inherit); }

@@ -1,0 +1,87 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "attacker",
+      "position": {
+        "x": 60,
+        "y": 100
+      }
+    },
+    {
+      "id": "pe",
+      "position": {
+        "x": 260,
+        "y": 200
+      }
+    },
+    {
+      "id": "cust",
+      "position": {
+        "x": 260,
+        "y": 380
+      }
+    },
+    {
+      "id": "server",
+      "position": {
+        "x": 60,
+        "y": 380
+      }
+    },
+    {
+      "id": "up",
+      "position": {
+        "x": 480,
+        "y": 290
+      }
+    },
+    {
+      "id": "reflector",
+      "position": {
+        "x": 680,
+        "y": 290
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 860,
+        "y": 100
+      },
+      "script": "sudo labctl check inet-anti-spoofing-frr",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 860,
+        "y": 160
+      },
+      "script": "sudo labctl solve inet-anti-spoofing-frr",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 860,
+        "y": 220
+      },
+      "script": "sudo labctl reset inet-anti-spoofing-frr",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

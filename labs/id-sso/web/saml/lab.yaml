@@ -1,0 +1,83 @@
+title: "app2 signs in with SAML"
+uid: 01MAK9MM9GRNA09Q0C5BT918T5
+duration: 60
+summary: 'Make the expenses app, app2, a SAML 2.0 service provider with Apache''s mod_auth_mellon: exchange metadata with Keycloak, register app2 as a SAML client that answers with the HTTP-Artifact binding, sign in as carol, sign her in again from Keycloak''s side with the POST binding and read the whole assertion, compare a username NameID with a transient one, and see app2 refuse an assertion meant for another audience.'
+objectives:
+  - 'Make a service provider''s key, certificate and metadata, and read the identity provider''s metadata'
+  - 'Register a SAML client in Keycloak: entity ID, assertion consumer service, signed assertions, NameID format'
+  - 'Sign in to a SAML app and follow the request, the artifact and its resolution over the back channel'
+  - 'Name the parts of a SAML assertion (issuer, subject and NameID, audience, validity window, signature) and read what app2 learned from it'
+  - 'Say when the HTTP-POST binding and when the HTTP-Artifact binding fits, and why the POST binding needs a cross-site form post'
+  - 'Start a sign-in at the identity provider (IdP-initiated) and say what an SP gives up when it accepts one'
+  - 'See a service provider refuse an assertion whose audience is another SP''s entity ID'
+
+checks:
+  - name: "Task 1: app2 has its own SAML metadata and Keycloak's, with the artifact service on the back channel"
+    node: app2
+    via: sh
+    cmd: 'd=/etc/apache2/mellon; for f in sp.key sp.cert sp.xml idp.xml; do [ -s $d/$f ] || { echo "not yet: no $d/$f"; exit 0; }; done; grep -q "entityID=\"http://sso-web--app2--80.localhost:8081/mellon/metadata\"" $d/sp.xml || { echo "not yet: sp.xml has another entity ID"; exit 0; }; grep -q "HTTP-Artifact\" Location=\"http://sso-web--app2--80.localhost:8081/mellon/artifactResponse\"" $d/sp.xml || { echo "not yet: sp.xml lists no HTTP-Artifact assertion consumer service"; exit 0; }; grep -q "entityID=\"http://sso-web--idp--8080.localhost:8081/realms/harbor\"" $d/idp.xml || { echo "not yet: idp.xml is not the realm harbor''s metadata"; exit 0; }; grep -q "ArtifactResolutionService[^>]*Location=\"http://idp:8080/realms/harbor/protocol/saml/resolve\"" $d/idp.xml && echo correct || echo "not yet: idp.xml''s ArtifactResolutionService is not on http://idp:8080"'
+    contains: correct
+    hint: 'mellon_create_metadata <entity ID> <endpoint URL> makes the key, certificate and metadata; Keycloak''s metadata is at http://idp:8080/realms/harbor/protocol/saml/descriptor.'
+  - name: "Task 2: Keycloak has app2 as a SAML client that answers with the HTTP-Artifact binding"
+    node: idp
+    via: sh
+    cmd: 'j=$(kcadm.sh get clients -r harbor -q clientId=http://sso-web--app2--80.localhost:8081/mellon/metadata 2>/dev/null); echo "$j" | grep -q "\"protocol\" : \"saml\"" || { echo "not yet: no SAML client with app2''s entity ID"; exit 0; }; for a in "\"saml.artifact.binding\" : \"true\"" "\"saml.force.post.binding\" : \"false\"" "\"saml_artifact_binding_url\" : \"http://sso-web--app2--80.localhost:8081/mellon/artifactResponse\"" "\"saml.assertion.signature\" : \"true\"" "\"saml_name_id_format\" : \"username\"" "\"saml_force_name_id_format\" : \"true\""; do echo "$j" | grep -q "$a" || { echo "not yet: missing $a"; exit 0; }; done; echo correct'
+    contains: correct
+    hint: 'kcadm.sh create clients -r harbor -s clientId=<app2''s entity ID> -s protocol=saml, with the artifact binding on, POST not forced, the artifact URL, signed assertions and the username NameID format, forced (saml_force_name_id_format); both mellon endpoints in redirectUris.'
+  - name: "Task 3: carol signs in to app2 with SAML"
+    node: ws1
+    via: sh
+    cmd: 'o=$(pyite-sso-walk --user carol --password Carol-2026 http://sso-web--app2--80.localhost:8081/whoami 2>&1); echo "$o" | grep -q "SAMLart" || { echo "not yet: the sign-in used no artifact: $(echo "$o" | tail -1)"; exit 0; }; echo "$o" | tail -1 | grep -q "user: carol" && echo correct || echo "not yet: $(echo "$o" | tail -1)"'
+    contains: correct
+    hint: 'In app2.conf: MellonEnable auth on /, the SP and IdP metadata and key files, MellonEndpointPath /mellon, MellonIdP IDP, MellonSecureCookie On, AuthType Mellon and Require valid-user; a2enmod auth_mellon, restart apache2.'
+  - name: "Task 4: carol signs in starting at Keycloak (IdP-initiated, POST binding, from ws1), and app2 keeps the assertion it got"
+    node: ws1
+    via: sh
+    cmd: 'o=$(pyite-sso-walk --user carol --password Carol-2026 --show http://sso-web--idp--8080.localhost:8081/realms/harbor/protocol/saml/clients/app2 2>&1); echo "$o" | grep -q "SAML POST binding" || { echo "not yet: Keycloak sent no SAML response form for app2: $(echo "$o" | grep "^final" | cut -c1-120)"; exit 0; }; echo "$o" | grep -q "^user: carol" || { echo "not yet: app2 did not sign carol in: $(echo "$o" | grep "^final" | cut -c1-120)"; exit 0; }; r=$(echo "$o" | sed -n "s/^MELLON_SAML_RESPONSE=//p"); [ -n "$r" ] || { echo "not yet: app2 does not keep the SAML response (MELLON_SAML_RESPONSE is empty)"; exit 0; }; echo "$r" | pyite-sso-walk --read-saml | grep -q "^Audience: http://sso-web--app2--80.localhost:8081/mellon/metadata" && echo correct || echo "not yet: the kept response does not name app2 as its audience"'
+    contains: correct
+    hint: 'On idp: attributes."saml_idp_initiated_sso_url_name"=app2 (and saml_idp_initiated_sso_relay_state=/whoami) on app2''s client. On app2: MellonSamlResponseDump On in the <Location />, then restart apache2. Then the walk opens http://sso-web--idp--8080.localhost:8081/realms/harbor/protocol/saml/clients/app2.'
+
+views:
+  - runs:
+      note: "After Task 4. Each run signs carol in to app2 twice from app2 and once from Keycloak (IdP-initiated), and prints the name app2 got each time. Pin a run, change one lever, run again and compare. Reset puts app2's entity ID and the username format back, which the checks need."
+      measured_on: "pyite-sso-walk on ws1: two SP-initiated sign-ins of carol to app2, one IdP-initiated"
+      levers:
+        - id: audience
+          label: the entity ID Keycloak's app2 client has (the assertion's audience)
+          node: idp
+          default: app2
+          tip: "Keycloak uses a SAML client's client ID as the Audience of its assertions. mod_auth_mellon accepts an assertion only if the audience is app2's own entity ID (from sp.xml)."
+          choices:
+            - value: app2
+              label: "app2's entity ID, …/mellon/metadata"
+              cmd: >-
+                id=$(kcadm.sh get clients -r harbor -q clientId=http://sso-web--app2--80.localhost:8081/mellon/other --fields id --format csv --noquotes 2>/dev/null);
+                [ -z "$id" ] || kcadm.sh update clients/$id -r harbor -s clientId=http://sso-web--app2--80.localhost:8081/mellon/metadata
+            - value: other
+              label: "another entity ID, …/mellon/other"
+              cmd: >-
+                id=$(kcadm.sh get clients -r harbor -q clientId=http://sso-web--app2--80.localhost:8081/mellon/metadata --fields id --format csv --noquotes 2>/dev/null);
+                [ -z "$id" ] || kcadm.sh update clients/$id -r harbor -s clientId=http://sso-web--app2--80.localhost:8081/mellon/other
+        - id: nameid
+          label: the NameID Keycloak sends app2
+          node: idp
+          default: username
+          tip: "SAML Core §8.3: a transient NameID is a new opaque name for each sign-in; app2 learns who signed in only if it is told the username."
+          choices:
+            - value: username
+              label: "The username"
+              cmd: >-
+                id=$(kcadm.sh get clients -r harbor -q clientId=http://sso-web--app2--80.localhost:8081/mellon/metadata --fields id --format csv --noquotes 2>/dev/null);
+                kcadm.sh update clients/$id -r harbor -s 'attributes."saml_name_id_format"=username'
+            - value: transient
+              label: "Transient (a new name each time)"
+              cmd: >-
+                id=$(kcadm.sh get clients -r harbor -q clientId=http://sso-web--app2--80.localhost:8081/mellon/metadata --fields id --format csv --noquotes 2>/dev/null);
+                kcadm.sh update clients/$id -r harbor -s 'attributes."saml_name_id_format"=transient'
+      run:
+        node: ws1
+        label: "carol signs in to app2 twice from app2, once from Keycloak: the name app2 gets"
+        cmd: >-
+          for n in 1 2; do echo "from app2, sign-in $n: $(pyite-sso-walk --user carol --password Carol-2026 http://sso-web--app2--80.localhost:8081/whoami 2>&1 | grep '^final' | grep -o -E 'user: [^ ]*|^final: [0-9]+' | tail -1)"; done;
+          o=$(pyite-sso-walk --user carol --password Carol-2026 http://sso-web--idp--8080.localhost:8081/realms/harbor/protocol/saml/clients/app2 2>&1);
+          echo "from Keycloak (IdP-initiated): $(echo "$o" | grep -o 'Audience: .*' | head -1); $(echo "$o" | grep '^final' | grep -o -E 'user: [^ ]*|^final: [0-9]+' | tail -1)"; true

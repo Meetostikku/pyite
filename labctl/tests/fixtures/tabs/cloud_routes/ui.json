@@ -1,0 +1,228 @@
+{
+ "tabs": [
+  {
+   "id": "cloud-routes",
+   "title": "Route table",
+   "render": "table",
+   "poll": 5,
+   "button": "",
+   "about": "Each route as the cloud's API lists it, beside the route the lab's node holds for it (kernel table or VRF). Only what the API holds is listed: routes built by hand on a node are not.",
+   "form": [
+    {
+     "id": "table",
+     "label": "Route table",
+     "kind": "select",
+     "choices": [
+      {
+       "value": "tgw-rtb-6ff6b57f0a6c1bb13",
+       "label": "tgw-rtb-6ff6b57f0a6c1bb13",
+       "group": "Transit gateway tgw (tgw-3ff316f37367eb05d)"
+      },
+      {
+       "value": "tgw-rtb-d0557b283d1c6d4fa",
+       "label": "tgw-rt (tgw-rtb-d0557b283d1c6d4fa)",
+       "group": "Transit gateway tgw (tgw-3ff316f37367eb05d)"
+      },
+      {
+       "value": "rtb-0774cfe8360883e7b",
+       "label": "main (rtb-0774cfe8360883e7b)",
+       "group": "VPC vpc-app (vpc-648e4c81bb8218517)"
+      },
+      {
+       "value": "rtb-df4efae7143d7d96f",
+       "label": "rt-app (rtb-df4efae7143d7d96f)",
+       "group": "VPC vpc-app (vpc-648e4c81bb8218517)"
+      },
+      {
+       "value": "rtb-cebf1bf53e4bd4a94",
+       "label": "main (rtb-cebf1bf53e4bd4a94)",
+       "group": "VPC vpc-d0e985e4efc4cfc55, not in the lab"
+      }
+     ],
+     "default": "tgw-rtb-d0557b283d1c6d4fa"
+    },
+    {
+     "id": "dst",
+     "label": "Destination address",
+     "kind": "text",
+     "placeholder": "optional",
+     "size": 14
+    }
+   ],
+   "evidence": false
+  }
+ ],
+ "tgw": {
+  "columns": [
+   {
+    "id": "dst",
+    "label": "Destination"
+   },
+   {
+    "id": "target",
+    "label": "Target"
+   },
+   {
+    "id": "origin",
+    "label": "Origin"
+   },
+   {
+    "id": "state",
+    "label": "State"
+   },
+   {
+    "id": "node",
+    "label": "On the node"
+   }
+  ],
+  "rows": [
+   {
+    "cells": {
+     "dst": "10.20.0.0/16",
+     "target": "tgw-attach-a0227468650eef26a (VPC, vpc-648e4c81bb8218517)",
+     "origin": "propagated",
+     "state": "active",
+     "node": "via 10.255.1.0 dev eth1 (kernel route)"
+    },
+    "tone": "",
+    "mark": "",
+    "detail": "VRF tgw-rt on hub: 10.20.0.0/16 via 10.255.1.0 dev eth1."
+   },
+   {
+    "cells": {
+     "dst": "192.168.10.0/24",
+     "target": "tgw-attach-7f278ea11daa45f36 (Site-to-Site VPN, vpn-b865d568352eafc00)",
+     "origin": "propagated",
+     "state": "active",
+     "node": "via 169.254.10.2 dev vpn0t1, via 169.254.10.6 dev vpn0t2 (BGP)"
+    },
+    "tone": "",
+    "mark": "",
+    "detail": "A BGP route the hub learned in VRF tgw-rt (via 169.254.10.2 dev vpn0t1, via 169.254.10.6 dev vpn0t2): a propagated VPN route, which the cloud's API in this lab doesn't list."
+   }
+  ],
+  "caption": "tgw-rt (tgw-rtb-d0557b283d1c6d4fa) on tgw-3ff316f37367eb05d: VRF tgw-rt (table 201) on hub",
+  "empty": "This route table has no routes.",
+  "notes": [],
+  "source": [
+   "api: cloudsync export",
+   "hub: vtysh -c 'show ip route vrf tgw-rt json'"
+  ]
+ },
+ "tgw_dst": {
+  "columns": [
+   {
+    "id": "dst",
+    "label": "Destination"
+   },
+   {
+    "id": "target",
+    "label": "Target"
+   },
+   {
+    "id": "origin",
+    "label": "Origin"
+   },
+   {
+    "id": "state",
+    "label": "State"
+   },
+   {
+    "id": "node",
+    "label": "On the node"
+   }
+  ],
+  "rows": [
+   {
+    "cells": {
+     "dst": "10.20.0.0/16",
+     "target": "tgw-attach-a0227468650eef26a (VPC, vpc-648e4c81bb8218517)",
+     "origin": "propagated",
+     "state": "active",
+     "node": "via 10.255.1.0 dev eth1 (kernel route)"
+    },
+    "tone": "muted",
+    "mark": "",
+    "detail": "VRF tgw-rt on hub: 10.20.0.0/16 via 10.255.1.0 dev eth1."
+   },
+   {
+    "cells": {
+     "dst": "192.168.10.0/24",
+     "target": "tgw-attach-7f278ea11daa45f36 (Site-to-Site VPN, vpn-b865d568352eafc00)",
+     "origin": "propagated",
+     "state": "active",
+     "node": "via 169.254.10.2 dev vpn0t1, via 169.254.10.6 dev vpn0t2 (BGP)"
+    },
+    "tone": "ok",
+    "mark": "\u2190 192.168.10.5",
+    "detail": "A BGP route the hub learned in VRF tgw-rt (via 169.254.10.2 dev vpn0t1, via 169.254.10.6 dev vpn0t2): a propagated VPN route, which the cloud's API in this lab doesn't list."
+   }
+  ],
+  "caption": "tgw-rt (tgw-rtb-d0557b283d1c6d4fa) on tgw-3ff316f37367eb05d: VRF tgw-rt (table 201) on hub",
+  "empty": "This route table has no routes.",
+  "notes": [
+   "192.168.10.5: the most specific route that matches is 192.168.10.0/24, to tgw-attach-7f278ea11daa45f36 (Site-to-Site VPN, vpn-b865d568352eafc00)."
+  ],
+  "source": [
+   "api: cloudsync export",
+   "hub: vtysh -c 'show ip route vrf tgw-rt json'"
+  ]
+ },
+ "vpc": {
+  "columns": [
+   {
+    "id": "dst",
+    "label": "Destination"
+   },
+   {
+    "id": "target",
+    "label": "Target"
+   },
+   {
+    "id": "origin",
+    "label": "Origin"
+   },
+   {
+    "id": "state",
+    "label": "State"
+   },
+   {
+    "id": "node",
+    "label": "On the node"
+   }
+  ],
+  "rows": [
+   {
+    "cells": {
+     "dst": "10.20.0.0/16",
+     "target": "local",
+     "origin": "local",
+     "state": "active",
+     "node": "the router's main table"
+    },
+    "tone": "",
+    "mark": "",
+    "detail": "The local route: traffic within the VPC. cloudsync puts no route for it in table 101: a rule on vrouter sends 10.20.0.0/16 to the router's own main table, where its subnets are connected."
+   },
+   {
+    "cells": {
+     "dst": "192.168.0.0/16",
+     "target": "tgw-3ff316f37367eb05d (transit gateway)",
+     "origin": "static",
+     "state": "active",
+     "node": "via 10.255.1.1 dev eth2 (kernel route)"
+    },
+    "tone": "",
+    "mark": "",
+    "detail": "Table 101 on vrouter: 192.168.0.0/16 via 10.255.1.1 dev eth2."
+   }
+  ],
+  "caption": "rt-app (rtb-df4efae7143d7d96f) in vpc-648e4c81bb8218517, 1 subnet: kernel table 101 (rt-app) on vrouter",
+  "empty": "This route table has no routes.",
+  "notes": [],
+  "source": [
+   "api: cloudsync export",
+   "vrouter: ip -j route show table 101"
+  ]
+ }
+}

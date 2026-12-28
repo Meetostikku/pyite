@@ -1,0 +1,15 @@
+type: reading
+title: "Burn rate: alerting on how fast the error budget goes"
+uid: 01MAJM3RBSPHB0DATR5FM6F28V
+level: advanced
+duration: 35
+tags: [slo, burn-rate, error-budget, multiwindow, alerting, precision, recall, detection-time, low-traffic, sloth, prometheus, observability]
+summary: "What a burn rate is and how it turns into time left in the budget, the SRE workbook's six ways to alert on an SLO from one short window to multiwindow, multi-burn-rate alerts, with its tables of windows and burn rates, the trade between detection time and precision worked out for several faults, why low-traffic services and probes need care, and how Sloth turns one SLO file into the recording and alerting rules."
+objectives:
+  - Compute a burn rate from an error ratio and an SLO, and the time until the budget is gone
+  - Judge an alert rule by its precision, recall, detection time and reset time
+  - Explain what each of the workbook's six options fixes and what it still gets wrong
+  - Read the workbook's multiwindow, multi-burn-rate table and say why each rule needs a short window
+  - Work out when a page or a ticket fires for a given fault, and how much budget is gone by then
+  - Explain why a service with little traffic pages on one failure, and name the workbook's remedies
+  - Read the rules Sloth generates from an SLO file and match each to the workbook's table

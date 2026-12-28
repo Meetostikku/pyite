@@ -1,0 +1,23 @@
+title: "netplan and systemd-networkd"
+uid: 01MA3N5YZYRNHAYD5T6C8FKER7
+duration: 50
+summary: Describe srv1's two networks once in netplan YAML, read the systemd-networkd files netplan renders from it, then hand the interfaces over from NetworkManager to systemd-networkd and check that nothing was lost on the way.
+objectives:
+  - Write a netplan file with addresses, default routes and a static route, and validate it with netplan generate
+  - Read the .network files netplan renders for systemd-networkd, and say where each setting went
+  - Hand interfaces from one network manager to another without leaving two in charge
+  - Read networkctl's list and status, and tell configured links from unmanaged ones
+
+checks:
+  - name: "Task 1: /etc/netplan/50-srv1.yaml renders eth1 and eth2 for systemd-networkd with their addresses and routes"
+    node: srv1
+    via: sh
+    cmd: 'netplan generate 2>&1 && n=/run/systemd/network; grep -qx "Address=192.168.1.10/24" $n/10-netplan-eth1.network && grep -qx "Address=2001:db8:1::10/64" $n/10-netplan-eth1.network && grep -qx "Gateway=192.168.1.1" $n/10-netplan-eth1.network && grep -qx "Gateway=2001:db8:1::1" $n/10-netplan-eth1.network && grep -qx "Address=192.168.3.10/24" $n/10-netplan-eth2.network && grep -qx "Destination=10.30.0.0/24" $n/10-netplan-eth2.network && [ -f /etc/netplan/50-srv1.yaml ] && echo RENDERED'
+    contains: RENDERED
+    hint: "netplan generate prints the problem when the YAML is wrong; ls /run/systemd/network shows what it rendered. Is renderer: networkd set?"
+  - name: "Task 2: systemd-networkd configures eth1 and eth2, NetworkManager is stopped and disabled, and srv1 reaches ns1 and the backup site"
+    node: srv1
+    via: sh
+    cmd: 'networkctl status eth1 eth2 --no-pager 2>/dev/null | grep -c "State: routable (configured)" | grep -qx 2 && ! systemctl is-active -q NetworkManager && ! systemctl is-enabled -q NetworkManager && systemctl is-enabled -q systemd-networkd && ping -c1 -W1 192.168.2.10 >/dev/null && ping -c1 -W1 2001:db8:2::10 >/dev/null && ping -c2 -W1 10.30.0.1'
+    contains: " 0% packet loss"
+    hint: "networkctl lists each link's SETUP column; systemctl status NetworkManager systemd-networkd shows which manager runs and whether it starts at boot."

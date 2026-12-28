@@ -1,0 +1,69 @@
+title: "A safe baseline for the domain"
+uid: 01MAK065NQMMRQ81XBX6CA8VZA
+duration: 90
+summary: 'Apply the reading''s baseline to the Harbor domain: Kerberos with AES keys only on both KDCs, NTLM turned off on both DCs, a separate administrator account for alice, and proof from ws1 that a weak client is refused while a good one, over LDAPS or with a Kerberos bind, still works. Last, an audit trail of sign-ins and changes, and no machine accounts for plain users.'
+objectives:
+  - 'Limit both Samba KDCs to AES encryption types and prove an RC4-only client is refused by each'
+  - 'Turn NTLM off on both DCs with ntlm auth = disabled, and see a password sign-in over SMB refused while Kerberos still works'
+  - 'Give an administrator a separate account for admin work, kept out of everyday use'
+  - 'Read Samba''s default for LDAP simple binds over a plain connection, and say what it protects'
+  - 'Bind with SASL GSSAPI, trust a DC''s own certificate authority on a client, and read why an LDAPS simple bind fails with NTLM off'
+  - 'Turn on Samba''s JSON audit logging, read a sign-in and a change in it, and set the machine account quota to 0'
+
+checks:
+  - name: "Task 1: both KDCs hand out AES tickets only: an RC4-only client is refused by each, a normal one is not"
+    node: ws1
+    via: sh
+    cmd: 'for ip in 10.40.0.11 10.40.0.12; do printf "[libdefaults]\n default_realm = AD.HARBOR.TEST\n permitted_enctypes = arcfour-hmac\n default_tkt_enctypes = arcfour-hmac\n default_tgs_enctypes = arcfour-hmac\n allow_rc4 = true\n[realms]\n AD.HARBOR.TEST = {\n  kdc = $ip\n }\n" > /tmp/chk-rc4.conf; printf "[libdefaults]\n default_realm = AD.HARBOR.TEST\n[realms]\n AD.HARBOR.TEST = {\n  kdc = $ip\n }\n" > /tmp/chk-aes.conf; r=$(echo Alice-2026 | KRB5_CONFIG=/tmp/chk-rc4.conf KRB5CCNAME=FILE:/tmp/chk-rc4 kinit alice 2>&1 && echo "(kinit got a ticket)"); g=$(echo Alice-2026 | KRB5_CONFIG=/tmp/chk-aes.conf KRB5CCNAME=FILE:/tmp/chk-aes kinit alice 2>&1 && echo ok); kdestroy -c FILE:/tmp/chk-rc4 2>/dev/null; kdestroy -c FILE:/tmp/chk-aes 2>/dev/null; echo "$g" | grep -q "^ok$" || { echo "not yet: a normal kinit at $ip fails: $(echo "$g" | tail -1)"; exit 0; }; echo "$r" | grep -q "(kinit got a ticket)" && { echo "not yet: the KDC at $ip gave the RC4-only kinit a ticket"; exit 0; }; echo "$r" | grep -q -i "KDC has no support for encryption type" || { echo "not yet: the RC4-only kinit at $ip got: $r"; exit 0; }; done; echo correct'
+    contains: correct
+    hint: 'kdc supported enctypes and kdc default domain supported enctypes in the [global] of each DC, both aes256-cts-hmac-sha1-96 aes128-cts-hmac-sha1-96; restart samba-ad-dc on dc1 and on dc2. A krb5.conf with kdc = one address in [realms] tests one KDC.'
+  - name: "Task 2: both DCs refuse NTLM, and Kerberos to each still works"
+    node: ws1
+    via: sh
+    cmd: 'export KRB5CCNAME=FILE:/tmp/chk-n2; echo Alice-2026 | kinit alice >/dev/null 2>&1; for dc in dc1 dc2; do n=$(smbclient //$dc.ad.harbor.test/netlogon -U alice%Alice-2026 --use-kerberos=disabled -c ls 2>&1); k=$(smbclient //$dc.ad.harbor.test/netlogon --use-kerberos=required -c ls 2>&1); echo "$k" | grep -q "blocks available" || { kdestroy 2>/dev/null; echo "not yet: a Kerberos client of $dc gets: $(echo "$k" | tail -1)"; exit 0; }; echo "$n" | grep -q "blocks available" && { kdestroy 2>/dev/null; echo "not yet: an NTLM sign-in to $dc still works"; exit 0; }; done; kdestroy 2>/dev/null; echo correct'
+    contains: correct
+    hint: 'ntlm auth = disabled in the [global] of dc1 and of dc2; restart samba-ad-dc on each. smbclient --use-kerberos=disabled forces NTLM.'
+  - name: "Task 3: alice-adm is a domain admin; alice is not"
+    node: dc1
+    via: sh
+    cmd: 'm=$(samba-tool group listmembers "Domain Admins" 2>/dev/null); echo "$m" | grep -qx alice-adm || { echo "not yet: alice-adm is not in Domain Admins"; exit 0; }; echo "$m" | grep -qx alice && echo "not yet: alice herself is in Domain Admins" || echo correct'
+    contains: correct
+    hint: 'samba-tool user create alice-adm in its own OU, with a password of 16 characters or more (once she is in Domain Admins, admins-pso asks for 16 at every change); samba-tool group addmembers "Domain Admins" alice-adm.'
+  - name: "Task 4: a plain simple bind is refused; a Kerberos (GSSAPI) bind works; LDAPS trusts dc1's CA"
+    node: ws1
+    via: sh
+    cmd: 'B="-b DC=ad,DC=harbor,DC=test -s base dn"; p=$(ldapsearch -x -H ldap://dc1.ad.harbor.test -D alice@ad.harbor.test -w Alice-2026 $B 2>&1); echo "$p" | grep -q -i "strong" || { echo "not yet: a simple bind over plain LDAP got: $(echo "$p" | tail -1)"; exit 0; }; export KRB5CCNAME=FILE:/tmp/chk-g4; echo Alice-2026 | kinit alice >/dev/null 2>&1; g=$(ldapsearch -Y GSSAPI -N -Q -H ldap://dc1.ad.harbor.test $B 2>&1); kdestroy 2>/dev/null; echo "$g" | grep -q "^dn: DC=ad,DC=harbor,DC=test" || { echo "not yet: the GSSAPI bind got: $(echo "$g" | tail -1)"; exit 0; }; t=$(ldapsearch -x -H ldaps://dc1.ad.harbor.test -D alice@ad.harbor.test -w Alice-2026 $B 2>&1); echo "$t" | grep -q "AcceptSecurityContext" && echo correct || echo "not yet: over LDAPS, ws1 does not reach dc1: $(echo "$t" | tail -1)"'
+    contains: correct
+    hint: 'dc1 made its own certificate authority at its first start, in private/tls. Copy its ca.pem to the netlogon share as administrator, fetch it on ws1 with smbclient, and add it to the trust store of ws1 (update-ca-certificates). ldapsearch -Y GSSAPI -N binds with the ticket in the cache.'
+  - name: "Task 5: both DCs write JSON audit records; a DC has recorded a sign-in by alice, and dc1 the quota change"
+    node: dc1
+    via: sh
+    cmd: 'L="^[[:space:]]*log level = .*auth_json_audit:3@.*dsdb_json_audit:5@"; grep -q "$L" /etc/samba/smb.conf || { echo "not yet: the log level line on dc1 lacks the audit classes"; exit 0; }; ssh -n -o BatchMode=yes root@dc2.ad.harbor.test "grep -q \"$L\" /etc/samba/smb.conf" 2>/dev/null || { echo "not yet: the log level line on dc2 lacks the audit classes"; exit 0; }; A="grep -h Authentication /var/log/samba/audit-auth.log 2>/dev/null | grep -q alice"; sh -c "$A" || ssh -n -o BatchMode=yes root@dc2.ad.harbor.test "$A" 2>/dev/null || { echo "not yet: neither DC has an Authentication record for alice in audit-auth.log"; exit 0; }; grep -h "\"type\": \"dsdbChange\"" /var/log/samba/audit-dsdb.log 2>/dev/null | grep -q -i "MachineAccountQuota" && echo correct || echo "not yet: dc1 audit-dsdb.log has no dsdbChange record of the quota change"'
+    contains: correct
+    hint: 'log level = 1 auth_json_audit:3@/var/log/samba/audit-auth.log dsdb_json_audit:5@/var/log/samba/audit-dsdb.log in the [global] of each DC, then restart samba-ad-dc. Sign in as alice from ws1 after the restart, and make the quota change after it too: the records are written as they happen.'
+  - name: "Task 5: the domain's machine account quota is 0"
+    node: ws1
+    via: sh
+    cmd: 'export KRB5CCNAME=FILE:/tmp/chk-q5; echo Alice-2026 | kinit alice >/dev/null 2>&1 || { echo "not yet: alice cannot get a TGT"; exit 0; }; q=$(ldbsearch -H ldap://dc1.ad.harbor.test --use-kerberos=required -b DC=ad,DC=harbor,DC=test -s base ms-DS-MachineAccountQuota 2>/dev/null | sed -n "s/^ms-DS-MachineAccountQuota: //p"); kdestroy 2>/dev/null; [ "$q" = 0 ] && echo correct || echo "not yet: ms-DS-MachineAccountQuota is ${q:-unset}"'
+    contains: correct
+    hint: 'ms-DS-MachineAccountQuota is an attribute of the domain object, DC=ad,DC=harbor,DC=test; replace it with 0 as the administrator, with ldbmodify and an LDIF file.'
+
+views:
+  - timeline: kerberos
+  - timeline: ldap
+  - runs:
+      note: "After Task 1. Each run asks for a TGT as alice on ws1 with the encryption types the lever picks, and prints what came back. Pin the AES run, switch the lever to RC4 only, run again and compare."
+      measured_on: "kinit as alice on ws1 with a krb5.conf limited to the chosen encryption types, then klist -e"
+      levers:
+        - id: enctypes
+          label: encryption types ws1 asks for
+          node: ws1
+          default: aes
+          tip: "Only this run's krb5.conf changes (KRB5_CONFIG); ws1's own /etc/krb5.conf stays as it is."
+          choices:
+            - {value: aes, label: "AES (the default)", cmd: "echo aes256-cts-hmac-sha1-96 aes128-cts-hmac-sha1-96 > /run/pyite-enctypes"}
+            - {value: rc4, label: "RC4 only", cmd: "echo arcfour-hmac > /run/pyite-enctypes"}
+      run:
+        node: ws1
+        label: "kinit as alice with the chosen encryption types"
+        cmd: 'e=$(cat /run/pyite-enctypes 2>/dev/null || echo aes256-cts-hmac-sha1-96 aes128-cts-hmac-sha1-96); printf "[libdefaults]\n default_realm = AD.HARBOR.TEST\n dns_lookup_kdc = true\n permitted_enctypes = %s\n default_tkt_enctypes = %s\n default_tgs_enctypes = %s\n allow_rc4 = true\n" "$e" "$e" "$e" > /tmp/run-enc.conf; export KRB5CCNAME=FILE:/tmp/run-enc; kdestroy 2>/dev/null; echo "asked for: $e"; k=$(echo Alice-2026 | KRB5_CONFIG=/tmp/run-enc.conf kinit alice 2>&1 | grep -v -E "^Password for|^Warning"); echo "kinit: ${k:-ticket issued}"; klist -e 2>/dev/null | grep -A1 krbtgt | grep -o "Etype.*"; kdestroy 2>/dev/null; true'

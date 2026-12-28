@@ -1,0 +1,29 @@
+title: "Your first scan against the STIG profile"
+uid: 01MA3N5YXVA5P52EAJZJP1YFMK
+duration: 50
+summary: Pick the DISA STIG profile from the SCAP Security Guide, scan srv1 with OpenSCAP, save the results, the Asset Reporting Format file and the HTML report, then count and rank what failed.
+objectives:
+  - Find the data stream and the profiles in it, and say what a profile selects
+  - Scan srv1 against the STIG profile and save the XCCDF results, an ARF file and an HTML report
+  - Read the result types and the score, and count the failed rules from the results file
+  - List the failed rules of high severity, the ones to fix first
+
+checks:
+  - name: "Task 1: /srv/scans holds the STIG results, an ARF file and the HTML report"
+    node: srv1
+    via: sh
+    cmd: 'cd /srv/scans 2>/dev/null && grep -q "TestResult id=\"xccdf_org.open-scap_testresult_xccdf_org.ssgproject.content_profile_stig\"" stig-1.xml && grep -q "asset-report-collection" stig-1-arf.xml && grep -qi "<html" stig-1.html && echo correct || echo "not yet"'
+    contains: correct
+    hint: "ls -l /srv/scans. oscap xccdf eval writes each file only when it is given its option: --results, --results-arf, --report."
+  - name: "Task 2: /root/answers/fails holds the number of failed rules in stig-1.xml"
+    node: srv1
+    via: sh
+    cmd: 'n=$(grep -o "<result>fail</result>" /srv/scans/stig-1.xml 2>/dev/null | wc -l); a=$(tr -dc 0-9 < /root/answers/fails 2>/dev/null); [ "$n" -gt 0 ] && [ "$a" = "$n" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Each rule's verdict is a <result> element in the results file. grep -o prints every match on a line of its own."
+  - name: "Task 3: /root/answers/high lists exactly the failed rules of high severity"
+    node: srv1
+    via: sh
+    cmd: 'want=$(xmllint --xpath "//*[local-name()=\"rule-result\"][@severity=\"high\"][*[local-name()=\"result\"]=\"fail\"]/@idref" /srv/scans/stig-1.xml 2>/dev/null | grep -o "content_rule_[a-z0-9_-]*" | sed "s/content_rule_//" | sort -u); got=$(sed "s/.*content_rule_//; s/[[:space:]]//g" /root/answers/high 2>/dev/null | grep . | sort -u); [ -n "$want" ] && [ "$want" = "$got" ] && echo correct || echo "not yet: $(echo "$got" | grep -c .) of $(echo "$want" | wc -l) rules"'
+    contains: correct
+    hint: "In the report, filter on fail and look at the Severity column. On the command line, each rule-result element carries a severity attribute."

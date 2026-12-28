@@ -1,0 +1,69 @@
+title: "Caller identity on a trunk: P-Asserted-Identity and privacy"
+uid: 01MAQENP4CQ1BE3ME7R00D58NT
+duration: 25
+summary: Make the office PBX assert who is calling with a P-Asserted-Identity header on its trunks, then let alice withhold her number with 141. The trusted carrier still learns who called and the untrusted one gets an anonymous call, as RFC 3323 and RFC 3325 describe.
+objectives:
+  - Tell apart the From header a caller writes and the P-Asserted-Identity a trusted network asserts (RFC 3325)
+  - Send P-Asserted-Identity on an Asterisk trunk with send_pai, and read it in an INVITE on the wire
+  - Withhold caller ID with CALLERID(pres) and read the anonymous From and the Privacy id header (RFC 3323)
+  - Explain trust_id_outbound and trust_id_inbound, and why an untrusted trunk gets no asserted identity
+
+checks:
+  - name: "Task 1: the PBX sends P-Asserted-Identity on both trunks"
+    node: pbx
+    via: sh
+    cmd: 'for e in carrier-a carrier-b; do echo "$e $(asterisk -rx "pjsip show endpoint $e" 2>/dev/null | grep -E "^ send_pai ")"; done'
+    regex: 'carrier-a\s+send_pai\s+:\s+true\s+carrier-b\s+send_pai\s+:\s+true'
+    hint: 'Add `send_pai=yes` under `[trunk](!)` in /etc/asterisk/pjsip.conf on the pbx, then `asterisk -rx "module reload res_pjsip.so"` and `asterisk -rx "pjsip show endpoint carrier-a" | grep send_pai`.'
+  - name: "Task 2: the PBX trusts carrier-a with private identities, and not carrier-b"
+    node: pbx
+    via: sh
+    cmd: 'for e in carrier-a carrier-b; do echo "$e $(asterisk -rx "pjsip show endpoint $e" 2>/dev/null | grep -E "^ trust_id_outbound ")"; done'
+    regex: 'carrier-a\s+trust_id_outbound\s+:\s+true\s+carrier-b\s+trust_id_outbound\s+:\s+false'
+    hint: 'Add `trust_id_outbound=yes` to the `[carrier-a](trunk)` section only (not the template), and reload res_pjsip.'
+  - name: "Task 2: carrier-a accepts the office's asserted identity"
+    node: carrier-a
+    via: sh
+    cmd: asterisk -rx "pjsip show endpoint office" 2>/dev/null | grep -E "^ trust_id_inbound "
+    regex: 'trust_id_inbound\s+:\s+true'
+    hint: 'On carrier-a, add `trust_id_inbound=yes` to the `[office]` endpoint section (the one with `context=from-office`) and reload res_pjsip.'
+  - name: "Task 2: 141 in front of a number withholds the caller ID"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "dialplan show 14102079460123@office" 2>/dev/null
+    regex: 'Set\(CALLERID\(pres\)=prohib[\s\S]*Goto\(\$\{EXTEN:3\},1\)'
+    hint: 'In the [office] context of extensions.conf, add `exten => _141.,1,Set(CALLERID(pres)=prohib)` and `same => n,Goto(${EXTEN:3},1)`, then `asterisk -rx "dialplan reload"`.'
+  - name: "Task 3: carrier-a got an anonymous call, and still learned from the PAI that alice made it"
+    node: carrier-a
+    via: sh
+    cmd: 'grep ''NOTICE\[.*carrier-a: identity - From "Anonymous"'' /var/log/asterisk/messages | tail -n 1'
+    regex: 'From "Anonymous" <sip:anonymous@anonymous\.invalid>;tag=\S+ \| PAI "Alice" <sip:1001@10\.0\.10\.10> \| Privacy id \| caller "Alice" <1001> pres prohib'
+    hint: "Call 141 020 7946 0123 from alice (`phone call 14102079460123`), then on carrier-a: `grep 'carrier-a: identity' /var/log/asterisk/messages | tail -n 1`. No PAI means trust_id_outbound on the pbx; caller Anonymous means trust_id_inbound on carrier-a."
+  - name: "Task 3: carrier-b got an anonymous call with no asserted identity"
+    node: carrier-b
+    via: sh
+    cmd: 'grep ''NOTICE\[.*Ext\. +12025550123: carrier-b: identity - From "Anonymous"'' /var/log/asterisk/messages | tail -n 1'
+    regex: 'From "Anonymous" <sip:anonymous@anonymous\.invalid>;tag=\S+ \| PAI  \| Privacy  \| caller "Anonymous" <anonymous>'
+    hint: "Call 141 00 1 202 555 0123 from alice (`phone call 1410012025550123`), then on carrier-b: `grep 'carrier-b: identity' /var/log/asterisk/messages | tail -n 1`."
+
+tests:
+  - name: "alice calls 020 7946 0123 for 3 seconds"
+    node: alice
+    cmd: sh -c 'phone call 02079460123; sleep 3; phone hangup'
+    description: A UK call through carrier-a, with alice's number shown.
+  - name: "alice calls 141 020 7946 0123 for 3 seconds"
+    node: alice
+    cmd: sh -c 'phone call 14102079460123; sleep 3; phone hangup'
+    description: The same call with 141 in front, the UK code for "withhold my number on this call".
+  - name: "alice calls 141 00 1 202 555 0123 for 3 seconds"
+    node: alice
+    cmd: sh -c 'phone call 1410012025550123; sleep 3; phone hangup'
+    description: A US call through carrier-b, with the number withheld.
+  - name: "What carrier-a was told about the last calls"
+    node: carrier-a
+    cmd: 'sh -c "grep ''NOTICE\[.*carrier-a: identity'' /var/log/asterisk/messages | tail -n 3 | cut -d\" \" -f3,6-"'
+    description: The identity headers of carrier-a's last three calls, and the caller ID it took from them.
+  - name: "What carrier-b was told about the last calls"
+    node: carrier-b
+    cmd: 'sh -c "grep ''NOTICE\[.*carrier-b: identity'' /var/log/asterisk/messages | tail -n 3 | cut -d\" \" -f3,6-"'
+    description: The identity headers of carrier-b's last three calls, and the caller ID it took from them.

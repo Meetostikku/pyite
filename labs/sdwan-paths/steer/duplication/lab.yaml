@@ -1,0 +1,37 @@
+title: "Duplication: voice down both paths at once"
+uid: 01MAKDWNXXC8ARM46Z1MRW6QWY
+duration: 35
+summary: Send a copy of every voice packet down the second path as well, make both wired paths lose packets, and place a call between the two softphones; the receiving phone keeps the first copy of each packet by its RTP sequence number, drops the second, and loses almost nothing.
+objectives:
+  - Explain how an edge duplicates a class with nftables' dup statement, and what it costs
+  - Show from a softphone's statistics that the receiver drops copies by their RTP sequence numbers
+  - Explain when duplication helps (random loss on independent paths) and when it hurts (a full link)
+checks:
+  - name: "Task 1: br1 copies voice into the other wired tunnel"
+    node: br1
+    via: sh
+    cmd: nft list chain ip sdwan copies
+    # into whichever wired tunnel voice is not on at the moment
+    regex: 'oifname "wgm-hq" udp dport 4000-4999 dup to 10\.202\.0\.2 device "wgi-hq"|oifname "wgi-hq" udp dport 4000-4999 dup to 10\.201\.0\.2 device "wgm-hq"'
+    wait: 30
+    hint: "Under voice in /etc/sdwan/intent.yaml on ctl: duplicate: true, and prefer only [mpls, inet]; then publish."
+  - name: "Task 2: the private WAN loses packets toward hq"
+    node: mpls
+    via: sh
+    cmd: tc qdisc show dev eth1
+    contains: "loss 5%"
+    hint: "tc qdisc replace dev eth1 root netem loss 5% on mpls."
+  - name: "Task 2: the Internet loses packets toward hq"
+    node: inet
+    via: sh
+    cmd: tc qdisc show dev eth1
+    contains: "loss 5%"
+    hint: "tc qdisc replace dev eth1 root netem loss 5% on inet, as on mpls."
+  - name: "Task 3: srv's phone received duplicates and dropped them"
+    node: srv
+    via: sh
+    # the received (RX) side's line: copies dropped, and under 1% lost although each path loses 5%
+    cmd: grep 'discrd=' /var/log/phone.log | tail -1
+    regex: 'pkt loss=\d+ \(0\.\d%\), discrd=\d+ \([\d.]+%\), dup=[1-9]'
+    wait: 30
+    hint: "Call srv from pc1 (phone call sip:1002@10.0.0.10), wait 20 s, then phone cli call dump_q on srv and read /var/log/phone.log."

@@ -1,0 +1,41 @@
+title: "Private endpoints: a service in your subnet, or a route to it"
+uid: 01MAKDE6QSTFVBTRDGS09GSTNV
+duration: 45
+summary: Reach two cloud services from a VPC with no Internet path — an interface endpoint that puts the monitoring service at an address in your subnet and, with private DNS, makes its usual name point there, and a gateway endpoint that leaves the object store's name alone and adds a route to its prefix list in your route table.
+objectives:
+  - Explain what an interface endpoint adds to your subnet, and how private DNS changes the service's name for the VPC only
+  - Create an interface endpoint with private DNS and its security group with OpenTofu
+  - Create a gateway endpoint on a route table, and read the prefix-list route it adds
+  - Contrast the two kinds by what changes, DNS or routing, and name Azure's and Google Cloud's counterparts
+checks:
+  - name: "Task 1: app1 gets an address in subnet endpoints (10.20.4.0/24) for monitoring.us-east-1.amazonaws.com"
+    node: app1
+    via: sh
+    cmd: 'dig +short +time=2 +tries=2 monitoring.us-east-1.amazonaws.com A'
+    regex: '^10\.20\.4\.[0-9]+$'
+    wait: 30
+    timeout: 60
+    hint: "The public answer, 198.18.20.10, is one app1 can't reach: vpc-app has no Internet path. An interface endpoint with private_dns_enabled = true makes the service's own name answer the endpoint's address inside the VPC."
+  - name: "Task 1: app1 reaches the monitoring service by its name"
+    node: app1
+    via: sh
+    cmd: 'curl -s -m 5 http://monitoring.us-east-1.amazonaws.com/'
+    contains: "hello from svc"
+    wait: 30
+    timeout: 60
+    hint: "The name answers an address in 10.20.4.0/24 but nothing replies? The endpoint's security group must let the VPC in on the service's port (80 in this lab)."
+  - name: "Task 2: rt-app has a route to the object store's prefix list through the gateway endpoint"
+    node: ctl
+    via: sh
+    cmd: '/opt/pyite/venv/bin/python3 -c "import boto3; e = boto3.client(''ec2'', endpoint_url=''http://10.250.0.5:5000'', region_name=''us-east-1'', aws_access_key_id=''pyite'', aws_secret_access_key=''pyite''); rt = e.describe_route_tables(Filters=[{''Name'': ''tag:Name'', ''Values'': [''rt-app'']}])[''RouteTables''][0]; [print(r.get(''DestinationPrefixListId'', ''-''), r.get(''GatewayId'', ''-'')) for r in rt[''Routes'']]"'
+    regex: '(?m)^pl-\S+ vpce-\S+$'
+    timeout: 30
+    hint: "An aws_vpc_endpoint with vpc_endpoint_type Gateway names the route tables it adds its route to, not subnets. Which route table does subnet app use?"
+  - name: "Task 2: app1 reaches the object store at its public name, which still answers 198.18.10.10"
+    node: app1
+    via: sh
+    cmd: 'dig +short +time=2 +tries=2 s3.us-east-1.amazonaws.com A; curl -s -m 5 http://s3.us-east-1.amazonaws.com/'
+    contains: "198.18.10.10\nhello from svc"
+    wait: 30
+    timeout: 60
+    hint: "The name already answers: a gateway endpoint changes no DNS. What app1 lacks is a route: is the endpoint on rt-app, the route table app's subnet uses?"

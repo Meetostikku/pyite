@@ -1,0 +1,82 @@
+title: "wireguard-native: an encrypted tunnel, and the three compared"
+uid: 01MAQJ142H38GKYTJMTANAHKZ2
+duration: 40
+summary: Switch the cluster to flannel's wireguard-native backend, read the WireGuard device, peers' keys and routes it builds, show on the wire that no pod packet is left readable, and compare vxlan, host-gw and wireguard-native in runs - bytes on the router's link per payload byte and the pod MTU each leaves.
+objectives:
+  - Explain WireGuard's peers, endpoints and allowed IPs, and how flannel builds them from node annotations
+  - Switch backends without leaving the old backend's routes around the tunnel
+  - Show with a capture that pod traffic between nodes is encrypted, and say what the capture still reveals
+  - Compare the three backends' overhead and MTU in runs, and choose one for a given network
+
+checks:
+  - name: "Task 1: every node runs wireguard, and n1 routes n2's and n3's pods into flannel-wg"
+    node: n1
+    via: sh
+    cmd: "kubectl get nodes -o 'custom-columns=B:.metadata.annotations.flannel\\.alpha\\.coreos\\.com/backend-type' --no-headers | sort | tr '\\n' ' '; echo; ip -d link show flannel-wg | grep -o ' wireguard '; for n in n2 n3; do ip route get $(hop-ip $n) | grep -o 'dev [a-z0-9.-]*' | head -1; done"
+    regex: "^wireguard wireguard wireguard \\n wireguard \\ndev flannel-wg\\ndev flannel-wg$"
+    hint: Run flannel-backend wireguard-native on n1 first, then on n2 and n3, and read ip route get <pod address> on n1.
+  - name: "Task 1: the hop pods were made again with WireGuard's MTU, and reach n2's and n3's pods"
+    node: n1
+    via: sh
+    cmd: 'nsenter --net=$(podns hop) ip -o link show eth0 | grep -o "mtu [0-9]*"; for n in n2 n3; do nsenter --net=$(podns hop) ping -c 2 -W 2 $(hop-ip $n) | grep -c "bytes from"; done'
+    regex: "^mtu 1420\\n[12]\\n[12]$"
+    hint: A running pod keeps the MTU it got at ADD. kubectl rollout restart ds/hop once all three nodes run wireguard-native.
+  - name: "Task 2: /root/wg.pcap holds WireGuard packets between n1 and n2, and no ICMP"
+    node: n1
+    via: sh
+    cmd: 'echo "wg $(tcpdump -nr /root/wg.pcap udp port 51820 2>/dev/null | wc -l) icmp $(tcpdump -nr /root/wg.pcap icmp 2>/dev/null | wc -l)"'
+    regex: "^wg [1-9]\\d* icmp 0$"
+    hint: Capture on n1's eth1 with tcpdump -w /root/wg.pcap host 192.168.10.11 and not tcp while n1's hop pod pings n2's.
+
+views:
+  - runs:
+      workload: probes
+      seconds: 40
+      measured_on: "iperf3's report on n1, and a capture on r1's eth3 (the link to n3)"
+      levers:
+        - id: backend
+          label: flannel backend
+          default: wireguard-native
+          choices:
+            - {value: vxlan, label: vxlan}
+            - {value: host-gw, label: host-gw}
+            - {value: wireguard-native, label: wireguard-native}
+      setup:
+        - {node: n1, cmd: "flannel-backend {backend}", timeout: 150}
+        - {node: n1, cmd: "kubectl get nodes", ready: 120}
+        - {node: n2, cmd: "flannel-backend {backend}", timeout: 150}
+        - {node: n3, cmd: "flannel-backend {backend}", timeout: 150}
+        - {node: n1, cmd: "pyite-repod {backend}", timeout: 420}
+        - {node: n3, cmd: "pkill iperf3; nsenter --net=$(podns hop) iperf3 -s -D -1", ready: 60}
+      settle: 3
+      captures:
+        - {id: wire, label: "r1 eth3", node: r1, iface: eth3, filter: "udp port 8472 or udp port 51820 or tcp port 5201"}
+      probes:
+        - id: perf
+          node: n1
+          at: 1
+          timeout: 60
+          cmd: "nsenter --net=$(podns hop) iperf3 -c $(hop-ip n3) -n 5M -J"
+          metrics:
+            payload: {json: end.sum_sent.bytes}
+            retr: {json: end.sum_sent.retransmits}
+        - {id: podmtu, node: n1, at: end, cmd: "nsenter --net=$(podns hop) ip -o link show eth0", metrics: {mtu: {regex: "mtu (\\d+)"}}}
+      tiles:
+        - {id: payload, label: Payload sent, probe: perf, metric: payload, value: first, scale: 0.000001, unit: MB}
+        - {id: wire_b, label: "On r1's link to n3", probe: wire, metric: bytes, value: first, scale: 0.000001, unit: MB}
+        - {id: overhead, label: Wire bytes per payload byte, ratio_of: [wire_b, payload], better: lower}
+        - {id: mtu, label: Pod MTU, probe: podmtu, metric: mtu, value: first, better: higher}
+        - {id: retr, label: Retransmits, probe: perf, metric: retr, value: first, unit: count, better: lower}
+      chart: {kind: bars, title: "Payload and what crossed r1's link", tiles: [payload, wire_b]}
+      restore:
+        - {node: n1, cmd: "flannel-backend wireguard-native", when: {backend: [vxlan, host-gw]}, timeout: 150}
+        - {node: n1, cmd: "kubectl get nodes", when: {backend: [vxlan, host-gw]}, timeout: 200}
+        - {node: n2, cmd: "flannel-backend wireguard-native", when: {backend: [vxlan, host-gw]}, timeout: 150}
+        - {node: n3, cmd: "flannel-backend wireguard-native", when: {backend: [vxlan, host-gw]}, timeout: 150}
+        - {node: n1, cmd: "pyite-repod wireguard-native", when: {backend: [vxlan, host-gw]}, timeout: 420}
+      verdict:
+        - if: "overhead < pinned.overhead"
+          say: "{lever.backend} sent {overhead} bytes across r1's link per payload byte, fewer than the pinned run's {pinned.overhead}; its pods' MTU is {mtu} against {pinned.mtu}."
+        - if: "overhead > pinned.overhead"
+          say: "{lever.backend} sent {overhead} bytes across r1's link per payload byte, more than the pinned run's {pinned.overhead}; its pods' MTU is {mtu} against {pinned.mtu}."
+        - say: "{lever.backend}: {overhead} bytes crossed r1's link per payload byte, and the pods' MTU is {mtu}."

@@ -1,0 +1,42 @@
+#!/bin/sh
+# pyite-flatpak-repo: the tiny offline Flatpak repository of reading-flatpak (labs/linux-packages, #1250), made when
+# pyite/linux is built, so a lab node can install from it with no internet.
+#   /opt/pyite/flatpak/repo   an OSTree repository (archive mode, like a real Flatpak remote) holding
+#     runtime/org.pyite.Platform/ARCH/1   a one-program runtime: a static shell (busybox), so the apps run with no C library
+#     app/org.pyite.AppA/ARCH/stable      app A: a script and the libpng16 shared library
+#     app/org.pyite.AppB/ARCH/stable      app B: another script and the very same libpng16 file
+#   pyite-flatpak-repo update-a             commits app A version 2 (only its script changes), for `flatpak update`
+# Each commit is made with ostree commit and carries its metadata file in xa.metadata, which is how
+# flatpak build-export stores it; build-export itself needs an SDK installed, which this repository has none of.
+set -eu
+REPO=/opt/pyite/flatpak/repo
+WORK=/opt/pyite/flatpak/src
+ARCH=$(flatpak --default-arch)
+LIBPNG=$(ls /usr/lib/*/libpng16.so.16.* | head -1)
+
+commit() {   # commit REF DIR: DIR holds metadata (no final newline, so it matches xa.metadata) and files/
+  m=$(cat "$2/metadata"); printf %s "$m" > "$2/metadata"
+  ostree commit --repo="$REPO" --branch="$1" --add-metadata-string=xa.metadata="$m" --tree=dir="$2" >/dev/null
+}
+app() {      # app A|B VERSION
+  d=$WORK/app$1
+  rm -rf "$d"; mkdir -p "$d/files/bin" "$d/files/lib"
+  cp "$LIBPNG" "$d/files/lib/"
+  printf '#!/usr/bin/sh\necho "app %s, %s"\n' "$1" "$2" > "$d/files/bin/app$1"; chmod 755 "$d/files/bin/app$1"
+  printf '[Application]\nname=org.pyite.App%s\nruntime=org.pyite.Platform/%s/1\ncommand=app%s\n' "$1" "$ARCH" "$1" > "$d/metadata"
+  commit "app/org.pyite.App$1/$ARCH/stable" "$d"
+}
+
+case "${1:-build}" in
+  build)
+    rm -rf "$REPO" "$WORK"; mkdir -p "$REPO" "$WORK/runtime/files/bin"
+    ostree init --repo="$REPO" --mode=archive-z2
+    cp /bin/busybox "$WORK/runtime/files/bin/sh"
+    printf '[Runtime]\nname=org.pyite.Platform\nruntime=org.pyite.Platform/%s/1\nsdk=org.pyite.Platform/%s/1\n' "$ARCH" "$ARCH" \
+      > "$WORK/runtime/metadata"
+    commit "runtime/org.pyite.Platform/$ARCH/1" "$WORK/runtime"
+    app A "version 1"; app B "version 1" ;;
+  update-a) app A "version 2" ;;
+  *) echo "usage: pyite-flatpak-repo [build|update-a]" >&2; exit 2 ;;
+esac
+flatpak build-update-repo "$REPO" >/dev/null

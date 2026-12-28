@@ -1,0 +1,152 @@
+# Check-in for k8s-operate (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: k8s-operate
+ask: 6
+pass: 5
+questions:
+  - q: A request from a pod hangs until it times out. Which questions of the triage method do you ask first?
+    options:
+      - Policy, routing, and encapsulation and MTU, because a hang means packets vanish without an answer
+      - DNS and the Service's EndpointSlice, because a hang means something answered "no"
+      - Conntrack only, because the rules must be right if the pod is Running
+    lab: k8sops-reading-method
+    why: An error at once means something answered (NXDOMAIN, a reset); a hang is the shape of a silent drop, a missing route or a blocked tunnel.
+  - q: From namespace pay, `nslookup api` returns NXDOMAIN while `nslookup api.backend` returns an address. What is the cause?
+    options:
+      - The Service is in namespace backend, and a short name is looked up in the pod's own namespace first
+      - CoreDNS is down
+      - A network policy drops the DNS query
+    lab: k8sops-reading-method
+    why: The search list starts with pay.svc.cluster.local; CoreDNS answered both queries, so it is up, and a dropped query gets no answer at all.
+  - q: Both shop pods are Running and Ready, but `kubectl get endpointslices -l kubernetes.io/service-name=shop` shows ENDPOINTS <none>. What do you compare?
+    options:
+      - The Service's selector with the pods' labels
+      - The pods' MTU with the node's
+      - The node's routes to the pod range
+    lab: k8sops-reading-method
+    why: The EndpointSlice lists the ready pods the Service's selector matches; an empty slice with healthy pods means the selector and the labels disagree.
+  - q: On Cilium, which command shows whether policy dropped a pod's traffic, and on which side?
+    options:
+      - hubble observe --pod <namespace>/<pod> --verdict DROPPED
+      - iptables-save | grep KUBE-NWPLCY
+      - calicoctl node status
+    lab: k8sops-reading-method
+    why: Hubble reports each flow with its verdict and the node that saw it; KUBE-NWPLCY chains are kube-router's, and calicoctl node status shows Calico's BGP sessions.
+  - q: Pods on the same node reach each other, but pods on different nodes don't, even with small pings. The cluster uses flannel's VXLAN. What do you capture?
+    options:
+      - UDP port 8472 on a fabric link between the two nodes
+      - TCP port 179 on the leaf
+      - UDP port 53 on the pod
+    lab: k8sops-reading-method
+    why: Traffic between nodes rides in VXLAN on UDP 8472; if even small packets fail between nodes, the tunnel itself is blocked or misaddressed.
+  - q: After a backend is replaced, one long-lived UDP client keeps failing while new clients of the same Service work. What do you check?
+    options:
+      - The conntrack entry of that client's flow, which still names the old backend
+      - The Service's EndpointSlice
+      - CoreDNS's logs
+    lab: k8sops-reading-method
+    why: Later packets of a connection follow its conntrack entry, not the rules; new flows take the rules, which already point at the new backend.
+  - q: Two clusters both use 10.42.0.0/16 for pods. What must change before Cilium ClusterMesh can join them?
+    options:
+      - One cluster's pod range, so the ranges don't overlap
+      - Nothing, because a ClusterMesh gateway translates the addresses
+      - Both clusters must use the same cluster ID
+    lab: k8sops-reading-beyond
+    why: ClusterMesh makes one flat pod network with no gateway in the path, so pod ranges must be unique, and cluster IDs must differ.
+  - q: In Istio's ambient mode, how does a pod's outbound traffic reach the mesh without a sidecar?
+    options:
+      - The istio-cni agent sets rules in the pod's network namespace that redirect it to the node's ztunnel
+      - An Envoy container is injected into the pod and the pod restarted
+      - The application is changed to send to ztunnel's address
+    lab: k8sops-reading-beyond
+    why: Ambient needs no proxy in the pod and no restart; ztunnel is per node, and istio-cni redirects the pod's TCP to it.
+  - q: In the packet walk, the fabric has no route to cluster A's pod range 10.42.0.0/16, yet cluster A's page loads. Why?
+    options:
+      - flannel carries pod packets inside VXLAN between node addresses, so the routers only ever route node addresses
+      - The spine has a default route toward rack 1
+      - MetalLB announces the pod ranges along with the LoadBalancer address
+    lab: k8sops-packet-walk
+    why: The outer header runs node to node on UDP 8472; the pod addresses are only in the inner packet, which no router reads.
+  - q: leaf2 has two paths to cluster B's Gateway address, one from b-w (AS path 64513) and one from spine1 (AS path 65001 65101 64513). Which node does a user's request in rack 2 enter?
+    options:
+      - b-w, because leaf2 prefers the shorter AS path
+      - b-cp, because it runs the cluster's control plane
+      - Both, half each, because the address is the same
+    lab: k8sops-packet-walk
+    why: Kubernetes doesn't pick the entry node; the fabric's BGP best path does, and with the other attributes equal the shorter AS path wins.
+  - q: A Gateway's HTTPRoute names the Service shop as its backend. Where does the Gateway's proxy send the request?
+    options:
+      - To a pod address it read from the Service's EndpointSlices
+      - To the Service's ClusterIP, which kube-proxy or Cilium translates
+      - To the node address of the shop pod's node
+    lab: k8sops-packet-walk
+    why: Traefik and Cilium's Envoy balance across the endpoints themselves; going through the ClusterIP would add a second round of translation.
+  - q: On a network whose links carry 1,500 bytes, what MTU does OVN-Kubernetes give the cluster network by default, and why?
+    options:
+      - 1,400, because it reserves 100 bytes for Geneve, more than the 58 the headers take over IPv4
+      - 1,450, because Geneve costs the same 50 bytes as VXLAN
+      - 1,500, because Geneve options are carried outside the packet
+    lab: k8sops-reading-openshift
+    why: Red Hat's rule is the hardware MTU minus 100; the headers themselves sum to 58 over IPv4, and the rest is headroom for IPv6 and longer options.
+  - q: In k3s, a key named corp.conf in the ConfigMap coredns-custom holds a complete corp.example server block, yet pods can't resolve corp.example names. Why?
+    options:
+      - k3s's Corefile imports only keys ending in .override or .server; corp.conf is never read
+      - The stub domain needs a CoreDNS restart every time a pod starts
+      - CoreDNS ignores stub domains while NodeLocal DNSCache is not installed
+    lab: k8sops-dns-debug
+    why: The Corefile's import lines match /etc/coredns/custom/*.override and *.server; any other key is mounted but never parsed.
+  - q: A pod with the default ndots:5 looks up api.example.net, which has two dots. Which names does its resolver ask before the name itself?
+    options:
+      - The name with each search-list domain appended, because it has fewer dots than ndots
+      - None; a name with a dot is always asked as written first
+      - Only api.example.net.cluster.local
+    lab: k8sops-dns-debug
+    why: With fewer dots than ndots the search list is tried first; a trailing dot or a lower ndots sends the name as written at once.
+  - q: The web pod's image has no shell. How do you see its listening sockets from inside its network namespace?
+    options:
+      - kubectl debug with an ephemeral container from a toolbox image, which shares the pod's network namespace
+      - kubectl exec into the web container and install the tools
+      - Restart the pod with hostNetwork true
+    lab: k8sops-dns-debug
+    why: An ephemeral container joins the running pod's namespaces with its own image's tools; exec needs tools inside the image, and hostNetwork changes the pod you wanted to inspect.
+  - q: Two Cilium clusters are to be joined with ClusterMesh. Which of these must differ between them?
+    options:
+      - The cluster name, the cluster ID and the pod ranges
+      - The VXLAN port
+      - The certificate authority
+    lab: k8sops-clustermesh
+    why: Names and IDs must be unique and pod ranges must not overlap; the CA is best shared so each cluster trusts the other, and the tunnel port is the same everywhere.
+  - q: In a mesh of clusters east and west, a policy in west allows ingress from fromEndpoints app=client, without a cluster label. Which clients get through?
+    options:
+      - Only west's own client pods, since Cilium 1.19 selectors pick the local cluster unless they name one
+      - The client pods of both clusters
+      - None, a cluster label is required
+    lab: k8sops-clustermesh
+    why: Cilium's default since 1.19 is the local cluster; io.cilium.k8s.policy.cluster names another one, and Exists on that key matches every cluster.
+  - q: On an OVN-Kubernetes cluster in interconnect mode, pod b runs on w1. Where is its logical switch port stored?
+    options:
+      - In w1's own northbound database, inside w1's ovnkube-node pod
+      - In one central northbound database on the control-plane node
+      - In every node's northbound database
+    lab: k8sops-ovn-kubernetes
+    why: Each node is a zone with its own databases; other zones see only w1's router port on the transit switch, as a remote port.
+  - q: OVN-Kubernetes runs no kube-proxy. Where do you find a ClusterIP Service's backends on a node?
+    options:
+      - In the node's northbound database, as an OVN load balancer (ovn-nbctl lb-list)
+      - In the KUBE-SERVICES iptables chain
+      - Only in the Service's EndpointSlices; nodes keep no copy
+    lab: k8sops-ovn-kubernetes
+    why: ovnkube-controller writes each Service as a load balancer, VIP to backends, attached to the node switch and gateway router.
+  - q: A Geneve packet between two OVN-Kubernetes nodes carries an option of class 0x0102. What is in it?
+    options:
+      - The logical ingress and egress port keys, so the receiving node delivers without routing again
+      - The pod's namespace and name
+      - The Kubernetes Service the packet was sent to
+    lab: k8sops-ovn-kubernetes
+    why: OVN puts the datapath's tunnel key in the VNI and the logical ports in its option; the sender's router has already chosen the egress port.
+  - q: Pods get an MTU of 1400 on a 1500-byte network with OVN-Kubernetes. A pod sends a 1400-byte packet to another node. How long is the outer IP packet?
+    options:
+      - 1458 bytes, 58 of outer IP, UDP, Geneve, OVN's option and the inner Ethernet header
+      - 1500 bytes, because the pod MTU fills the link
+      - 1450 bytes, as on flannel's VXLAN
+    lab: k8sops-ovn-kubernetes
+    why: 20 + 8 + 8 + 8 + 14 = 58; the rest of the 100-byte allowance leaves room for longer options or an IPv6 underlay.

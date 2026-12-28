@@ -1,0 +1,58 @@
+title: "DTLS-SRTP: keys the signaling never carries"
+uid: 01MAQDN3NSZWM2QNPNYXMG0E0Q
+duration: 45
+summary: With SIP inside TLS and the voice in SRTP, find the SDES keys in the PBX's own SIP log, then move the PBX and both phones to DTLS-SRTP, read the fingerprint and setup lines in the SDP and the handshake on the media port, and see what eve learns from it.
+objectives:
+  - Explain why SDES keys are readable by every SIP server on the path, even with TLS on each hop
+  - Configure Asterisk (media_encryption=dtls, dtls_verify, dtls_setup, dtls_cert_file) and pjsua (--srtp-keying=1) for DTLS-SRTP, and read the 488 in between
+  - Read a=fingerprint and a=setup in the SDP (RFC 5763, RFC 8842) and say which side starts the DTLS handshake
+  - Read the DTLS handshake on the media port (RFC 5764) as eve does, and explain why it gives her no key
+
+checks:
+  - name: "Baseline: alice and bob are registered over TLS"
+    baseline: true
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "pjsip show contacts" 2>/dev/null
+    regex: '1001/sips?:1001@10\.0\.1\.11:[0-9]+;transport=TLS(.|\n)*1002/sips?:1002@10\.0\.1\.12:[0-9]+;transport=TLS'
+    wait: 20
+    hint: The phones register over TLS a few seconds after the lab starts (voip-secure-tls). On a phone, run `phone status`, or `phone register` to try again.
+  - name: "Task 1: you copied an SDES key out of the PBX's own SIP log"
+    node: pbx
+    via: sh
+    cmd: 'k=$(tr -d " \n" < /root/answers/sdes-key 2>/dev/null); k=${k#inline:}; [ ${#k} -ge 40 ] && grep -aqF "inline:$k" /var/log/asterisk/messages && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Turn on the PBX's SIP logger (asterisk -rx \"pjsip set logger on\"), make a call, then look for a=crypto lines in /var/log/asterisk/messages. Copy the base64 text after inline: into /root/answers/sdes-key."
+  - name: "Task 2: the PBX requires DTLS-SRTP and checks the phones' fingerprints"
+    node: pbx
+    via: sh
+    cmd: 'for e in 1001 1002; do asterisk -rx "pjsip show endpoint $e" 2>/dev/null | grep -E "^ (media_encryption|dtls_verify|dtls_setup) +:" | sed "s/^/$e/"; done'
+    regex: '1001 dtls_setup +: actpass\n1001 dtls_verify +: Yes\n1001 media_encryption +: dtls\n1002 dtls_setup +: actpass\n1002 dtls_verify +: Yes\n1002 media_encryption +: dtls'
+    hint: "asterisk -rx \"pjsip show endpoint 1001\" lists media_encryption and the dtls_ options. Both phones share the [phone] template in /etc/asterisk/pjsip.conf, where Task 2 of voip-secure-srtp put media_encryption=sdes."
+  - name: "Task 3: alice's call to bob is keyed by DTLS-SRTP, with no a=crypto in its SDP"
+    node: alice
+    via: sh
+    cmd: 'n=$(wc -l < /var/log/phone.log); phone call 1002 >/dev/null; sleep 3; st=$(phone status | grep -o "\[CONFIRMED\]" | head -n1); phone hangup >/dev/null; sleep 1; k=$(tail -n +"$((n + 1))" /var/log/phone.log | grep -o "keying=[A-Z-]*" | tail -n1); c=$(tail -n +"$((n + 1))" /var/log/phone.log | grep -c "^a=crypto"); echo "call ${st:-not answered}; ${k:-no SRTP}; a=crypto lines: $c"'
+    regex: '^call \[CONFIRMED\]; keying=DTLS-SRTP; a=crypto lines: 0$'
+    wait: 20
+    hint: "Call bob and read the new lines of alice's /var/log/phone.log: did the PBX answer, what did alice's INVITE offer, and how did SRTP start?"
+  - name: "Task 3: bob's call to alice is keyed by DTLS-SRTP too"
+    node: bob
+    via: sh
+    cmd: 'n=$(wc -l < /var/log/phone.log); phone call 1001 >/dev/null; sleep 3; st=$(phone status | grep -o "\[CONFIRMED\]" | head -n1); phone hangup >/dev/null; sleep 1; k=$(tail -n +"$((n + 1))" /var/log/phone.log | grep -o "keying=[A-Z-]*" | tail -n1); echo "call ${st:-not answered}; ${k:-no SRTP}"'
+    regex: '^call \[CONFIRMED\]; keying=DTLS-SRTP$'
+    wait: 20
+    hint: "A phone answering a call can follow the caller's offer, but its own offers use its own --srtp-keying. What does bob offer when he calls alice?"
+  - name: "Task 4: eve named the SRTP profile the DTLS handshake chose"
+    node: eve
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/srtp-profile 2>/dev/null)" = SRTP_AES128_CM_HMAC_SHA1_80 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "In the ServerHello, find extension type 000e (use_srtp). The two bytes after its lengths are the profile the server chose; RFC 5764 §4.1.2 lists the names."
+
+tests:
+  - name: "eve watches the DTLS handshakes on the media ports"
+    node: eve
+    defense_test: true
+    cmd: timeout 12 tcpdump -l -nn -i eth1 -c 12 "udp and udp[8] = 22"
+    description: For up to 12 seconds eve prints the DTLS handshake packets crossing the office LAN. Start a call meanwhile.

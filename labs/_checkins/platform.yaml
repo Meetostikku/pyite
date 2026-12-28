@@ -1,0 +1,40 @@
+# Check-in for 20-platform. The first option is the right one; the UI shuffles.
+module: platform
+ask: 3
+pass: 2
+questions:
+  - q: Which Windows driver plays the part of Linux's net/ipv4 and net/ipv6 code?
+    options:
+      - tcpip.sys, one driver for both IPv4 and IPv6
+      - afd.sys, the Winsock driver
+      - an NDIS miniport driver
+    lab: platform-reading-windows
+    why: afd.sys is the socket layer and a miniport is the NIC driver; tcpip.sys holds the transport and IP stack.
+  - q: A vSphere port group is set to VLAN ID 10. Who adds the 802.1Q tag to a VM's frames?
+    options:
+      - The virtual switch, as the frame leaves through the uplink; the VM sends untagged frames
+      - The guest operating system
+      - The physical switch the uplink connects to
+    lab: platform-reading-vmware
+    why: With a VLAN ID set, the vSwitch tags on the way out and strips the tag before delivery; only a trunk port group leaves tagging to the guest.
+  - q: On macOS, which command answers what `ip route get 1.1.1.1` answers on Linux?
+    options:
+      - route -n get 1.1.1.1
+      - netstat -rn 1.1.1.1
+      - scutil --dns 1.1.1.1
+    lab: platform-reading-macos
+    why: route -n get shows the route macOS would use for one destination; netstat -rn prints the whole table.
+  - q: The Defender firewall allows TCP 443 inbound, but a VPN client's Windows Filtering Platform sublayer blocks it. What happens to the connection?
+    options:
+      - It is blocked, because across sublayers a block overrides a plain permit
+      - It is allowed, because the Defender firewall's rule was added first
+      - It is allowed, because the highest-weight filter in any sublayer decides alone
+    lab: platform-reading-windows
+    why: Every sublayer is evaluated, and across sublayers Block overrides a soft Permit, so allowing the port in Defender doesn't help.
+  - q: Two VMs on the same NSX overlay segment run on different hosts. How does a frame between them cross the physical network?
+    options:
+      - Wrapped in Geneve (UDP 6081) between the two hosts' tunnel endpoints, over a routed underlay
+      - Tagged with the segment's VLAN ID on the physical switches
+      - Forwarded unchanged, since both VMs are in the same Layer 2 network
+    lab: platform-reading-vmware
+    why: An overlay segment needs no VLAN on the physical switches; the source host's TEP encapsulates the frame in Geneve with the segment's VNI.

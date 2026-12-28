@@ -1,0 +1,69 @@
+title: "eBPF troubleshooting"
+uid: 01MAKD2FR1WY5CFN7J8B5Z5Z0B
+level: expert
+duration: 45
+tags: [linux, kubernetes, cilium, ebpf, troubleshooting, bpftool, xdp, tc, tcx, maps, bpffs, pwru]
+summary: Work three tickets on a Cilium node and a server next to it, each about an eBPF program doing something nobody meant - a filter that doesn't stop the traffic it was loaded for, a port that stays open though the block script says it was blocked, and a port that stays closed after the tool that closed it was removed - from bpftool, the BPF file system, the programs' own counters and pwru.
+objectives:
+  - Find where a packet ends with pwru, and tell an eBPF verdict from a firewall rule or a routing check by its drop reason
+  - Read every field bpftool prints for an attachment, a program, a map and a link
+  - Check a ticket's and a tool's claims against the kernel's own state, and fix the cause within the ticket's limits
+  - Find what holds a program in the kernel, from bpftool and the BPF file system
+  - Confirm each fix from the side that reported the ticket
+
+checks:
+  - name: "Baseline: lab reaches n1"
+    node: lab
+    via: sh
+    cmd: ping -c2 -W1 192.168.10.10
+    contains: " 0% packet loss"
+    baseline: true
+    hint: Check eth1's address on lab and n1 with ip -br addr.
+  - name: "Ticket 1: lab's loaded UDP filter meets the UDP 9999 floods, with its map unchanged"
+    node: lab
+    via: sh
+    cmd: 'id=$(bpftool -j prog show pinned /sys/fs/bpf/tc/pyite_tc 2>/dev/null | jq -r ".id // empty"); a=$(bpftool -j net show dev eth1 | jq -r --arg id "${id:-x}" ".. | objects | select(.name? == \"pyite_tc\") | \"\(.kind)=\(if (.prog_id // .id | tostring) == \$id then \"pinned\" else \"other\" end)\"" | sort -u | tr "\n" " "); m=$(bpftool -j map dump pinned /sys/fs/bpf/tc/maps/drop_ports 2>/dev/null | jq -r "[.[] | (.formatted // .) | .key | \"\(.proto)/\((.dport % 256) * 256 + (.dport / 256 | floor))\"] | sort | join(\" \")"); echo "attached=${a% } map=$m"'
+    regex: "^attached=tcx/ingress=pinned map=17/9999$"
+    hint: Read what bpftool net show says about each program on lab's eth1, field by field, and compare it with the path the flood takes.
+  - name: "Ticket 2: n1 can no longer open lab's admin page on TCP 8082"
+    node: n1
+    via: sh
+    cmd: 'nc -z -w2 192.168.10.20 8082 && echo open || echo blocked'
+    regex: "^blocked$"
+    hint: Read the XDP filter's map and its definition with bpftool on lab.
+  - name: "Ticket 2: lab's XDP filter, attached as loaded, holds what change record CR-17 lists, and nothing else blocks 8082"
+    node: lab
+    via: sh
+    cmd: 'id=$(bpftool -j prog show pinned /sys/fs/bpf/xdp/pyite_xdp 2>/dev/null | jq -r ".id // empty"); x=$(bpftool -j net show dev eth1 | jq -r ".[0].xdp[0].id // empty"); m=$(bpftool -j map dump pinned /sys/fs/bpf/xdp/maps/drop_ports | jq -r "[.[] | (.formatted // .) | .key | \"\(.proto)/\((.dport % 256) * 256 + (.dport / 256 | floor))\"] | sort | join(\" \")"); n=$(nft list ruleset 2>/dev/null | grep -c 8082); echo "xdp=$([ -n "$id" ] && [ "$id" = "$x" ] && echo pinned || echo other) map=$m nft=$n"'
+    regex: "^xdp=pinned map=6/8082 nft=0$"
+    hint: Compare the drop list with change record CR-17 in the ticket. The filter that is loaded does the blocking.
+  - name: "Ticket 3: lab opens n1's page on TCP 8081 again"
+    node: lab
+    via: sh
+    cmd: 'nc -z -w2 192.168.10.10 8081 && echo open || echo closed'
+    regex: "^open$"
+    hint: List everything that acts on n1's eth1 with bpftool, whoever loaded it, and trace lab's connection on n1 with pwru.
+  - name: "Ticket 3: the guard tool's removal is complete on n1, and Cilium's programs are in place"
+    node: n1
+    via: sh
+    cmd: 'echo "pins=$(ls /sys/fs/bpf/guard 2>/dev/null | wc -l | tr -d " ") xdp=$(bpftool -j net show dev eth1 | jq "[.[0].xdp[]?] | length") cilium=$(bpftool -j net show dev eth1 | jq -r "[.. | objects | select(.name? == \"cil_from_netdev\" or .name? == \"cil_to_netdev\") | .kind] | sort | join(\",\")") globals=$(ls /sys/fs/bpf/tc/globals 2>/dev/null | grep -c cilium_)"'
+    regex: "^pins=0 xdp=0 cilium=tcx/egress,tcx/ingress globals=[1-9]\\d*$"
+    hint: Look in /sys/fs/bpf as well as in bpftool net show.
+
+tests:
+  - name: "Programs on lab's eth1"
+    node: lab
+    cmd: bpftool net show dev eth1; echo; ls -R /sys/fs/bpf
+    description: What is attached to lab's eth1, in which direction, and what is pinned in lab's BPF file system.
+  - name: "Programs on n1's eth1"
+    node: n1
+    cmd: bpftool net show dev eth1; echo; ls -R /sys/fs/bpf | head -40
+    description: What is attached to n1's eth1, and what is pinned in n1's BPF file system.
+  - name: "UDP 9999 flood from n1 to lab (500)"
+    node: n1
+    cmd: "python3 -c 'import socket; s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); [s.sendto(b\"x\" * 100, (\"192.168.10.20\", 9999)) for _ in range(500)]'; echo sent 500"
+    description: Ticket 1's flood, sent again so you can watch the filter's counters.
+  - name: "Open lab's admin page and n1's page"
+    node: n1
+    cmd: nc -z -w2 192.168.10.20 8082 && echo "lab 8082 open" || echo "lab 8082 closed"
+    description: What Ticket 2 reports, from n1.

@@ -1,0 +1,470 @@
+title: SD-WAN overlay troubleshooting
+uid: 01MAJ9PFVQSX58S13H610W42P8
+level: advanced
+duration: 60
+tags:
+- troubleshooting
+- sd-wan
+- wireguard
+- overlay
+- controller
+- ztp
+- vrf
+- frr
+summary: Work three tickets on a controller-managed SD-WAN overlay, from "branch 3 reaches head office but not branch
+  2" to "guests can reach a staff printer", using traceroute, the routing tables of each segment, the agents' logs
+  and the controller's own view as evidence.
+objectives:
+- 'Work from a symptom to its cause on an overlay: underlay, tunnels, routes, segments, in that order'
+- Compare what an edge runs with what the controller renders for it
+- Read the agent's and the controller's logs to find why a new edge never joined
+- Prove that two segments are apart, from both sides, and find what joins them
+- Confirm each fix from the user's point of view
+ipam:
+- prefix: 10.0.0.0/24
+  use: lan
+  description: hq's LAN
+  hosts:
+  - ip: 10.0.0.1
+    node: hq
+    iface: eth1
+  - ip: 10.0.0.10
+    node: srv
+    iface: eth1
+- prefix: 10.1.0.0/24
+  use: lan
+  description: br1's LAN
+  hosts:
+  - ip: 10.1.0.1
+    node: br1
+    iface: eth1
+  - ip: 10.1.0.10
+    node: pc1
+    iface: eth1
+- prefix: 10.2.0.0/24
+  use: lan
+  description: br2's LAN
+  hosts:
+  - ip: 10.2.0.1
+    node: br2
+    iface: eth1
+  - ip: 10.2.0.10
+    node: pc2
+    iface: eth1
+- prefix: 10.3.0.0/24
+  use: lan
+  description: br3's LAN
+  hosts:
+  - ip: 10.3.0.1
+    node: br3
+    iface: eth1
+  - ip: 10.3.0.10
+    node: pc3
+    iface: eth1
+- prefix: 10.4.0.0/24
+  use: lan
+  description: br4's LAN
+  hosts:
+  - ip: 10.4.0.1
+    node: br4
+    iface: eth1
+  - ip: 10.4.0.10
+    node: pc4
+    iface: eth1
+- prefix: 10.101.0.0/24
+  use: lan
+  description: br1's guest LAN
+  hosts:
+  - ip: 10.101.0.1
+    node: br1
+    iface: eth4
+  - ip: 10.101.0.10
+    node: g1
+    iface: eth1
+- prefix: 10.102.0.0/24
+  use: lan
+  description: br2's guest LAN
+  hosts:
+  - ip: 10.102.0.1
+    node: br2
+    iface: eth4
+  - ip: 10.102.0.10
+    node: g2
+    iface: eth1
+- prefix: 172.16.0.0/30
+  use: p2p
+  description: hq's private line
+  hosts:
+  - ip: 172.16.0.1
+    node: mpls
+    iface: eth1
+  - ip: 172.16.0.2
+    node: hq
+    iface: eth2
+- prefix: 172.16.1.0/30
+  use: p2p
+  description: br1's private line
+  hosts:
+  - ip: 172.16.1.1
+    node: mpls
+    iface: eth2
+  - ip: 172.16.1.2
+    node: br1
+    iface: eth2
+- prefix: 172.16.2.0/30
+  use: p2p
+  description: br2's private line
+  hosts:
+  - ip: 172.16.2.1
+    node: mpls
+    iface: eth3
+  - ip: 172.16.2.2
+    node: br2
+    iface: eth2
+- prefix: 172.16.4.0/30
+  use: p2p
+  description: br4's private line
+  hosts:
+  - ip: 172.16.4.1
+    node: mpls
+    iface: eth4
+  - ip: 172.16.4.2
+    node: br4
+    iface: eth2
+- prefix: 172.16.20.0/30
+  use: p2p
+  description: hub2's private line
+  hosts:
+  - ip: 172.16.20.1
+    node: mpls
+    iface: eth5
+  - ip: 172.16.20.2
+    node: hub2
+    iface: eth2
+- prefix: 198.51.100.0/30
+  use: p2p
+  description: hq's broadband
+  hosts:
+  - ip: 198.51.100.1
+    node: inet
+    iface: eth1
+  - ip: 198.51.100.2
+    node: hq
+    iface: eth3
+- prefix: 198.51.100.4/30
+  use: p2p
+  description: hub2's broadband
+  hosts:
+  - ip: 198.51.100.5
+    node: inet
+    iface: eth6
+  - ip: 198.51.100.6
+    node: hub2
+    iface: eth3
+- prefix: 198.51.100.8/30
+  use: p2p
+  description: the controller's hosting provider
+  hosts:
+  - ip: 198.51.100.9
+    node: inet
+    iface: eth7
+  - ip: 198.51.100.10
+    node: ctl
+    iface: eth1
+- prefix: 203.0.113.0/30
+  use: p2p
+  description: br1's broadband
+  hosts:
+  - ip: 203.0.113.1
+    node: inet
+    iface: eth2
+  - ip: 203.0.113.2
+    node: br1
+    iface: eth3
+- prefix: 203.0.113.4/30
+  use: p2p
+  description: br2's broadband
+  hosts:
+  - ip: 203.0.113.5
+    node: inet
+    iface: eth3
+  - ip: 203.0.113.6
+    node: br2
+    iface: eth3
+- prefix: 203.0.113.8/30
+  use: p2p
+  description: nat3's broadband
+  hosts:
+  - ip: 203.0.113.9
+    node: inet
+    iface: eth4
+  - ip: 203.0.113.10
+    node: nat3
+    iface: eth1
+- prefix: 203.0.113.12/30
+  use: p2p
+  description: br4's broadband
+  hosts:
+  - ip: 203.0.113.13
+    node: inet
+    iface: eth5
+  - ip: 203.0.113.14
+    node: br4
+    iface: eth3
+- prefix: 192.168.3.0/30
+  use: p2p
+  description: br3 behind its home router (private)
+  hosts:
+  - ip: 192.168.3.1
+    node: nat3
+    iface: eth2
+  - ip: 192.168.3.2
+    node: br3
+    iface: eth3
+- prefix: 10.201.0.2/31
+  use: p2p
+  description: tunnel hq–br1 over the private WAN
+  hosts:
+  - ip: 10.201.0.2
+    node: hq
+    iface: wgm-br1
+  - ip: 10.201.0.3
+    node: br1
+    iface: wgm-hq
+- prefix: 10.202.0.2/31
+  use: p2p
+  description: tunnel hq–br1 over the Internet
+  hosts:
+  - ip: 10.202.0.2
+    node: hq
+    iface: wgi-br1
+  - ip: 10.202.0.3
+    node: br1
+    iface: wgi-hq
+- prefix: 10.201.0.4/31
+  use: p2p
+  description: tunnel hq–br2 over the private WAN
+  hosts:
+  - ip: 10.201.0.4
+    node: hq
+    iface: wgm-br2
+  - ip: 10.201.0.5
+    node: br2
+    iface: wgm-hq
+- prefix: 10.202.0.4/31
+  use: p2p
+  description: tunnel hq–br2 over the Internet
+  hosts:
+  - ip: 10.202.0.4
+    node: hq
+    iface: wgi-br2
+  - ip: 10.202.0.5
+    node: br2
+    iface: wgi-hq
+- prefix: 10.202.0.6/31
+  use: p2p
+  description: tunnel hq–br3 over the Internet
+  hosts:
+  - ip: 10.202.0.6
+    node: hq
+    iface: wgi-br3
+  - ip: 10.202.0.7
+    node: br3
+    iface: wgi-hq
+- prefix: 10.201.1.4/31
+  use: p2p
+  description: tunnel br1–br2 over the private WAN
+  hosts:
+  - ip: 10.201.1.4
+    node: br1
+    iface: wgm-br2
+  - ip: 10.201.1.5
+    node: br2
+    iface: wgm-br1
+- prefix: 10.202.1.4/31
+  use: p2p
+  description: tunnel br1–br2 over the Internet
+  hosts:
+  - ip: 10.202.1.4
+    node: br1
+    iface: wgi-br2
+  - ip: 10.202.1.5
+    node: br2
+    iface: wgi-br1
+- prefix: 10.202.1.6/31
+  use: p2p
+  description: tunnel br1–br3 over the Internet
+  hosts:
+  - ip: 10.202.1.6
+    node: br1
+    iface: wgi-br3
+  - ip: 10.202.1.7
+    node: br3
+    iface: wgi-br1
+- prefix: 10.202.2.6/31
+  use: p2p
+  description: tunnel br2–br3 over the Internet
+  hosts:
+  - ip: 10.202.2.6
+    node: br2
+    iface: wgi-br3
+  - ip: 10.202.2.7
+    node: br3
+    iface: wgi-br2
+- prefix: 10.201.0.40/31
+  use: p2p
+  description: tunnel hq–hub2 over the private WAN
+  hosts:
+  - ip: 10.201.0.40
+    node: hq
+    iface: wgm-hub2
+  - ip: 10.201.0.41
+    node: hub2
+    iface: wgm-hq
+- prefix: 10.202.0.40/31
+  use: p2p
+  description: tunnel hq–hub2 over the Internet
+  hosts:
+  - ip: 10.202.0.40
+    node: hq
+    iface: wgi-hub2
+  - ip: 10.202.0.41
+    node: hub2
+    iface: wgi-hq
+- prefix: 10.202.3.40/31
+  use: p2p
+  description: tunnel br3–hub2 over the Internet
+  hosts:
+  - ip: 10.202.3.40
+    node: br3
+    iface: wgi-hub2
+  - ip: 10.202.3.41
+    node: hub2
+    iface: wgi-br3
+- prefix: 10.201.0.8/31
+  use: p2p
+  description: tunnel hq–br4 over the private WAN
+  hosts:
+  - ip: 10.201.0.8
+    node: hq
+    iface: wgm-br4
+  - ip: 10.201.0.9
+    node: br4
+    iface: wgm-hq
+- prefix: 10.202.0.8/31
+  use: p2p
+  description: tunnel hq–br4 over the Internet
+  hosts:
+  - ip: 10.202.0.8
+    node: hq
+    iface: wgi-br4
+  - ip: 10.202.0.9
+    node: br4
+    iface: wgi-hq
+- prefix: 10.201.4.40/31
+  use: p2p
+  description: tunnel br4–hub2 over the private WAN
+  hosts:
+  - ip: 10.201.4.40
+    node: br4
+    iface: wgm-hub2
+  - ip: 10.201.4.41
+    node: hub2
+    iface: wgm-br4
+- prefix: 10.202.4.40/31
+  use: p2p
+  description: tunnel br4–hub2 over the Internet
+  hosts:
+  - ip: 10.202.4.40
+    node: br4
+    iface: wgi-hub2
+  - ip: 10.202.4.41
+    node: hub2
+    iface: wgi-br4
+- prefix: 10.202.3.8/31
+  use: p2p
+  description: tunnel br3–br4 over the Internet
+  hosts:
+  - ip: 10.202.3.8
+    node: br3
+    iface: wgi-br4
+  - ip: 10.202.3.9
+    node: br4
+    iface: wgi-br3
+- prefix: 10.212.0.2/31
+  use: p2p
+  description: guest tunnel hq–br1 over the Internet
+  hosts:
+  - ip: 10.212.0.2
+    node: hq
+    iface: gui-br1
+  - ip: 10.212.0.3
+    node: br1
+    iface: gui-hq
+- prefix: 10.212.0.4/31
+  use: p2p
+  description: guest tunnel hq–br2 over the Internet
+  hosts:
+  - ip: 10.212.0.4
+    node: hq
+    iface: gui-br2
+  - ip: 10.212.0.5
+    node: br2
+    iface: gui-hq
+checks:
+- name: 'Ticket 1: pc3 at branch 3 reaches pc2 at branch 2'
+  node: pc3
+  via: sh
+  wait: 90
+  cmd: ping -c3 -W2 10.2.0.10
+  contains: bytes from 10.2.0.10
+  hint: Requests and replies can take different paths. Trace from both ends, and ask each router on the way which
+    route it would use, and where that route came from.
+- name: 'Ticket 1: br2 routes branch 3''s LAN through the overlay, as the controller intends'
+  node: br2
+  via: sh
+  wait: 90
+  cmd: vtysh -c 'show ip route 10.3.0.0/24 json' | jq -r '.[][].protocol' | sort -u | tr '\n' ' '
+  regex: '^bgp $'
+  hint: 'show ip route 10.3.0.0/24 on br2: which routes does FRR hold for the prefix, and where did each come from?'
+- name: 'Ticket 2: the new branch br4 has joined: pc4 reaches pc1'
+  node: pc4
+  via: sh
+  wait: 90
+  cmd: ping -c3 -W2 10.1.0.10
+  contains: bytes from 10.1.0.10
+  hint: 'Start with the agent''s own account of what it tried: sdwan-agent status on br4. Then follow every step of
+    an enrollment, on the edge and on the controller.'
+- name: 'Ticket 3: guests at branch 2 reach guests at branch 1 but not the staff printer'
+  node: g2
+  via: sh
+  wait: 90
+  cmd: ping -c2 -W1 10.2.0.10; ping -c3 -W2 10.101.0.10
+  regex: (?s)10\.2\.0\.10 ping statistics.*100% packet loss.*bytes from 10\.101\.0\.10
+  hint: Read every table on every edge in the segment, the guest table and the staff table, and account for every
+    route in them.
+- name: 'Ticket 3: on br2, the guest table holds no staff route and the staff table no guest route'
+  node: br2
+  via: sh
+  wait: 90
+  cmd: 'echo "staff in guest: $(ip route show vrf guest | grep -cE ''^10\.[0-4]\.0\.'') guests in staff: $(ip route
+    show table main | grep -cE ''^10\.10[12]\.0\.'')"'
+  contains: 'staff in guest: 0 guests in staff: 0'
+  hint: ip route show vrf guest and ip route show table main on br2, then show running-config.
+tests:
+- name: pc1 pings srv
+  node: pc1
+  cmd: ping -c3 -W2 10.0.0.10
+  description: Staff at branch 1 reach the head office server.
+- name: pc3 pings pc2
+  node: pc3
+  cmd: ping -c3 -W2 10.2.0.10
+  description: Staff at branch 3 reach branch 2.
+- name: pc4 pings pc1
+  node: pc4
+  cmd: ping -c3 -W2 10.1.0.10
+  description: The new branch reaches branch 1.
+- name: g2 pings g1
+  node: g2
+  cmd: ping -c3 -W2 10.101.0.10
+  description: Guests at branch 2 reach guests at branch 1.

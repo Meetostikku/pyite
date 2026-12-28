@@ -1,0 +1,12 @@
+title: "Change management on a live network"
+uid: 01MAKDJDNKPKRCA3VS7NWF1FJP
+track: chg
+# the home page's IT operations group (labs/areas.yaml); docs/CURRICULUM.md, IT operations. A stub from the images
+# branch (build-itops-images) so the area validates; the module branch fills it in.
+after: ops-runbooks
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-window
+  - window
+  - canary
+  - troubleshooting

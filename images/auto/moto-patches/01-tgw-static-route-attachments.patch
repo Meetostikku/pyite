@@ -1,0 +1,24 @@
+moto 5.2.7: a transit gateway static route keeps its attachment (Gitea #1518). Stored as one dict, it
+serialized as an empty TransitGatewayAttachments list; AWS returns a list. Applied by images/auto/Dockerfile.
+
+--- a/moto/ec2/models/transit_gateway_route_tables.py
++++ b/moto/ec2/models/transit_gateway_route_tables.py
+@@ -165,11 +165,13 @@
+ 
+         if transit_gateway_attachment:
+             transit_gateway_attachment_dict = {
+-                "transitGatewayAttachments": {
+-                    "resourceId": transit_gateway_attachment.resource_id,
+-                    "resourceType": transit_gateway_attachment.resource_type,
+-                    "transitGatewayAttachmentId": transit_gateway_attachment_id,
+-                }
++                "transitGatewayAttachments": [
++                    {
++                        "resourceId": transit_gateway_attachment.resource_id,
++                        "resourceType": transit_gateway_attachment.resource_type,
++                        "transitGatewayAttachmentId": transit_gateway_attachment_id,
++                    }
++                ]
+             }
+             transit_gateways_route_table.routes[destination_cidr_block].update(
+                 transit_gateway_attachment_dict  # type: ignore

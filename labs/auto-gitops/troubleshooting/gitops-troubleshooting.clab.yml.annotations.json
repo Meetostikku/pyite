@@ -1,0 +1,80 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "ctl",
+      "position": {
+        "x": 100,
+        "y": 120
+      }
+    },
+    {
+      "id": "git",
+      "position": {
+        "x": 100,
+        "y": 320
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 280,
+        "y": 220
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 480,
+        "y": 120
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 480,
+        "y": 320
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 660,
+        "y": 120
+      },
+      "script": "sudo labctl check gitops-troubleshooting",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 660,
+        "y": 180
+      },
+      "script": "sudo labctl solve gitops-troubleshooting",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 660,
+        "y": 240
+      },
+      "script": "sudo labctl reset gitops-troubleshooting",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

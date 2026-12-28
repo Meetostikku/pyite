@@ -1,0 +1,34 @@
+title: "Network ACLs: stateless and ordered"
+uid: 01MA3N5Z125FJC91A8M2X1JMEK
+duration: 25
+summary: Add a network ACL to the private subnet written like a security group, watch it drop every reply, and fix it with the ephemeral port range, the rule every stateless filter needs.
+objectives:
+  - Explain how a network ACL differs from a security group - where it sits, rule order, deny rules and no state
+  - Show that a stateless filter drops replies unless a rule allows the client's ephemeral ports
+  - Read nftables counters to find which numbered rule decided a packet
+
+checks:
+  - name: "Task 1: the private subnet's network ACL has rule 100 and a final deny, both ways"
+    node: vrouter
+    via: sh
+    cmd: nft list chain inet vpc nacl_private_in; nft list chain inet vpc nacl_private_out
+    regex: "rule 100[\\s\\S]*rule \\*[\\s\\S]*rule 100[\\s\\S]*rule \\*"
+    hint: Create chains nacl_private_in and nacl_private_out with rule 100 and a final counter drop "rule *", and a base chain nacl (forward hook) that jumps to them.
+  - name: "Task 2: rule 110 sits between rule 100 and rule *, in both directions"
+    node: vrouter
+    via: sh
+    cmd: nft list chain inet vpc nacl_private_in; nft list chain inet vpc nacl_private_out
+    regex: "rule 100[^\\n]*\\n[^\\n]*rule 110[^\\n]*\\n[^\\n]*rule \\*[\\s\\S]*rule 100[^\\n]*\\n[^\\n]*rule 110[^\\n]*\\n[^\\n]*rule \\*"
+    hint: Insert rule 110 (tcp dport 1024-65535 accept) before rule * in both nacl_private_in and nacl_private_out.
+  - name: "Task 2: app1's connection to the Internet server gets its replies, and the ACL still drops ping"
+    node: app1
+    via: sh
+    cmd: "curl -s -m 3 http://203.0.113.10:8080/ | grep -q client= && (ping -c 1 -W 1 203.0.113.10 >/dev/null 2>&1 && echo ping-allowed || echo replies-pass-ping-dropped)"
+    contains: "replies-pass-ping-dropped"
+    hint: "Run the curl on app1 and read the counters of nacl_private_in and nacl_private_out on vrouter. Which rule did the reply from inet, to app1's high client port, hit?"
+
+tests:
+  - name: "web1 asks app1 for the app"
+    node: web1
+    cmd: curl -s -m 3 http://10.20.2.10:8080/ || echo "no answer (curl exit $?)"
+    description: One request from the public subnet to app1's port 8080, through the private subnet's network ACL.

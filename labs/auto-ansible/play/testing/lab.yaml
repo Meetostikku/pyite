@@ -1,0 +1,34 @@
+title: "Testing a playbook: lint, check mode with diff, and assert"
+uid: 01MA611HFDZ20J8WH79CRD38HG
+duration: 50
+summary: Make a colleague's playbook pass ansible-lint's production profile offline, preview a change with check mode and diff and keep the preview for review, then apply it and prove it with assert tasks that fail when a server doesn't serve what the variables say.
+objectives:
+  - Run ansible-lint with a profile, offline, read its findings and fix them
+  - Preview a change with --check --diff and explain what check mode can and can't predict
+  - Write post-checks with assert that test the result a user sees, not the task's own report
+  - Show that the post-checks fail when the data and the servers disagree
+checks:
+  - name: "Task 1: ansible-lint passes the project with the production profile"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ans 2>/dev/null && grep -Eq "^profile: *production" .ansible-lint && grep -Eq "^offline: *true" .ansible-lint && timeout 120 ansible-lint >/dev/null 2>&1 && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run ansible-lint in /root/ans. Each finding names its rule, the file and the line."
+  - name: "Task 2: preview.txt holds the check-mode diff of the new title, for both servers"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ans 2>/dev/null && grep -q "^+<h1>Lab web, managed by Ansible</h1>" preview.txt && grep -Eq "^srv1 +: .*changed=[1-9]" preview.txt && grep -Eq "^srv2 +: .*changed=[1-9]" preview.txt && echo correct || echo "not yet"'
+    contains: correct
+    hint: "The preview comes from ansible-playbook site.yml --check --diff, saved with > preview.txt. Does it contain a line starting with +<h1>?"
+  - name: "Task 3: both servers serve the new title, and verify.yml's asserts pass"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ans 2>/dev/null && grep -q "ansible.builtin.assert" verify.yml && timeout 90 ansible-playbook verify.yml >/dev/null 2>&1 && curl -s -m 3 http://srv1:8080/ | grep -q "Lab web, managed by Ansible" && curl -s -m 3 http://srv2:8080/ | grep -q "Lab web, managed by Ansible" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Did you run site.yml without --check? Then run ansible-playbook verify.yml and read each assert's message."
+  - name: "Task 3: verify.yml fails when the servers don't serve what the data says"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ans 2>/dev/null && [ -f verify.yml ] && ! timeout 90 ansible-playbook verify.yml -e "site_title=Not the real title" >/dev/null 2>&1 && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run ansible-playbook verify.yml -e site_title=Wrong: an assert that passes anyway isn't testing the page."

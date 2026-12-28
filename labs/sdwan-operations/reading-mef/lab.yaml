@@ -1,0 +1,13 @@
+type: reading
+title: "The SD-WAN service on paper: MEF 70.2's service attributes"
+uid: 01MAJ9PGCVX3CERH6DQ77EGDJ0
+level: advanced
+duration: 30
+tags: [sd-wan, mef, mef-70-2, service-attributes, uni, swvc, policy, application-flow, zone, sla]
+summary: What a buyer and a seller of an SD-WAN service agree on, in MEF 70.2's vendor-neutral words, walked through on the lab network - the UNIs, the one virtual connection, zones, application flows, policies and their criteria, the underlay services, the performance metrics and objectives - and what the standard leaves out.
+objectives:
+  - Explain what a service attribute is and why it describes behavior the subscriber sees, not how a provider builds it
+  - Name the four objects that carry attributes (SWVC, SWVC End Point, SD-WAN UNI, the underlay services) and say why tunnels and edges carry none
+  - Turn the lab's sites, segments and traffic classes into zones, application flow specifications and policies
+  - Read a PERFORMANCE policy criterion (threshold, ceiling, remediation) and predict which path a flow takes
+  - Say which questions MEF 70.2 leaves to the provider or to other standards

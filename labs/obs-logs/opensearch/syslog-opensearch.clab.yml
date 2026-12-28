@@ -1,0 +1,149 @@
+# Logs in a search engine: syslog into OpenSearch: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: syslog-opensearch
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.255.0.1 r1 r1-lo
+        10.0.12.0 r1-eth1
+        192.168.41.2 r1-eth2
+        10.255.0.2 r2 r2-lo
+        10.0.12.1 r2-eth1
+        192.168.42.2 r2-eth2
+        192.168.41.1 shipper shipper-eth1
+        192.168.42.1 shipper-eth2
+        192.168.50.1 shipper-eth3
+        192.168.50.10 search search-eth1
+        192.168.51.10 search-eth2
+        192.168.51.20 dashboards dashboards-eth1
+  groups:
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    opensearch:
+      kind: linux
+      image: pyite/opensearch:latest
+      labels:
+        nf-kind: opensearch
+      exec:
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    opensearch-dashboards:
+      kind: linux
+      image: pyite/opensearch-dashboards:latest
+      labels:
+        nf-kind: opensearch-dashboards
+      exec:
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    r1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r1 · AS65001
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/r1.conf:/etc/pyite/start.conf:ro
+      - configs/r1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    r2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: r2 · AS65002
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/r2.conf:/etc/pyite/start.conf:ro
+      - configs/r2-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    shipper:
+      group: host
+      labels:
+        graph-level: 2
+        pyite-label: shipper · rsyslog
+      env:
+        OS_PW: Pyite-search-lab1!
+      binds:
+      - configs/shipper.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    search:
+      group: opensearch
+      labels:
+        graph-level: 3
+        pyite-label: search · OpenSearch
+      env:
+        OPENSEARCH_INITIAL_ADMIN_PASSWORD: Pyite-search-lab1!
+      exec:
+      - ip addr add 192.168.50.10/24 dev eth1
+      - ip addr add 192.168.51.10/24 dev eth2
+    dashboards:
+      group: opensearch-dashboards
+      labels:
+        graph-level: 4
+        pyite-label: dashboards · OpenSearch Dashboards
+      env:
+        OPENSEARCH_HOSTS: '["https://192.168.51.10:9200"]'
+        OPENSEARCH_USERNAME: admin
+        OPENSEARCH_PASSWORD: Pyite-search-lab1!
+        OPENSEARCH_SSL_VERIFICATIONMODE: none
+        OS_PW: Pyite-search-lab1!
+      exec:
+      - ip addr add 192.168.51.20/24 dev eth1
+  links:
+  - endpoints:
+    - r1:eth1
+    - r2:eth1
+  - endpoints:
+    - r1:eth2
+    - shipper:eth1
+  - endpoints:
+    - r2:eth2
+    - shipper:eth2
+  - endpoints:
+    - shipper:eth3
+    - search:eth1
+  - endpoints:
+    - search:eth2
+    - dashboards:eth1

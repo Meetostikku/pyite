@@ -1,0 +1,25 @@
+set / interface ethernet-1/1 description "server room (sw2)"
+set / interface ethernet-1/1 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 address 10.60.0.30/24
+set / network-instance default type default
+set / network-instance default interface ethernet-1/1.0
+set / network-instance default static-routes route 0.0.0.0/0 admin-state enable
+set / network-instance default static-routes route 0.0.0.0/0 next-hop-group gw
+set / network-instance default next-hop-groups group gw nexthop 1 ip-address 10.60.0.1
+set / system ssh-server lab admin-state enable
+set / system ssh-server lab network-instance default
+set / system aaa server-group tac type tacacs
+set / system aaa server-group tac timeout 3
+set / system aaa server-group tac priv-lvl-authorization true
+set / system aaa server-group tac server 10.60.0.13 network-instance default
+set / system aaa server-group tac server 10.60.0.13 tacacs secret-key dev1-tacacs-secret
+set / system aaa authentication authentication-method [ tac local ]
+set / system aaa accounting accounting-method [ tac ]
+set / system aaa accounting event command record start-stop
+set / system aaa authorization role netadmin tacacs priv-lvl 15
+set / system aaa authorization role netviewer tacacs priv-lvl 1
+set / system configuration role netadmin rule / action write
+set / system configuration role netviewer rule / action read
+set / system aaa authorization role netadmin services [ cli ]
+set / system aaa authorization role netviewer services [ cli ]

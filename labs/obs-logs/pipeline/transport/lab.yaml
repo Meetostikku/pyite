@@ -1,0 +1,139 @@
+title: "UDP, TCP, TLS and a queue that rides out an outage"
+uid: 01MAJS01YCY945MDRG7G0V51MJ
+duration: 50
+summary: "Count what each transport delivers: send 1,000 numbered lines over UDP through a link that loses 5% of its packets and see which never arrive, send them again over TCP, then give the relay a disk-assisted queue and keep every line through an outage of the collector's link and a restart of the relay, and finally move the hop to TLS, checked against a lab certificate authority."
+objectives:
+  - Measure syslog loss over UDP with numbered messages, and say why no one is told about it
+  - Explain why TCP delivers the same lines through the same loss, and what it still can't keep
+  - Configure an rsyslog action queue that spills to disk and is saved on shutdown, and watch it fill and drain
+  - Say why a queue gives at-least-once delivery, and what a duplicate after an outage means
+  - Forward syslog over TLS (RFC 5425) with rsyslog's gtls driver, checking the collector's certificate and name
+
+checks:
+  - name: "Task 1: some of the 1,000 numbered lines sent over UDP never reached logs"
+    node: logs
+    via: sh
+    wait: 30
+    cmd: seqcount --settled udp-test
+    regex: 'of 1000 numbers, [1-9][0-9]* missing'
+    hint: "On relay: cat /etc/rsyslog.d/forward/logs.conf (protocol udp?) and tc qdisc show dev eth5 (netem loss 5%?). On r2, in the shell: seqsend udp-test 1000. On logs: seqcount udp-test."
+  - name: "Task 2: all 1,000 numbered lines sent over TCP reached logs, through the same loss"
+    node: logs
+    via: sh
+    wait: 45
+    cmd: seqcount --settled tcp-test
+    regex: '1000 of 1000 numbers, 0 missing'
+    hint: "On relay: is logs.conf back to protocol tcp with octet counting, and is the loss still on (tc qdisc show dev eth5)? On r2: seqsend tcp-test 1000. Give the lines a few seconds."
+  - name: "Task 3: the relay's forward has a disk-assisted queue that is saved on shutdown"
+    node: relay
+    via: sh
+    cmd: grep -h -o -E 'queue\.(filename|saveOnShutdown)="[^"]*"' /etc/rsyslog.d/forward/logs.conf
+    regex: '(?s)queue\.filename="[^"]+".*queue\.saveOnShutdown="on"'
+    hint: "Add queue.filename, queue.spoolDirectory, queue.maxDiskSpace and queue.saveOnShutdown=\"on\" to the action in /etc/rsyslog.d/forward/logs.conf, then systemctl restart rsyslog."
+  - name: "Task 3: all 1,000 lines logged during the outage reached logs once the link was back"
+    node: logs
+    via: sh
+    wait: 90
+    cmd: seqcount --settled outage-test
+    regex: '1000 of 1000 numbers, 0 missing'
+    hint: "On relay: is the outage table gone (nft list tables)? journalctl -u rsyslog | tail; ls -l /var/spool/rsyslog. The queue retries every resumeInterval seconds."
+  - name: "Task 4: the relay forwards to logs over TLS on 6514"
+    node: logs
+    via: sh
+    wait: 60
+    cmd: |
+      ss -Htn state established '( sport = :6514 )' | grep -c '192.168.20.1:'
+    regex: '^[1-9]'
+    hint: "On relay: cat /etc/rsyslog.d/forward/logs.conf (port, StreamDriver, the CA file), ls -l /etc/rsyslog.d/tls/lab-ca.pem, journalctl -u rsyslog | tail. On logs: ss -ltn | grep 6514."
+  - name: "Task 4: all 1,000 lines sent after the move to TLS reached logs"
+    node: logs
+    via: sh
+    wait: 90
+    cmd: seqcount --settled tls-test
+    regex: '1000 of 1000 numbers, 0 missing'
+    hint: "Is the TLS connection up (the check above)? On r2: seqsend tls-test 1000. On relay, a certificate or name problem shows in journalctl -u rsyslog."
+
+views:
+  - runs:   # Parts 1 and 2's levers: the relay's transport and loss on its link to logs (WORKBOOK_ICD §8.11, workload probes)
+      workload: probes
+      note: "Use these after Task 2. The transport lever rewrites relay's /etc/rsyslog.d/forward/logs.conf as Tasks 1 and 2 do (your own file is kept once as logs.conf.before-runs); the loss lever sets netem on relay's eth5."
+      seconds: 12
+      measured_on: "1,000 numbered lines logged on r2 at local7.info, forwarded by relay, counted in logs' archive /var/log/remote/r2.log"
+      levers:
+        - id: transport
+          label: "relay → logs transport"
+          node: relay
+          default: tcp
+          tip: "How relay's omfwd action sends to logs on port 514: one datagram per line, or a TCP connection with octet counting and an in-memory queue"
+          choices:
+            - value: udp
+              label: "UDP"
+              cmd:
+                - "[ -f /etc/rsyslog.d/forward/logs.conf.before-runs ] || cp /etc/rsyslog.d/forward/logs.conf /etc/rsyslog.d/forward/logs.conf.before-runs 2>/dev/null; true"
+                - "printf '%s\\n' 'action(type=\"omfwd\" target=\"192.168.20.10\" port=\"514\" protocol=\"udp\" template=\"pyite-5424\")' > /etc/rsyslog.d/forward/logs.conf"
+                - "systemctl restart rsyslog"
+            - value: tcp
+              label: "TCP (octet counting)"
+              cmd:
+                - "[ -f /etc/rsyslog.d/forward/logs.conf.before-runs ] || cp /etc/rsyslog.d/forward/logs.conf /etc/rsyslog.d/forward/logs.conf.before-runs 2>/dev/null; true"
+                - "printf '%s\\n' 'action(type=\"omfwd\" target=\"192.168.20.10\" port=\"514\" protocol=\"tcp\" TCP_Framing=\"octet-counted\" template=\"pyite-5424\" queue.type=\"LinkedList\" queue.size=\"10000\" action.resumeRetryCount=\"-1\")' > /etc/rsyslog.d/forward/logs.conf"
+                - "systemctl restart rsyslog"
+        - id: loss
+          label: "Loss on relay–logs"
+          node: relay
+          range: [0, 20]
+          step: 1
+          unit: "%"
+          default: 5
+          tip: "netem on relay's eth5: this share of the packets toward logs is dropped at random (Task 1 used 5%)"
+          cmd: "tc qdisc replace dev eth5 root netem loss {v}%"
+      setup:
+        - {node: relay, cmd: "systemctl is-active rsyslog", ready: 30, label: "rsyslog is running on relay"}
+      settle: 2
+      steps:
+        - {id: mark, at: 0, node: logs, cmd: "wc -l < /var/log/remote/r2.log > /tmp/runs-mark", label: "count the archive's lines so far"}
+        - {id: send, at: 1, node: r2, cmd: "seqsend runs 1000", label: "r2 logs 1,000 numbered lines (500 a second)"}
+      probes:
+        - id: count
+          label: "logs: this run's numbered lines in the archive"
+          node: logs
+          at: end
+          timeout: 90
+          cmd: >-
+            seqcount --settled runs >/dev/null;
+            tail -n +$(( $(cat /tmp/runs-mark) + 1 )) /var/log/remote/r2.log | grep -o ' runs [0-9]* of [0-9]*' |
+            awk '{ n[$2]++ } END { u = 0; d = 0; for (k in n) { u++; if (n[k] > 1) d += n[k] - 1 }
+            printf "{\"got\": %d, \"lost\": %d, \"dups\": %d}\n", u, 1000 - u, d }'
+          metrics:
+            got: {json: got}
+            lost: {json: lost}
+            dups: {json: dups}
+        - id: how
+          label: "relay: the forward's protocol"
+          node: relay
+          at: end
+          cmd: "grep -c 'protocol=\"udp\"' /etc/rsyslog.d/forward/logs.conf; true"
+          metrics:
+            udp: {regex: "^(\\d+)"}
+      tiles:
+        - {id: lost, label: "Lines lost (of 1,000)", probe: count, metric: lost, value: first, unit: count, better: lower}
+        - {id: share, label: "Share lost", probe: count, metric: lost, value: first, scale: 0.1, unit: "%", better: lower}
+        - {id: dups, label: "Lines that came twice", probe: count, metric: dups, value: first, unit: count, better: lower}
+        - {id: udp, label: "UDP", probe: how, metric: udp, value: first, show: false}
+        - {id: lossv, label: "loss", value: lever, lever: loss, show: false}
+      chart: {kind: bars, title: "Lines that never reached logs, of 1,000", tiles: [lost]}
+      verdict:
+        - if: "lost is missing"
+          say: "No count from logs. Is rsyslog running on logs and relay?"
+        - if: "lost >= 1000"
+          say: "None of the 1,000 lines reached logs. Is relay forwarding at all (cat /etc/rsyslog.d/forward/logs.conf)?"
+        - if: "udp > 0 and lost > 0"
+          say: "{lost} of 1,000 lines never reached logs over UDP, with {lever.loss} loss on relay–logs."
+          why: ["Each line was one datagram, sent once. Nobody was told: not r2, not relay, not logs."]
+        - if: "udp > 0"
+          say: "All 1,000 lines arrived over UDP, with {lever.loss} loss on relay–logs."
+          why: ["With no loss on the link, UDP delivers too. Raise the loss and run again."]
+        - if: "lost == 0"
+          say: "All 1,000 lines reached logs over TCP, through {lever.loss} loss on relay–logs."
+          why: ["TCP sent every lost segment again; the lines just took a little longer."]
+        - say: "{lost} of 1,000 lines never reached logs over TCP, with {lever.loss} loss: the queue or the connection dropped them. Look at journalctl -u rsyslog on relay."

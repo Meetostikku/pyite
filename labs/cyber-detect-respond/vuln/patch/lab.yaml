@@ -1,0 +1,35 @@
+title: "Patch from a signed mirror"
+uid: 01MA3PX631RSB9XX7MDKSMKFN1
+duration: 35
+summary: Add the site's package mirror to srv1 and srv2 with signature checking on, read what it offers, upgrade only the two ranked packages, and check whether anything needs a restart.
+objectives:
+  - Explain what gpgcheck protects against, and what it doesn't
+  - Add a dnf repository with gpgcheck on and read the updates it offers
+  - Upgrade only the packages the ranking named, and show that nothing else changed
+  - Decide with dnf needs-restarting whether a service or the server must restart
+
+checks:
+  - name: "Task 1: srv1 uses the mirror on repo1, with gpgcheck on"
+    node: srv1
+    via: sh
+    cmd: &repo 'python3 -c "import configparser,glob,sys; c=configparser.ConfigParser(); c.read(glob.glob(\"/etc/yum.repos.d/*.repo\")); ok=[s for s in c.sections() if any(h in c[s].get(\"baseurl\",\"\") for h in (\"repo1\",\"192.168.1.5\")) and c[s].get(\"enabled\",\"1\")==\"1\" and c[s].get(\"gpgcheck\")==\"1\" and c[s].get(\"gpgkey\")]; sys.exit(0 if ok else 1)" && dnf -q repoquery sudo 2>/dev/null | grep -q "^sudo-" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "cat /etc/yum.repos.d/*.repo. A repository section needs baseurl, gpgcheck=1 and gpgkey; dnf repolist shows it."
+  - name: "Task 1: srv2 uses the mirror on repo1, with gpgcheck on"
+    node: srv2
+    via: sh
+    cmd: *repo
+    contains: correct
+    hint: "The same file as on srv1."
+  - name: "Task 2: srv1 runs the mirror's sudo and git-core, and no other package changed"
+    node: srv1
+    via: sh
+    cmd: &pkgs 'for p in sudo git-core; do [ "$(rpm -q --qf "%{VERSION}-%{RELEASE}" $p)" = "$(rpm -qp --qf "%{VERSION}-%{RELEASE}" /opt/pyite/pkg/37/fixed/$p-[0-9]*.rpm 2>/dev/null)" ] || { echo "not yet: $(rpm -q $p)"; exit 0; }; done; d=$(rpm -qa --qf "%{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n" | sort | diff /var/lib/pyite/rpm-start.txt - | grep "^[<>]" | awk "{print \$2}" | sort -u | grep -vxE "sudo|git-core"); [ -z "$d" ] && echo correct || echo "not yet: also changed: $d"'
+    contains: correct
+    hint: "rpm -q sudo git-core. The packages you name after dnf upgrade are the only ones it touches."
+  - name: "Task 2: srv2 runs the mirror's sudo and git-core, and no other package changed"
+    node: srv2
+    via: sh
+    cmd: *pkgs
+    contains: correct
+    hint: "The same upgrade as on srv1."

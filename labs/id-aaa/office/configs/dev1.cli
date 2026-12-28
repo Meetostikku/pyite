@@ -1,0 +1,11 @@
+set / interface ethernet-1/1 description "server room (sw2)"
+set / interface ethernet-1/1 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 address 10.60.0.30/24
+set / network-instance default type default
+set / network-instance default interface ethernet-1/1.0
+set / network-instance default static-routes route 0.0.0.0/0 admin-state enable
+set / network-instance default static-routes route 0.0.0.0/0 next-hop-group gw
+set / network-instance default next-hop-groups group gw nexthop 1 ip-address 10.60.0.1
+set / system ssh-server lab admin-state enable
+set / system ssh-server lab network-instance default

@@ -1,0 +1,25 @@
+set / system name host-name srl1
+set / interface ethernet-1/1 description "to r3 (eBGP)"
+set / interface ethernet-1/1 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/1 subinterface 0 ipv4 address 10.0.34.1/31
+set / interface ethernet-1/2 description "to relay (the log LAN)"
+set / interface ethernet-1/2 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 admin-state enable
+set / interface ethernet-1/2 subinterface 0 ipv4 address 192.168.14.2/24
+set / interface system0 subinterface 0 ipv4 admin-state enable
+set / interface system0 subinterface 0 ipv4 address 10.255.0.4/32
+set / network-instance default interface ethernet-1/1.0
+set / network-instance default interface ethernet-1/2.0
+set / network-instance default interface system0.0
+set / routing-policy policy accept-all default-action policy-result accept
+set / network-instance default protocols bgp admin-state enable
+set / network-instance default protocols bgp autonomous-system 65004
+set / network-instance default protocols bgp router-id 10.255.0.4
+set / network-instance default protocols bgp afi-safi ipv4-unicast admin-state enable
+set / network-instance default protocols bgp group r3 peer-as 65003
+set / network-instance default protocols bgp group r3 export-policy [ accept-all ]
+set / network-instance default protocols bgp group r3 import-policy [ accept-all ]
+set / network-instance default protocols bgp group r3 timers hold-time 9
+set / network-instance default protocols bgp group r3 timers keepalive-interval 3
+set / network-instance default protocols bgp neighbor 10.0.34.0 peer-group r3

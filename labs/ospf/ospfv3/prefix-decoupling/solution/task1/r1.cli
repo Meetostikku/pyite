@@ -1,0 +1,5 @@
+set / interface lo0 admin-state enable
+set / interface lo0 subinterface 1 ipv6 admin-state enable
+set / interface lo0 subinterface 1 ipv6 address 2001:db8:100::1/64
+set / network-instance default interface lo0.1
+set / network-instance default protocols ospf instance v3 area 0.0.0.1 interface lo0.1 passive true

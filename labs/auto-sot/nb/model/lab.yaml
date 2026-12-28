@@ -1,0 +1,29 @@
+title: "Recording a router in NetBox, in the web interface and through the API"
+uid: 01MA61SK5KQF9HCEPJDHRSQW6S
+duration: 25
+summary: Record r1 in NetBox by hand, the site, manufacturer, device type, role, platform and device, then give it its interfaces and addresses through the REST API with pynetbox, and make that script safe to run twice.
+objectives:
+  - Name the NetBox objects that describe one router and create them in the order NetBox needs
+  - Read and write NetBox objects through the REST API with an API token, with curl and with pynetbox
+  - Assign IP addresses to interfaces and set a device's primary IPv4 address
+  - Make an API script idempotent by looking an object up before creating it
+checks:
+  - name: "Task 1: NetBox has r1, an active FRR core router at North Works"
+    node: ctl
+    via: sh
+    cmd: '. /root/sot/netbox.env; curl -s -m 10 -H "Authorization: Bearer $NETBOX_TOKEN" "$NETBOX_URL/api/dcim/devices/?name=r1" | jq -r ".results[0] | [.site.slug, .role.slug, .device_type.slug, .platform.slug, .status.value] | join(\" \")"'
+    contains: north-works core-router frr-router frr active
+    hint: "Open r1 in NetBox (Devices → Devices → r1): are its site, role, device type, platform and status the ones in the table? The slugs count, not only the names."
+  - name: "Task 2: r1 has its four interfaces, its two addresses and 192.168.0.1/24 as primary IPv4"
+    node: ctl
+    via: sh
+    cmd: '. /root/sot/netbox.env; H="Authorization: Bearer $NETBOX_TOKEN"; i=$(curl -s -m 10 -H "$H" "$NETBOX_URL/api/dcim/interfaces/?device=r1&limit=0" | jq -c "[.results[] | .name] | sort"); a=$(curl -s -m 10 -H "$H" "$NETBOX_URL/api/ipam/ip-addresses/?device=r1&limit=0" | jq -c "[.results[] | \"\(.assigned_object.name) \(.address)\"] | sort"); p=$(curl -s -m 10 -H "$H" "$NETBOX_URL/api/dcim/devices/?name=r1" | jq -r ".results[0].primary_ip4.address"); echo "$i $a $p"'
+    contains: '["eth1","eth2","eth3","lo"] ["eth1 192.168.0.1/24","lo 10.255.0.1/32"] 192.168.0.1/24'
+    hint: "Run python3 add_r1.py in /root/sot/model and read what it prints; then look at r1's Interfaces tab in NetBox."
+  - name: "Task 3: add_r1.py runs twice in a row without an error and changes nothing the second time"
+    node: ctl
+    via: sh
+    cmd: '. /root/sot/netbox.env; export PATH=/opt/pyite/venv/bin:$PATH; cd /root/sot/model 2>/dev/null && timeout 60 python3 add_r1.py >/dev/null 2>&1 && out=$(timeout 60 python3 add_r1.py 2>&1) && ! echo "$out" | grep -q created && n=$(curl -s -m 10 -H "Authorization: Bearer $NETBOX_TOKEN" "$NETBOX_URL/api/ipam/ip-addresses/?device=r1&limit=1" | jq .count) && [ "$n" = 2 ] && echo correct || echo "not yet"'
+    contains: correct
+    timeout: 150
+    hint: "Run python3 add_r1.py a second time and read the last line of the traceback: what does NetBox refuse, and why?"

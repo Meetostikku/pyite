@@ -1,0 +1,15 @@
+type: reading
+title: "Postmortem actions, problems and trends"
+uid: 01MAKE0AHJKD4290E448MY575N
+level: intermediate
+duration: 45
+tags: [itops, postmortem, action-items, prevent, detect, mitigate, process, tracking, problem-management, known-error, workaround, trend-analysis, blameless, publishing, customer-communication, nist-800-61, error-budget]
+summary: What happens after the postmortem is written. The four kinds of action (prevent, detect, mitigate, process) and the ones a review tends to leave out; tracking each action to done and closing it only with evidence; incidents, problems and known errors, and how a workaround runbook fits; tags that let you see trends across many incidents, and why lessons are shared as soon as they are found (NIST SP 800-61r3); publishing the postmortem inside the company, and a customer summary that tells the truth without names or blame.
+objectives:
+  - Sort a postmortem's actions into prevent, detect, mitigate and process, and say which kind a list is missing
+  - Spot a weak action (vague, about people, no owner, no end you can check) and rewrite it into one you can close
+  - Describe how an action is tracked to done, and what evidence closes it
+  - Tell an incident from a problem and a known error, and say where a workaround runbook and a fix belong
+  - Explain how tags on postmortems show trends, and when a repeat calls for a problem record
+  - Describe how a finished postmortem is reviewed and shared, and write a customer summary that keeps the impact and the actions and leaves out names
+  - Name the signs in a tracker that postmortem follow-through is failing

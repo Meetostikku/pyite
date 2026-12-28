@@ -1,0 +1,53 @@
+# netops/network's pipeline: Gitea Actions runs it for every pull request and every push to main.
+# Only run: steps, so nothing is fetched from outside the lab. The runner (on git, host mode) has Python with PyYAML.
+name: pipeline
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: gitea.event_name == 'pull_request'
+    runs-on: pyite
+    steps:
+      - name: Check out the commit under test
+        env:
+          TOKEN: ${{ gitea.token }}
+        run: |
+          git init -q .
+          git fetch -q "http://ci:${TOKEN}@git:3000/${{ gitea.repository }}.git" "${{ gitea.ref }}"
+          git checkout -q --detach "${{ gitea.sha }}"
+          git log --oneline -1
+      - name: The change request is approved, and no freeze is on
+        env:
+          PR_BODY: ${{ gitea.event.pull_request.body }}
+          OPS_TOKEN: ${{ secrets.OPS_TOKEN }}
+        run: python3 tools/change-gate.py pr
+      - name: FRR on each router accepts the new configuration (dry run)
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: python3 tools/deploy.py check
+
+  deploy:
+    if: gitea.event_name == 'push'
+    runs-on: pyite
+    steps:
+      - name: Check out the commit under test
+        env:
+          TOKEN: ${{ gitea.token }}
+        run: |
+          git init -q .
+          git fetch -q "http://ci:${TOKEN}@git:3000/${{ gitea.repository }}.git" "${{ gitea.ref }}"
+          git checkout -q --detach "${{ gitea.sha }}"
+          git log --oneline -1
+      - name: The change request is approved, and no freeze is on
+        env:
+          OPS_TOKEN: ${{ secrets.OPS_TOKEN }}
+          GITEA_TOKEN: ${{ gitea.token }}
+        run: python3 tools/change-gate.py push
+      - name: Deploy to edge1, edge2, core1, core2
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: python3 tools/deploy.py apply

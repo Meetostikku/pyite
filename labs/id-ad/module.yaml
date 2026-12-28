@@ -1,0 +1,14 @@
+title: "Active Directory on Samba"
+uid: 01MAJZ6SERF7QPQ31DQ6DDEMSF
+track: ad
+# the home page's Identity group (labs/areas.yaml): a Samba AD domain with two DCs, DNS for AD, users and OUs,
+# Linux members, a file server and a defensive baseline (docs/CURRICULUM.md, Identity; plan: Identity PLAN §4.3)
+after: id-kerberos
+requires: [basics-dns]
+lab_sequence: yes
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-dns
+  - reading-secure-defaults
+  - domain
+  - troubleshooting

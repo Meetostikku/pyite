@@ -1,0 +1,37 @@
+title: "Read a Cilium node with bpftool"
+uid: 01MAKD2FQRRP86M186FT8K2HBC
+duration: 30
+summary: List the eBPF programs Cilium loaded on a node, find the one on a pod's host-side veth and the one at the cgroup's connect hook, and read a Service's backends out of Cilium's load-balancing maps.
+objectives:
+  - Read bpftool prog show - each program's id, type, name and maps - and count Cilium's programs by type
+  - Find a pod's host-side veth from inside the pod, and name the tcx program that handles what the pod sends
+  - Find the BPF link that holds a program on its hook and the pin that holds the link, and say why the program stays while the agent restarts
+  - Find the program at the cgroup connect4 hook with bpftool cgroup tree, and say why bpftool net doesn't list it
+  - Dump Cilium's Service and backend maps and match an entry to a Kubernetes Service and its EndpointSlice
+
+checks:
+  - name: "Baseline: Cilium and the web pods are running"
+    node: n1
+    via: sh
+    cmd: kubectl -n kube-system get ds cilium -o jsonpath='{.status.numberReady}'; echo; kubectl -n web get pods --no-headers | awk '{print $3}' | sort -u
+    regex: "^1\\nRunning$"
+    baseline: true
+    hint: Cilium installs when the lab starts, which takes a few minutes; read /var/log/cilium-install.log and kubectl -n kube-system get pods on n1.
+  - name: "Task 1: /root/ebpf/veth-prog-id names the program that handles what client sends"
+    node: n1
+    via: sh
+    cmd: 'i=$(kubectl -n web exec client -- cat /sys/class/net/eth0/iflink); d=$(ip -o link | awk -F": " -v i="$i" "\$1==i {split(\$2, a, \"@\"); print a[1]}"); w=$(bpftool -j net show dev "$d" | jq -r ".. | objects | select(.name? == \"cil_from_container\") | (.prog_id // .id)" | head -1); g=$(tr -d " \n" < /root/ebpf/veth-prog-id 2>/dev/null); [ -n "$w" ] && [ "$w" = "$g" ] && echo "match $g" || echo "want $w got $g"'
+    regex: "^match \\d+$"
+    hint: "Read client's eth0 iflink to find its peer's interface index on n1, then bpftool net show dev <that lxc interface>. Write the id of the program on the ingress side, the traffic client sends."
+  - name: "Task 2: /root/ebpf/connect4-prog-id names the program at the cgroup connect4 hook"
+    node: n1
+    via: sh
+    cmd: 'w=$(bpftool -j cgroup tree /sys/fs/cgroup | jq -r ".. | objects | select(.name? == \"cil_sock4_connect\") | .id" | head -1); g=$(tr -d " \n" < /root/ebpf/connect4-prog-id 2>/dev/null); [ -n "$w" ] && [ "$w" = "$g" ] && echo "match $g" || echo "want $w got $g"'
+    regex: "^match \\d+$"
+    hint: Programs attached to a cgroup don't appear in bpftool net. Read bpftool cgroup tree /sys/fs/cgroup and write the id of the program at connect4.
+  - name: "Task 3: /root/ebpf/web-backends lists the backends Cilium's maps hold for Service web"
+    node: n1
+    via: sh
+    cmd: 'w=$(kubectl -n web get endpointslices -l kubernetes.io/service-name=web -o jsonpath="{range .items[*].endpoints[*]}{.addresses[0]}{\"\n\"}{end}" | sort); c=$(kubectl -n web get svc web -o jsonpath="{.spec.clusterIP}"); l=$(cilium-dbg bpf lb list 2>/dev/null | grep -A3 "^$c:80/TCP" ); ok=1; for a in $w; do echo "$l" | grep -q "$a:8080" || ok=0; done; g=$(sort /root/ebpf/web-backends 2>/dev/null | tr -d " "); [ "$ok" = 1 ] && [ -n "$w" ] && [ "$w" = "$g" ] && echo match || echo "want [$w] got [$g]"'
+    regex: "^match$"
+    hint: Dump cilium_lb4_services_v2 and cilium_lb4_backends_v3 with bpftool (or read cilium-dbg bpf lb list), find Service web's ClusterIP and port 80, and write its backends' pod addresses, one per line.

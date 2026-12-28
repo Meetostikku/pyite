@@ -1,0 +1,471 @@
+{
+ "listing": [
+  {
+   "id": "cloud-path",
+   "title": "Cloud path",
+   "render": "hops",
+   "poll": 0,
+   "button": "Trace",
+   "about": "One probe sent by the source, traced on the nodes it and its reply cross (nft monitor trace) with each node's route lookup (ip route get … iif, FRR's route where FRR put it): each hop of the request and of the reply shows only the entry that matched.",
+   "form": [
+    {
+     "id": "src",
+     "label": "Source",
+     "kind": "select",
+     "choices": [
+      {
+       "value": "web1",
+       "label": "web1 (10.32.0.10)",
+       "group": "VMs"
+      },
+      {
+       "value": "web2",
+       "label": "web2 (10.32.16.10)",
+       "group": "VMs"
+      },
+      {
+       "value": "lb",
+       "label": "lb (10.32.240.10)",
+       "group": "VMs"
+      },
+      {
+       "value": "vmx",
+       "label": "vmx (10.0.1.10)",
+       "group": "VMs"
+      },
+      {
+       "value": "vmy",
+       "label": "vmy (10.0.1.10)",
+       "group": "VMs"
+      },
+      {
+       "value": "user",
+       "label": "user (203.0.113.10)",
+       "group": "other nodes"
+      },
+      {
+       "value": "natx",
+       "label": "natx (10.39.1.10)",
+       "group": "other nodes"
+      },
+      {
+       "value": "naty",
+       "label": "naty (10.39.2.10)",
+       "group": "other nodes"
+      },
+      {
+       "value": "hv1",
+       "label": "hv1 (10.201.1.1)",
+       "group": "other nodes"
+      },
+      {
+       "value": "hv2",
+       "label": "hv2 (10.201.2.1)",
+       "group": "other nodes"
+      },
+      {
+       "value": "ovm1",
+       "label": "ovm1 (10.34.1.11)",
+       "group": "other nodes"
+      },
+      {
+       "value": "ovm2",
+       "label": "ovm2 (10.34.1.12)",
+       "group": "other nodes"
+      },
+      {
+       "value": "ovm3",
+       "label": "ovm3 (10.34.2.13)",
+       "group": "other nodes"
+      }
+     ],
+     "default": "web1"
+    },
+    {
+     "id": "dst",
+     "label": "Destination",
+     "kind": "select",
+     "choices": [
+      {
+       "value": "web1",
+       "label": "web1 (10.32.0.10)",
+       "group": "VMs"
+      },
+      {
+       "value": "web2",
+       "label": "web2 (10.32.16.10)",
+       "group": "VMs"
+      },
+      {
+       "value": "lb",
+       "label": "lb (10.32.240.10)",
+       "group": "VMs"
+      },
+      {
+       "value": "vmx",
+       "label": "vmx (10.0.1.10)",
+       "group": "VMs"
+      },
+      {
+       "value": "vmy",
+       "label": "vmy (10.0.1.10)",
+       "group": "VMs"
+      },
+      {
+       "value": "user",
+       "label": "user (203.0.113.10)",
+       "group": "other nodes"
+      },
+      {
+       "value": "natx",
+       "label": "natx (10.39.1.10)",
+       "group": "other nodes"
+      },
+      {
+       "value": "naty",
+       "label": "naty (10.39.2.10)",
+       "group": "other nodes"
+      },
+      {
+       "value": "hv1",
+       "label": "hv1 (10.201.1.1)",
+       "group": "other nodes"
+      },
+      {
+       "value": "hv2",
+       "label": "hv2 (10.201.2.1)",
+       "group": "other nodes"
+      },
+      {
+       "value": "ovm1",
+       "label": "ovm1 (10.34.1.11)",
+       "group": "other nodes"
+      },
+      {
+       "value": "ovm2",
+       "label": "ovm2 (10.34.1.12)",
+       "group": "other nodes"
+      },
+      {
+       "value": "ovm3",
+       "label": "ovm3 (10.34.2.13)",
+       "group": "other nodes"
+      },
+      {
+       "value": "addr",
+       "label": "the address below"
+      }
+     ],
+     "default": "web2"
+    },
+    {
+     "id": "addr",
+     "label": "Address",
+     "kind": "text",
+     "placeholder": "e.g. 203.0.113.10",
+     "size": 14
+    },
+    {
+     "id": "ip",
+     "label": "IP",
+     "kind": "select",
+     "choices": [
+      "IPv4",
+      "IPv6"
+     ],
+     "default": "IPv4"
+    },
+    {
+     "id": "proto",
+     "label": "Protocol",
+     "kind": "select",
+     "choices": [
+      "tcp",
+      "udp",
+      "icmp"
+     ],
+     "default": "tcp"
+    },
+    {
+     "id": "port",
+     "label": "Port",
+     "kind": "text",
+     "default": "80",
+     "size": 5
+    }
+   ],
+   "evidence": false
+  }
+ ],
+ "answers": {
+  "reply_drop": {
+   "hops": [
+    {
+     "kind": "security group",
+     "name": "web (sg-89d0ebb00ec273c63)",
+     "node": "vrouter",
+     "ok": true,
+     "entry": "outbound rule: all traffic, destination ::/0",
+     "decided": false,
+     "detail": "outbound, at the source's network interface"
+    },
+    {
+     "kind": "network ACL",
+     "name": "acl-006d81ec4a9d05030",
+     "node": "vrouter",
+     "ok": true,
+     "entry": "rule 120 allow: TCP 80 ::/0",
+     "decided": false,
+     "detail": "outbound, as the flow leaves subnet a-private (subnet-d17943ca2b3d6bcc9), 10.32.0.0/20"
+    },
+    {
+     "kind": "route table",
+     "name": "rt-private-a (rtb-ea0dc976307b1f986)",
+     "node": "vrouter",
+     "ok": true,
+     "entry": "::/0 → eigw-b33410549bd85c980",
+     "decided": false,
+     "detail": "next: eigw"
+    },
+    {
+     "kind": "gateway",
+     "name": "eigw · egress-only internet gateway",
+     "node": "eigw",
+     "ok": true,
+     "entry": "forwarded",
+     "decided": false,
+     "detail": "next: inet"
+    },
+    {
+     "kind": "gateway",
+     "name": "inet · the Internet",
+     "node": "inet",
+     "ok": true,
+     "entry": "forwarded",
+     "decided": false,
+     "detail": "next: user"
+    },
+    {
+     "kind": "destination",
+     "name": "user (2001:db8:ffff::10)",
+     "node": "user",
+     "ok": true,
+     "entry": "it sent a reply; the source got none (the reply's hops show why)",
+     "decided": false,
+     "detail": ""
+    }
+   ],
+   "reply": [
+    {
+     "kind": "gateway",
+     "name": "inet · the Internet",
+     "node": "inet",
+     "ok": true,
+     "entry": "2400:6500:1::/64 via 2001:db8:ff01::1 dev eth2",
+     "decided": false,
+     "detail": "FRR's route: static route; next: eigw"
+    },
+    {
+     "kind": "gateway",
+     "name": "eigw · egress-only internet gateway",
+     "node": "eigw",
+     "ok": true,
+     "entry": "a reply to what the VPC started",
+     "decided": false,
+     "detail": "next: vrouter"
+    },
+    {
+     "kind": "route table",
+     "name": "local route of vpc-prod",
+     "node": "vrouter",
+     "ok": true,
+     "entry": "2400:6500:1::a/128 dev eth1",
+     "decided": false,
+     "detail": ""
+    },
+    {
+     "kind": "network ACL",
+     "name": "acl-006d81ec4a9d05030",
+     "node": "vrouter",
+     "ok": false,
+     "entry": "rule *: deny",
+     "decided": true,
+     "detail": "inbound, as the reply enters subnet a-private (subnet-d17943ca2b3d6bcc9), 10.32.0.0/20; stateless: the reply needs a rule of its own"
+    }
+   ],
+   "verdict": {
+    "ok": false,
+    "text": "The request arrives; the reply is dropped by NACL rule * on subnet ingress (acl-006d81ec4a9d05030, subnet a-private)"
+   },
+   "notes": [
+    "One probe (TCP 80) sent by web1; a temporary nftables trace table on each node it and its reply cross, removed right after."
+   ],
+   "source": [
+    "web1: ip -6 route get 2001:db8:ffff::10",
+    "vrouter: ip -6 route get 2001:db8:ffff::10 from 2400:6500:1::a iif eth1",
+    "eigw: ip -6 route get 2001:db8:ffff::10 from 2400:6500:1::a iif eth1",
+    "inet: ip -6 route get 2001:db8:ffff::10 from 2400:6500:1::a iif eth2",
+    "user: ip -6 route get 2400:6500:1::a",
+    "inet: ip -6 route get 2400:6500:1::a from 2001:db8:ffff::10 iif eth3",
+    "inet: vtysh -c 'show ipv6 route 2400:6500:1::a json' -c 'show bgp ipv6 unicast 2400:6500:1::a json'",
+    "eigw: ip -6 route get 2400:6500:1::a from 2001:db8:ffff::10 iif eth2",
+    "vrouter: ip -6 route get 2400:6500:1::a from 2001:db8:ffff::10 iif eth8",
+    "nft monitor trace on vrouter, eigw, inet (table inet pyite_trace_y5, removed after)",
+    "web1: timeout 1 bash -c 'exec 3<>/dev/tcp/2001:db8:ffff::10/80'"
+   ],
+   "flow": {
+    "source": "web1",
+    "src": "2400:6500:1::a",
+    "destination": "user",
+    "dst": "2001:db8:ffff::10",
+    "proto": "tcp",
+    "port": "80",
+    "ip": "IPv6"
+   }
+  },
+  "pass": {
+   "hops": [
+    {
+     "kind": "security group",
+     "name": "web (sg-89d0ebb00ec273c63)",
+     "node": "vrouter",
+     "ok": true,
+     "entry": "outbound rule: all traffic, destination ::/0",
+     "decided": false,
+     "detail": "outbound, at the source's network interface"
+    },
+    {
+     "kind": "network ACL",
+     "name": "acl-006d81ec4a9d05030",
+     "node": "vrouter",
+     "ok": true,
+     "entry": "rule 120 allow: TCP 80 ::/0",
+     "decided": false,
+     "detail": "outbound, as the flow leaves subnet a-private (subnet-d17943ca2b3d6bcc9), 10.32.0.0/20"
+    },
+    {
+     "kind": "route table",
+     "name": "rt-private-a (rtb-ea0dc976307b1f986)",
+     "node": "vrouter",
+     "ok": true,
+     "entry": "::/0 → eigw-b33410549bd85c980",
+     "decided": false,
+     "detail": "next: eigw"
+    },
+    {
+     "kind": "gateway",
+     "name": "eigw · egress-only internet gateway",
+     "node": "eigw",
+     "ok": true,
+     "entry": "forwarded",
+     "decided": false,
+     "detail": "next: inet"
+    },
+    {
+     "kind": "gateway",
+     "name": "inet · the Internet",
+     "node": "inet",
+     "ok": true,
+     "entry": "forwarded",
+     "decided": false,
+     "detail": "next: user"
+    },
+    {
+     "kind": "destination",
+     "name": "user (2001:db8:ffff::10)",
+     "node": "user",
+     "ok": true,
+     "entry": "the connection opened",
+     "decided": false,
+     "detail": ""
+    }
+   ],
+   "reply": [
+    {
+     "kind": "gateway",
+     "name": "inet · the Internet",
+     "node": "inet",
+     "ok": true,
+     "entry": "2400:6500:1::/64 via 2001:db8:ff01::1 dev eth2",
+     "decided": false,
+     "detail": "FRR's route: static route; next: eigw"
+    },
+    {
+     "kind": "gateway",
+     "name": "eigw · egress-only internet gateway",
+     "node": "eigw",
+     "ok": true,
+     "entry": "a reply to what the VPC started",
+     "decided": false,
+     "detail": "next: vrouter"
+    },
+    {
+     "kind": "route table",
+     "name": "local route of vpc-prod",
+     "node": "vrouter",
+     "ok": true,
+     "entry": "2400:6500:1::a/128 dev eth1",
+     "decided": false,
+     "detail": "next: web1"
+    },
+    {
+     "kind": "network ACL",
+     "name": "acl-006d81ec4a9d05030",
+     "node": "vrouter",
+     "ok": true,
+     "entry": "rule 120 allow: TCP 1024-65535 ::/0",
+     "decided": false,
+     "detail": "inbound, as the reply enters subnet a-private (subnet-d17943ca2b3d6bcc9), 10.32.0.0/20; stateless: the reply needs a rule of its own"
+    },
+    {
+     "kind": "security group",
+     "name": "web (sg-89d0ebb00ec273c63)",
+     "node": "vrouter",
+     "ok": true,
+     "entry": "reply of an allowed connection (ct state established,related accept)",
+     "decided": false,
+     "detail": "inbound, at the source's network interface"
+    },
+    {
+     "kind": "source",
+     "name": "web1 (2400:6500:1::a)",
+     "node": "web1",
+     "ok": true,
+     "entry": "the reply arrived",
+     "decided": false,
+     "detail": ""
+    }
+   ],
+   "verdict": {
+    "ok": true,
+    "text": "Reached user on TCP 80: the connection opened"
+   },
+   "notes": [
+    "Security groups are stateful: the reply of a connection they allowed passes without a rule of its own. Network ACLs are stateless: the reply needs its own rule, usually for the ephemeral ports.",
+    "One probe (TCP 80) sent by web1; a temporary nftables trace table on each node it and its reply cross, removed right after."
+   ],
+   "source": [
+    "web1: ip -6 route get 2001:db8:ffff::10",
+    "vrouter: ip -6 route get 2001:db8:ffff::10 from 2400:6500:1::a iif eth1",
+    "eigw: ip -6 route get 2001:db8:ffff::10 from 2400:6500:1::a iif eth1",
+    "inet: ip -6 route get 2001:db8:ffff::10 from 2400:6500:1::a iif eth2",
+    "user: ip -6 route get 2400:6500:1::a",
+    "inet: ip -6 route get 2400:6500:1::a from 2001:db8:ffff::10 iif eth3",
+    "inet: vtysh -c 'show ipv6 route 2400:6500:1::a json' -c 'show bgp ipv6 unicast 2400:6500:1::a json'",
+    "eigw: ip -6 route get 2400:6500:1::a from 2001:db8:ffff::10 iif eth2",
+    "vrouter: ip -6 route get 2400:6500:1::a from 2001:db8:ffff::10 iif eth8",
+    "nft monitor trace on vrouter, eigw, inet (table inet pyite_trace_y1, removed after)",
+    "web1: timeout 1 bash -c 'exec 3<>/dev/tcp/2001:db8:ffff::10/80'"
+   ],
+   "flow": {
+    "source": "web1",
+    "src": "2400:6500:1::a",
+    "destination": "user",
+    "dst": "2001:db8:ffff::10",
+    "proto": "tcp",
+    "port": "80",
+    "ip": "IPv6"
+   }
+  }
+ }
+}

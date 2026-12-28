@@ -1,0 +1,75 @@
+title: "Cilium troubleshooting"
+uid: 01MAKD6Q0XSMD3NK5QXHHXVDPE
+level: expert
+duration: 50
+tags: [linux, kubernetes, k3s, troubleshooting, cilium, ebpf, bgp, frr, kube-proxy, wireguard, helm, hubble, datacenter]
+summary: Work three tickets on a k3s cluster that Cilium routes natively over BGP to an FRR leaf-spine fabric, built to encrypt pod traffic between the nodes with WireGuard - rack 1 can't reach the shop's pods in rack 2, users outside can't open the shop's NodePort, and the security team finds pod traffic in clear text on the spine - from what cilium-dbg, the cilium CLI, Hubble and FRR say.
+objectives:
+  - Read a node's BGP state from Cilium's side (cilium bgp peers) and the leaf's, and follow a pod range from its node to the far rack
+  - Read a node's Service map (cilium-dbg service list) and the agent's status, and tell which Service traffic the node handles
+  - Prove from the wire whether pod traffic between the racks is encrypted, and read a Helm release's values, manifest and history
+  - Watch one node's drop notifications with cilium-dbg monitor --type drop
+  - Fix each ticket where it was caused, with Helm where the cause is Cilium's configuration, and confirm it from the side that reported it
+
+checks:
+  - name: "Baseline: the three nodes have registered"
+    node: cp
+    via: sh
+    cmd: kubectl get nodes --no-headers | wc -l
+    regex: '^3$'
+    baseline: true
+    hint: k3s takes under a minute to start; read /var/log/k3s.log on cp, w1 and w2.
+  - name: "Baseline: Cilium's agent runs on all three nodes"
+    node: cp
+    via: sh
+    cmd: kubectl -n kube-system get ds cilium -o jsonpath='{.status.numberReady}'
+    regex: '^3$'
+    baseline: true
+    hint: Cilium installs in the background a minute after the nodes register; read /var/log/pyite-tickets.log on cp.
+  - name: "Ticket 1: pod a on w1 reaches both shop pods on w2"
+    node: cp
+    via: sh
+    cmd: cilium bgp peers 2>/dev/null | grep -c established; for ip in $(kubectl get pod -l app=web -o jsonpath='{.items[*].status.podIP}'); do kubectl exec a -- ping -c 2 -W 2 $ip | grep -c 'bytes from'; done | tr '\n' ' '
+    regex: '^3\n2 2 $'
+    hint: Follow w2's pod range hop by hop - compare Cilium's view of the sessions (cilium bgp peers) with each leaf's show bgp summary.
+  - name: "Ticket 1: spine1 learns all three pod ranges by BGP from the nodes themselves"
+    node: spine1
+    via: sh
+    cmd: vtysh -c 'show bgp ipv4 unicast json' | jq '[.routes | to_entries[] | select(.key | startswith("10.42.")) | select(any(.value[]; (.path // "") | test("64512$")))] | length'
+    regex: '^3$'
+    hint: Follow w2's pod range hop by hop - compare Cilium's view of the sessions (cilium bgp peers) with each leaf's show bgp summary.
+  - name: "Ticket 2: client opens the shop at port 30080 on cp, w1 and w2"
+    node: client
+    via: sh
+    cmd: for h in 192.168.1.10 192.168.1.11 192.168.2.12; do curl -s -m 3 http://$h:30080/ | grep -c '^web-'; done | tr '\n' ' '
+    regex: '^1 1 1 $'
+    hint: Read w1's Service map for port 30080 (cilium-dbg service list), then the agent's status.
+  - name: "Ticket 2: the fix is in the Helm release, and w1's agent has NodePort frontends for 30080"
+    node: cp
+    via: sh
+    cmd: helm get manifest cilium -n kube-system | grep -E '^\s+kube-proxy-replacement:'; p=$(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=w1 -o name); kubectl -n kube-system exec $p -c cilium-agent -- cilium-dbg service list | grep -c ':30080/TCP'
+    regex: 'kube-proxy-replacement:\s+"?true"?\n[1-9]'
+    hint: Read w1's Service map for port 30080 (cilium-dbg service list), then the agent's status; apply the fix with helm upgrade.
+  - name: "Ticket 3: w1's agent encrypts with WireGuard to both other nodes, as the Helm release says, and pod a still reaches the shop"
+    node: cp
+    via: sh
+    cmd: helm get manifest cilium -n kube-system | grep -E '^\s+enable-wireguard:'; p=$(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=w1 -o name); kubectl -n kube-system exec $p -c cilium-agent -- cilium-dbg status | grep -E '^Encryption:'; kubectl exec a -- wget -qO- -T 3 http://web
+    regex: 'enable-wireguard:\s+"?true"?\nEncryption:\s+Wireguard[^\n]*Peers: 2[^\n]*\nweb-[a-z0-9]+-[a-z0-9]+'
+    hint: Read each agent's encryption state, then what the release holds and how it got there.
+tests:
+  - name: "Cilium on w1"
+    node: w1
+    cmd: cilium-dbg status
+    description: The agent's own view on w1 - kube-proxy replacement, routing, encryption.
+  - name: "BGP from Cilium's side"
+    node: cp
+    cmd: cilium bgp peers
+    description: Every node's BGP sessions, as Cilium's BGP control plane reports them.
+  - name: "BGP on leaf2"
+    node: leaf2
+    cmd: show bgp ipv4 unicast summary
+    description: leaf2's sessions with the spine and with rack 2's node.
+  - name: "Dropped flows"
+    node: cp
+    cmd: timeout 30 hubble observe --verdict DROPPED --last 20
+    description: The last 20 packets Cilium's datapath dropped on any node, and why.

@@ -1,0 +1,13 @@
+title: "Flow records: NetFlow, IPFIX and sFlow"
+uid: 01MAJM9SXDQEG57XHN92D8BP9Q
+track: flow
+# the Observability area's flow module (labs/areas.yaml): what a flow is, an exporter's flow cache and its
+# timeouts, NetFlow v9 and IPFIX templates, sFlow's sampling, and a collector that adds BGP AS numbers.
+# softflowd on the FRR routers exports, nfcapd/nfdump and pmacct's nfacctd collect; a troubleshooting lab closes it (docs/CURRICULUM.md, Observability)
+after: obs-logs   # area chain: obs-snmp, auto-monitoring, obs-logs, obs-flows
+requires: [services-logging-snmp, bgp]   # the first export to a collector; flow-edge-analysis peers BGP with core
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-ipfix
+  - edge
+  - troubleshooting

@@ -1,0 +1,39 @@
+title: "Automate the drain: a manual workflow with guard rails"
+uid: 01MAKDY6VVPKDWEE5FWWA20GYZ
+duration: 60
+summary: Turn the edge2 drain runbook into a Gitea Actions workflow that runs only when someone starts it, with four inputs from a form; check the inputs before any router is touched, post the plan on the change ticket and stop there on a dry run, wait on a real run for an approval from someone other than the person who started it, run the drain, and end with verify; start it from the web page and with the API, then watch the inputs job refuse a typo.
+objectives:
+  - Declare a workflow_dispatch trigger with choice, boolean and number inputs, and read them in jobs through the inputs context
+  - Check every input in the first job, so that a value the form never offers is refused before any router is touched
+  - Build a dry run that posts the plan on the change ticket, and an approval from the ticket's timeline that someone other than the person who started the run must give
+  - Start the workflow from Gitea's web page and from ctl with the API, and follow a run job by job
+  - Say for each guard rail what it stops, and what it can't stop
+checks:
+  - name: "Task 1: a dry run of edge-drain succeeded, and the pipeline (ci) posted its plan on a ticket in ops/tracker"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; G=http://127.0.0.1:3000/api/v1; U=$G/repos/netops/network; ok=; for r in $(curl -sS --max-time 20 --retry 3 -H "$A" "$U/actions/runs?event=workflow_dispatch&limit=50" | jq -r ''.workflow_runs[] | select(.conclusion == "success" and (.display_title | test("dry run true$"))) | .id''); do curl -sS --max-time 20 --retry 3 -H "$A" "$U/actions/runs/$r/jobs" | jq -e ''[.jobs[] | select(.name == "plan" and .conclusion == "success")] | length == 1'' >/dev/null 2>&1 && ok=1 && break; done; [ -n "$ok" ] && for n in $(curl -sS --max-time 20 --retry 3 -H "$A" "$G/repos/ops/tracker/issues?state=all&type=issues&limit=50" | jq -r ".[].number"); do curl -sS --max-time 20 --retry 3 -H "$A" "$G/repos/ops/tracker/issues/$n/comments" | jq -e ''any(.[]; .user.login == "ci" and (.body | startswith("Plan for")))'' >/dev/null 2>&1 && echo correct && exit 0; done; echo "not yet"'
+    contains: correct
+    wait: 60
+    hint: "pr runs 4 on ctl lists the runs and their jobs. Did the run's plan job end in success? Its log (pr log JOB) says whether the comment on the ticket went through."
+  - name: "Task 2: a real run drained edge2, and its run and verify jobs succeeded"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/network; for r in $(curl -sS --max-time 20 --retry 3 -H "$A" "$U/actions/runs?event=workflow_dispatch&limit=50" | jq -r ''.workflow_runs[] | select(.conclusion == "success" and (.display_title | test("^drain edge2,.*dry run false$"))) | .id''); do curl -sS --max-time 20 --retry 3 -H "$A" "$U/actions/runs/$r/jobs" | jq -e ''[.jobs[] | select((.name == "run" or .name == "verify") and .conclusion == "success")] | length == 2'' >/dev/null 2>&1 && echo correct && exit 0; done; echo "not yet"'
+    contains: correct
+    wait: 60
+    hint: "A real run has dry_run unticked (false). Did the approval job see the label approved added after its plan? Its log says who added it, or why it refused."
+  - name: "Task 2: a later real run restored edge2, and edge2 is restored now (no graceful shutdown, no max-metric)"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/network; ok=; runs=$(curl -sS --max-time 20 --retry 3 -H "$A" "$U/actions/runs?event=workflow_dispatch&limit=50"); d=$(jq -r ''[.workflow_runs[] | select(.conclusion == "success" and (.display_title | test("^drain edge2,.*dry run false$")))] | map(.id) | max // 0'' <<<"$runs"); for r in $(jq -r --argjson d "$d" ''.workflow_runs[] | select(.id > $d and $d > 0 and .conclusion == "success" and (.display_title | test("^restore edge2,.*dry run false$"))) | .id'' <<<"$runs"); do curl -sS --max-time 20 --retry 3 -H "$A" "$U/actions/runs/$r/jobs" | jq -e ''[.jobs[] | select((.name == "run" or .name == "verify") and .conclusion == "success")] | length == 2'' >/dev/null 2>&1 && ok=1 && break; done; c=$(runuser -u ci -- ssh -o BatchMode=yes -o ConnectTimeout=5 edge2 "show running-config" 2>/dev/null); [ -n "$ok" ] && [ -n "$c" ] && ! grep -qE "^ (bgp graceful-shutdown|max-metric router-lsa)" <<<"$c" && echo correct || echo "not yet"'
+    contains: correct
+    wait: 60
+    hint: "After the drain, start edge-drain again with action restore, dry_run unticked and the same ticket. The run's verify job says whether edge2 is restored."
+  - name: "Task 3: a run with an input the form never offers (such as edge3) failed in the inputs job, and its run job never started"
+    node: git
+    via: sh
+    cmd: 'A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/network; for r in $(curl -sS --max-time 20 --retry 3 -H "$A" "$U/actions/runs?event=workflow_dispatch&limit=50" | jq -r ''.workflow_runs[] | select(.status == "completed" and .conclusion != "success") | .id''); do curl -sS --max-time 20 --retry 3 -H "$A" "$U/actions/runs/$r/jobs" | jq -e ''([.jobs[] | select(.name == "inputs" and .conclusion == "failure")] | length == 1) and ([.jobs[] | select(.name == "run" and (.conclusion == "success" or .conclusion == "failure" or .status == "in_progress"))] | length == 0)'' >/dev/null 2>&1 && echo correct && exit 0; done; echo "not yet"'
+    contains: correct
+    wait: 60
+    hint: "The web form only offers edge1 and edge2; the API takes any text. Start a run from ctl with curl and \"edge\": \"edge3\", then pr runs 2."

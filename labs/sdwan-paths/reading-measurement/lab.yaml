@@ -1,0 +1,16 @@
+type: reading
+title: "Measuring a path: STAMP, one-way delay and honest probes"
+uid: 01MAJ9PFY8D33H66SM1MPJJCS2
+level: advanced
+duration: 25
+tags: [sd-wan, measurement, stamp, twamp, ping, one-way-delay, clocks, ntp, ptp, delay-variation, loss, dscp, ippm]
+summary: Active against passive measurement, what ping can't tell you, how STAMP (RFC 8762) works with its sender, reflector and four timestamps, when one-way delay is real (clocks), delay variation as IPDV and PDV, one-way loss, and why a probe must be marked and queued like the traffic it speaks for.
+objectives:
+  - Tell active, passive and hybrid measurement apart and say what an SD-WAN edge usually uses
+  - Explain what ping measures and what it hides (direction, the reflector's own time, the packet type)
+  - Compute round-trip and one-way delays from STAMP's four timestamps, and say when the one-way figures can be trusted
+  - Explain how a clock offset, and an asymmetric path, distort one-way results
+  - Choose between IPDV and PDV for a service level, and count loss per direction with a stateful reflector
+  - Explain how periodic probes can fall in step with a path's own rhythm, and why random gaps avoid it
+  - Say what passive numbers (TCP's round-trip time, RTCP reports) tell you about real traffic, and what they can't
+  - Explain why a probe must carry the same marking and take the same queue as the class it measures

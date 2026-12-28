@@ -1,0 +1,12 @@
+set / system aaa server-group tac type tacacs
+set / system aaa server-group tac timeout 3
+set / system aaa server-group tac priv-lvl-authorization true
+set / system aaa server-group tac server 10.60.0.13 network-instance default
+set / system aaa server-group tac server 10.60.0.13 tacacs secret-key dev1-tacacs-secret
+set / system aaa authentication authentication-method [ tac local ]
+set / system aaa authorization role netadmin tacacs priv-lvl 15
+set / system aaa authorization role netviewer tacacs priv-lvl 1
+set / system configuration role netadmin rule / action write
+set / system configuration role netviewer rule / action read
+set / system aaa authorization role netadmin services [ cli ]
+set / system aaa authorization role netviewer services [ cli ]

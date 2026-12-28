@@ -1,0 +1,102 @@
+title: "Logs in a search engine: syslog into OpenSearch"
+uid: 01MAK28H9WVN48YPYZMBMF5NS0
+level: advanced
+duration: 60
+tags: [syslog, rsyslog, opensearch, opensearch-dashboards, index-template, ism, retention, full-text-search, loki, frr, bgp]
+summary: "Send two FRR routers' syslog through rsyslog into OpenSearch: give the index its fields before the first line arrives, write each line as a JSON document, keep a week with an index lifecycle policy, then search every word of the text and compare it with Loki's labels-only index."
+objectives:
+  - Say what an index template fixes about an index, and why it must exist before the first document
+  - Turn a syslog line into a JSON document with typed fields (keyword for exact values, text for words)
+  - Keep an index for a set time with an Index State Management policy, and attach it to an index that already exists
+  - Search the text with match and match_phrase, filter with term, and say when OpenSearch's index beats Loki's and when it costs more
+web:
+  - {node: dashboards, port: 5601, label: OpenSearch Dashboards}
+ipam:
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: r1 ↔ r2 (eBGP AS65001 ↔ AS65002)
+    hosts:
+      - {ip: 10.0.12.0, node: r1, iface: eth1}
+      - {ip: 10.0.12.1, node: r2, iface: eth1}
+  - prefix: 192.168.41.0/24
+    use: lan
+    description: r1's log LAN to shipper (syslog, UDP 514)
+    hosts:
+      - {ip: 192.168.41.1, node: shipper, iface: eth1}
+      - {ip: 192.168.41.2, node: r1, iface: eth2}
+  - prefix: 192.168.42.0/24
+    use: lan
+    description: r2's log LAN to shipper
+    hosts:
+      - {ip: 192.168.42.1, node: shipper, iface: eth2}
+      - {ip: 192.168.42.2, node: r2, iface: eth2}
+  - prefix: 192.168.50.0/24
+    use: lan
+    description: shipper ↔ search, OpenSearch's REST API (HTTPS 9200)
+    hosts:
+      - {ip: 192.168.50.1, node: shipper, iface: eth3}
+      - {ip: 192.168.50.10, node: search, iface: eth1}
+  - prefix: 192.168.51.0/24
+    use: lan
+    description: search ↔ dashboards
+    hosts:
+      - {ip: 192.168.51.10, node: search, iface: eth2}
+      - {ip: 192.168.51.20, node: dashboards, iface: eth1}
+  - {prefix: 10.255.0.1/32, use: loopback, description: r1 loopback, hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]}
+  - {prefix: 10.255.0.2/32, use: loopback, description: r2 loopback, hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]}
+checks:
+  - name: "Task 1: OpenSearch holds the netlogs index template for netlogs-*"
+    node: shipper
+    via: sh
+    wait: 90
+    cmd: |
+      os GET /_index_template/netlogs
+    regex: '"index_patterns":\["netlogs-\*"\]'
+    hint: "os GET /_index_template/netlogs shows what's there. Is OpenSearch up yet (os GET /_cluster/health)? The template's name is in the path, its pattern in index_patterns."
+  - name: "Task 2: r1's lines are documents in a netlogs index whose host field is a keyword"
+    node: shipper
+    via: sh
+    wait: 90
+    cmd: |
+      os GET '/netlogs-*/_mapping/field/host' | grep -q '"type":"keyword"' && os GET '/netlogs-*/_count?q=host:r1'
+    regex: '"count":[1-9]'
+    hint: "Did rsyslog start with the new file (rsyslog-restart prints its check)? Anything in /var/log/opensearch-errors.json? Is there an index at all (os GET '/_cat/indices/netlogs-*?v'), and did it get its mapping from the template (os GET '/netlogs-*/_mapping')? Then make r1 log: clear bgp 10.0.12.1."
+  - name: "Task 3: today's netlogs index is managed by the netlogs-7d policy"
+    node: shipper
+    via: sh
+    wait: 60
+    cmd: |
+      os GET '/_plugins/_ism/explain/netlogs-*'
+    regex: '"policy_id":"netlogs-7d"'
+    hint: "os GET /_plugins/_ism/policies/netlogs-7d shows the policy. An ism_template only attaches to indexes created after the policy: what about the index from Task 2?"
+  - name: "Task 4: Dashboards has an index pattern for netlogs-* with @timestamp as its time field"
+    node: dashboards
+    via: sh
+    wait: 90
+    cmd: |
+      curl -s -u "admin:$OS_PW" 'http://127.0.0.1:5601/api/saved_objects/_find?type=index-pattern&per_page=100'
+    regex: '"title":"netlogs-\*","timeFieldName":"@timestamp"|"timeFieldName":"@timestamp","title":"netlogs-\*"'
+    hint: "In Dashboards: Dashboards Management, Index patterns. The pattern's title must be netlogs-* and its time field @timestamp. Through the API, writes need the osd-xsrf: true header."
+tests:
+  - name: "shipper: newest line from each router"
+    node: shipper
+    cmd: |-
+      for f in /var/log/senders/*.log; do echo "== $f"; tail -n 1 "$f"; done 2>/dev/null
+    description: The last line shipper received from each router.
+  - name: "search: cluster health"
+    node: shipper
+    cmd: os GET '/_cluster/health?pretty'
+    description: OpenSearch's state; green when every index has all its shards.
+  - name: "search: netlogs indexes"
+    node: shipper
+    cmd: os GET '/_cat/indices/netlogs-*?v'
+    description: Each daily index, its document count and size.
+  - name: "search: newest documents"
+    node: shipper
+    cmd: |-
+      os GET '/netlogs-*/_search?size=5&sort=@timestamp:desc&pretty'
+    description: The five newest documents, as rsyslog wrote them.
+  - name: "shipper: documents OpenSearch refused"
+    node: shipper
+    cmd: tail -c 1500 /var/log/opensearch-errors.json 2>/dev/null || echo none
+    description: rsyslog's error file, with OpenSearch's reason for each refused document.

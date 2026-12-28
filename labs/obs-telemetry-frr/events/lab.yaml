@@ -1,0 +1,186 @@
+title: "From a pulled link to a page: alerts on scraped BGP state"
+uid: 01MAKGDXDRHTXED6ZFJGMCDJTF
+variant_of: 01MAKGKF3WRQ03NFD9EZG2VW7G
+level: advanced
+duration: 60
+tags: [telemetry, alerting, prometheus, alertmanager, frr_exporter, node_exporter, textfile, bgp, on-change, scrape-interval, group_wait, frr, observability]
+summary: "Turn frr_exporter's BGP peer state into a page through Prometheus and Alertmanager, pull r1–r2 and time the page, shorten each wait on the way, then flap the link between two scrapes and catch it with a counter the state gauge can't keep."
+objectives:
+  - Write an alerting rule on frr_exporter's BGP peer state and route it through Alertmanager to a receiver
+  - Add up the waits between a link failure and a page (scrape, rule evaluation, group_wait) and measure them
+  - Shorten each wait and say what each change costs
+  - Explain why a state gauge misses a flap between two scrapes, and catch it with a counter instead
+  - Compare a page from a scraped state with one from an on-change gNMI subscription
+web:
+  - {node: collector, port: 9090, label: Prometheus}
+  - {node: collector, port: 9093, label: Alertmanager}
+  - {node: collector, port: 3000, label: Grafana}
+ipam:
+  - prefix: 192.168.11.0/24
+    use: lan
+    description: cli1's LAN, behind r1
+    hosts:
+      - {ip: 192.168.11.1, node: r1, iface: eth1}
+      - {ip: 192.168.11.10, node: cli1, iface: eth1}
+  - prefix: 192.168.22.0/24
+    use: lan
+    description: srv1's LAN, behind r2
+    hosts:
+      - {ip: 192.168.22.1, node: r2, iface: eth1}
+      - {ip: 192.168.22.10, node: srv1, iface: eth1}
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: r1 ↔ r2 (eBGP AS65001 ↔ AS65002), the monitored link
+    hosts:
+      - {ip: 10.0.12.0, node: r1, iface: eth2}
+      - {ip: 10.0.12.1, node: r2, iface: eth2}
+  - prefix: 10.0.13.0/31
+    use: p2p
+    description: r1 ↔ r3 (eBGP AS65001 ↔ AS65003)
+    hosts:
+      - {ip: 10.0.13.0, node: r1, iface: eth3}
+      - {ip: 10.0.13.1, node: r3, iface: eth1}
+  - prefix: 10.0.23.0/31
+    use: p2p
+    description: r2 ↔ r3 (eBGP AS65002 ↔ AS65003)
+    hosts:
+      - {ip: 10.0.23.0, node: r2, iface: eth3}
+      - {ip: 10.0.23.1, node: r3, iface: eth2}
+  - prefix: 192.168.100.0/24
+    use: lan
+    description: the collector's LAN, behind r3; every scrape crosses it
+    hosts:
+      - {ip: 192.168.100.1, node: r3, iface: eth3}
+      - {ip: 192.168.100.10, node: collector, iface: eth1}
+  - {prefix: 10.255.0.1/32, use: loopback, description: "r1 loopback, its exporters listen here", hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]}
+  - {prefix: 10.255.0.2/32, use: loopback, description: "r2 loopback, its exporters listen here", hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]}
+  - {prefix: 10.255.0.3/32, use: loopback, description: "r3 loopback, its exporters listen here", hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]}
+checks:
+  - name: "Task 1: Prometheus has loaded the BGPPeerDown rule"
+    node: collector
+    via: sh
+    wait: 20
+    cmd: |
+      curl -s http://127.0.0.1:9090/api/v1/rules | jq -r '[.data.groups[].rules[] | select(.type == "alerting") | .name] | join(" ")'
+    regex: '(^| )BGPPeerDown( |$)'
+    hint: "Is the rule file in /etc/prometheus/rules/ and does its name end in .yml? promtool check rules /etc/prometheus/rules/bgp.yml says what's wrong with it; reload-prom loads it."
+  - name: "Task 2: the pager got a page for r1's session to r2"
+    node: collector
+    via: sh
+    wait: 30
+    cmd: |
+      jq -r 'select(.status == "firing" and .alertname == "BGPPeerDown") | "\(.router) \(.peer)"' /var/log/pager.jsonl 2>/dev/null
+    contains: "r1 10.0.12.1"
+    hint: "Is the alert firing in Prometheus (curl -s http://127.0.0.1:9090/api/v1/alerts | jq .)? Is it in Alertmanager (curl -s http://127.0.0.1:9093/api/v2/alerts | jq .)? Remember Alertmanager's group_wait."
+  - name: "Task 3: frr_exporter is scraped every 5 s or less, and Alertmanager's group_wait is 5 s or less"
+    node: collector
+    via: sh
+    wait: 40
+    cmd: |
+      a=$(curl -s --get --data-urlencode 'query=count_over_time(frr_bgp_peer_state{router="r1",peer="10.0.12.1"}[30s])' http://127.0.0.1:9090/api/v1/query | jq -r '(.data.result[0].value[1] // "0" | tonumber) >= 5')
+      b=$(curl -s http://127.0.0.1:9093/api/v2/status | jq -r .config.original | awk '$1 == "group_wait:" {print $2; exit}')
+      echo "$a $b"
+    regex: '^true ([0-5]s|[0-9]+ms)$'
+    hint: "prom 'scrape_duration_seconds{job=\"frr\"}' tells you the job is scraped; curl -s http://127.0.0.1:9090/api/v1/targets | jq '.data.activeTargets[] | select(.labels.job == \"frr\") | .scrapeInterval' tells you how often. Alertmanager's own view: curl -s http://127.0.0.1:9093/api/v2/status | jq -r .config.original."
+  - name: "Task 4: the pager got a BGPSessionReset page for r1's session to r2"
+    node: collector
+    via: sh
+    wait: 60
+    cmd: |
+      jq -r 'select(.status == "firing" and .alertname == "BGPSessionReset") | "\(.router) \(.peer)"' /var/log/pager.jsonl 2>/dev/null
+    contains: "r1 10.0.12.1"
+    hint: "prom 'increase(bgp_neighbor_connections_dropped_total[1m])' should be above 0 for a minute after a flap. Is the counter in Prometheus at all (prom 'bgp_neighbor_connections_dropped_total')?"
+
+
+tests:
+  - name: "The pages received so far"
+    node: collector
+    cmd: pager-log
+    description: "Every alert the pager got from Alertmanager, firing and resolved, with the time it arrived."
+  - name: "Alerts in Prometheus right now"
+    node: collector
+    cmd: curl -s http://127.0.0.1:9090/api/v1/alerts | jq -r '.data.alerts[] | "\(.state)  \(.labels.alertname)  router=\(.labels.router) peer=\(.labels.peer)  since \(.activeAt)"'
+    description: "Pending and firing alerts, with the time each one became active."
+  - name: "r1's BGP sessions"
+    node: r1
+    cmd: vtysh -c 'show bgp summary'
+    description: "r1's sessions to r2 and r3, their state and how long they've been up."
+  - name: "What Prometheus has for r1's session to r2, last 2 minutes"
+    node: collector
+    cmd: curl -s --get --data-urlencode 'query=frr_bgp_peer_state{router="r1",peer="10.0.12.1"}[2m]' http://127.0.0.1:9090/api/v1/query | jq -r '.data.result[].values[] | "\(.[0] | strftime("%H:%M:%S"))  \(.[1])"'
+    description: "Every sample of the state gauge, with the scrape time Prometheus stamped on it."
+  - name: "r1's textfile counters"
+    node: r1
+    cmd: grep -v '^#' /var/lib/node_exporter/textfile/bgp.prom
+    description: "What bgp-textfile last wrote: each session's established and dropped counts."
+
+views:
+  - runs:
+      workload: probes
+      seconds: 90
+      measured_on: "r1 takes its link to r2 down 5 s into the window; the pager on collector records each page"
+      levers:
+        - id: hold
+          label: "How long r1–r2 stays down"
+          node: r1
+          default: "20"
+          tip: "r1 eth2 goes down 5 s into the window and comes back after this long. FRR's eBGP session goes down with the link and comes back about a second after it"
+          choices:
+            - {value: "2", label: "2 s: a flap"}
+            - {value: "20", label: "20 s: an outage"}
+        - id: interval
+          label: "frr job's scrape interval"
+          node: collector
+          default: 15s
+          tip: "set-frr-interval sets scrape_interval on the frr job and reloads Prometheus"
+          choices:
+            - {value: 15s, label: "15 s", cmd: "set-frr-interval 15s"}
+            - {value: 5s, label: "5 s", cmd: "set-frr-interval 5s"}
+            - {value: 1s, label: "1 s", cmd: "set-frr-interval 1s"}
+        - id: groupwait
+          label: "Alertmanager's group_wait"
+          node: collector
+          default: 30s
+          tip: "set-group-wait changes the route's group_wait and reloads Alertmanager"
+          choices:
+            - {value: 30s, label: "30 s", cmd: "set-group-wait 30s"}
+            - {value: 5s, label: "5 s", cmd: "set-group-wait 5s"}
+            - {value: 0s, label: "0 s", cmd: "set-group-wait 0s"}
+      steps:
+        - {id: mark, at: 0, node: collector, cmd: "date +%s > /tmp/run-start", label: "the run starts"}
+        - {id: pull, at: 5, node: r1, cmd: "ip link set eth2 down; sleep {hold}; ip link set eth2 up", label: "r1–r2 pulled"}
+      probes:
+        - id: down
+          label: "collector looks for a BGPPeerDown page"
+          node: collector
+          cmd: "pages-since $(cat /tmp/run-start) BGPPeerDown"
+          at: 5
+          every: 1
+          until: ok
+          ok: {match: "firing r1 10.0.12.1"}
+        - id: reset
+          label: "collector looks for a BGPSessionReset page"
+          node: collector
+          cmd: "pages-since $(cat /tmp/run-start) BGPSessionReset"
+          at: 5
+          every: 1
+          until: ok
+          ok: {match: "firing r1 10.0.12.1"}
+      tiles:
+        - {id: to_down, label: "Pull to BGPPeerDown page", probe: down, value: first_ok, since: pull, unit: s, better: lower,
+           tip: "From the link going down to the pager receiving BGPPeerDown for r1's session to r2"}
+        - {id: to_reset, label: "Pull to BGPSessionReset page", probe: reset, value: first_ok, since: pull, unit: s, better: lower,
+           tip: "From the link going down to the pager receiving BGPSessionReset (Task 4's rule on the textfile counter)"}
+      chart: {kind: bars, title: "From the pull to the page", tiles: [to_down, to_reset]}
+      verdict:
+        - if: "to_down is missing and to_reset is present"
+          say: "The state gauge never showed the session down; the counter paged {to_reset} after the pull."
+          why: ["r1–r2 was down for {lever.hold}. With a {lever.interval} scrape, no scrape of frr_exporter landed while the session was down, so frr_bgp_peer_state read 1 every time.", "connectionsDropped went up by one anyway, and the textfile collector carried it to Prometheus at its next write."]
+        - if: "to_down is missing and to_reset is missing"
+          say: "No page arrived in the window."
+          why: ["Is BGPPeerDown loaded (Task 1), and BGPSessionReset (Task 4)? With a group_wait of {lever.groupwait} and a {lever.interval} scrape, a page can take most of a minute.", "pager-log shows what arrived; the Tests entry 'Alerts in Prometheus right now' shows what is pending or firing."]
+        - if: "to_down is present and pinned.to_down is present and to_down < pinned.to_down"
+          say: "BGPPeerDown paged {to_down} after the pull, against {pinned.to_down} in the pinned run."
+          why: ["Scrape interval {lever.interval}, group_wait {lever.groupwait}. Each wait on the way adds up to its own length: the next scrape, the next rule evaluation, then group_wait."]
+        - say: "BGPPeerDown paged {to_down} after the pull; BGPSessionReset {to_reset}."
+          why: ["Scrape interval {lever.interval}, group_wait {lever.groupwait}. The page waited for the next scrape of frr_exporter, the next evaluation of the rule and Alertmanager's group_wait, one after the other."]

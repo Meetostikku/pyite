@@ -1,0 +1,15 @@
+type: reading
+title: "Git beyond the basics: tags, stash, conflicts, rebase and undo"
+uid: 01MAJ9GYJKJHHSBGE58NQ4DFC7
+level: intermediate
+duration: 40
+tags: [linux, git, version-control, tags, stash, merge, merge-conflict, rebase, reset, revert, restore, reflog]
+summary: How Git's commits, branches, HEAD and index fit together, and how that model explains tags, the stash, merge conflicts, rebasing, the three kinds of undo (restore, reset, revert) and the reflog that gets lost commits back.
+objectives:
+  - Explain commits, branches, tags and HEAD as snapshots and pointers, and predict which pointer a command moves
+  - Choose between a lightweight and an annotated tag, and say why tags need their own push
+  - Set unfinished work aside with the stash and bring it back, and say what a plain stash leaves behind
+  - Read a merge conflict marker by marker, resolve it and finish or abort the merge
+  - Describe what a rebase does to commit identifiers, and decide when rebasing is safe and when it breaks a colleague's work
+  - Pick the right undo (git restore, git reset in each mode, or git revert) for a change that is unstaged, staged, committed or already shared
+  - Find a lost commit in the reflog and make it reachable again

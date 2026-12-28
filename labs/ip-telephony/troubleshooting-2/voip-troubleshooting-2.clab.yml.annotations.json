@@ -1,0 +1,80 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "alice",
+      "position": {
+        "x": 60,
+        "y": 200
+      }
+    },
+    {
+      "id": "nat1",
+      "position": {
+        "x": 240,
+        "y": 200
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 440,
+        "y": 200
+      }
+    },
+    {
+      "id": "pbx",
+      "position": {
+        "x": 640,
+        "y": 120
+      }
+    },
+    {
+      "id": "bob",
+      "position": {
+        "x": 640,
+        "y": 300
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 820,
+        "y": 120
+      },
+      "script": "sudo labctl check voip-troubleshooting-2",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 820,
+        "y": 180
+      },
+      "script": "sudo labctl solve voip-troubleshooting-2",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 820,
+        "y": 240
+      },
+      "script": "sudo labctl reset voip-troubleshooting-2",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

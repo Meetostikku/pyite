@@ -1,0 +1,62 @@
+title: "Give a pod two networks with Multus"
+uid: 01MAJKJXEPMZANGJKDFYCWWWQY
+duration: 50
+summary: Put Multus in front of pyite-cni as the meta plugin containerd calls, define a storage network as a NetworkAttachmentDefinition (macvlan on n1's eth2), give pod db a second interface on the storage LAN next to its cluster eth0, fix an asymmetric return path with sbr (source-based routing), and take a pod's storage address from the LAN's own DHCP server through the dhcp IPAM daemon.
+objectives:
+  - Explain why containerd only ever calls one network (the first file in /etc/cni/net.d) and how a meta plugin like Multus calls others
+  - Install the NetworkAttachmentDefinition custom resource and a Multus configuration that delegates the cluster network to pyite-cni
+  - Define a second network with macvlan and host-local, and attach it to a pod with an annotation
+  - Read the pod's two interfaces and the network-status annotation Multus writes back
+  - Explain why a reply from a second interface can take the wrong way back, and fix it with sbr's per-interface rule and table
+  - Get a pod's address from an existing DHCP server with the dhcp IPAM plugin, and explain why it needs a daemon on the node
+
+checks:
+  - name: "Baseline: pod hello runs on pyite-cni"
+    node: n1
+    via: sh
+    cmd: kubectl get pod hello -o jsonpath='{.status.phase} {.status.podIP}'
+    regex: "^Running 10\\.42\\.0\\.\\d+$"
+    baseline: true
+    hint: This step starts from chaining solved; read /var/log/pyite-cni.log on n1.
+  - name: "Task 1: Multus is the network containerd calls, and new pods still start on pyite"
+    node: n1
+    via: sh
+    cmd: ls /etc/cni/net.d | head -1; kubectl get pod plain -o jsonpath='{.status.phase} {.status.podIP}'
+    regex: "^00-multus\\.conf\\nRunning 10\\.42\\.0\\.\\d+$"
+    hint: Apply /opt/pyite/multus-crd.yaml, write /etc/cni/net.d/00-multus.conf (type multus, kubeconfig /etc/rancher/k3s/k3s.yaml, the pyite list as its one delegate), then create pod plain.
+  - name: "Task 2: pod db has net1 on the storage LAN and reaches lab there"
+    node: n1
+    via: sh
+    cmd: kubectl exec db -- ip -4 -o addr show net1; kubectl exec db -- ping -c 2 -W 2 192.168.30.20 | grep -c "bytes from"
+    regex: "inet 192\\.168\\.30\\.1[01]\\d/24[\\s\\S]*\\n[12]$"
+    hint: Create NetworkAttachmentDefinition storage (macvlan, master eth2, host-local 192.168.30.100-119), then pod db with the annotation k8s.v1.cni.cncf.io/networks set to storage.
+  - name: "Task 2: Multus wrote pod db's network-status with net1 on the storage network"
+    node: n1
+    via: sh
+    cmd: 'kubectl get pod db -o jsonpath="{.metadata.annotations.k8s\.v1\.cni\.cncf\.io/network-status}" | jq -r ".[] | select(.name == \"default/storage\") | \"\(.interface) \(.ips[0])\""'
+    regex: "^net1 192\\.168\\.30\\.1[01]\\d$"
+    hint: Multus writes the k8s.v1.cni.cncf.io/network-status annotation on the pod after its ADD; kubectl get pod db -o yaml shows it.
+  - name: "Task 3: pod db2's storage address has its own rule and table, with a default route via lab on net1"
+    node: n1
+    via: sh
+    cmd: kubectl exec db2 -- ip rule | grep -o "from 192.168.30.1[23][0-9] lookup [0-9]*"; kubectl exec db2 -- ip route show table 100 | grep -o "default via 192.168.30.20 dev net1"
+    regex: "^from 192\\.168\\.30\\.1[23]\\d lookup 100\\ndefault via 192\\.168\\.30\\.20 dev net1$"
+    hint: Create NetworkAttachmentDefinition storage-sbr with a plugins list, macvlan (host-local .120-.139, gateway 192.168.30.20) then sbr, and pod db2 with it.
+  - name: "Task 3: from the client address, lab reaches db2 but still not db, with strict rp_filter kept"
+    node: lab
+    via: sh
+    cmd: 'echo "db $(ping -c 2 -W 2 -I 192.168.40.1 192.168.30.100 2>/dev/null | grep -c "bytes from") db2 $(ping -c 2 -W 2 -I 192.168.40.1 192.168.30.120 2>/dev/null | grep -c "bytes from") rp_filter $(sysctl -n net.ipv4.conf.all.rp_filter)"'
+    regex: "^db 0 db2 [12] rp_filter 1$"
+    hint: The fix belongs in db2's routing (sbr), not in lab's filter or a route of n1's; db keeps its single routing table.
+  - name: "Task 4: pod cache has net1 from the DHCP range, through the dhcp daemon on n1"
+    node: n1
+    via: sh
+    cmd: 'kubectl exec cache -- ip -4 -o addr show net1 | grep -o "inet 192.168.30.15[0-9]/24"; [ -S /run/cni/dhcp.sock ] && grep -lx dhcp /proc/[0-9]*/comm 2>/dev/null | grep -q . && echo daemon'
+    regex: "^inet 192\\.168\\.30\\.15\\d/24\\ndaemon$"
+    hint: Start /opt/cni/bin/dhcp daemon on n1 (after rm -f /run/cni/dhcp.sock), then create NetworkAttachmentDefinition storage-dhcp (macvlan on eth2, ipam type dhcp) and pod cache.
+  - name: "Task 4: dnsmasq on lab leased an address from its range"
+    node: lab
+    via: sh
+    cmd: 'grep -oE " 192\.168\.30\.15[0-9] " /var/lib/misc/dnsmasq.leases | head -1; grep -c "DHCPACK(eth2)" /var/log/dnsmasq.log'
+    regex: "^ 192\\.168\\.30\\.15\\d \\n[1-9]\\d*$"
+    hint: On lab, run dnsmasq with --port=0 --interface=eth2 --bind-interfaces, a --dhcp-range of .150-.159, --dhcp-leasefile=/var/lib/misc/dnsmasq.leases and --log-dhcp --log-facility=/var/log/dnsmasq.log.

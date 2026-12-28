@@ -1,0 +1,15 @@
+type: reading
+title: "Mobile voice: from circuit-switched calls to IMS, VoLTE, VoWiFi and VoNR"
+uid: 01MAQDYV2TS53EYZS6BBNYJCWR
+level: advanced
+duration: 40
+tags: [mobile, ims, volte, vowifi, vonr, cscf, hss, ims-aka, rfc3310, ipsec, qci, 5qi, amr-wb, evs, srvcc, csfb, epdg, ikev2, ts23228, ir92, ir51]
+summary: Why mobile voice moved from the circuit-switched MSC to SIP in the IMS, what the P-CSCF, I-CSCF, S-CSCF and HSS do, how a phone registers with IMS AKA and IPsec, how a VoLTE call gets its own bearer and codec, and how SRVCC, CS fallback, Wi-Fi calling, 5G voice and emergency calls fit in.
+objectives:
+  - Explain why an LTE phone can't make a circuit-switched call and what the IMS gives it instead
+  - Name the roles of the P-CSCF, I-CSCF, S-CSCF and HSS and follow a REGISTER and an INVITE through them
+  - Describe IMS AKA (a challenge from the SIM's shared key, carried in SIP Digest) and the IPsec security associations it sets up with the P-CSCF
+  - Read the QCI 1 and QCI 5 rows of the QCI table and say which bearer carries a VoLTE call's voice and which its SIP
+  - Compare AMR-WB with EVS and say what a VoLTE phone must support
+  - Distinguish CS fallback from SRVCC, and describe how Wi-Fi calling reaches the IMS through an ePDG
+  - Outline voice over 5G (5QI 1, EPS fallback) and how an emergency call is handled in the IMS

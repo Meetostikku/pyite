@@ -1,0 +1,66 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "client",
+      "position": {
+        "x": 100,
+        "y": 180
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 340,
+        "y": 180
+      }
+    },
+    {
+      "id": "server",
+      "position": {
+        "x": 580,
+        "y": 180
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 760,
+        "y": 180
+      },
+      "script": "sudo labctl check hostnet-linux-stack",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 760,
+        "y": 240
+      },
+      "script": "sudo labctl solve hostnet-linux-stack",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 760,
+        "y": 300
+      },
+      "script": "sudo labctl reset hostnet-linux-stack",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

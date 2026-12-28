@@ -1,0 +1,80 @@
+title: "What the cloud announces, and how much it takes: allowed prefixes and the 100-route limit"
+uid: 01MAQERECJMB2V8VBJ9CFYZ1JZ
+duration: 50
+summary: Give the VPC a second address range and watch it reach the data center over the VPN only, because a Direct Connect gateway announces nothing but its association's allowed prefixes; add the range there; then send each circuit more than 120 prefixes, see both sessions closed at the cloud's limit of 100, and fix it with one summary route.
+objectives:
+  - Explain why a transit gateway attachment's new range reaches the data center over a VPN at once and over Direct Connect only once it is in the Direct Connect gateway's allowed prefixes
+  - Add an allowed prefix to a Direct Connect gateway's association and follow it to the data center's routers
+  - Say what Direct Connect does when a BGP session on a private or transit virtual interface announces more than 100 IPv4 routes, and how the session comes back
+  - Keep the routes you announce under the limit with a summary route and an outbound prefix list
+checks:
+  - name: "Task 1: the transit gateway has 10.21.0.0/16 from vpc-app's attachment"
+    node: hub
+    via: sh
+    cmd: 'ip route show vrf tgw-rt 10.21.0.0/16'
+    regex: '^10\.21\.0\.0/16 (nhid \d+ )?via 10\.255\.1\.0 dev eth1'
+    wait: 60
+    timeout: 30
+    hint: "tofu apply on ctl, then ip route show vrf tgw-rt on hub: the VPC's attachment propagates every CIDR block of the VPC into tgw-rt."
+  - name: "Task 1: the VPN brings 10.21.0.0/16 to onprem1"
+    node: onprem1
+    via: sh
+    cmd: 'vtysh -c "show bgp ipv4 unicast 10.21.0.0/16 json" | jq -r ''[.paths[]? | .nexthops[0].ip] | sort | join(" ")'''
+    regex: '169\.254\.10\.1'
+    wait: 60
+    timeout: 30
+    hint: "show bgp ipv4 unicast 10.21.0.0/16 on onprem1 lists every path it has for the new range, with the neighbor each came from."
+  - name: "Task 2: both circuit locations announce 10.21.0.0/16 to onprem2"
+    node: onprem2
+    via: sh
+    cmd: 'vtysh -c "show bgp ipv4 unicast 10.21.0.0/16 json" | jq -r ''[.paths[]? | .nexthops[0].ip | select(startswith("169.254.10"))] | sort | join(" ")'''
+    regex: '^169\.254\.101\.1 169\.254\.102\.1$'
+    wait: 60
+    timeout: 30
+    hint: "dx-gateway on ctl shows the association's allowed prefixes: only those reach you over a transit VIF."
+  - name: "Task 2: onprem1 sends to 10.21.0.0/16 through onprem2's circuits"
+    node: onprem1
+    via: sh
+    cmd: 'vtysh -c "show ip route 10.21.0.0/16 json" | jq -r ''.["10.21.0.0/16"][]? | select(.selected) | [.protocol, (.nexthops[] | select(.active) | .ip)] | join(" ")'''
+    regex: '^bgp 192\.168\.255\.1$'
+    wait: 60
+    timeout: 30
+    hint: "Once the circuits bring the range, onprem2's local preference 200 (FROM-CIRCUIT) beats the VPN on onprem1 too."
+  - name: "Task 3: onprem2's BGP table holds the 120 meter networks"
+    node: onprem2
+    via: sh
+    cmd: 'vtysh -c "show bgp ipv4 unicast json" | jq -r ''[.routes | keys[] | select(test("^172\\.16\\.[0-9]+\\.0/24$"))] | length'''
+    regex: '^120$'
+    wait: 30
+    timeout: 60
+    hint: "120 routes, 172.16.0.0/24 to 172.16.119.0/24, and redistribute static in BGP's IPv4 address family on onprem2."
+  - name: "Task 4: both circuit sessions are up again, each carrying the summary 172.16.0.0/17 and no meter /24"
+    node: onprem2
+    via: sh
+    cmd: 'vtysh -c "show bgp ipv4 unicast summary json" | jq -r ''[.peers["169.254.101.1"].state, .peers["169.254.102.1"].state] | join(" ")''; for n in 101 102; do vtysh -c "show bgp ipv4 unicast neighbors 169.254.$n.1 advertised-routes json" | jq -r ''[.advertisedRoutes // {} | keys[] | select(startswith("172.16."))] | join(",")''; done'
+    regex: '^Established Established\n172\.16\.0\.0/17\n172\.16\.0\.0/17$'
+    wait: 90
+    timeout: 60
+    hint: "show bgp ipv4 unicast neighbors 169.254.101.1 advertised-routes on onprem2 counts what you send. The cloud's side tries a closed session again after a minute; show bgp neighbors 169.254.101.1 says why it was closed."
+  - name: "Task 4: the transit gateway sends to the meter networks by location 1"
+    node: hub
+    via: sh
+    cmd: 'ip route show vrf tgw-rt 172.16.0.0/17'
+    regex: '^172\.16\.0\.0/17 (nhid \d+ )?via 10\.255\.101\.0 dev eth4 proto bgp'
+    wait: 90
+    timeout: 30
+    hint: "show bgp vrf tgw-rt ipv4 unicast 172.16.0.0/17 on hub: TO-DX1 and TO-DX2 tag the summary as they tag the data center's /24, if DC-PREFIXES lets it through."
+
+tests:
+  - name: "The Direct Connect gateway's allowed prefixes (ctl)"
+    node: ctl
+    cmd: dx-gateway
+    description: The association between the Direct Connect gateway and the transit gateway, with the prefixes it announces to you.
+  - name: "Where onprem1 sends the new range"
+    node: onprem1
+    cmd: ip route show 10.21.0.0/16; vtysh -c "show bgp ipv4 unicast 10.21.0.0/16"
+    description: onprem1's route to 10.21.0.0/16 and every BGP path it has for it.
+  - name: "Prefixes onprem2 sends each circuit location"
+    node: onprem2
+    cmd: for n in 101 102; do echo "169.254.$n.1:"; vtysh -c "show bgp ipv4 unicast neighbors 169.254.$n.1 advertised-routes" | grep -E "^Total|BGP state" || echo "  nothing (is the session up?)"; done; vtysh -c "show bgp ipv4 unicast summary"
+    description: How many prefixes onprem2 announces to each location, and the state of every session.

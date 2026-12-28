@@ -1,0 +1,74 @@
+title: "BGP into the fabric with MetalLB"
+uid: 01MA3N5Z13SEFFR8FTQVSNR8J2
+duration: 30
+summary: Peer every Kubernetes node with its top-of-rack leaf over eBGP, let MetalLB announce a LoadBalancer Service's address into the FRR fabric, see the equal-cost paths it builds, and narrow them with externalTrafficPolicy Local.
+objectives:
+  - Peer the cluster's MetalLB speakers with FRR leaves over eBGP, with a prefix filter on the leaf
+  - Announce a LoadBalancer Service address into the fabric and read the routes and equal-cost next hops on the leaves and spine
+  - Explain how externalTrafficPolicy Local changes which nodes announce the address and keeps the client's source address
+
+checks:
+  - name: "Task 1: leaf1 has Established sessions with cp and w1, leaf2 with w2"
+    node: leaf1
+    cmd: show bgp ipv4 unicast summary json
+    jq: '[.peers["192.168.1.10"].state, .peers["192.168.1.11"].state] | join(",")'
+    equals: "Established,Established"
+    hint: Install MetalLB, create a BGPPeer per leaf (my ASN 64512) and add the nodes as neighbors in AS 64512 on the leaves.
+  - name: "Task 1: leaf2 has an Established session with w2"
+    node: leaf2
+    cmd: show bgp ipv4 unicast summary json
+    jq: '.peers["192.168.2.12"].state'
+    equals: "Established"
+    hint: BGPPeer leaf2 (peer address 192.168.2.1, AS 65102) selects the rack2 node, and leaf2 needs neighbor 192.168.2.12.
+  - name: "Task 1: leaf1 filters what cp and w1 announce (route-map K8S-IN in, at most 20 prefixes)"
+    node: leaf1
+    cmd: show bgp neighbors json
+    jq: '[.["192.168.1.10"], .["192.168.1.11"]] | map(.addressFamilyInfo.ipv4Unicast | "\(.routeMapForIncomingAdvertisements // "none")/\(.prefixAllowedMax // "none")") | join(",")'
+    equals: "K8S-IN/20,K8S-IN/20"
+    hint: Apply route-map K8S-IN inbound and maximum-prefix 20 to the nodes' peer group on leaf1 (address-family ipv4 unicast).
+  - name: "Task 1: leaf1's K8S-IN permits only /32s from 198.51.100.0/24"
+    node: leaf1
+    cmd: show running-config
+    regex: '\A(?=(?s:.*)^ip prefix-list K8S-LB seq \d+ permit 198\.51\.100\.0/24 ge 32$)(?=(?s:.*)^route-map K8S-IN permit \d+\n match ip address prefix-list K8S-LB$)'
+    hint: ip prefix-list K8S-LB seq 10 permit 198.51.100.0/24 ge 32, and route-map K8S-IN permit 10 matching that prefix list.
+  - name: "Task 1: leaf2 filters what w2 announces (route-map K8S-IN in, at most 20 prefixes)"
+    node: leaf2
+    cmd: show bgp neighbors json
+    jq: '.["192.168.2.12"].addressFamilyInfo.ipv4Unicast | "\(.routeMapForIncomingAdvertisements // "none")/\(.prefixAllowedMax // "none")"'
+    equals: "K8S-IN/20"
+    hint: Apply route-map K8S-IN inbound and maximum-prefix 20 to the nodes' peer group on leaf2.
+  - name: "Task 1: leaf2's K8S-IN permits only /32s from 198.51.100.0/24"
+    node: leaf2
+    cmd: show running-config
+    regex: '\A(?=(?s:.*)^ip prefix-list K8S-LB seq \d+ permit 198\.51\.100\.0/24 ge 32$)(?=(?s:.*)^route-map K8S-IN permit \d+\n match ip address prefix-list K8S-LB$)'
+    hint: The same prefix list and route-map as on leaf1.
+  - name: "Task 2: client reaches web-lb at 198.51.100.10"
+    node: client
+    via: sh
+    cmd: curl -s -m3 http://198.51.100.10/
+    regex: "^web-"
+    hint: Create IPAddressPool public (198.51.100.10-198.51.100.19), a BGPAdvertisement for it, and Service web-lb of type LoadBalancer at 198.51.100.10.
+  - name: "Task 3: leaf1 reaches 198.51.100.10 only through w1"
+    node: leaf1
+    cmd: show ip route 198.51.100.10/32 json
+    jq: '[.["198.51.100.10/32"][0].nexthops[].ip] | join(",")'
+    equals: "192.168.1.11"
+    hint: Set externalTrafficPolicy to Local on web-lb, so only nodes running a web pod announce it.
+  - name: "Task 3: web-lb has externalTrafficPolicy Local"
+    node: cp
+    via: sh
+    cmd: kubectl get service web-lb -o jsonpath='{.spec.externalTrafficPolicy}'
+    regex: "^Local$"
+    hint: kubectl patch service web-lb with spec.externalTrafficPolicy Local.
+  - name: "Task 3: cp still peers with leaf1 but announces nothing; w1 announces the address"
+    node: leaf1
+    cmd: show bgp ipv4 unicast summary json
+    jq: '[.peers["192.168.1.10"], .peers["192.168.1.11"]] | map("\(.state)/\(.pfxRcd)") | join(",")'
+    equals: "Established/0,Established/1"
+    hint: Keep the BGPPeer selectors as they are (every node peers); only the Service's traffic policy changes which nodes announce.
+
+tests:
+  - name: "client fetches web-lb four times"
+    node: client
+    cmd: for i in 1 2 3 4; do curl -s -m 3 http://198.51.100.10/; done
+    description: Four HTTP requests to the LoadBalancer address, routed by the fabric to a node that announced it.

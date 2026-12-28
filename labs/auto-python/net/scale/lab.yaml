@@ -1,0 +1,28 @@
+title: "Nornir: one task on every router at once"
+uid: 01MA3R679GJW928S7M50PQ93MD
+duration: 55
+summary: Describe the routers to Nornir in an inventory of hosts, groups and defaults, run one task that reads BGP state on every router in parallel, and write a report that covers every host, including the one that failed.
+objectives:
+  - Write a Nornir inventory with hosts, groups and defaults, and say what each host inherits from where
+  - Run one task on many hosts in parallel threads, filter the hosts it runs on, and read the results
+  - Choose the command per platform so one task works on FRR and SR Linux
+  - Report a failed host without losing the others' results, and exit with a status that says something failed
+checks:
+  - name: "Task 1: Nornir's inventory holds r1, r2, srl1 and r4, each in the right group"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/py/scale 2>/dev/null && timeout 30 python3 -c "from nornir import InitNornir; h = InitNornir(config_file=\"config.yaml\").inventory.hosts; print(sorted(h), h[\"r2\"].platform, h[\"srl1\"].platform, h[\"srl1\"].username, h[\"r4\"].hostname, h[\"r4\"][\"status\"])" 2>&1'
+    contains: "['r1', 'r2', 'r4', 'srl1'] linux nokia_srl admin 192.168.0.4 planned"
+    hint: "python3 -c 'from nornir import InitNornir; print(InitNornir(config_file=\"config.yaml\").inventory.hosts)' in /root/py/scale shows which hosts Nornir found; a YAML error names the file and line."
+  - name: "Task 2: sessions.py counts the Established BGP sessions on r1, r2 and srl1"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/py/scale 2>/dev/null && [ "$(timeout 90 python3 sessions.py 2>&1)" = "$(printf "r1 2 of 2 BGP sessions Established\nr2 2 of 2 BGP sessions Established\nsrl1 2 of 2 BGP sessions Established")" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run python3 sessions.py in /root/py/scale; nornir.log in the same folder has the full error for a host that failed."
+  - name: "Task 3: report.py writes a line for every host, r4 as FAILED, and exits 1"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/py/scale 2>/dev/null || { echo "not yet"; exit 0; }; rm -f report.txt; timeout 90 python3 report.py >/dev/null 2>&1; rc=$?; [ $rc -eq 1 ] && [ "$(grep -c . report.txt 2>/dev/null)" = 4 ] && grep -qx "r1 OK 2 of 2 BGP sessions Established" report.txt && grep -qx "r2 OK 2 of 2 BGP sessions Established" report.txt && grep -qx "srl1 OK 2 of 2 BGP sessions Established" report.txt && grep -q "^r4 FAILED " report.txt && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run python3 report.py, then cat report.txt and echo $?. Does the loop look at every host's result, failed ones too?"

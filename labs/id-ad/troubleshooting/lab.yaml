@@ -1,0 +1,66 @@
+title: "Active Directory troubleshooting"
+uid: 01MAK1NVMKG76EP94HR0YW0R8K
+level: intermediate
+duration: 100
+tags: [identity, active-directory, samba, dns, srv, sssd, adcli, net-ads, winbind, replication, drs, troubleshooting]
+summary: "Work six tickets on the Harbor domain: domain users who can't sign in to a Linux server, a file server that won't join the domain, a new account that one domain controller never sees, two more servers that refuse tickets, and a user the KDCs turn away, by asking DNS, the DCs and each server what it expected, down to the one thing that causes each."
+objectives:
+  - "Follow how a member finds a domain controller, from its resolver to the SRV records, and read SSSD's view of the domain"
+  - "Tell from net ads output which domain controller a server tried, and where the address it used came from"
+  - "Read replication with samba-tool drs showrepl on both DCs, and find why one side doesn't pull"
+  - "Compare a failing member with one that works, layer by layer: DNS, SSSD, the host keys and their version numbers, and the time"
+  - "Read the KDC's error for a refused kinit, and the account attributes behind it"
+  - "Fix each fault on the one machine that has it, and prove the fix from a client"
+names: off   # AD and Kerberos build names from DNS: names come from the DCs' zone ad.harbor.test (#865)
+
+ipam:
+  - prefix: 10.40.0.0/24
+    use: lan
+    description: the Harbor office LAN, behind sw1
+    hosts:
+      - {ip: 10.40.0.2, node: ns1, iface: eth1}
+      - {ip: 10.40.0.11, node: dc1, iface: eth1}
+      - {ip: 10.40.0.12, node: dc2, iface: eth1}
+      - {ip: 10.40.0.21, node: srv1, iface: eth1}
+      - {ip: 10.40.0.22, node: fs1, iface: eth1}
+      - {ip: 10.40.0.23, node: srv2, iface: eth1}
+      - {ip: 10.40.0.24, node: srv3, iface: eth1}
+      - {ip: 10.40.0.31, node: ws1, iface: eth1}
+
+checks:
+  - name: "Ticket 1: alice signs in to srv1 with her ticket"
+    node: ws1
+    via: sh
+    cmd: 'export KRB5CCNAME=FILE:/tmp/chk-t1; echo Alice-2026 | kinit alice >/dev/null 2>&1 || { echo "not yet: alice cannot get a TGT"; exit 0; }; o=$(ssh -o GSSAPIAuthentication=yes -o BatchMode=yes -o PasswordAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 alice@ad.harbor.test@srv1.ad.harbor.test id -un 2>&1); kdestroy 2>/dev/null; [ "$o" = alice@ad.harbor.test ] && echo correct || echo "not yet: ssh said: $o"'
+    contains: correct
+    hint: "On srv1, id alice@ad.harbor.test and sssctl domain-status ad.harbor.test say whether SSSD reaches the domain. Then ask what srv1 asks: which server answers its DNS questions, and what that server knows about _ldap._tcp.ad.harbor.test."
+  - name: "Ticket 2: fs1 is joined to the domain"
+    node: fs1
+    via: sh
+    cmd: 'net ads testjoin >/dev/null 2>&1 && getent passwd "HARBOR\\alice" >/dev/null 2>&1 && echo correct || echo "not yet: net ads testjoin says: $(net ads testjoin 2>&1 | tail -1)"'
+    contains: correct
+    hint: "net ads join -d 3 shows each DC it tried and the address it used. Compare that address with what DNS says for the same name, and ask where else fs1 looks names up."
+  - name: "Ticket 3: frank, created on dc1, has reached dc2 by replication"
+    node: dc2
+    via: sh
+    cmd: 'g2=$(samba-tool user show frank --attributes=objectGUID 2>/dev/null | sed -n "s/^objectGUID: //p"); [ -n "$g2" ] || { echo "not yet: dc2 has no user frank"; exit 0; }; g1=$(samba-tool user show frank --attributes=objectGUID -H ldap://dc1.ad.harbor.test -U administrator%Harbor-Admin-2026 2>/dev/null | sed -n "s/^objectGUID: //p"); [ "$g1" = "$g2" ] || { echo "not yet: the frank on dc2 is not the account carol made on dc1 (objectGUID $g2, on dc1 ${g1:-none})"; exit 0; }; echo correct'
+    contains: correct
+    hint: "samba-tool drs showrepl on dc2 shows what each inbound pull from dc1 last got. Read the result code it names, then ask what dc1 is set to give its partners."
+  - name: "Ticket 4: alice signs in to srv2 with her ticket"
+    node: ws1
+    via: sh
+    cmd: 'export KRB5CCNAME=FILE:/tmp/chk-t4; echo Alice-2026 | kinit alice >/dev/null 2>&1 || { echo "not yet: alice cannot get a TGT"; exit 0; }; o=$(ssh -n -o GSSAPIAuthentication=yes -o BatchMode=yes -o PasswordAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 alice@ad.harbor.test@srv2.ad.harbor.test id -un 2>&1); kdestroy 2>/dev/null; [ "$o" = alice@ad.harbor.test ] && echo correct || echo "not yet: ssh said: $o"'
+    contains: correct
+    hint: "Compare srv2 with srv1, which works, layer by layer, with the same commands on both: DNS, SSSD (its view of the domain and its journal), the host keys (klist -k on the server, kvno host/<server> on ws1), and the time each side sees (date -u)."
+  - name: "Ticket 5: alice signs in to srv3 with her ticket"
+    node: ws1
+    via: sh
+    cmd: 'export KRB5CCNAME=FILE:/tmp/chk-t5; echo Alice-2026 | kinit alice >/dev/null 2>&1 || { echo "not yet: alice cannot get a TGT"; exit 0; }; o=$(ssh -n -o GSSAPIAuthentication=yes -o BatchMode=yes -o PasswordAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 alice@ad.harbor.test@srv3.ad.harbor.test id -un 2>&1); kdestroy 2>/dev/null; [ "$o" = alice@ad.harbor.test ] && echo correct || echo "not yet: ssh said: $o"'
+    contains: correct
+    hint: "Compare srv3 with srv1, which works, layer by layer, with the same commands on both: DNS, SSSD (its view of the domain and its journal), the host keys (klist -k on the server, kvno host/<server> on ws1), and the time each side sees (date -u)."
+  - name: "Ticket 6: bob gets a ticket from each DC"
+    node: ws1
+    via: sh
+    cmd: 'for ip in 10.40.0.11 10.40.0.12; do printf "[libdefaults]\n default_realm = AD.HARBOR.TEST\n[realms]\n AD.HARBOR.TEST = {\n  kdc = $ip\n }\n" > /tmp/chk-t6.conf; o=$(echo Bob-2026 | KRB5_CONFIG=/tmp/chk-t6.conf kinit -c FILE:/tmp/chk-t6 bob 2>&1) || { echo "not yet: the KDC at $ip says: $(echo "$o" | tail -1)"; exit 0; }; kdestroy -c FILE:/tmp/chk-t6 2>/dev/null; done; echo correct'
+    contains: correct
+    hint: "The error kinit prints is the KDC's answer: look it up in the Kerberos error list. Then read bob's account on each DC with samba-tool user show and the attributes that say whether it may sign in."

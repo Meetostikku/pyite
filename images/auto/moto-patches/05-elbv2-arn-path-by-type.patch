@@ -1,0 +1,30 @@
+moto 5.2.7: a load balancer's ARN path follows its type (app/, net/, gwy/), as in AWS (Gitea #1584; moto patch
+family #1518). With every ARN app/, the AWS provider gave a gateway load balancer's listener a protocol, which moto
+refuses. Applied by images/auto/Dockerfile.
+
+--- a/moto/elbv2/utils.py
++++ b/moto/elbv2/utils.py
+@@ -2,9 +2,11 @@
+ 
+ 
+ def make_arn_for_load_balancer(
+-    account_id: str, lb_id: str, name: str, region_name: str
++    account_id: str, lb_id: str, name: str, region_name: str, lb_type: str = "application"
+ ) -> str:
+-    return f"arn:{get_partition(region_name)}:elasticloadbalancing:{region_name}:{account_id}:loadbalancer/app/{name}/{lb_id}"
++    # The ARN's path names the type, as in AWS: app/ application, net/ network, gwy/ gateway (Gitea #1584)
++    kind = {"network": "net", "gateway": "gwy"}.get(lb_type or "application", "app")
++    return f"arn:{get_partition(region_name)}:elasticloadbalancing:{region_name}:{account_id}:loadbalancer/{kind}/{name}/{lb_id}"
+ 
+ 
+ def make_arn_for_target_group(
+--- a/moto/elbv2/models.py
++++ b/moto/elbv2/models.py
+@@ -774,6 +774,7 @@
+             lb_id=lb_id,
+             name=name,
+             region_name=self.region_name,
++            lb_type=loadbalancer_type or "application",
+         )
+         dns_name = f"{name}-1.{self.region_name}.elb.amazonaws.com"
+ 

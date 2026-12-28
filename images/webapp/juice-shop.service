@@ -1,0 +1,18 @@
+# OWASP Juice Shop, the deliberately insecure web shop of the cyber-web labs (images/webapp/Dockerfile).
+# Disabled: a lab that uses it runs `systemctl start juice-shop`. It listens on port 3000 on every address.
+# At start Juice Shop checks whether https://www.alchemy.com/ (its two Web3 challenges' blockchain API) answers;
+# the hosts line points that name at the node itself, so the check fails at once with no DNS query leaving the node.
+[Unit]
+Description=OWASP Juice Shop (deliberately insecure, lab use only)
+After=network.target
+
+[Service]
+User=juice-shop
+WorkingDirectory=/juice-shop
+Environment=NODE_ENV=unsafe
+ExecStartPre=+/bin/sh -c 'grep -q " www.alchemy.com$" /etc/hosts || echo "127.0.0.1 www.alchemy.com" >> /etc/hosts'
+ExecStart=/nodejs/bin/node /juice-shop/build/app.js
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

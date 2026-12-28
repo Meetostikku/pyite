@@ -1,0 +1,37 @@
+title: "Modules: one block of code, called once per service"
+uid: 01MA68APA6ZC7CBAQ9HX7S8435
+duration: 30
+summary: Turn the portal's three hand-written resources into a module with inputs and outputs, move them into it without recreating anything, and call the same module again for a second service.
+objectives:
+  - Write a module with input variables, resources and outputs
+  - Call a module from a root module and read its outputs
+  - Refactor existing resources into a module with moved blocks, so nothing is destroyed
+  - Reuse the module for a second service with different inputs
+checks:
+  - name: "Task 1: modules/service has inputs, resources and outputs, and tofu validate accepts it"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/infra/modules/service 2>/dev/null || exit 1; tofu init -backend=false -input=false -no-color >/dev/null 2>&1; tofu validate -no-color; grep -q "^variable \"name\"" variables.tf && grep -q "^output \"fqdn\"" outputs.tf && echo HAS_INPUTS_AND_OUTPUTS'
+    regex: 'Success! The configuration is valid\.(.|\n)*HAS_INPUTS_AND_OUTPUTS'
+    timeout: 120
+    hint: "In /root/infra/modules/service: are variables.tf, main.tf and outputs.tf there? Run tofu init -backend=false, then tofu validate and read its error."
+  - name: "Task 2: the portal's three objects are in module.portal, and the plan shows no changes"
+    node: ctl
+    via: sh
+    cmd: '. /root/infra/secrets/dns.env; cd /root/infra/live && echo "portal objects in the module: $(tofu state list -no-color 2>/dev/null | grep -c "^module\.portal\.")"; echo "top-level portal objects: $(tofu state list -no-color 2>/dev/null | grep -v "^module\." | grep -c portal)"; timeout 90 tofu plan -input=false -no-color -detailed-exitcode -lock-timeout=60s >/dev/null 2>&1; echo "plan exit $?"'
+    contains: "portal objects in the module: 3\ntop-level portal objects: 0\nplan exit 0"
+    timeout: 150
+    hint: "Run tofu plan in /root/infra/live. Does it want to destroy and create the portal's records? A moved block per object tells OpenTofu where each one went."
+  - name: "Baseline: ns1 never deleted the portal's records (they were moved, not recreated)"
+    node: ns1
+    via: sh
+    cmd: 'grep -c "deleting rrset at .portal.lab.example" /var/log/named/update.log'
+    regex: '^0$'
+    hint: "ns1 logs every update in /var/log/named/update.log. A deletion means a plan destroyed and recreated the record."
+  - name: "Task 3: meters.lab.example has both addresses and the readings alias, from a second module call"
+    node: ctl
+    via: sh
+    cmd: '. /root/infra/secrets/dns.env; echo "A $(dig +short @192.168.0.53 meters.lab.example A | sort | xargs)"; echo "CNAME $(dig +short @192.168.0.53 readings.lab.example CNAME)"; cd /root/infra/live && tofu state list -no-color 2>/dev/null | grep -c "^module\.meters\."'
+    contains: "A 10.20.0.20 10.20.0.21\nCNAME meters.lab.example.\n3"
+    timeout: 120
+    hint: "Add a second module block to live/main.tf, then tofu init (a new module call needs it) and tofu apply."

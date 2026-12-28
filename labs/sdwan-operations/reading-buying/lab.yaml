@@ -1,0 +1,13 @@
+type: reading
+title: "Buying SD-WAN and SASE: questions before you sign"
+uid: 01MAJ9PGEN3AWGHDHN0JERQVH7
+level: advanced
+duration: 25
+tags: [sd-wan, sase, sse, buying, managed-service, vendor-lock-in, mef, mef-117-1, sla, availability]
+summary: How to judge an SD-WAN or SASE offer without ranking vendors - what a service agreement can hold (MEF 70.2 and Mplify 117.1), managed against do-it-yourself, one provider or several for the network and security halves, and the questions that matter - where decisions are made, what happens when the controller or point of presence is gone, which traffic never passes through, and how you leave.
+objectives:
+  - Say what an SD-WAN or SASE offer has to state in writing, using MEF 70.2 and Mplify 117.1
+  - Compare managed, co-managed and do-it-yourself operation by who holds which responsibility
+  - Explain what changes when the network and security halves come from one provider or from several
+  - Ask and judge the questions on decisions, outages, bypassed traffic and leaving
+  - Say what to ask about the days after you sign (edge and controller upgrades, controller backup, staged policy rollout)

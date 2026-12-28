@@ -1,0 +1,5 @@
+set / bfd subinterface ethernet-1/2.0 admin-state enable
+set / bfd subinterface ethernet-1/2.0 desired-minimum-transmit-interval 300000
+set / bfd subinterface ethernet-1/2.0 required-minimum-receive 300000
+set / bfd subinterface ethernet-1/2.0 detection-multiplier 3
+set / network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 failure-detection enable-bfd true

@@ -1,0 +1,99 @@
+title: "ClusterNetworkPolicy: rules the platform team owns"
+uid: 01MAKFTEXKVZE1DH8FZA9H1C13
+duration: 55
+summary: Write cluster-wide policy with ClusterNetworkPolicy on Calico - an Admin-tier Deny that pay's own policy cannot open, an Admin-tier Pass that hands a decision back to the namespace's team, and a Baseline-tier default deny for every app namespace that a team's own NetworkPolicy overrides - and see where Calico puts them among its tiers; then close a node's own port, opened by a hostNetwork pod, with a Calico host endpoint.
+objectives:
+  - Write a ClusterNetworkPolicy in the Admin tier that no namespace's NetworkPolicy can override
+  - Use Pass to hand a connection from the Admin tier to the namespace's own policies
+  - Write a Baseline-tier default deny and override it with a team's NetworkPolicy
+  - Find ClusterNetworkPolicies in Calico's kube-admin and kube-baseline tiers, and explain the order of all tiers
+  - Protect a port on a node, opened by a hostNetwork pod, with a Calico HostEndpoint and a GlobalNetworkPolicy
+
+checks:
+  - name: "Baseline: the zero-trust spec and the security tier still hold"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      printf '%s\n' "shop/web http://api.shop:8080/api/items web>api" "dev/probe http://api.shop:8080/api/items probe>api" "shop/api http://ledger.pay:8080/ api>ledger" | sh /usr/local/bin/netpol-matrix | tr '\n' ' '
+    regex: '^web>api=ok probe>api=no api>ledger=ok $'
+    baseline: true
+    hint: This step starts from the step before solved. Run the Tests entry Who reaches whom.
+  - name: "Task 1: pay's team policy lets ops/monitor reach ledger"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      kubectl get networkpolicy ledger-from-teams -n pay -o name
+      printf '%s\n' "ops/monitor http://ledger.pay:8080/ monitor>ledger" | sh /usr/local/bin/netpol-matrix
+    regex: '^networkpolicy\S*/ledger-from-teams\nmonitor>ledger=ok$'
+    hint: A NetworkPolicy ledger-from-teams in pay on app=ledger, ingress on TCP 8080 from the namespaces ops and dev (two list items).
+  - name: "Task 2: dev/probe is denied into pay although pay's policy allows dev"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      kubectl get clusternetworkpolicy admin-deny-dev-to-pay -o jsonpath='{.spec.tier} {.spec.ingress[*].action}'; echo
+      printf '%s\n' "dev/probe http://ledger.pay:8080/ probe>ledger" "ops/monitor http://ledger.pay:8080/ monitor>ledger" | sh /usr/local/bin/netpol-matrix | tr '\n' ' '
+    regex: '^Admin Deny\nprobe>ledger=no monitor>ledger=ok $'
+    hint: A ClusterNetworkPolicy admin-deny-dev-to-pay, tier Admin, priority 10, subject the namespace pay, one ingress rule with action Deny from the namespace dev.
+  - name: "Task 3: admin-pay-lockdown passes shop and ops to pay's own policies and denies the rest"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      kubectl get clusternetworkpolicy admin-pay-lockdown -o jsonpath='{.spec.priority} {.spec.ingress[*].action}'; echo
+      printf '%s\n' "ops/monitor http://ledger.pay:8080/ monitor>ledger" "shop/api http://ledger.pay:8080/ api>ledger" "ops/backup http://ledger.pay:8080/ backup>ledger" | sh /usr/local/bin/netpol-matrix | tr '\n' ' '
+    regex: '^20 Pass Deny\nmonitor>ledger=ok api>ledger=ok backup>ledger=ok $'
+    hint: A ClusterNetworkPolicy admin-pay-lockdown, tier Admin, priority 20, subject pay, a Pass rule from the namespaces shop and ops (matchExpressions, operator In), then a Deny rule from every namespace.
+  - name: "Task 4: baseline-apps-closed closes dev's test server to ops/backup"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      kubectl get clusternetworkpolicy baseline-apps-closed -o jsonpath='{.spec.tier} {.spec.subject.namespaces.matchLabels.zone}'; echo
+      printf '%s\n' "ops/backup http://probe.dev:8080/ backup>probe" | sh /usr/local/bin/netpol-matrix
+    regex: '^Baseline apps\nbackup>probe=no$'
+    hint: A ClusterNetworkPolicy baseline-apps-closed, tier Baseline, subject the namespaces labeled zone=apps, one ingress Deny from every namespace.
+  - name: "Task 5: dev's own policy opens its test server to ops/monitor, over the baseline"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      kubectl get networkpolicy probe-from-monitor -n dev -o name
+      printf '%s\n' "ops/monitor http://probe.dev:8080/ monitor>probe" "ops/backup http://probe.dev:8080/ backup>probe" | sh /usr/local/bin/netpol-matrix | tr '\n' ' '
+    regex: '^networkpolicy\S*/probe-from-monitor\nmonitor>probe=ok backup>probe=no $'
+    hint: A NetworkPolicy probe-from-monitor in dev on app=probe, ingress on TCP 8080 from app=monitor pods in the namespace ops (one list item).
+  - name: "Task 6: node-stats runs on w1 with the node's address and answers cp on TCP 9100"
+    node: cp
+    via: sh
+    timeout: 90
+    cmd: |-
+      kubectl get pod node-stats -n ops -o jsonpath='{.spec.hostNetwork} {.status.podIP} {.status.phase}'; echo
+      curl -s -m 3 http://192.168.1.11:9100/ || echo none
+    regex: '^true 192\.168\.1\.11 Running\nnode-stats$'
+    hint: A Pod node-stats in ops with nodeName w1, hostNetwork true, running busybox httpd on port 9100.
+  - name: "Task 7: w1-eth1 is a host endpoint; cp still reads node-stats and the pods on w1 still work"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      calicoctl get hostendpoint w1-eth1 -o yaml | grep -c 'interfaceName: eth1'
+      curl -s -m 3 http://192.168.1.11:9100/ || echo none
+      printf '%s\n' "shop/web http://api.shop:8080/api/items web>api" "dev/probe http://api.shop:8080/api/items probe>api" | sh /usr/local/bin/netpol-matrix | tr '\n' ' '
+    regex: '^1\nnode-stats\nweb>api=ok probe>api=no $'
+    hint: calicoctl get hostendpoint -o wide lists the host endpoints; the policy selects them by label and allows the rest of w1's traffic after its Deny.
+  - name: "Task 7: client, outside the cluster, gets no answer from TCP 9100 on w1"
+    node: client
+    via: sh
+    timeout: 30
+    cmd: curl -s -m 3 http://192.168.1.11:9100/; echo rc=$?
+    regex: '^rc=28$'
+    hint: A GlobalNetworkPolicy selecting w1-eth1's label - Allow TCP 9100 from 192.168.1.10/32, Deny TCP 9100, then Allow everything else.
+  - name: "Task 7: w2 gets no answer from TCP 9100 on w1 either"
+    node: w2
+    via: sh
+    timeout: 30
+    cmd: curl -s -m 3 http://192.168.1.11:9100/; echo rc=$?
+    regex: '^rc=28$'
+    hint: Only cp's address is allowed on TCP 9100; the Deny after it drops every other sender.

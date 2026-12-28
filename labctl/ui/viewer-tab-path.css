@@ -1,0 +1,38 @@
+/* viewer-tab-path.css: V1 Cloud path (viewer-tab-path.js): the strip of hops and the map layer. */
+.tp-flow { font-size: calc(13px * var(--ui-scale, 1)); }
+.tp-verdict { border-left: 4px solid var(--muted); padding: 5px 10px; border-radius: 4px; font-weight: 600;
+  background: color-mix(in srgb, var(--muted) 8%, transparent); }
+.tp-verdict.ok { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.tp-verdict.bad { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.tp-verdict.warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+ol.tp-hops { list-style: none; margin: 6px 0; padding: 0; counter-reset: hop; }
+.tp-hop { position: relative; border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 4px;
+  padding: 5px 8px; margin: 0 0 10px; font-size: calc(12.5px * var(--ui-scale, 1)); }
+.tp-hop + .tp-hop::before { content: ""; position: absolute; left: 14px; top: -11px; height: 10px;
+  border-left: 2px solid var(--line); }
+.tp-hop.ok { border-left-color: var(--ok); }
+.tp-hop.bad { border-left-color: var(--bad); }
+.tp-hop.decided { box-shadow: 0 0 0 1px var(--accent); }
+.tp-top { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.tp-kind { color: var(--muted); font-size: calc(11.5px * var(--ui-scale, 1)); text-transform: uppercase; letter-spacing: .03em; }
+.tp-name { font-weight: 600; overflow-wrap: anywhere; }
+.tp-pill { margin-left: auto; border: 1px solid var(--line); border-radius: 9px; padding: 0 7px;
+  font-size: calc(11.5px * var(--ui-scale, 1)); color: var(--muted); }
+.tp-pill.ok { color: var(--ok); border-color: var(--ok); }
+.tp-pill.bad { color: var(--bad); border-color: var(--bad); }
+.tp-pill.stop { color: var(--fg, inherit); border-style: dashed; }
+.tp-entry { font-family: var(--mono, ui-monospace, monospace); font-size: calc(12px * var(--ui-scale, 1));
+  margin-top: 2px; overflow-wrap: anywhere; }
+.tp-sub { font-size: calc(11.5px * var(--ui-scale, 1)); margin-top: 2px; color: var(--muted); }
+.tp-dir { margin-top: 8px; font-weight: 600; font-size: calc(12.5px * var(--ui-scale, 1)); }
+.tp-dir .muted { font-weight: 400; margin-left: 4px; }
+.tp-decided { margin-left: 6px; color: var(--accent); font-weight: 600; }
+/* the map layer: under the nodes */
+#vPathG .tp-line { fill: none; stroke: var(--accent); stroke-width: 3; stroke-dasharray: 6 5; opacity: .7; }
+#vPathG .tp-ring { fill: none; stroke: var(--accent); stroke-width: 3; opacity: .8; }
+#vPathG .tp-ring.ok { stroke: var(--ok); }
+#vPathG .tp-ring.bad { stroke: var(--bad); }
+#vPathG .tp-ring.stop { stroke-dasharray: 4 3; stroke-width: 4; }
+#vPathG .tp-num circle { fill: var(--accent); }
+#vPathG .tp-num text { fill: #fff; font-size: 11px; font-weight: 700; }
+.nd.tp-hi { filter: drop-shadow(0 0 6px var(--accent)); }

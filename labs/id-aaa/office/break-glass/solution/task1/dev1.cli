@@ -1,0 +1,4 @@
+set / system aaa authentication user emergency password Glass-Break-2026-Harbor
+set / system aaa authentication user emergency role [ netadmin ]
+set / system aaa authentication admin-user password Admin-Rotated-2026-Harbor
+set / system aaa authentication linuxadmin-user password Linuxadmin-Rotated-2026-Harbor

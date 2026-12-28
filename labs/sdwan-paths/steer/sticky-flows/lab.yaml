@@ -1,0 +1,37 @@
+title: "Sticky flows: move the class, not the running transfers"
+uid: 01MAKDWNXQMMW8WKP3MVSNY42S
+duration: 40
+summary: Spread bulk transfers packet by packet over both paths and see what reordering costs TCP, then keep each connection on the path it started on with a connection mark, and watch a path change move only the new transfers while the running one stays where it is.
+objectives:
+  - Compare per-packet and per-flow spreading over two paths with different delays, and explain the difference in throughput
+  - Explain how a connection mark (conntrack) keeps a flow on its first path
+  - Show that a class's path change moves new flows and leaves running ones in place
+checks:
+  - name: "Task 1: br1 spreads bulk over both tunnels, packet by packet"
+    node: br1
+    via: sh
+    cmd: grep "class bulk:" /var/log/sdwan-agent.log
+    contains: "class bulk: spread packet by packet over inet and mpls"
+    wait: 30
+    hint: "Under bulk in /etc/sdwan/intent.yaml on ctl: spread: packet, then sdwan-ctl publish."
+  - name: "Task 2: br1 keeps each bulk connection on the path it started on"
+    node: br1
+    via: sh
+    cmd: nft list chain ip sdwan classify
+    contains: "ct mark set meta mark map @pin"
+    wait: 30
+    hint: "Replace spread: packet with sticky: true under bulk, then publish."
+  - name: "Task 3: a transfer to srv's port 5201 runs on the Internet tunnel's mark"
+    node: br1
+    via: sh
+    cmd: conntrack -L -p tcp --dport 5201 2>/dev/null
+    regex: 'ESTABLISHED [^\n]*dport=5201 [^\n]*mark=2 '    # running now: closed entries stay an hour, in TIME_WAIT
+    hint: "Start the long iperf3 transfer on pc1 (-p 5201 -t 60) and look again while it runs."
+  - name: "Task 4: bulk moved to the private WAN; the new transfer took it, the running one stayed"
+    node: br1
+    via: sh
+    cmd: conntrack -L -p tcp 2>/dev/null
+    # both at once: the old transfer still running on mark 2 while the new one runs on mark 1
+    regex: '(?s)(?=.*ESTABLISHED [^\n]*dport=5201 [^\n]*mark=2 )(?=.*ESTABLISHED [^\n]*dport=5202 [^\n]*mark=1 )'
+    wait: 60
+    hint: "sdwan-ctl log on ctl: has bulk moved to mpls? Start the second transfer to port 5202 after the move, while the first still runs (start it again if it has ended)."

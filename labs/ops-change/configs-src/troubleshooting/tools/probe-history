@@ -1,0 +1,68 @@
+#!/opt/pyite/venv/bin/python3
+"""probe-history: the team's small record of what the customers saw (ctl, lab module ops-change).
+
+Every second it reads the two customers' ops-probe metrics (cust1 and cust2, port 9115 on the ops LAN) and appends
+one JSON line per customer and target to /var/log/probe-history.jsonl:
+
+  {"ts": "2026-12-24T18:02:03Z", "t": 1798135323.0, "customer": "cust2", "target": "shop",
+   "ok": 1, "probes": 412, "failures": 3}
+
+ok is the last probe's result (ops_probe_success), probes and failures are ops-probe's counters
+(ops_probe_probes_total, ops_probe_failures_total). Loss over a window is the growth of failures divided by the
+growth of probes between two lines of the same customer and target: chg-watch and chg-check read it that way.
+A customer whose metrics don't answer gets a line with "ok": null (the probe itself, not the shop, is unreachable).
+It stands in for the Prometheus server a bigger team would run; it keeps the last 6 hours.
+"""
+import json
+import re
+import time
+import urllib.request
+
+CUSTOMERS = {"cust1": "http://192.168.0.41:9115/metrics", "cust2": "http://192.168.0.42:9115/metrics"}
+LOG = "/var/log/probe-history.jsonl"
+KEEP = 6 * 3600
+LINE = re.compile(r'^(ops_probe_success|ops_probe_probes_total|ops_probe_failures_total)\{([^}]*)\} ([0-9.eE+-]+)$')
+
+
+def read(url):
+    out = {}
+    with urllib.request.urlopen(url, timeout=0.8) as r:
+        for line in r.read().decode().splitlines():
+            m = LINE.match(line)
+            if m:
+                tgt = re.search(r'target="([^"]+)"', m.group(2)).group(1)
+                out.setdefault(tgt, {})[m.group(1)] = float(m.group(3))
+    return out
+
+
+def trim():
+    try:
+        lines = open(LOG).readlines()
+    except FileNotFoundError:
+        return
+    cut = time.time() - KEEP
+    keep = [l for l in lines if json.loads(l).get("t", 0) >= cut]
+    if len(keep) < len(lines):
+        open(LOG, "w").writelines(keep)
+
+
+n = 0
+while True:
+    t0 = time.time()
+    rows = []
+    for cust, url in CUSTOMERS.items():
+        ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t0))
+        try:
+            for tgt, m in sorted(read(url).items()):
+                rows.append({"ts": ts, "t": round(t0, 1), "customer": cust, "target": tgt,
+                             "ok": int(m.get("ops_probe_success", 0)), "probes": int(m.get("ops_probe_probes_total", 0)),
+                             "failures": int(m.get("ops_probe_failures_total", 0))})
+        except (OSError, ValueError, AttributeError):
+            rows.append({"ts": ts, "t": round(t0, 1), "customer": cust, "target": None, "ok": None})
+    with open(LOG, "a") as f:
+        for r in rows:
+            f.write(json.dumps(r) + "\n")
+    n += 1
+    if n % 600 == 0:
+        trim()
+    time.sleep(max(0.1, 1 - (time.time() - t0)))

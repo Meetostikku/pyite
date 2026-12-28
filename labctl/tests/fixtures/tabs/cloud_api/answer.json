@@ -1,0 +1,250 @@
+{
+ "title": "Apply at 07:18:15 UTC: vrouter",
+ "key": "1798269495.637:",
+ "lanes": [
+  {
+   "id": "ctl",
+   "sub": "OpenTofu"
+  },
+  {
+   "id": "api",
+   "sub": "moto"
+  },
+  {
+   "id": "cloudsync",
+   "sub": "on api"
+  },
+  {
+   "id": "vrouter",
+   "sub": "node agent"
+  }
+ ],
+ "messages": [
+  {
+   "src": "ctl",
+   "dst": "api",
+   "label": "ReplaceRoute",
+   "kind": "req",
+   "fields": [
+    [
+     "Call",
+     "EC2 ReplaceRoute"
+    ],
+    [
+     "DestinationCidrBlock",
+     "0.0.0.0/0"
+    ],
+    [
+     "NatGatewayId",
+     "nat-6b52ebf8986050590"
+    ],
+    [
+     "RouteTableId",
+     "rtb-790c90819e47ff963"
+    ],
+    [
+     "Sent",
+     "07:18:13.361 (ctl's clock)"
+    ],
+    [
+     "OpenTofu resource",
+     "aws_route"
+    ]
+   ],
+   "what": [
+    "The AWS provider in OpenTofu asks the API for <b>ReplaceRoute</b>. Here moto on api stands in for AWS: it stores the object and answers, and moves no packets."
+   ],
+   "t": 0.0,
+   "states": []
+  },
+  {
+   "src": "api",
+   "dst": "ctl",
+   "label": "200 ReplaceRoute (13 ms)",
+   "kind": "rep",
+   "fields": [
+    [
+     "HTTP status",
+     "200"
+    ],
+    [
+     "Took",
+     "13 ms"
+    ],
+    [
+     "Received",
+     "07:18:13.368"
+    ]
+   ],
+   "what": [
+    "moto's answer. The object is in the API now; nothing on the lab's nodes has changed yet."
+   ],
+   "t": 8.0,
+   "states": []
+  },
+  {
+   "src": "api",
+   "dst": "cloudsync",
+   "kind": "ctl",
+   "label": "cloudsync reads moto",
+   "fields": [
+    [
+     "Pass began",
+     "07:18:15.637"
+    ],
+    [
+     "Decided",
+     "07:18:16.450"
+    ],
+    [
+     "Took",
+     "813 ms"
+    ]
+   ],
+   "what": [
+    "cloudsync's reconcile pass: it reads every object moto holds with ordinary Describe calls (every 2 seconds), works out what each node must hold, and compares that with what it served last."
+   ],
+   "t": 2276.1,
+   "states": []
+  },
+  {
+   "src": "cloudsync",
+   "dst": "vrouter",
+   "kind": "ctl",
+   "label": "generation 7: +0 ~1 -0",
+   "fields": [
+    [
+     "Generation",
+     "7"
+    ],
+    [
+     "Decided",
+     "07:18:16.450"
+    ],
+    [
+     "changed: route table 105 0.0.0.0/0",
+     "rtb-790c90819e47ff963 (rt-private-b) route 0.0.0.0/0"
+    ]
+   ],
+   "what": [
+    "cloudsync's decision for <b>vrouter</b>: a new generation of its desired state, served on port 5001. Each item names the AWS object behind it."
+   ],
+   "t": 3089.1,
+   "states": []
+  },
+  {
+   "src": "vrouter",
+   "dst": "cloudsync",
+   "kind": "req",
+   "label": "fetch generation 7",
+   "fields": [
+    [
+     "Fetched",
+     "07:18:17.196 (api's clock)"
+    ]
+   ],
+   "what": [
+    "vrouter's agent (pyite-cloudsync-agent) polls every 2 seconds; this is the first fetch of the new generation. It compares it with what it applied last time and runs only the difference."
+   ],
+   "t": 3835.6,
+   "states": []
+  },
+  {
+   "src": "vrouter",
+   "dst": "vrouter",
+   "kind": "ack",
+   "label": "undo route table 105 0.0.0.0/0",
+   "code": [],
+   "fields": [
+    [
+     "Item",
+     "route table 105 0.0.0.0/0"
+    ],
+    [
+     "AWS object",
+     "rtb-790c90819e47ff963 (rt-private-b) route 0.0.0.0/0"
+    ],
+    [
+     "Logged",
+     "07:18:17.213 (the agent's log)"
+    ]
+   ],
+   "what": [
+    "The item went away or changed: the agent ran its undo commands."
+   ],
+   "t": 3853.0,
+   "states": []
+  },
+  {
+   "src": "vrouter",
+   "dst": "vrouter",
+   "kind": "ack",
+   "label": "apply route table 105 0.0.0.0/0",
+   "code": [
+    "ip route replace 0.0.0.0/0 via 10.32.240.20 dev eth1.240 onlink table 105"
+   ],
+   "fields": [
+    [
+     "Item",
+     "route table 105 0.0.0.0/0"
+    ],
+    [
+     "AWS object",
+     "rtb-790c90819e47ff963 (rt-private-b) route 0.0.0.0/0"
+    ],
+    [
+     "Logged",
+     "07:18:17.217 (the agent's log)"
+    ]
+   ],
+   "what": [
+    "The agent ran the item's commands."
+   ],
+   "t": 3856.0,
+   "states": []
+  },
+  {
+   "src": "vrouter",
+   "dst": "vrouter",
+   "kind": "rep",
+   "label": "kernel now: 1 line",
+   "code": [
+    "default via 10.32.240.20 dev eth1.240 table rt-private-b onlink"
+   ],
+   "fields": [
+    [
+     "Read",
+     "ip rule show; ip route show table all (as it is now)"
+    ]
+   ],
+   "what": [
+    "What vrouter's kernel holds now for this apply's routes and rules: the end of the path, the data plane that forwards packets."
+   ],
+   "t": 3856.0,
+   "states": []
+  }
+ ],
+ "pills": [
+  {
+   "text": "1 node"
+  },
+  {
+   "text": "1 item change"
+  },
+  {
+   "text": "3.9 s in all"
+  }
+ ],
+ "more": "",
+ "notes": [
+  "Times: milliseconds after the first message. Sources: OpenTofu's provider log on ctl (/var/log/tofu.log, milliseconds; its write calls only); cloudsync's events on api (GET :5001/events, the api node's clock, sub-second); each node's /var/log/cloudsync.log (milliseconds) and its ip rule, ip route now."
+ ],
+ "source": [
+  "api: curl -s -m 5 http://127.0.0.1:5001/events",
+  "ctl: cd /root/cloud 2>/dev/null && stat -c '%.6Y %s %n' terraform.tfstate terraform.tfstate.backup",
+  "ctl: diff terraform.tfstate .backup",
+  "ctl: the HTTP entries of /var/log/tofu.log, if there is one",
+  "vrouter: tail /var/log/cloudsync.log; ip rule show; ip route show table all"
+ ],
+ "t": 1798269520.0
+}

@@ -1,0 +1,73 @@
+title: Security headers at the front door
+uid: 01MAQE05Z3P0ZFRRK9SPC8EWQK
+duration: 45
+summary: Set the browser's security instructions once, at waf, for every answer the shop gives - HSTS for two years with includeSubDomains, nosniff, a frame rule, a Referrer-Policy - and learn the two nginx add_header traps on the way (error answers need always; a location with its own add_header drops the server's), then roll out a Content Security Policy the safe way, first report-only, reading what it would block in Juice Shop, then enforcing only what the shop can take.
+objectives:
+  - Say what HSTS's max-age, includeSubDomains and preload commit a site to, and when each is safe to send
+  - Send nosniff, a frame rule and a Referrer-Policy once on every answer, the application's and the proxy's own
+  - Explain nginx's add_header inheritance and the always parameter, and keep headers on a location that adds its own
+  - Roll out a Content Security Policy with Content-Security-Policy-Report-Only first, and enforce only directives the application can take
+
+checks:
+  - name: "Task 1: HSTS covers shop.pyite.lab and its subdomains for two years, on the front page and on waf's own 403"
+    node: client
+    via: sh
+    cmd: >-
+      ok=1; for p in / /rest/user/authentication-details/; do
+      v=$(curl -sS -m 5 -o /dev/null -D - "https://shop.pyite.lab$p" | tr -d '\r' | grep -i '^strict-transport-security:');
+      echo "$p -> ${v:-no HSTS header}"; printf '%s' "$v" | grep -qiE 'max-age=63072000; *includeSubDomains' || ok=0; done;
+      [ $ok = 1 ] && echo HSTS-SUBDOMAINS
+    contains: HSTS-SUBDOMAINS
+    hint: "Run The shop's security headers, from client in Tests. On waf: nginx -T | grep -i strict-transport."
+  - name: "Task 2: the front page carries nosniff, one SAMEORIGIN frame header and a Referrer-Policy, each once"
+    node: client
+    via: sh
+    cmd: >-
+      h=$(curl -sS -m 5 -o /dev/null -D - https://shop.pyite.lab/ | tr -d '\r');
+      printf '%s\n' "$h" | grep -iE '^(x-content-type-options|x-frame-options|referrer-policy):';
+      a=$(printf '%s\n' "$h" | grep -ci '^x-content-type-options:'); b=$(printf '%s\n' "$h" | grep -ci '^x-content-type-options: nosniff$');
+      c=$(printf '%s\n' "$h" | grep -ci '^x-frame-options:'); d=$(printf '%s\n' "$h" | grep -ci '^x-frame-options: sameorigin$');
+      e=$(printf '%s\n' "$h" | grep -ci '^referrer-policy: strict-origin-when-cross-origin$');
+      [ "$a$b$c$d$e" = 11111 ] && echo ONE-EACH
+    contains: ONE-EACH
+    hint: "curl -sS -o /dev/null -D - https://shop.pyite.lab/ on client: count each header. Which ones does Juice Shop send by itself?"
+  - name: "Task 2: waf's own 403 answer carries nosniff, the frame header and the Referrer-Policy too"
+    node: client
+    via: sh
+    cmd: >-
+      h=$(curl -sS -m 5 -o /dev/null -D - https://shop.pyite.lab/rest/user/authentication-details/ | tr -d '\r');
+      printf '%s\n' "$h" | head -1; printf '%s\n' "$h" | grep -iE '^(x-content-type-options|x-frame-options|referrer-policy):';
+      printf '%s\n' "$h" | head -1 | grep -q ' 403' && printf '%s\n' "$h" | grep -qi '^x-content-type-options: nosniff$'
+      && printf '%s\n' "$h" | grep -qi '^x-frame-options: sameorigin$'
+      && printf '%s\n' "$h" | grep -qi '^referrer-policy: strict-origin-when-cross-origin$' && echo ON-403
+    contains: ON-403
+    hint: "Run waf's own 403, its headers, from client in Tests. Which add_header lines in nginx -T on waf end in always?"
+  - name: "Task 3: the user list's answer says Cache-Control no-store and still carries HSTS and nosniff"
+    node: client
+    via: sh
+    cmd: >-
+      h=$(curl -sS -m 5 -o /dev/null -D - https://shop.pyite.lab/rest/user/authentication-details/ | tr -d '\r');
+      printf '%s\n' "$h" | grep -iE '^(cache-control|strict-transport-security|x-content-type-options):';
+      printf '%s\n' "$h" | grep -qi '^cache-control: no-store$' && printf '%s\n' "$h" | grep -qi '^strict-transport-security: max-age=63072000'
+      && printf '%s\n' "$h" | grep -qi '^x-content-type-options: nosniff$' && echo LIST-HEADERS
+    contains: LIST-HEADERS
+    hint: "On waf: nginx -T | grep -nE 'location|add_header|include'. Which level does each add_header belong to?"
+  - name: "Task 4: the front page carries a report-only Content Security Policy with default-src 'self'"
+    node: client
+    via: sh
+    cmd: >-
+      h=$(curl -sS -m 5 -o /dev/null -D - https://shop.pyite.lab/ | tr -d '\r');
+      printf '%s\n' "$h" | grep -i '^content-security-policy';
+      printf '%s\n' "$h" | grep -qiE "^content-security-policy-report-only: default-src .self.; object-src .none.; base-uri .self.$" && echo REPORT-ONLY
+    contains: REPORT-ONLY
+    hint: "curl -sS -o /dev/null -D - https://shop.pyite.lab/ | grep -i content-security on client."
+  - name: "Task 5: the front page and waf's 403 enforce frame-ancestors 'self', object-src 'none' and base-uri 'self'"
+    node: client
+    via: sh
+    cmd: >-
+      ok=1; for p in / /rest/user/authentication-details/; do
+      v=$(curl -sS -m 5 -o /dev/null -D - "https://shop.pyite.lab$p" | tr -d '\r' | grep -i '^content-security-policy:');
+      echo "$p -> ${v:-no enforced policy}"; printf '%s' "$v" | grep -qiE "frame-ancestors .self.; object-src .none.; base-uri .self." || ok=0; done;
+      [ $ok = 1 ] && echo ENFORCED
+    contains: ENFORCED
+    hint: "Content-Security-Policy and Content-Security-Policy-Report-Only are two different headers. On waf: cat /etc/nginx/security-headers.conf."

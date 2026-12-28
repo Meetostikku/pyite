@@ -1,0 +1,39 @@
+title: "A firewall as a service: the branch keeps none of its own"
+uid: 01MAKE1R8TBAXHJM5228W4J1Q0
+duration: 35
+summary: Send all of branch 1's Internet traffic down a WireGuard tunnel to the point of presence, write the PoP's firewall policy per site in nftables, keyed by the tunnel a packet arrives in, and let the PoP intercept the web from every branch so no laptop needs a proxy setting.
+objectives:
+  - Tunnel a branch's Internet traffic to a PoP and remove the branch's own NAT
+  - Write a per-site firewall policy at the PoP and read its counters
+  - Explain what moves from the branch to the PoP, and what the branch still has to do
+checks:
+  - name: "Task 1: br1 has a recent WireGuard handshake with pop1"
+    node: br1
+    via: sh
+    cmd: ping -c2 -W1 10.250.0.2 >/dev/null 2>&1; wg show wg-pop1 latest-handshakes 2>&1 | awk -v now=$(date +%s) '$2 > 0 { print "handshake", now - $2, "s ago" }'
+    regex: '^handshake ([0-9]|[1-9][0-9]|1[0-7][0-9]) s ago$'
+    hint: "wg show wg-pop1 on br1 and wg show wg-br1 on pop1: the keys, br1's endpoint, and the transfer counters"
+  - name: "Task 1: pc1's traffic to the Internet leaves through pop1's tunnel"
+    node: pc1
+    via: sh
+    cmd: traceroute -I -n -w1 -q1 -m3 192.0.2.11
+    regex: '^ 2\s+10\.250\.0\.2 '
+    hint: "ip route on br1: where does the default route point?"
+  - name: "Task 2: pop1 drops branch 2's ping to the Internet and counts it"
+    node: pc2
+    via: sh
+    cmd: curl -s -m5 -o /dev/null -w 'web=%{http_code} ' http://www.news.example/; ping -c2 -W1 192.0.2.10
+    regex: '(?s)web=200 .*100% packet loss'
+    hint: "nft list table inet fwaas on pop1: which chain does a packet from wg-br2 jump to?"
+  - name: "Task 2: pop1's counters show allowed and denied traffic per site"
+    node: pop1
+    via: sh
+    cmd: nft list counters table inet fwaas
+    regex: '(?s)counter br2_allowed \{\s*packets [1-9].*counter br2_denied \{\s*packets [1-9]'
+    hint: "nft list counters table inet fwaas on pop1, after pc2 has sent something"
+  - name: "Task 3: pc1, with no proxy setting, gets www.news.example through pop1's proxy"
+    node: pc1
+    via: sh
+    cmd: curl -s -m5 -D - -o /dev/null http://www.news.example/
+    regex: 'Via: 1\.1 pop1'
+    hint: "nft list table ip pop_intercept on pop1: which tunnels does it redirect?"

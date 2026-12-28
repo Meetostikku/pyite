@@ -1,0 +1,86 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "ext1",
+      "position": {
+        "x": 600,
+        "y": 200
+      }
+    },
+    {
+      "id": "fw1",
+      "position": {
+        "x": 360,
+        "y": 200
+      }
+    },
+    {
+      "id": "srv1",
+      "position": {
+        "x": 120,
+        "y": 110
+      }
+    },
+    {
+      "id": "ws1",
+      "position": {
+        "x": 120,
+        "y": 300
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 780,
+        "y": 110
+      },
+      "script": "sudo labctl check compliance-controls",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 780,
+        "y": 170
+      },
+      "script": "sudo labctl solve compliance-controls",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 780,
+        "y": 230
+      },
+      "script": "sudo labctl reset compliance-controls",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 780,
+        "y": 290
+      },
+      "script": "sudo labctl next compliance-controls",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

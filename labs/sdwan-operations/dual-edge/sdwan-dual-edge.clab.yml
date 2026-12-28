@@ -1,0 +1,176 @@
+# Two edges at one site: VRRP, overlay tracking and the way back: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: sdwan-dual-edge
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.5.0.10 pc pc-eth1
+        10.5.0.1 e1 e1-vrrp4-5
+        10.5.0.2 e1-eth1
+        172.16.5.2 e1-eth2
+        10.201.0.11 e1-wgm-hq
+        10.5.0.3 e2 e2-eth1
+        203.0.113.18 e2-eth2
+        10.202.0.11 e2-wgi-hq
+        172.16.5.1 mpls mpls-eth1
+        172.16.0.1 mpls-eth2
+        203.0.113.17 inet inet-eth1
+        198.51.100.1 inet-eth2
+        10.0.0.1 hq hq-eth1
+        172.16.0.2 hq-eth2
+        198.51.100.2 hq-eth3
+        10.201.0.10 hq-wgm-e1
+        10.202.0.10 hq-wgi-e2
+        10.0.0.10 srv srv-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    pc:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: pc · a desk at branch 5
+      binds:
+      - configs/pc.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    sw:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: sw · branch 5's LAN switch
+      binds:
+      - configs/sw.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    e1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: e1 · edge on the private line
+        pyite-daemons: bgpd staticd vrrpd bfdd
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd vrrpd
+      binds:
+      - configs/e1.conf:/etc/pyite/start.conf:ro
+      - configs/edge.sh:/pyite-init.sh:ro
+      exec:
+      - ip link add vrrp4-5 link eth1 type macvlan mode bridge
+      - ip link set vrrp4-5 address 00:00:5e:00:01:05 addrgenmode none protodown on
+      - ip addr add 10.5.0.1/32 dev vrrp4-5
+      - ip link set vrrp4-5 up
+      - sysctl -qw net.ipv4.conf.eth1.arp_ignore=1 net.ipv4.conf.eth1.arp_announce=2
+      - sh /pyite-init.sh
+    e2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: e2 · edge on broadband
+        pyite-daemons: bgpd staticd vrrpd bfdd
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd vrrpd
+      binds:
+      - configs/e2.conf:/etc/pyite/start.conf:ro
+      - configs/edge.sh:/pyite-init.sh:ro
+      exec:
+      - ip link add vrrp4-5 link eth1 type macvlan mode bridge
+      - ip link set vrrp4-5 address 00:00:5e:00:01:05 addrgenmode none protodown on
+      - ip addr add 10.5.0.1/32 dev vrrp4-5
+      - ip link set vrrp4-5 up
+      - sysctl -qw net.ipv4.conf.eth1.arp_ignore=1 net.ipv4.conf.eth1.arp_announce=2
+      - sh /pyite-init.sh
+    mpls:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: mpls · private WAN provider
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd vrrpd
+      binds:
+      - configs/mpls.conf:/etc/pyite/start.conf:ro
+    inet:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: inet · Internet provider
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd vrrpd
+      binds:
+      - configs/inet.conf:/etc/pyite/start.conf:ro
+    hq:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: hq · head office, the hub
+        pyite-daemons: bgpd staticd bfdd
+      env:
+        PYITE_FRR_DAEMONS: bfdd bgpd staticd vrrpd
+      binds:
+      - configs/hq.conf:/etc/pyite/start.conf:ro
+      - configs/edge.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    srv:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: srv · head office server
+      binds:
+      - configs/srv.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - pc:eth1
+    - sw:eth1
+  - endpoints:
+    - sw:eth2
+    - e1:eth1
+  - endpoints:
+    - sw:eth3
+    - e2:eth1
+  - endpoints:
+    - e1:eth2
+    - mpls:eth1
+  - endpoints:
+    - e2:eth2
+    - inet:eth1
+  - endpoints:
+    - mpls:eth2
+    - hq:eth2
+  - endpoints:
+    - inet:eth2
+    - hq:eth3
+  - endpoints:
+    - hq:eth1
+    - srv:eth1

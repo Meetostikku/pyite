@@ -1,0 +1,13 @@
+title: "Kerberos: tickets instead of passwords"
+uid: 01MAJP99P1ZBC0ZC14PTA52T18
+track: krb
+# the home page's Identity group (labs/areas.yaml): build an MIT Kerberos realm, sign in to SSH and a web page with
+# tickets, see the clock and name failures, and keep the keys healthy (docs/CURRICULUM.md, Identity; plan: Identity PLAN §4.2)
+after: id-ldap
+requires: [hostnet-config-time]
+lab_sequence: yes
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-trust
+  - tickets
+  - troubleshooting

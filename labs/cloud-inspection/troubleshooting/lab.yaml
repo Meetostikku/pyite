@@ -1,0 +1,206 @@
+title: "Inspection troubleshooting: a page that never loads, a sensor gone quiet, and a status page no one gets"
+uid: 01MAKDH394J9TEWTQ9HKDKZS3E
+level: advanced
+duration: 60
+tags: [cloud, aws, azure, google-cloud, troubleshooting, inspection, firewall, gateway-load-balancer, ingress-routing, traffic-mirroring, suricata, flow-logs, security-groups, nftables, opentofu, moto]
+summary: Work three tickets from Fenwick Pay's cloud, a payment site behind a gateway load balancer and two firewall appliances, with a mirror to a sensor and a flow log — the site no longer loads from the Internet, the sensor stopped alerting on requests for the administration pages, and a new status page times out for the payments team although the flow log says ACCEPT — by following each flow hop by hop and asking which piece saw which direction.
+# Memory: as cloud-inspection-path, 15 small containers, no guest VMs. Size S.
+# The healthy network is the end of the series cloud-inspection-path (all five steps).
+objectives:
+  - Follow one flow through a gateway route table, a gateway load balancer and an appliance, writing down the table entry that decides each direction's hops
+  - Read an appliance's connection table to tell a missing direction from a refused connection
+  - Check what a traffic mirror filter copies against the traffic you expect the sensor to see
+  - Tell what a flow log's ACCEPT proves and what it doesn't, and follow a packet past the point where the record is written
+  - Fix cloud settings in the OpenTofu code, not around it, and confirm that a plan shows no changes
+
+ipam:
+  - prefix: 10.250.0.0/24
+    use: lan
+    description: the provider's control network through ctrl (OpenTofu to the API, the API to the cloud's routers); no customer traffic
+    hosts:
+      - {ip: 10.250.0.5, node: api, iface: eth1}
+      - {ip: 10.250.0.10, node: ctl, iface: eth1}
+      - {ip: 10.250.0.21, node: wrouter, iface: eth7}
+      - {ip: 10.250.0.22, node: arouter, iface: eth3}
+      - {ip: 10.250.0.23, node: irouter, iface: eth6}
+      - {ip: 10.250.0.24, node: hub, iface: eth5}
+      - {ip: 10.250.0.25, node: igw, iface: eth3}
+      - {ip: 10.250.0.26, node: gwlb, iface: eth3}
+  - prefix: 10.30.1.0/24
+    use: lan
+    description: vpc-web's subnet web-a (zone us-east-1a; the VPC is 10.30.0.0/16); the VPC router answers for .1
+    hosts:
+      - {ip: 10.30.1.10, node: web1, iface: eth1}
+  - prefix: 10.30.8.0/24
+    use: lan
+    description: vpc-web's subnet inspect-a, for the appliance's second interface and the gateway load balancer endpoint
+    hosts:
+      - {ip: 10.30.8.10, node: fw1, iface: eth2}
+      - {ip: 10.30.8.20, node: gwlb, iface: eth2}
+  - prefix: 10.30.9.0/24
+    use: lan
+    description: vpc-web's subnet tools-a, the security team's sensor (a traffic mirror target)
+    hosts:
+      - {ip: 10.30.9.10, node: sensor, iface: eth1}
+  - prefix: 10.30.255.0/31
+    use: p2p
+    description: vpc-web's router to its internet gateway (no addresses in a real cloud)
+    hosts:
+      - {ip: 10.30.255.0, node: wrouter, iface: eth4}
+      - {ip: 10.30.255.1, node: igw, iface: eth1}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: the Internet, between the internet gateway and a user; web1's elastic IP address is 198.51.100.10
+    hosts:
+      - {ip: 203.0.113.1, node: igw, iface: eth2}
+      - {ip: 203.0.113.10, node: inet, iface: eth1}
+  - prefix: 10.40.2.0/24
+    use: lan
+    description: vpc-app's subnet app-b (zone us-east-1b; the VPC is 10.40.0.0/16)
+    hosts:
+      - {ip: 10.40.2.10, node: app1, iface: eth1}
+  - prefix: 10.50.1.0/24
+    use: lan
+    description: vpc-insp's subnet fw-a (zone us-east-1a), the first appliance
+    hosts:
+      - {ip: 10.50.1.10, node: fw1, iface: eth1}
+  - prefix: 10.50.2.0/24
+    use: lan
+    description: vpc-insp's subnet fw-b (zone us-east-1b), the second appliance
+    hosts:
+      - {ip: 10.50.2.10, node: fw2, iface: eth1}
+  - prefix: 10.50.5.0/24
+    use: lan
+    description: vpc-insp's subnet gwlb-a, the gateway load balancer's network interface
+    hosts:
+      - {ip: 10.50.5.10, node: gwlb, iface: eth1}
+  - prefix: 10.255.1.0/31
+    use: p2p
+    description: vpc-web's transit gateway attachment, zone us-east-1a (no addresses in a real cloud)
+    hosts:
+      - {ip: 10.255.1.0, node: wrouter, iface: eth5}
+      - {ip: 10.255.1.1, node: hub, iface: eth1}
+  - prefix: 10.255.2.0/31
+    use: p2p
+    description: vpc-app's transit gateway attachment, zone us-east-1b
+    hosts:
+      - {ip: 10.255.2.0, node: arouter, iface: eth2}
+      - {ip: 10.255.2.1, node: hub, iface: eth2}
+  - prefix: 10.255.3.0/31
+    use: p2p
+    description: vpc-insp's transit gateway attachment in zone us-east-1a (subnet tgw-a)
+    hosts:
+      - {ip: 10.255.3.0, node: irouter, iface: eth3}
+      - {ip: 10.255.3.1, node: hub, iface: eth3}
+  - prefix: 10.255.4.0/31
+    use: p2p
+    description: vpc-insp's transit gateway attachment in zone us-east-1b (subnet tgw-b)
+    hosts:
+      - {ip: 10.255.4.0, node: irouter, iface: eth4}
+      - {ip: 10.255.4.1, node: hub, iface: eth4}
+
+checks:
+  - name: "Baseline: web1 fetches app1's page through the inspection VPC"
+    node: web1
+    via: sh
+    cmd: 'curl -s -m 5 http://10.40.2.10/'
+    contains: "hello from app1"
+    baseline: true
+    wait: 60
+    timeout: 30
+    hint: "web1 to app1 goes through the transit gateway and the inspection VPC (cloud-show tgw on ctl). Is appliance mode still on for vpc-insp's attachment?"
+  - name: "Ticket 1: inet loads the payment page again"
+    node: inet
+    via: sh
+    cmd: 'for i in 1 2 3 4 5 6; do curl -s -m 4 http://198.51.100.10/ || echo "no answer"; done'
+    regex: '\A(hello from web1\n){6}\Z'
+    wait: 40
+    timeout: 60
+    hint: "Follow one connection from inet: which route takes it in (cloud-show routes), which appliance gets it (conntrack -L on fw1 and fw2: which direction does each entry show?), and which route takes web1's answer out?"
+  - name: "Ticket 1: the fix is in the code on ctl: a plan shows no changes"
+    node: ctl
+    via: sh
+    cmd: |
+      cd /root/cloud && timeout -k 30 100 tofu plan -detailed-exitcode -input=false -no-color -lock-timeout=30s >/dev/null 2>&1; echo "plan exit $?"
+      cloud-show routes | awk '/^[^ ]/ {t=$1} /-> vpce-/ {print t, $1}' | sort
+    regex: '^plan exit 0\nrt-edge 10\.30\.1\.0/24\nrt-web 0\.0\.0\.0/0$'
+    timeout: 180
+    hint: "cloud-show routes shows what the API holds, tofu plan what the code would change. Change the code, then apply it."
+  - name: "Ticket 2: a request from the Internet for /admin (inet)"
+    node: inet
+    via: sh
+    cmd: 'curl -s -m 4 -o /dev/null -w "%{http_code}\n" http://198.51.100.10/admin/login'
+    contains: "404"
+    baseline: true
+    wait: 20
+    timeout: 30
+    hint: "web1 has no /admin pages, so it answers 404; what matters is whether the sensor saw the request."
+  - name: "Ticket 2: Suricata on the sensor alerts on the request from the Internet"
+    node: sensor
+    via: sh
+    cmd: 'sleep 3; grep "\"signature_id\":1000201" /var/log/suricata/eve.json 2>/dev/null | grep -c "\"src_ip\":\"203.0.113.10\""'
+    regex: '^[1-9][0-9]*$'
+    wait: 30
+    timeout: 60
+    hint: "Does the sensor receive copies of inet's requests at all (tcpdump -nni eth1 udp port 4789 while inet fetches a page)? If not, what decides which packets are copied?"
+  - name: "Ticket 2: the fix is in the code on ctl: a plan shows no changes, and inet's requests are copied"
+    node: ctl
+    via: sh
+    cmd: |
+      cd /root/cloud && timeout -k 30 100 tofu plan -detailed-exitcode -input=false -no-color -lock-timeout=30s >/dev/null 2>&1; echo "plan exit $?"
+      python3 -c 'import boto3; e = boto3.client("ec2", endpoint_url="http://api:5000", region_name="us-east-1", aws_access_key_id="pyite", aws_secret_access_key="pyite"); print("inbound sources:", " ".join(sorted({r["SourceCidrBlock"] for f in e.describe_traffic_mirror_filters()["TrafficMirrorFilters"] for r in f.get("IngressFilterRules", []) if r.get("RuleAction") == "accept"})) or "none")'
+    regex: '^plan exit 0\ninbound sources:.*\b0\.0\.0\.0/0\b'
+    timeout: 180
+    hint: "Change the code on ctl, then apply it. tofu plan must then show no changes."
+  - name: "Ticket 3: app1 gets web1's status page on port 8080"
+    node: app1
+    via: sh
+    cmd: 'curl -s -m 5 http://10.30.1.10:8080/ || echo "no answer"'
+    contains: "hello from web1"
+    wait: 30
+    timeout: 60
+    hint: "Read the flow log (flow-logs flow-web on ctl) for app1's attempts: which directions have records, and what does ACCEPT prove? Then follow the packet past the point where its record is written."
+  - name: "Baseline: what web1 refused before the tickets, it still refuses"
+    node: web1
+    via: sh
+    # the hardening baseline's last rule must still be there, with its counter, after whatever ticket 3 changed:
+    # flushing web1's ruleset makes the poll work and fails this check
+    cmd: 'nft list chain inet host input 2>/dev/null | grep -cE "meta l4proto \{ tcp, udp \} counter packets [0-9]+ bytes [0-9]+ drop"; nft list chain inet host input 2>/dev/null | grep -c "hook input"'
+    regex: '^1\n1\s*$'
+    baseline: true
+    timeout: 30
+    hint: "A fix should change only what its ticket needs. Whatever else web1 refused when the series ended, it should still refuse."
+
+tests:
+  - name: "inet fetches web1's page"
+    node: inet
+    cmd: curl -s -m 4 http://198.51.100.10/ || echo "no answer"
+    description: From a user on the Internet to web1, through the internet gateway, the gateway load balancer and an appliance.
+  - name: "The VPC route tables (ctl)"
+    node: ctl
+    cmd: cloud-show routes
+    description: Every route table the API holds, with what it is associated with and its routes.
+  - name: "fw1's connections with inet"
+    node: fw1
+    cmd: conntrack -L 2>/dev/null | grep 203.0.113.10 | head -n 10
+    description: The connections fw1's connection tracking holds with the user on the Internet, with their state.
+  - name: "fw2's connections with inet"
+    node: fw2
+    cmd: conntrack -L 2>/dev/null | grep 203.0.113.10 | head -n 10
+    description: The same on fw2.
+  - name: "The mirror filter's rules (ctl)"
+    node: ctl
+    cmd: cd /root/cloud && tofu state show aws_ec2_traffic_mirror_filter_rule.http_in
+    description: The filter rule that decides which requests to web1 are copied to the sensor, as OpenTofu holds it.
+  - name: "The flow log's last records (ctl)"
+    node: ctl
+    cmd: flow-logs flow-web | tail -n 15
+    description: The last 15 records of web1's flow log.
+  - name: "web1's listening ports"
+    node: web1
+    cmd: ss -ltn
+    description: The TCP ports a service on web1 listens on.
+  - name: "Capture on web1's interface"
+    node: web1
+    cmd: timeout 20 tcpdump -nni eth1 -c 10 not port 22
+    description: Up to 10 packets to or from web1 on its network interface. Run a request toward web1 while it waits.

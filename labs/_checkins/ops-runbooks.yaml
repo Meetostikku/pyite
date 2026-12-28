@@ -1,0 +1,118 @@
+# Check-in for ops-runbooks, Runbooks: by hand, then automated (docs/CHECKIN_DESIGN.md). The first option is the
+# right one; the UI shuffles. Every question was checked against the lab it names (Dec 24).
+module: ops-runbooks
+ask: 8
+pass: 6
+questions:
+  - q: 'A runbook step prints something that is neither its expected output nor anything its decision points name. The next step changes a router. Why stop here instead of trying the next step?'
+    options:
+      - 'The runbook''s picture of the network is wrong from this step on, so the later steps were written for a state you don''t have'
+      - 'Only if the step also exited non-zero: with an exit code of 0 the command worked, so the output is safe to read past'
+      - 'Run the step once more first: an output that matches nothing is most often a router still settling, and a second try usually matches'
+    lab: rb-primer
+    why: 'Stopping costs a call; going on can cause the outage the runbook was meant to prevent, and the mismatch also tells the owner the runbook is stale. An exit code of 0 says the command ran, not that the network is as the runbook expects (FRR exits 0 for a list that does not exist), and repeating a step whose output names nothing the runbook knows only delays the question of what state you are in.'
+  - q: 'Writing the drain runbook is manual and tedious work. By the SRE book''s definition, is it toil?'
+    options:
+      - 'No: it is done once, takes judgment and leaves something lasting that helps every later drain'
+      - 'Yes: all manual work is toil'
+      - 'Yes: anything tedious is toil'
+    lab: rb-primer
+    why: 'Toil is repetitive, automatable and leaves the service as it was; the drain itself is toil, writing its runbook is not.'
+  - q: 'lee asks for a runbook written yesterday, and never followed, to be automated this week. What is the risk?'
+    options:
+      - 'A wrong step in it would be repeated faster, without the person who would have noticed the output didn''t match'
+      - 'Little, as long as the workflow ends with a verify job: the verify catches any wrong step at the end of every run'
+      - 'Little: rb-lint has passed the runbook, so its steps are known to work and can be scripted as they are'
+    lab: rb-primer
+    why: 'Automation removes typing errors, not errors in the steps; prove the runbook by hand, run after run, then automate it with guard rails. A verify written from the same unproven runbook shares its author''s picture of the network, so it can pass a wrong step, and rb-lint checks only a runbook''s layout, never whether its commands match the network.'
+  - q: 'Step 3 runs show ip prefix-list TO-ISP2 on edge2, which prints "% Can''t find specified prefix-list" three times and exits with 0. What catches that this step no longer matches?'
+    options:
+      - 'Comparing the output with the step''s expected output; the exit code says nothing is wrong'
+      - 'The exit code, which shows the command failed'
+      - 'Nothing: the step passed'
+    lab: rb-run-follow
+    why: 'FRR exits with 0 for a list that doesn''t exist, so a check that trusts exit codes sails past it; only the expected output shows the runbook describes another router.'
+  - q: 'After the fix on edge2, cust2''s curl to web2 printed ok, but it had printed ok before the fix too. What shows the fix worked for isp2''s customers?'
+    options:
+      - 'isp2 has two paths to the shop again and its best is the direct one from edge2, which the traceroute shows as the way in'
+      - 'The curl''s ok is enough'
+      - 'The soft clear printed nothing'
+    lab: rb-run-follow
+    why: 'The fault cost the shop its second way in, not its reachability; a health check proves the shop answers, not which way the answer came.'
+  - q: 'rb-lint passes a runbook. What does that tell you?'
+    options:
+      - 'It has every part a reader needs to follow and check it, not that its commands still match the network'
+      - 'Every command in it works on today''s network'
+      - 'It was followed by someone this week'
+    lab: rb-run-fix
+    why: 'The lint reads structure only: the stale step 3 had a command and an expected output, so it was a perfect step to the lint.'
+  - q: 'The fixed step 4 changes ISP-OUT and then shows ISP-OUT, expecting the corrected rule. What does that buy over the old step, whose expected output was empty?'
+    options:
+      - 'If the list were renamed again, the show would print an error instead of the rule, so the mismatch appears at the step that went wrong'
+      - 'Nothing: FRR prints nothing either way'
+      - 'It saves the change to the startup configuration'
+    lab: rb-run-fix
+    why: 'An empty expected output can''t tell a change that landed from one that created a new list nobody uses; showing the result proves where the change went.'
+  - q: 'Right after bgp graceful-shutdown on edge2, isp2 still lists edge2''s path to the shop. Why does isp2 send the traffic through isp1 anyway?'
+    options:
+      - 'edge2''s path carries the GRACEFUL_SHUTDOWN community, so its LOCAL_PREF is set to 0, and LOCAL_PREF is compared before the AS path length'
+      - 'edge2 withdrew the prefix from isp2'
+      - 'OSPF max-metric on edge2 tells isp2 to avoid it'
+    lab: rb-run-write
+    why: 'A drain changes preference, not reachability: nothing is withdrawn, so isp2 still has a way in if isp1 fails during the window.'
+  - q: 'A runbook step expects ops_probe_failures_total for the shop to read 0 after the drain. Why is that a bad expected output?'
+    options:
+      - 'The counters count from the probe''s start and can already be above 0, so the step should save them first and compare after'
+      - 'The probes don''t run during a drain'
+      - 'The counters always read 0, so the step checks nothing'
+    lab: rb-run-write
+    why: 'cust1''s counter already read 3 when the lab started; a counter is a difference, so the runbook saves it before the drain and diffs it after.'
+  - q: 'The Run workflow form offers only edge1 and edge2 for the edge input. Why does the inputs job still check the value?'
+    options:
+      - 'The API that starts a workflow passes any string through, so anything that starts it without the form can send edge3 or nothing'
+      - 'The form sometimes shows other routers'
+      - 'Gitea needs the check to draw the drop-down list'
+    lab: rb-run-automate
+    why: 'Gitea 28.5 doesn''t compare an input with a choice''s options, so the workflow checks its own inputs before any router is touched.'
+  - q: 'A real drain run waits in its approval job. The label approved is already on the ticket from yesterday''s dry run. Does the run go ahead?'
+    options:
+      - 'No: the plan job takes approved away before posting the new plan, and only an addition after this plan, by someone other than who started the run, counts'
+      - 'Yes: the label is on the ticket'
+      - 'Yes, if the person who started the run added it'
+    lab: rb-run-automate
+    why: 'Whoever approves must have seen tonight''s plan; the job reads the ticket''s timeline for who added the label and when.'
+  - q: 'In a drain by hand you type ssh edge1 where the runbook says ssh edge2. What stops the command before it changes a router?'
+    options:
+      - 'Nothing: FRR understands it and does it; only the expected output afterwards shows the mistake, if you read it'
+      - 'FRR refuses a command meant for another router'
+      - 'The command log on ctl blocks it'
+    lab: rb-run-compare
+    why: 'By hand a line goes to the router as typed; the workflow can''t make that typo, because the router is a choice checked against a list and the commands come from the script.'
+  - q: 'A workflow run is green, every job, but the router is not in the state the run was for. Which do you believe, and why?'
+    options:
+      - 'The router: green only means no step exited with a non-zero code, and a check that reads the wrong thing still exits 0'
+      - 'The run: a green verify job proves the router''s state'
+      - 'Neither: run the workflow again until they agree'
+    lab: rb-troubleshooting
+    why: 'A check is only as good as what it reads; when a record and the router disagree, believe the router and find out why the record is wrong.'
+  - q: 'Why does rb-follow run each runbook step as sam in a fresh login shell, rather than in the author''s own terminal?'
+    options:
+      - 'To catch hidden preconditions: anything the step uses that the author''s shell has but the step doesn''t say'
+      - 'Because only sam''s key may log in to the routers'
+      - 'To make the steps run faster'
+    lab: rb-troubleshooting
+    why: 'A login shell starts with a clean environment in the user''s own home directory, so a file, alias or variable only the author has makes the step fail.'
+  - q: 'A workflow has on: pull_request: paths-ignore: [''docs/**'']. A pull request changes docs/setup.md and tools/check.py. Does the workflow run for it?'
+    options:
+      - 'Yes: tools/check.py matches nothing in the ignore list, and one such file is enough'
+      - 'No: one of its files is in the ignore list'
+      - 'Only for tools/check.py, in a run of its own'
+    lab: rb-troubleshooting
+    why: 'With paths-ignore, the workflow is skipped only when every changed file matches the list (GitHub Docs, Workflow syntax); a filter decides once for the whole pull request.'
+  - q: 'A workflow has on: pull_request: branches: [main]. A pull request targets release/1.2. What does its checks list show for that workflow?'
+    options:
+      - 'Nothing: the filter skips it, so no run starts and no status is posted (unless branch protection requires the check)'
+      - 'A failed check, because the branch did not match'
+      - 'A skipped check, marked grey'
+    lab: rb-troubleshooting
+    why: 'For pull_request, branches: matches the base branch the pull request targets (GitHub Docs, Workflow syntax). A workflow its filter skips creates no run at all, so a check that never ran looks the same as a check nobody set up.'

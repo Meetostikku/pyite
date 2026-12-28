@@ -1,0 +1,233 @@
+# Series sse-pop (docs/WORKBOOK_ICD.md §2.1): nine labs on one topology.
+title: A security service edge at two points of presence
+uid: 01MAKE1R8FX012H8XW0BMWR9AJ
+level: advanced
+tags:
+- sase
+- sse
+- secure-web-gateway
+- squid
+- tls-inspection
+- icap
+- clamav
+- fwaas
+- wireguard
+- ztna
+- openziti
+- pomerium
+- keycloak
+- identity-aware-proxy
+- nftables
+- protective-dns
+- rpz
+- unbound
+summary: 'Build a company''s security service edge from open-source parts at a point of presence: a web gateway that proxies
+  and filters by category, decrypts TLS except for a never-decrypt list you design, and scans downloads; a firewall for the
+  branches'' tunnels; a DNS resolver that refuses to resolve names the company''s policy blocks; a second, farther PoP to move to and to fail over from; and zero trust access to a private application
+  two ways: through an OpenZiti overlay, and through an identity-aware proxy (Pomerium) that signs users in at the
+  company''s identity provider (Keycloak).'
+ipam:
+- prefix: 10.1.0.0/24
+  use: lan
+  description: branch 1's LAN
+  hosts:
+  - ip: 10.1.0.1
+    node: br1
+    iface: eth1
+  - ip: 10.1.0.10
+    node: pc1
+    iface: eth1
+- prefix: 10.2.0.0/24
+  use: lan
+  description: branch 2's LAN
+  hosts:
+  - ip: 10.2.0.1
+    node: br2
+    iface: eth1
+  - ip: 10.2.0.10
+    node: pc2
+    iface: eth1
+- prefix: 10.0.1.0/24
+  use: lan
+  description: 'head office: the HR application'
+  hosts:
+  - ip: 10.0.1.1
+    node: hq
+    iface: eth1
+  - ip: 10.0.1.10
+    node: app
+    iface: eth1
+- prefix: 10.0.2.0/24
+  use: lan
+  description: 'head office: the payroll server'
+  hosts:
+  - ip: 10.0.2.1
+    node: hq
+    iface: eth2
+  - ip: 10.0.2.10
+    node: nbr
+    iface: eth1
+- prefix: 10.0.3.0/24
+  use: lan
+  description: 'head office: the ZTNA connector'
+  hosts:
+  - ip: 10.0.3.1
+    node: hq
+    iface: eth3
+  - ip: 10.0.3.10
+    node: zconn
+    iface: eth1
+- prefix: 203.0.113.0/30
+  use: p2p
+  description: br1's broadband
+  hosts:
+  - ip: 203.0.113.1
+    node: inet
+    iface: eth1
+  - ip: 203.0.113.2
+    node: br1
+    iface: eth2
+- prefix: 203.0.113.4/30
+  use: p2p
+  description: br2's broadband
+  hosts:
+  - ip: 203.0.113.5
+    node: inet
+    iface: eth2
+  - ip: 203.0.113.6
+    node: br2
+    iface: eth2
+- prefix: 203.0.113.8/30
+  use: p2p
+  description: alice's home broadband
+  hosts:
+  - ip: 203.0.113.9
+    node: inet
+    iface: eth8
+  - ip: 203.0.113.10
+    node: home
+    iface: eth1
+- prefix: 198.51.100.0/30
+  use: p2p
+  description: pop1's hosting
+  hosts:
+  - ip: 198.51.100.1
+    node: inet
+    iface: eth3
+  - ip: 198.51.100.2
+    node: pop1
+    iface: eth1
+- prefix: 10.255.53.0/30
+  use: p2p
+  description: 'inside pop1: its DNS resolver'
+  hosts:
+  - ip: 10.255.53.1
+    node: pop1
+    iface: eth2
+  - ip: 10.255.53.2
+    node: pdns1
+    iface: eth1
+- prefix: 198.51.100.4/30
+  use: p2p
+  description: pop2's hosting, far away
+  hosts:
+  - ip: 198.51.100.5
+    node: inet
+    iface: eth4
+  - ip: 198.51.100.6
+    node: pop2
+    iface: eth1
+- prefix: 198.51.100.8/30
+  use: p2p
+  description: hq's broadband
+  hosts:
+  - ip: 198.51.100.9
+    node: inet
+    iface: eth6
+  - ip: 198.51.100.10
+    node: hq
+    iface: eth4
+- prefix: 198.51.100.12/30
+  use: p2p
+  description: the ZTNA controller's hosting
+  hosts:
+  - ip: 198.51.100.13
+    node: inet
+    iface: eth7
+  - ip: 198.51.100.14
+    node: zctl
+    iface: eth1
+- prefix: 198.51.100.16/30
+  use: p2p
+  description: the identity provider's hosting (a cloud sign-in service)
+  hosts:
+  - ip: 198.51.100.17
+    node: inet
+    iface: eth9
+  - ip: 198.51.100.18
+    node: idp
+    iface: eth1
+- prefix: 192.0.2.0/24
+  use: lan
+  description: the web sites' hosting (www.*.example .11–.14, files .15, saas .16, DNS .53)
+  hosts:
+  - ip: 192.0.2.1
+    node: inet
+    iface: eth5
+  - ip: 192.0.2.10
+    node: web
+    iface: eth1
+- prefix: 10.250.0.2/31
+  use: p2p
+  description: tunnel br1–pop1
+  hosts:
+  - ip: 10.250.0.2
+    node: pop1
+    iface: wg-br1
+  - ip: 10.250.0.3
+    node: br1
+    iface: wg-pop1
+- prefix: 10.250.0.4/31
+  use: p2p
+  description: tunnel br2–pop1
+  hosts:
+  - ip: 10.250.0.4
+    node: pop1
+    iface: wg-br2
+  - ip: 10.250.0.5
+    node: br2
+    iface: wg-pop1
+- prefix: 10.250.1.2/31
+  use: p2p
+  description: tunnel br1–pop2
+  hosts:
+  - ip: 10.250.1.2
+    node: pop2
+    iface: wg-br1
+  - ip: 10.250.1.3
+    node: br1
+    iface: wg-pop2
+tests:
+- name: pc1 fetches a page through the proxy
+  node: pc1
+  cmd: curl -s -m5 -x http://pop1:3128 -o /dev/null -w '%{http_code} %{time_total}s\n' http://www.news.example/
+  description: An explicit proxy request from branch 1.
+- name: pc2 fetches a page (no proxy setting)
+  node: pc2
+  cmd: curl -s -m5 -o /dev/null -w '%{http_code} %{time_total}s\n' http://www.news.example/
+  description: Branch 2 has no proxy setting; its tunnel goes to pop1.
+- name: Traceroute pc1 → web
+  node: pc1
+  cmd: traceroute -I -n -w1 -q1 -m4 192.0.2.11
+  trace: true
+  description: Which way branch 1 leaves for the Internet.
+steps:
+- web-gateway
+- categories-tls
+- malware-scan
+- fwaas
+- protective-dns
+- two-pops
+- pop-outage
+- ztna
+- ztna-proxy

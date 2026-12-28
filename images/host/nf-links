@@ -1,0 +1,10 @@
+#!/bin/bash
+# Run by containerlab after links are attached: IPv6 + SRv6 endpoint support on data interfaces.
+sysctl -qw net.ipv6.conf.all.disable_ipv6=0 net.ipv6.conf.all.seg6_enabled=1 \
+  net.ipv6.conf.default.seg6_enabled=1 net.vrf.strict_mode=1 net.ipv4.conf.all.rp_filter=0 2>/dev/null
+for d in /sys/class/net/*; do
+  i=${d##*/}; [[ $i == lo || $i == eth0 ]] && continue
+  echo 1 > /proc/sys/net/ipv6/conf/$i/seg6_enabled 2>/dev/null
+  echo 0 > /proc/sys/net/ipv4/conf/$i/rp_filter 2>/dev/null
+done
+exit 0

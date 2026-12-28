@@ -1,0 +1,94 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "attacker",
+      "position": {
+        "x": 60,
+        "y": 200
+      }
+    },
+    {
+      "id": "isp",
+      "position": {
+        "x": 220,
+        "y": 200
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 390,
+        "y": 200
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    },
+    {
+      "id": "srv",
+      "position": {
+        "x": 730,
+        "y": 80
+      }
+    },
+    {
+      "id": "admin",
+      "position": {
+        "x": 730,
+        "y": 200
+      }
+    },
+    {
+      "id": "mon",
+      "position": {
+        "x": 730,
+        "y": 320
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 910,
+        "y": 80
+      },
+      "script": "sudo labctl check services-router-protection",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 910,
+        "y": 140
+      },
+      "script": "sudo labctl solve services-router-protection",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 910,
+        "y": 200
+      },
+      "script": "sudo labctl reset services-router-protection",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

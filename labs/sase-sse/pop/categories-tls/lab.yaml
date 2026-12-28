@@ -1,0 +1,81 @@
+title: "Categories and TLS: decrypt, except what you never decrypt"
+uid: 01MAKE1R8NR64REFFVS17NJP8Y
+duration: 40
+summary: Block a URL category from a local list, decrypt TLS at the point of presence with the company's inspection CA, then design the never-decrypt list that keeps banking and health private, and read in each case the certificate the laptop sees.
+objectives:
+  - Block a category of sites with a local domain list and read the refusal in the proxy log
+  - Decrypt TLS at the proxy with a company CA, and say what the laptop must trust for that to work
+  - Design a never-decrypt list and splice those sites by their TLS server name
+  - Tell from the certificate a client receives whether its traffic was decrypted
+checks:
+  - name: "Task 1: pop1 refuses www.casino.example (category gambling) and still serves www.news.example"
+    node: pc1
+    via: sh
+    cmd: curl -s -m5 -x http://pop1:3128 -D - -o /dev/null http://www.casino.example/; curl -s -m5 -x http://pop1:3128 -o /dev/null -w 'news=%{http_code}' http://www.news.example/
+    regex: '(?s)HTTP/1\.1 403.*X-Squid-Error: ERR_ACCESS_DENIED.*news=200'
+    hint: "squid -k parse on pop1, then grep casino /var/log/squid/access.log: which rule matched?"
+  - name: "Task 2: pc1 sees www.news.example's certificate signed by Harbor PoP Inspection CA"
+    node: pc1
+    via: sh
+    cmd: openssl s_client -proxy pop1:3128 -connect www.news.example:443 -servername www.news.example </dev/null 2>/dev/null | grep '^issuer='
+    contains: "Harbor PoP Inspection CA"
+    hint: "Which port options does http_port 3128 have (grep -r http_port /etc/squid/conf.d), and what does ssl_bump say?"
+  - name: "Task 2: pc2's HTTPS to www.news.example is intercepted and decrypted"
+    node: pc2
+    via: sh
+    cmd: openssl s_client -connect www.news.example:443 -servername www.news.example </dev/null 2>/dev/null | grep '^issuer='
+    contains: "Harbor PoP Inspection CA"
+    hint: "nft list table ip pop_intercept on pop1: is port 443 redirected, and does Squid listen on 3130?"
+  - name: "Task 3: www.bank.example and www.health.example keep their own certificates (spliced); www.news.example is still decrypted"
+    node: pc1
+    via: sh
+    cmd: for s in www.bank.example www.health.example www.news.example; do openssl s_client -proxy pop1:3128 -connect $s:443 -servername $s </dev/null 2>/dev/null | grep '^issuer='; done
+    regex: '(?s)\A(issuer=[^\n]*Example Web Root CA\s*){2}issuer=[^\n]*Harbor PoP Inspection CA\s*\Z'
+    hint: "cat /etc/squid/never-decrypt on pop1, and the order of the ssl_bump lines in /etc/squid/conf.d/40-tls.conf"
+  - name: "Task 3: pop1's log says splice for the bank and bump for the news site"
+    node: pop1
+    via: sh
+    cmd: tail -n 50 /var/log/squid/access.log
+    regex: '(?s)(sni=www\.bank\.example tls=splice.*sni=www\.news\.example tls=bump|sni=www\.news\.example tls=bump.*sni=www\.bank\.example tls=splice)'
+    hint: "tail /var/log/squid/access.log: the last two fields are the server name and what Squid did with the TLS"
+views:
+  - runs:
+      workload: probes
+      seconds: 12
+      levers:
+        - id: news
+          label: "www.news.example at the PoP"
+          node: pop1
+          default: bump
+          choices:
+            - {value: bump, label: "Bump (decrypt)", cmd: "printf '.bank.example\\n.health.example\\n' > /etc/squid/never-decrypt && squid -k reconfigure && sleep 2"}
+            - {value: splice, label: "Splice (never decrypt)", cmd: "printf '.bank.example\\n.health.example\\n.news.example\\n' > /etc/squid/never-decrypt && squid -k reconfigure && sleep 2"}
+      probes:
+        - id: page
+          node: pc1
+          cmd: "curl -s -m10 -x http://pop1:3128 -o /dev/null -w 'connect=%{time_connect} tls=%{time_appconnect} total=%{time_total}' https://www.news.example/"
+          every: 1
+          count: 10
+          metrics:
+            tls_ms: {regex: "tls=([0-9.]+)", scale: 1000}
+            total_ms: {regex: "total=([0-9.]+)", scale: 1000}
+        - id: issuer
+          node: pc1
+          at: end
+          cmd: "openssl s_client -proxy pop1:3128 -connect www.news.example:443 -servername www.news.example </dev/null 2>/dev/null | grep '^issuer='"
+          metrics:
+            pop_ca: {count: "Harbor PoP Inspection CA"}
+      tiles:
+        - {id: total, label: "One HTTPS page, average", probe: page, metric: total_ms, value: avg, unit: ms, better: lower}
+        - {id: tls, label: "Until TLS is up, average", probe: page, metric: tls_ms, value: avg, unit: ms, better: lower}
+        - {id: first, label: "The first page", probe: page, metric: total_ms, value: first, unit: ms, better: lower}
+        - {id: decrypted, label: "Certificate from the PoP's CA (1 = decrypted)", probe: issuer, metric: pop_ca, value: last}
+      chart: {kind: series, probe: page, metrics: [total_ms, tls_ms], unit: ms}
+      verdict:
+        - if: "decrypted > 0 and pinned.total is missing"
+          say: "Bumped: pc1 saw the PoP's CA, and each HTTPS page took {total} on average ({tls} until TLS was up)."
+        - if: "decrypted > 0"
+          say: "Bumped: each HTTPS page took {total} on average, against {pinned.total} in the pinned run."
+        - if: "pinned.total is missing"
+          say: "Spliced: pc1 saw the site's own certificate, and each HTTPS page took {total} on average ({tls} until TLS was up)."
+        - say: "Spliced: each HTTPS page took {total} on average, against {pinned.total} in the pinned run."

@@ -1,0 +1,55 @@
+title: "UDP, TCP, TLS and a queue that rides out an outage"
+uid: 01MAQED3VHMGZG7KYZ7G61JJEJ
+variant_of: 01MAJS01YCY945MDRG7G0V51MJ
+duration: 50
+summary: "Count what each transport delivers: send 1,000 numbered lines over UDP through a link that loses 5% of its packets and see which never arrive, send them again over TCP, then give the relay a disk-assisted queue and keep every line through an outage of the collector's link and a restart of the relay, and finally move the hop to TLS, checked against a lab certificate authority."
+objectives:
+  - Measure syslog loss over UDP with numbered messages, and say why no one is told about it
+  - Explain why TCP delivers the same lines through the same loss, and what it still can't keep
+  - Configure an rsyslog action queue that spills to disk and is saved on shutdown, and watch it fill and drain
+  - Say why a queue gives at-least-once delivery, and what a duplicate after an outage means
+  - Forward syslog over TLS (RFC 5425) with rsyslog's gtls driver, checking the collector's certificate and name
+
+checks:
+  - name: "Task 1: some of the 1,000 numbered lines sent over UDP never reached logs"
+    node: logs
+    via: sh
+    wait: 30
+    cmd: seqcount --settled udp-test
+    regex: 'of 1000 numbers, [1-9][0-9]* missing'
+    hint: "On relay: cat /etc/rsyslog.d/forward/logs.conf (protocol udp?) and tc qdisc show dev eth5 (netem loss 5%?). On r2, in the shell: seqsend udp-test 1000. On logs: seqcount udp-test."
+  - name: "Task 2: all 1,000 numbered lines sent over TCP reached logs, through the same loss"
+    node: logs
+    via: sh
+    wait: 45
+    cmd: seqcount --settled tcp-test
+    regex: '1000 of 1000 numbers, 0 missing'
+    hint: "On relay: is logs.conf back to protocol tcp with octet counting, and is the loss still on (tc qdisc show dev eth5)? On r2: seqsend tcp-test 1000. Give the lines a few seconds."
+  - name: "Task 3: the relay's forward has a disk-assisted queue that is saved on shutdown"
+    node: relay
+    via: sh
+    cmd: grep -h -o -E 'queue\.(filename|saveOnShutdown)="[^"]*"' /etc/rsyslog.d/forward/logs.conf
+    regex: '(?s)queue\.filename="[^"]+".*queue\.saveOnShutdown="on"'
+    hint: "Add queue.filename, queue.spoolDirectory, queue.maxDiskSpace and queue.saveOnShutdown=\"on\" to the action in /etc/rsyslog.d/forward/logs.conf, then systemctl restart rsyslog."
+  - name: "Task 3: all 1,000 lines logged during the outage reached logs once the link was back"
+    node: logs
+    via: sh
+    wait: 90
+    cmd: seqcount --settled outage-test
+    regex: '1000 of 1000 numbers, 0 missing'
+    hint: "On relay: is the outage table gone (nft list tables)? journalctl -u rsyslog | tail; ls -l /var/spool/rsyslog. The queue retries every resumeInterval seconds."
+  - name: "Task 4: the relay forwards to logs over TLS on 6514"
+    node: logs
+    via: sh
+    wait: 60
+    cmd: |
+      ss -Htn state established '( sport = :6514 )' | grep -c '192.168.20.1:'
+    regex: '^[1-9]'
+    hint: "On relay: cat /etc/rsyslog.d/forward/logs.conf (port, StreamDriver, the CA file), ls -l /etc/rsyslog.d/tls/lab-ca.pem, journalctl -u rsyslog | tail. On logs: ss -ltn | grep 6514."
+  - name: "Task 4: all 1,000 lines sent after the move to TLS reached logs"
+    node: logs
+    via: sh
+    wait: 90
+    cmd: seqcount --settled tls-test
+    regex: '1000 of 1000 numbers, 0 missing'
+    hint: "Is the TLS connection up (the check above)? On r2: seqsend tls-test 1000. On relay, a certificate or name problem shows in journalctl -u rsyslog."

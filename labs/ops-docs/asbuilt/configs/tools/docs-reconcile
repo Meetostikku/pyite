@@ -1,0 +1,100 @@
+#!/opt/pyite/venv/bin/python3
+"""docs-reconcile: compare what NetBox documents with what discovery found, and report every difference.
+
+    docs-reconcile [discovery.json] [--source netbox|FIXTURE] [--json]
+
+Links: each NetBox cable whose status is connected, and each discovered link, sorted into
+    in both            documented and seen: nothing to do
+    NetBox only        documented, not seen: the cable is gone, moved, down, or recorded on the wrong port
+    discovered only    seen, not documented: a link nobody recorded (or recorded on the wrong port)
+    not checked        documented, but neither end can be asked (no lldpd, no login): discovery can't confirm it
+Interfaces, on every node discovery logged into: the description (routers: FRR's), enabled or not, and the IPv4
+addresses, NetBox's value beside the node's.
+
+It never changes anything: which side is wrong is a decision for a person (fix NetBox with a change-log message
+naming the ticket, or fix the network through netops/network). Exit 0 when there is nothing to fix (only "in
+both" and "not checked"), 1 when there is.
+"""
+import argparse
+import json
+import sys
+
+sys.path.insert(0, "/opt/copperleaf/tools")
+import docslib  # noqa: E402
+
+p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+p.add_argument("discovery", nargs="?", default="discovery.json")
+p.add_argument("--source", default="netbox", help="netbox (default) or the fixture file")
+p.add_argument("--json", action="store_true", help="print the report as JSON")
+args = p.parse_args()
+
+with open(args.discovery) as f:
+    disc = json.load(f)
+model = docslib.load(args.source)
+
+documented = {docslib.link_key(c["a"], c["b"]): c for c in model["cables"] if c["status"] == "connected"}
+seen = {docslib.link_key(l["a"], l["b"]): l for l in disc["links"]}
+askable = set(disc.get("lldp_sources", []))
+
+both, nb_only, disc_only, unchecked = [], [], [], []
+for k, c in sorted(documented.items()):
+    if k in seen:
+        both.append(k)
+    elif {k[0][0], k[1][0]} & askable:
+        nb_only.append(k)
+    else:
+        unchecked.append(k)
+for k in sorted(seen):
+    if k not in documented:
+        disc_only.append(k)
+
+diffs = []
+for node, ifaces in sorted(disc["interfaces"].items()):
+    dev = model["devices"].get(node)
+    if dev is None:
+        diffs.append({"device": node, "interface": "", "field": "device", "netbox": "(missing)", "network": "present"})
+        continue
+    for name, real in sorted(ifaces.items()):
+        doc = dev["interfaces"].get(name)
+        if doc is None:
+            diffs.append({"device": node, "interface": name, "field": "interface", "netbox": "(missing)",
+                          "network": "present"})
+            continue
+        if "description" in real and real["description"] != doc["description"]:
+            diffs.append({"device": node, "interface": name, "field": "description", "netbox": doc["description"],
+                          "network": real["description"]})
+        if real["enabled"] != doc["enabled"]:
+            diffs.append({"device": node, "interface": name, "field": "enabled", "netbox": doc["enabled"],
+                          "network": real["enabled"]})
+        if sorted(real["addresses"]) != sorted(doc["addresses"]):
+            diffs.append({"device": node, "interface": name, "field": "addresses",
+                          "netbox": ", ".join(sorted(doc["addresses"])) or "(none)",
+                          "network": ", ".join(sorted(real["addresses"])) or "(none)"})
+
+
+def fmt(k):
+    (a, ai), (b, bi) = k
+    return f"{a} {ai} -- {b} {bi}"
+
+
+drift = bool(nb_only or disc_only or diffs)
+if args.json:
+    print(json.dumps({"netbox": model["source"], "discovery": disc["collected_at"],
+                      "both": [fmt(k) for k in both], "netbox_only": [fmt(k) for k in nb_only],
+                      "discovered_only": [fmt(k) for k in disc_only], "not_checked": [fmt(k) for k in unchecked],
+                      "interfaces": diffs, "drift": drift}, indent=1))
+else:
+    print(f"docs-reconcile: {model['source']} against discovery of {disc['collected_at']}")
+    print(f"\nlinks in both: {len(both)}")
+    for title, rows, how in (("NetBox only (documented, not seen)", nb_only, ""),
+                             ("discovered only (seen, not documented)", disc_only, "seen_by"),
+                             ("not checked (neither end can be asked)", unchecked, "")):
+        print(f"\n{title}: {len(rows)}")
+        for k in rows:
+            extra = f"   [{', '.join(seen[k]['seen_by'])}]" if how else ""
+            print(f"  {fmt(k)}{extra}")
+    print(f"\ninterfaces that differ: {len(diffs)}")
+    for d in diffs:
+        print(f"  {d['device']} {d['interface']} {d['field']}: NetBox {d['netbox']!r}, network {d['network']!r}")
+    print("\nnothing to fix" if not drift else "\nto fix: decide for each difference which side is wrong")
+sys.exit(1 if drift else 0)

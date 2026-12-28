@@ -1,0 +1,155 @@
+#!/bin/sh
+# pyite-lockcheck LOCK: the last step of every PYITE image build. It compares the packages installed in the
+# image with LOCK (images/<name>/lock.txt, written by scripts/dev/image-locks.sh from the images that passed
+# a release's full test run) and stops the build when they differ, so an image never changes quietly between
+# releases. A package at another version than the lock always fails. A package missing from the image, or
+# one the lock doesn't list, fails on the architecture the lock was made on ("# arch:" in the lock) and only
+# warns on another, where a distribution may pull in an architecture's own extra packages.
+# Bump the pins on purpose: change the Dockerfile, rebuild, run the tests, then regenerate the lock.
+#
+# A lock may end with sections for what the distribution's package manager doesn't know about. Each starts with
+# a header line; the lines before the first header are the distribution's packages (apk, dpkg or rpm).
+#   # pip: VENV     one name==version line per package `VENV/bin/python -m pip list --local` shows (the
+#                   venv's own packages, not the system ones it may see); names compare as PEP 503 says
+#   # galaxy        one "namespace.collection version" line per collection `ansible-galaxy collection list` shows
+#   # tofu: MIRROR  one "provider version hash ..." line per provider in MIRROR/.terraform.lock.hcl (the hashes
+#                   `tofu providers lock` wrote), each present in the mirror at that version
+#   # bin: LIST     one "path version" line per binary LIST names (/opt/pyite/binaries.txt: "path version sha256"
+#                   lines the build writes after checking each release download by its sha256 for that
+#                   architecture); a file that no longer has the sha256 LIST gives shows as "path changed"
+# A section the lock doesn't have isn't checked. In a section every difference fails, on any architecture: these
+# are the same files on every architecture (pure wheels, one hash list for every platform; a binary's version).
+#
+# pyite-lockcheck --print: print what is installed, in the lock's own format, with a pip section when
+# /opt/pyite/venv exists, a galaxy section when ansible-galaxy lists any collection, and a tofu section when
+# /opt/pyite/tofu-mirror/.terraform.lock.hcl exists, and a bin section when /opt/pyite/binaries.txt exists
+# (scripts/dev/image-locks.sh writes the locks from this).
+set -eu
+installed() {
+  if command -v apk >/dev/null 2>&1; then apk info -v 2>/dev/null
+  elif command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f '${Package}=${Version}\n'
+  else rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}\n'; fi
+}
+# one "name version" line per package: Debian lines are name=version; Alpine and RPM lines end in -version-release
+norm() {
+  awk '/^#/ || NF == 0 {next}
+       /=/ {i = index($0, "="); print substr($0, 1, i - 1), substr($0, i + 1); next}
+       {n = split($0, p, "-"); name = p[1]; for (i = 2; i <= n - 2; i++) name = name "-" p[i]; print name, p[n-1] "-" p[n]}' | sort -u
+}
+pip_installed() {   # pip_installed VENV
+  "$1/bin/python" -m pip list --local --format=freeze --disable-pip-version-check 2>/dev/null | sort
+}
+# pip lines are name==version; a PEP 503 name is lower case with every run of - _ . as one -
+pip_norm() {
+  awk -F'==' '/^#/ || NF != 2 {next} {n = tolower($1); gsub(/[-_.]+/, "-", n); print n, $2}' | sort -u
+}
+galaxy_installed() {
+  command -v ansible-galaxy >/dev/null 2>&1 || return 0
+  ansible-galaxy collection list 2>/dev/null |
+    awk 'NF == 2 && $1 ~ /^[A-Za-z0-9_]+[.][A-Za-z0-9_]+$/ && $2 ~ /^[0-9]/ {print $1, $2}' | sort -u
+}
+# the providers of MIRROR/.terraform.lock.hcl that the mirror holds at the locked version (a packed mirror has
+# ADDRESS/VERSION.json, an unpacked one ADDRESS/VERSION/), one "address version hash ..." line each
+tofu_installed() {   # tofu_installed MIRROR
+  [ -f "$1/.terraform.lock.hcl" ] || return 0
+  awk '/^provider "/ {a = $2; gsub(/"/, "", a); v = ""; h = ""; inh = 0; next}
+       a != "" && /^[ \t]*version[ \t]*=/ {v = $0; sub(/^[^"]*"/, "", v); sub(/".*/, "", v); next}
+       a != "" && /hashes[ \t]*=[ \t]*\[/ {inh = 1; next}
+       inh && /\]/ {inh = 0; next}
+       inh {x = $0; gsub(/[ \t",]/, "", x); if (x != "") h = h " " x; next}
+       a != "" && /^}/ {print a, v h; a = ""}' "$1/.terraform.lock.hcl" |
+    while read -r addr ver rest; do
+      if [ -f "$1/$addr/$ver.json" ] || [ -d "$1/$addr/$ver" ]; then echo "$addr $ver $rest"; fi
+    done | sort
+}
+# one "path version" line per binary in LIST whose file still has the sha256 LIST gives, "path changed" otherwise
+bin_installed() {   # bin_installed LIST
+  [ -f "$1" ] || return 0
+  while read -r p v sum; do
+    case "$p" in ''|'#'*) continue ;; esac
+    if [ -f "$p" ] && [ "$(sha256sum "$p" | cut -d' ' -f1)" = "$sum" ]; then echo "$p $v"; else echo "$p changed"; fi
+  done < "$1" | sort
+}
+
+if [ "${1:-}" = "--print" ]; then
+  installed | sort
+  if [ -x /opt/pyite/venv/bin/python ]; then echo "# pip: /opt/pyite/venv"; pip_installed /opt/pyite/venv; fi
+  g=$(galaxy_installed); [ -z "$g" ] || { echo "# galaxy"; echo "$g"; }
+  t=$(tofu_installed /opt/pyite/tofu-mirror); [ -z "$t" ] || { echo "# tofu: /opt/pyite/tofu-mirror"; echo "$t"; }
+  b=$(bin_installed /opt/pyite/binaries.txt); [ -z "$b" ] || { echo "# bin: /opt/pyite/binaries.txt"; echo "$b"; }
+  exit 0
+fi
+
+lock=$1
+section() {   # section NAME: the lock's lines in that section (os: the lines before the first header)
+  awk -v want="$1" '/^# (pip|galaxy|tofu|bin)(:|$)/ {s = $2; sub(/:$/, "", s); next} (s == "" ? "os" : s) == want' "$lock"
+}
+has() { grep -Eq "^# $1(:|\$)" "$lock"; }
+headarg() { sed -n "s/^# $1: *//p" "$lock" | sed -n '1p'; }
+# compare WANT HAVE OTHER PREFIX: "name rest" lines; prints missing, drift and extra lines
+compare() {
+  awk -v other="$3" -v pre="$4" 'function v(x) {if (other) sub(/[+]b[0-9]+$/, "", x); return x}
+    function rest(  r) {r = $0; sub(/^[^ ]+ /, "", r); return r}
+    NR == FNR {w[$1] = rest(); next} {h[$1] = rest()}
+    END {for (n in w) if (!(n in h)) print pre "missing " n " " w[n]; else if (v(w[n]) != v(h[n]) && !(other && n ~ /^[.]/)) print pre "drift " n ": lock " w[n] ", built " h[n]
+         for (n in h) if (!(n in w)) print pre "extra " n " " h[n]}' "$1" "$2" | sort
+}
+want=$(mktemp) have=$(mktemp)
+lockarch=$(sed -n 's/^# arch: //p' "$lock")
+arch=$(uname -m)
+# On another architecture, Debian's binary-only rebuilds (a "+bN" suffix) may differ: they rebuild one
+# architecture's package from the same source version, so the suffix is ignored there. So is the version of an
+# Alpine virtual package (a name starting with ".", from `apk add --virtual`): it is only the time that
+# architecture's image was built (.postgresql-rundeps-20261208.012152), not a package version (#1273).
+other=0; [ "$arch" = "$lockarch" ] || other=1
+section os | norm > "$want"
+installed | norm > "$have"
+diffs=$(compare "$want" "$have" "$other" "")
+checked=packages
+more=""
+if has pip; then
+  venv=$(headarg pip); venv=${venv:-/opt/pyite/venv}
+  section pip | pip_norm > "$want"
+  { pip_installed "$venv" || true; } | pip_norm > "$have"
+  more="$more$(compare "$want" "$have" 0 "pip ")
+"
+  checked="$checked, pip"
+fi
+if has galaxy; then
+  section galaxy | awk 'NF >= 2 {print $1, $2}' | sort -u > "$want"
+  galaxy_installed > "$have"
+  more="$more$(compare "$want" "$have" 0 "galaxy ")
+"
+  checked="$checked, galaxy"
+fi
+if has tofu; then
+  mirror=$(headarg tofu); mirror=${mirror:-/opt/pyite/tofu-mirror}
+  section tofu | awk 'NF >= 2' | sort > "$want"
+  tofu_installed "$mirror" > "$have"
+  more="$more$(compare "$want" "$have" 0 "tofu ")
+"
+  checked="$checked, tofu"
+fi
+if has bin; then
+  list=$(headarg bin); list=${list:-/opt/pyite/binaries.txt}
+  section bin | awk 'NF >= 2 {print $1, $2}' | sort -u > "$want"
+  bin_installed "$list" > "$have"
+  more="$more$(compare "$want" "$have" 0 "bin ")
+"
+  checked="$checked, bin"
+fi
+rm -f "$want" "$have"
+more=$(printf '%s' "$more" | sed '/^$/d')
+if [ -z "$diffs" ] && [ -z "$more" ]; then
+  if [ "$checked" = packages ]; then echo "pyite-lockcheck: every package matches $lock"
+  else echo "pyite-lockcheck: every package matches $lock ($checked)"; fi
+  exit 0
+fi
+[ -z "$diffs" ] || echo "$diffs" | sed 's/^/pyite-lockcheck: /' >&2
+[ -z "$more" ] || echo "$more" | sed 's/^/pyite-lockcheck: /' >&2
+if [ -n "$more" ] || echo "$diffs" | grep -q '^drift ' || [ "$arch" = "$lockarch" ]; then
+  echo "pyite-lockcheck: this image differs from its lock file (built on $arch, lock made on $lockarch). A package" >&2
+  echo "  source moved since the lock was made. Report it as a PYITE issue; don't edit the lock to make it pass." >&2
+  exit 1
+fi
+echo "pyite-lockcheck: WARNING: packages missing or extra on $arch (lock made on $lockarch); versions match" >&2

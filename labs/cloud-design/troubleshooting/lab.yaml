@@ -1,0 +1,221 @@
+title: "Cloud design troubleshooting: a zone that stops answering, a refused range and IPv6 that won't come back"
+uid: 01MAMW6DKFQYEY97TP0N2Z7MV4
+level: advanced
+duration: 60
+tags: [cloud, aws, azure, google-cloud, troubleshooting, vpc, subnet, route-table, availability-zone, load-balancer, address-plan, opentofu, drift, ipv6, egress-only-internet-gateway, internet-gateway, moto]
+summary: Work three tickets from Halden Outfitters' cloud network, the one the series cloud-design-zones built, a load balancer address in one zone that stops answering although nobody changed the code, a new team's network that the address plan refuses, and web servers whose IPv6 downloads fail while the egress-only internet gateway counts drops, by reading what the cloud's API holds, what the code says and what each router does, and fixing each one in the code.
+# Memory: as cloud-design-zones without its overlay step, 20 small containers, no guest VMs: FRR x2 (the Internet,
+# the transit gateway), host x16, pyite/auto x2 (ctl with OpenTofu, api with moto and cloudsync). Size S.
+# The healthy network is the end of the series cloud-design-zones (address-plan, availability-zones, ipv6-dual-stack,
+# overlapping-ranges); overlay-hosts' nodes are left out, as nothing here uses them.
+objectives:
+  - Find what changed outside the code with a plan, and read which route table each subnet uses and why
+  - Follow a request and its reply separately through a VPC router's per-subnet tables
+  - Read an address plan's refusal, find where each range it names lives, and give a new network a range from the plan itself
+  - Tell an internet gateway from an egress-only internet gateway by what each lets in, and read a stateful gateway's drop counter against the paths both ways
+  - Fix each fault in the OpenTofu code, not around it, and confirm that a plan shows no changes
+
+ipam:
+  - prefix: 10.250.0.0/24
+    use: lan
+    description: the provider's control network through ctrl (OpenTofu to the API, the API to the nodes the cloud runs, each VM host's agent); no customer traffic
+    hosts:
+      - {ip: 10.250.0.5, node: api, iface: eth1}
+      - {ip: 10.250.0.10, node: ctl, iface: eth1}
+      - {ip: 10.250.0.21, node: vrouter, iface: eth7}
+      - {ip: 10.250.0.22, node: igw, iface: eth9}
+      - {ip: 10.250.0.23, node: hub, iface: eth9}
+      - {ip: 10.250.0.24, node: rx, iface: eth9}
+      - {ip: 10.250.0.25, node: ry, iface: eth9}
+      - {ip: 10.250.0.26, node: natx, iface: eth9}
+      - {ip: 10.250.0.27, node: naty, iface: eth9}
+      - {ip: 10.250.0.28, node: lb, iface: eth9}
+      - {ip: 10.250.0.29, node: eigw, iface: eth9}
+      - {ip: 10.250.0.31, node: web1, iface: eth9}
+      - {ip: 10.250.0.32, node: web2, iface: eth9}
+  - prefix: 10.32.0.0/20
+    use: lan
+    description: vpc-prod's subnet a-private in us-east-1a (the VPC is 10.32.0.0/16), behind zone host za; addresses come from the API once your code creates the network interface
+    hosts:
+      - {ip: 10.32.0.10, node: web1, iface: eth1}
+  - prefix: 10.32.16.0/20
+    use: lan
+    description: vpc-prod's subnet b-private in us-east-1b, behind zone host zb
+    hosts:
+      - {ip: 10.32.16.10, node: web2, iface: eth1}
+  - prefix: 10.32.240.0/23
+    use: lan
+    description: vpc-prod's public subnets, 10.32.240.0/24 in us-east-1a and 10.32.241.0/24 in us-east-1b, for the load balancer's nodes
+    note: true
+  - prefix: 10.255.10.0/31
+    use: p2p
+    description: vpc-prod's internet gateway igw-prod (no addresses in a real cloud)
+    hosts:
+      - {ip: 10.255.10.0, node: vrouter, iface: eth5}
+      - {ip: 10.255.10.1, node: igw, iface: eth1}
+  - prefix: 192.0.2.0/31
+    use: p2p
+    description: the internet gateway's side of the Internet
+    hosts:
+      - {ip: 192.0.2.0, node: inet, iface: eth1}
+      - {ip: 192.0.2.1, node: igw, iface: eth2}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: an Internet user's network
+    hosts:
+      - {ip: 203.0.113.1, node: inet, iface: eth3}
+      - {ip: 203.0.113.10, node: user, iface: eth1}
+  - prefix: 10.255.1.0/31
+    use: p2p
+    description: vpc-prod's transit gateway attachment (no addresses in a real cloud)
+    hosts:
+      - {ip: 10.255.1.0, node: vrouter, iface: eth6}
+      - {ip: 10.255.1.1, node: hub, iface: eth1}
+  - prefix: 10.255.2.0/31
+    use: p2p
+    description: vpc-x's transit gateway attachment
+    hosts:
+      - {ip: 10.255.2.0, node: rx, iface: eth3}
+      - {ip: 10.255.2.1, node: hub, iface: eth2}
+  - prefix: 10.255.3.0/31
+    use: p2p
+    description: vpc-y's transit gateway attachment
+    hosts:
+      - {ip: 10.255.3.0, node: ry, iface: eth3}
+      - {ip: 10.255.3.1, node: hub, iface: eth3}
+  - prefix: 10.0.1.0/24
+    use: lan
+    description: the app subnet of BOTH inherited VPCs, vpc-x (10.0.0.0/16) and vpc-y (10.0.0.0/16); vmx and vmy have the same address
+    hosts:
+      - {ip: 10.0.1.10, node: vmx, iface: eth1}
+  - prefix: 10.39.1.0/24
+    use: lan
+    description: vpc-x's routable range from the address plan, for its private NAT gateway
+    hosts:
+      - {ip: 10.39.1.10, node: natx, iface: eth1}
+  - prefix: 10.39.2.0/24
+    use: lan
+    description: vpc-y's routable range from the address plan, for its private NAT gateway
+    hosts:
+      - {ip: 10.39.2.10, node: naty, iface: eth1}
+  - prefix: 198.51.100.80/31
+    use: lan
+    description: the load balancer lb-web's public addresses, one per zone (198.51.100.80 in us-east-1a, .81 in us-east-1b), mapped 1:1 by the internet gateway
+    note: true
+
+checks:
+  - name: "Baseline: the load balancer's zone a address answers from the Internet"
+    baseline: true
+    node: user
+    via: sh
+    cmd: 'for i in 1 2 3 4; do curl -s -m 3 http://198.51.100.80/; done | sort -u | tr "\n" " "'
+    regex: 'hello from web[12]'
+    wait: 90
+    timeout: 60
+    hint: "The start applies the whole cloud once, which takes a few minutes: is /root/cloud/.ready on ctl, and does tail /var/log/cloud-init.log end with the apply's summary?"
+  - name: "Task 1: from the Internet, the load balancer's zone b address answers"
+    node: user
+    via: sh
+    cmd: 'curl -s -m 3 http://198.51.100.81/ || echo "no answer"'
+    regex: '^hello from web[12]$'
+    wait: 45
+    timeout: 60
+    hint: "Follow one request to 198.51.100.81 and its answer hop by hop: igw, vrouter, lb. On vrouter, ip rule show says which route table each port uses, and tail /var/log/cloudsync.log says why. Compare the two zones."
+  - name: "Task 1: the cloud's code and the API agree: a plan in /root/cloud shows no changes"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/cloud && timeout 100 tofu plan -detailed-exitcode -input=false -no-color -lock-timeout=30s >/dev/null 2>&1; echo "plan exit $?"'
+    regex: '^plan exit 0$'
+    timeout: 150
+    hint: "tofu plan reads every object the code manages from the API before it compares: anything changed outside the code shows up as a change it would make. Read the whole plan before you apply."
+  - name: "Task 2: vpc-analytics is in the API with a range from the address plan that overlaps nothing, and the plan still refuses overlaps"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/cloud && r=$(cloud-show ranges | grep "^vpc-analytics " | head -1); echo "${r:-no vpc-analytics}"; c=$(echo "$r" | cut -d" " -f2); tofu output -no-color -json address_plan 2>/dev/null | jq -r ".[]" | grep -qxF "$c" && echo "in the plan" || echo "not in the plan"; timeout 120 tofu test -no-color 2>&1 | tail -1'
+    regex: '^vpc-analytics 10\.(3[2-9]|4[0-7])\.\d+\.\d+/\d+ primary: overlaps nothing\nin the plan\n.*[2-9] passed, 0 failed'
+    timeout: 180
+    hint: "cloud-show ranges lists every range each VPC holds, primary and secondary. tofu output address_plan in /root/cloud lists what the plan hands out. The plan's tests in /root/cloud/tests must keep passing."
+  - name: "Task 2: the analytics team's code applies: a plan in /root/analytics shows no changes"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/analytics && timeout 100 tofu plan -detailed-exitcode -input=false -no-color -lock-timeout=30s >/dev/null 2>&1; echo "plan exit $?"'
+    regex: '^plan exit 0$'
+    timeout: 150
+    hint: "Run tofu plan in /root/analytics and read the error to the end: which ranges does it name, and where does each one live? cloud-show vpcs and cloud-show ranges show what the API holds."
+  - name: "Task 3: web1 fetches user's page over IPv6"
+    node: web1
+    via: sh
+    cmd: 'curl -6 -s -m 5 "http://[2001:db8:ffff::10]/" || echo "no answer"'
+    contains: "hello from user"
+    wait: 45
+    timeout: 90
+    hint: "Follow the request and the reply separately: ip -6 route get 2001:db8:ffff::10 from 2400:6500:1::a iif eth1 on vrouter for the way out, ip -6 route show on inet for the way back. Which gateway sees each direction, and what does each one let in?"
+  - name: "Task 3: the fix is in the code on ctl: a plan shows no changes"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/cloud && timeout 100 tofu plan -detailed-exitcode -input=false -no-color -lock-timeout=30s >/dev/null 2>&1; echo "plan exit $?"; cloud-show rtables | sed -n "/^vpc-prod .*(main)/,/^[^ ]/p" | grep "^  ::/0"'
+    regex: '^plan exit 0\n  ::/0 -> eigw-'
+    timeout: 150
+    hint: "cloud-show rtables lists each route table with its subnets and routes. Fix the route in /root/cloud's code and apply it: a change made in the API alone would be undone by the next apply."
+
+tests:
+  - name: "What the API holds (ctl)"
+    node: ctl
+    cmd: cloud-show vpcs
+    description: Every VPC with its ranges, each subnet with its zone and free addresses, and the network interfaces in it.
+  - name: "Every route table in the API (ctl)"
+    node: ctl
+    cmd: cloud-show rtables
+    description: Each route table with the subnets that use it (explicitly, or implicitly for a VPC's main route table) and its routes, by target.
+  - name: "What a plan of the cloud's code would change (ctl)"
+    node: ctl
+    cmd: cd /root/cloud && timeout 100 tofu plan -input=false -no-color -lock-timeout=30s | grep -E "^  # |^Plan:|^No changes"
+    description: The resources a plan would create, change or destroy in /root/cloud, after reading every one from the API, and the summary line.
+  - name: "The load balancer from the Internet, both zones"
+    node: user
+    cmd: 'for a in 198.51.100.80 198.51.100.81; do echo "$a -> $(curl -s -m 3 http://$a/ || echo "no answer")"; done'
+    description: One request to each of the load balancer's public addresses, zone a and zone b.
+  - name: "The VPC router's tables"
+    node: vrouter
+    cmd: ip rule show; ip route show table all | grep -v "^local\|^broadcast\|^fe80\|^multicast"
+    description: Each subnet's rule (which route table its port uses) and every route the VPC router holds.
+  - name: "What cloudsync did on the VPC router"
+    node: vrouter
+    cmd: tail -n 25 /var/log/cloudsync.log
+    description: The node agent's last commands on vrouter, each with the API object it comes from.
+  - name: "The load balancer's targets"
+    node: lb
+    cmd: echo "show stat" | socat - /run/haproxy-cs-lb-web.sock | cut -d, -f1,2,18 | column -t -s,
+    description: Each frontend, backend and target of lb-web with its status.
+  - name: "The analytics team's plan (ctl)"
+    node: ctl
+    cmd: cd /root/analytics && timeout 100 tofu plan -input=false -no-color -lock-timeout=30s 2>&1 | tail -n 15
+    description: The end of a plan of the analytics team's code in /root/analytics, its error if it is refused.
+  - name: "Every range in the API (ctl)"
+    node: ctl
+    cmd: cloud-show ranges
+    description: Every IPv4 range of every VPC, primary or secondary, lowest first, with the other VPCs' ranges each one shares addresses with.
+  - name: "The address plan (ctl)"
+    node: ctl
+    cmd: cd /root/cloud && tofu output -no-color address_plan
+    description: Every VPC range the address plan hands out, and the ranges given out by hand.
+  - name: "web1 fetches user's page over IPv6"
+    node: web1
+    cmd: curl -6 -s -m 5 "http://[2001:db8:ffff::10]/" || echo "no answer"
+    description: One HTTP request from web1 to user's IPv6 address.
+  - name: "The VPC router's choice for web1's IPv6 to user"
+    node: vrouter
+    cmd: ip -6 route get 2001:db8:ffff::10 from 2400:6500:1::a iif eth1
+    description: The route vrouter picks for a packet from web1 to user arriving on web1's port; eth5 is toward igw, eth8 toward eigw.
+  - name: "The VPC router's IPv6 tables"
+    node: vrouter
+    cmd: ip -6 rule show; ip -6 route show table all | grep -v "^local\|^multicast\|^fe80::/64\|^anycast"
+    description: Which route table each port uses for IPv6, and every IPv6 route the VPC router holds.
+  - name: "The Internet's routes back to vpc-prod"
+    node: inet
+    cmd: ip -6 route show | grep 2400
+    description: The Internet's IPv6 route for each of vpc-prod's /64s, and the gateway each one goes to.
+  - name: "The egress-only internet gateway's filter"
+    node: eigw
+    cmd: nft list table ip6 eigw
+    description: The stateful rule that lets replies in and drops everything else from the Internet, with its counter.

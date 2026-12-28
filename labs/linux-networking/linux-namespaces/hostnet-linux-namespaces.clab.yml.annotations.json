@@ -1,0 +1,66 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "labhost",
+      "position": {
+        "x": 140,
+        "y": 180
+      }
+    },
+    {
+      "id": "gw",
+      "position": {
+        "x": 340,
+        "y": 180
+      }
+    },
+    {
+      "id": "ext",
+      "position": {
+        "x": 540,
+        "y": 180
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 720,
+        "y": 180
+      },
+      "script": "sudo labctl check hostnet-linux-namespaces",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 720,
+        "y": 240
+      },
+      "script": "sudo labctl solve hostnet-linux-namespaces",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 720,
+        "y": 300
+      },
+      "script": "sudo labctl reset hostnet-linux-namespaces",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

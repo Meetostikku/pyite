@@ -1,0 +1,76 @@
+title: "Services troubleshooting"
+uid: 01MAKE40A25D5ZPN91FY8P5N6J
+level: expert
+duration: 45
+tags: [linux, kubernetes, k3s, troubleshooting, services, endpointslices, kube-proxy, nftables, nodeport, conntrack, datacenter]
+summary: Work three tickets on a k3s cluster whose kube-proxy runs in nftables mode - a shop page that doesn't open, an API that doesn't answer, and a reports page users reach through one node but not another - by following each request object by object, from the name to the packet on the node.
+objectives:
+  - Follow a request from a Service name to its ClusterIP, its EndpointSlice and the pods behind it, and say where the chain breaks
+  - Rule each link of the chain in or out with one command, and compare a broken object with a working one
+  - Compare two nodes' packet paths for the same Service, with nft list ruleset and counters
+  - Fix each ticket where it was caused, and confirm it from the side that reported it
+
+checks:
+  - name: "Baseline: the three nodes are Ready"
+    node: cp
+    via: sh
+    cmd: kubectl get nodes --no-headers | awk '$2=="Ready"' | wc -l
+    regex: "^3$"
+    baseline: true
+    hint: k3s takes under a minute to start; read /var/log/k3s.log on cp, w1 and w2.
+  - name: "Ticket 1: pod cli opens the shop page through Service shop"
+    node: cp
+    via: sh
+    wait: 30
+    cmd: kubectl exec cli -- wget -qO- -T3 http://shop/
+    regex: "^shop-\\S+ on (cp|w1|w2)$"
+    hint: Start from the Service and follow it one object at a time - kubectl describe service shop, its EndpointSlice, and the pods you expect behind it.
+  - name: "Ticket 2: pod cli opens the API through Service api"
+    node: cp
+    via: sh
+    wait: 30
+    cmd: kubectl exec cli -- wget -qO- -T3 http://api/
+    regex: "^api-\\S+ on (cp|w1|w2)$"
+    hint: Compare what the Service asks for with what each pod offers, field by field, and read the EndpointSlice the controller made from them.
+  - name: "Ticket 3: client opens the reports page on w2's NodePort 30090"
+    node: client
+    via: sh
+    cmd: curl -s -m3 http://192.168.2.12:30090/
+    regex: "^reports-\\S+ on (cp|w1|w2)$"
+    hint: The same port works on cp. Everything that is the same on both nodes can't explain the difference, so compare what differs between cp and w2 while the client retries.
+  - name: "Ticket 3: the fix opens w2 to nothing else"
+    node: w2
+    via: sh
+    cmd: |
+      clean() { [ -n "$lp" ] && kill "$lp" 2>/dev/null; ip netns del t3probe 2>/dev/null; ip netns del t3tgt 2>/dev/null; ip link del t3probe0 2>/dev/null; ip link del t3tgt0 2>/dev/null; ip route del 192.168.20.250/32 2>/dev/null; ip route del 10.42.2.250/32 2>/dev/null; }
+      lp=; clean; tgt=10.42.2.250
+      ip netns add t3probe && ip link add t3probe0 type veth peer name eth0 netns t3probe
+      ip addr add 192.0.2.1/32 dev t3probe0 && ip link set t3probe0 up && ip route add 192.168.20.250/32 dev t3probe0
+      ip netns exec t3probe sh -c 'ip link set lo up; ip link set eth0 up; ip addr add 192.168.20.250/32 dev eth0; ip route add 192.0.2.1 dev eth0; ip route add default via 192.0.2.1 src 192.168.20.250'
+      ip netns add t3tgt && ip link add t3tgt0 type veth peer name eth0 netns t3tgt
+      ip addr add 192.0.2.5/32 dev t3tgt0 && ip link set t3tgt0 up && ip route add $tgt/32 dev t3tgt0
+      ip netns exec t3tgt sh -c "ip link set lo up; ip link set eth0 up; ip addr add $tgt/32 dev eth0; ip route add 192.0.2.5 dev eth0; ip route add default via 192.0.2.5"
+      ip netns exec t3tgt socat TCP-LISTEN:8099,fork,reuseaddr SYSTEM:'echo t3-target' >/dev/null 2>&1 & lp=$!
+      sleep 1
+      np=$(ip netns exec t3probe curl -s -m3 http://192.168.2.12:30090/ | grep -c '^reports-')
+      here=$(socat -T2 - TCP:$tgt:8099,connect-timeout=2 </dev/null 2>/dev/null | grep -c t3-target)
+      open=$(ip netns exec t3probe socat -T2 - TCP:$tgt:8099,connect-timeout=2 </dev/null 2>/dev/null | grep -c t3-target)
+      clean
+      echo "nodeport=$np target-up=$here open-from-outside=$open"
+    regex: "^nodeport=1 target-up=1 open-from-outside=0$"
+    hint: "From an address on the users' LAN, this check asks for the reports page through w2's NodePort and also tries other connections that w2 refuses on purpose and must keep refusing. A fix that lets more through than the reports page is not the fix the ticket asked for."
+
+tests:
+  - name: "Services, EndpointSlices and pods"
+    node: cp
+    cmd: kubectl get svc,endpointslices -o wide; echo; kubectl get pods -o wide --show-labels
+    description: Every Service, the slices behind it, and the pods with their labels.
+  - name: "cli tries shop and api"
+    node: cp
+    cmd: for s in shop api; do echo "== $s"; kubectl exec cli -- wget -qO- -T3 http://$s/ || echo "(no answer)"; done
+    description: The two pages the first two tickets are about, from the client pod on w1.
+  - name: "client tries reports on cp and on w2"
+    node: client
+    cmd: for n in 192.168.1.10 192.168.2.12; do echo "== $n"; curl -s -m3 http://$n:30090/ || echo "(no answer)"; done
+    record: 1m
+    description: NodePort 30090 from the users' machine, on two nodes.

@@ -1,0 +1,105 @@
+title: "Two clusters, one pod network: Cilium ClusterMesh"
+uid: 01MAQHE6D2FPC2S4M136MK8FNF
+level: advanced
+duration: 75
+tags: [kubernetes, k3s, cilium, clustermesh, multi-cluster, global-service, network-policy, vxlan, identity, tcpdump]
+summary: Join two single-node Cilium clusters on a routed fabric into one pod network - check the names, IDs, pod ranges and shared CA ClusterMesh needs, turn on each cluster's clustermesh-apiserver and connect them with Helm, make a Service global so it answers from both clusters, write a policy that names clusters, and read the sender's identity in the VXLAN header on the fabric.
+objectives:
+  - Check the requirements ClusterMesh has before clusters join, and explain what breaks when one is missed
+  - Turn on the clustermesh-apiserver and connect two clusters with Helm values, and read the connection's state
+  - Make a Service global so its backends in both clusters answer, and explain shared and affinity
+  - Write a CiliumNetworkPolicy that selects pods by cluster, and explain the local-cluster default
+  - Capture the traffic between the clusters and relate the VXLAN identifier to the sender's identity and cluster ID
+
+checks:
+  - name: "Baseline: cluster east is up with the shop's three pods"
+    node: east
+    via: sh
+    cmd: "[ -f /var/lib/rancher/k3s/pyite-setup.done ] && kubectl -n shop get pods --no-headers | awk '$3==\"Running\"' | wc -l"
+    regex: "^3$"
+    baseline: true
+    wait: 90
+    hint: "east installs Cilium and the shop in the background; its log is /var/log/pyite-setup.log."
+  - name: "Baseline: cluster west is up with the shop's three pods"
+    node: west
+    via: sh
+    cmd: "[ -f /var/lib/rancher/k3s/pyite-setup.done ] && kubectl -n shop get pods --no-headers | awk '$3==\"Running\"' | wc -l"
+    regex: "^3$"
+    baseline: true
+    wait: 90
+    hint: "west installs Cilium and the shop in the background; its log is /var/log/pyite-setup.log."
+  - name: "Task 1: east's clustermesh-apiserver is running"
+    node: east
+    via: sh
+    cmd: "kubectl -n kube-system get deploy clustermesh-apiserver -o jsonpath='{.status.availableReplicas}' 2>/dev/null"
+    regex: "^1$"
+    hint: "helm upgrade with --reuse-values, clustermesh.useAPIServer=true and clustermesh.config.enabled=true, its Service a NodePort; kubectl -n kube-system describe pod -l k8s-app=clustermesh-apiserver shows what it waits for."
+  - name: "Task 1: west's clustermesh-apiserver is running"
+    node: west
+    via: sh
+    cmd: "kubectl -n kube-system get deploy clustermesh-apiserver -o jsonpath='{.status.availableReplicas}' 2>/dev/null"
+    regex: "^1$"
+    hint: "helm upgrade with --reuse-values, clustermesh.useAPIServer=true and clustermesh.config.enabled=true, its Service a NodePort; kubectl -n kube-system describe pod -l k8s-app=clustermesh-apiserver shows what it waits for."
+  - name: "Task 2: east's Cilium knows west's node"
+    node: east
+    via: sh
+    timeout: 45
+    cmd: "kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg node list 2>/dev/null | grep -c '^west/'"
+    regex: "^1$"
+    hint: "List west in clustermesh.config.clusters (its address and port 32379) with clustermesh.config.enabled, then cilium clustermesh status."
+  - name: "Task 2: west's Cilium knows east's node"
+    node: west
+    via: sh
+    timeout: 45
+    cmd: "kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg node list 2>/dev/null | grep -c '^east/'"
+    regex: "^1$"
+    hint: "List east in west's clustermesh.config.clusters too: each cluster needs the other's address."
+  - name: "Task 3: east's client gets answers from both clusters' echo pods"
+    node: east
+    via: sh
+    timeout: 90
+    cmd: "for i in $(seq 1 12); do kubectl -n shop exec deploy/client -- wget -qO- -T 3 http://echo/ 2>/dev/null; done | grep -oE '\"pod\": *\"echo-(east|west)' | grep -oE 'east|west' | sort -u | tr '\\n' ' '"
+    regex: "^east west $"
+    hint: "A global Service needs the annotation in both clusters, on a Service of the same name and namespace."
+  - name: "Task 4: from east, the client reaches both echo pods and the other team's pod only east's"
+    node: east
+    via: sh
+    timeout: 120
+    cmd: "for p in client other; do printf '%s=' $p; for i in $(seq 1 12); do kubectl -n shop exec deploy/$p -- wget -qO- -T 2 http://echo/ 2>/dev/null; done | grep -oE '\"pod\": *\"echo-(east|west)' | grep -oE 'east|west' | sort -u | tr '\\n' ' '; done"
+    regex: "^client=east west other=east $"
+    hint: "The policy goes in west, on its echo pods; name the cluster of each client you allow."
+  - name: "Task 4: west's own client still reaches west's echo pod"
+    node: west
+    via: sh
+    timeout: 90
+    cmd: "for i in $(seq 1 12); do kubectl -n shop exec deploy/client -- wget -qO- -T 2 http://echo/ 2>/dev/null; done | grep -oE '\"pod\": *\"echo-(east|west)' | grep -oE 'east|west' | sort -u | tr '\\n' ' '"
+    regex: "^east west $"
+    hint: "A selector without a cluster label picks local pods only; allow west's client too."
+  - name: "Task 5: the identifier in the answers is east's client's identity"
+    node: east
+    via: sh
+    cmd: "v=$(sed -n 's/^vni=//p' /root/answers/mesh 2>/dev/null | tail -n 1); i=$(kubectl -n shop get cep $(kubectl -n shop get pod -l app=client -o jsonpath='{.items[0].metadata.name}') -o jsonpath='{.status.identity.id}'); [ -n \"$v\" ] && [ \"$v\" = \"$i\" ] && echo match || echo \"vni=$v identity=$i\""
+    regex: "^match$"
+    hint: "On fabric, tcpdump -nni eth2 udp port 8472 while east's client calls west's echo pod by its address; read a packet from 192.168.1.10."
+
+tests:
+  - name: "Cluster name and ID"
+    node: east
+    cmd: "kubectl -n kube-system get configmap cilium-config -o jsonpath='{.data.cluster-name} {.data.cluster-id}'"
+    description: The name and ID east's agents use in the mesh.
+  - name: "The shared CA"
+    node: west
+    cmd: "kubectl -n kube-system get secret cilium-ca -o jsonpath='{.data.ca\\.crt}' | base64 -d | openssl x509 -noout -subject -fingerprint -sha256"
+    description: The certificate authority Cilium signs its certificates with; the same in both clusters.
+  - name: "ClusterMesh status"
+    node: east
+    cmd: "cilium clustermesh status"
+    description: The apiserver, its Service and the connections to the other cluster (Tasks 1 and 2).
+  - name: "Nodes Cilium knows"
+    node: east
+    cmd: "kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg node list"
+    description: Local and, once connected, remote nodes as cluster/node.
+  - name: "The shop's CiliumEndpoints"
+    node: east
+    cmd: "kubectl -n shop get cep"
+    description: Each pod's identity and address.

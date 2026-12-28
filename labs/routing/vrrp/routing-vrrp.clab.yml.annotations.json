@@ -1,0 +1,87 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "h1",
+      "position": {
+        "x": 60,
+        "y": 200
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 210,
+        "y": 200
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 370,
+        "y": 90
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 370,
+        "y": 310
+      }
+    },
+    {
+      "id": "r3",
+      "position": {
+        "x": 530,
+        "y": 200
+      }
+    },
+    {
+      "id": "h2",
+      "position": {
+        "x": 690,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 870,
+        "y": 90
+      },
+      "script": "sudo labctl check routing-vrrp",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 870,
+        "y": 150
+      },
+      "script": "sudo labctl solve routing-vrrp",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 870,
+        "y": 210
+      },
+      "script": "sudo labctl reset routing-vrrp",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

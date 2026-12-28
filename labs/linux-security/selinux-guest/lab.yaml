@@ -1,0 +1,49 @@
+title: "SELinux in a real AlmaLinux server"
+uid: 01MABMTQR1EPWEVGVF2KH09Q6D
+level: advanced
+duration: 60
+prereqs: [hardening-reading-selinux]
+tags: [linux, selinux, mac, getenforce, sestatus, ls-z, ps-z, avc, ausearch, restorecon, rsyslog, almalinux, rhel, virtual-machine]
+summary: Work on a real AlmaLinux 9.9 server, a virtual machine with its own kernel, where SELinux is enforcing. Read its mode, the labels on processes and files, find the denial that keeps root's rsyslog from writing a log file, and put the label right with restorecon.
+objectives:
+  - Tell a guest virtual machine with its own kernel from a container on the PYITE VM's kernel
+  - Read SELinux's mode with getenforce and sestatus, and say which setting lasts after a reboot
+  - Read the labels on processes (ps -Z) and files (ls -Z), and name a process's domain and a file's type
+  - Find an AVC denial with ausearch and read who was refused what, on which object
+  - Fix a wrong label with restorecon instead of switching SELinux off
+
+checks:
+  - name: "Task 1: answers/mode holds SELinux's current mode, and it is Enforcing"
+    node: srv1
+    cmd: '[ "$(getenforce)" = Enforcing ] && [ "$(tr -d " \n" < /home/learner/answers/mode 2>/dev/null)" = Enforcing ] && echo correct || echo "not yet: getenforce says $(getenforce)"'
+    contains: correct
+    hint: "getenforce prints the mode; write it into ~/answers/mode with > (Task 1's block)."
+  - name: "Task 2: answers/rsyslog-type names the type (domain) rsyslogd runs in"
+    node: srv1
+    cmd: 't=$(ps -C rsyslogd -o label= | head -n 1 | cut -d: -f3); [ -n "$t" ] && [ "$(tr -d " \n" < /home/learner/answers/rsyslog-type 2>/dev/null)" = "$t" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "ps -eZ | grep rsyslogd shows its label: user:role:type:level. The type is the third field."
+  - name: "Task 3: answers/denied-type names the type of the folder rsyslogd was refused"
+    node: srv1
+    cmd: '[ "$(tr -d " \n" < /home/learner/answers/denied-type 2>/dev/null)" = admin_home_t ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "ausearch -m AVC -i shows each denial; tcontext= is the object's label, and its type is the third field."
+  - name: "Task 4: /var/log/app has the label the policy gives it, SELinux still enforces, and the app's log line arrives"
+    node: srv1
+    cmd: 'n=pyite-check-$$; matchpathcon -V /var/log/app >/dev/null 2>&1 && [ "$(getenforce)" = Enforcing ] && /usr/local/bin/orders-app "$n" && sleep 2 && grep -q "order $n received" /var/log/app/app.log 2>/dev/null && echo correct || echo "not yet: $(ls -dZ /var/log/app), getenforce $(getenforce)"'
+    contains: correct
+    hint: "restorecon -Rv /var/log/app sets the label the policy names for that path; then systemctl restart rsyslog, so it opens the file again."
+
+tests:
+  - name: "Log one order"
+    node: srv1
+    cmd: /usr/local/bin/orders-app 2001; sleep 1; tail -n 3 /var/log/app/app.log 2>&1
+    description: Runs the orders application once, then shows the end of its log file (or why there is none).
+  - name: "The folder's label, and the label the policy wants"
+    node: srv1
+    cmd: ls -dZ /var/log/app; matchpathcon /var/log/app
+    description: The label the folder carries, then the label the policy's file contexts give that path.
+  - name: "SELinux denials for rsyslogd"
+    node: srv1
+    cmd: ausearch --input-logs -m AVC -x rsyslogd -i 2>&1 | tail -n 4
+    description: The latest AVC records for rsyslogd, with names instead of numbers (-i).

@@ -1,0 +1,23 @@
+/* Provider tabs (viewer-tabs.js, ADR-0020): the pickers, the answer's common parts and the table renderer. The sidebar
+   widens while one is open, as on the Routing tab. */
+.vw:has(#vSideBody .ptab) { grid-template-columns: calc(480px * var(--ui-scale, 1)) 1fr; }
+.ptab { display: flex; flex-direction: column; gap: 6px; }
+.pt-pick { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.pt-f { display: inline-flex; gap: 4px; align-items: center; font-size: calc(13px * var(--ui-scale, 1)); }
+.pt-f select { max-width: 16em; }
+.pt-err { color: var(--bad); }
+.pt-note { font-size: calc(12px * var(--ui-scale, 1)); border-left: 3px solid var(--warn); padding: 2px 6px; margin: 2px 0; }
+.pt-sim { font-size: calc(12px * var(--ui-scale, 1)); border-left: 3px solid var(--accent); padding: 2px 6px; }
+.pt-evidence { font-size: calc(12px * var(--ui-scale, 1)); border-left: 3px solid var(--muted); padding: 2px 6px; color: var(--muted); }
+.pt-caption { font-weight: 600; margin: 2px 0; }
+.pt-about { font-size: calc(12px * var(--ui-scale, 1)); color: var(--muted); }
+.pt-table { width: 100%; }
+.pt-table tr.pt-has { cursor: pointer; }
+.pt-table tr.ok td { background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.pt-table tr.bad td { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.pt-table tr.warn td { background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.pt-table tr.muted td { color: var(--muted); }
+.pt-table td.pt-mark { color: var(--accent); font-weight: 600; white-space: nowrap; }
+.pt-table tr.pt-detail td { font-size: calc(12px * var(--ui-scale, 1)); color: var(--muted); }
+/* more tabs than fit (a lab with Runs and provider tabs): they wrap onto a second row instead of being cut off */
+#vSide .tabs { flex-wrap: wrap; row-gap: 0; }

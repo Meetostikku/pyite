@@ -1,0 +1,16 @@
+type: reading
+title: "CNI: the contract between a runtime and a network plugin"
+uid: 01MAJKJX8NW0XXNR9CK97270Q9
+level: advanced
+duration: 35
+tags: [kubernetes, cni, containerd, plugins, ipam, conflist, chaining, multus, bridge, host-local]
+summary: What a Container Network Interface (CNI) plugin is - an executable that reads JSON on standard input and a few environment variables - the six operations of the CNI 1.1 specification, how a network configuration list chains plugins and passes each one the result before it, what an IP address management plugin does, who calls the plugin and when, and how meta plugins such as Multus add more networks to a pod.
+objectives:
+  - Describe a CNI plugin call as an executable, its environment variables (CNI_COMMAND, CNI_CONTAINERID, CNI_NETNS, CNI_IFNAME, CNI_PATH) and the network configuration on standard input
+  - Name the six CNI operations (ADD, DEL, CHECK, STATUS, GC, VERSION) and say when a runtime calls each
+  - Read a network configuration list and follow how each chained plugin receives the previous plugin's result
+  - Explain what an IP address management (IPAM) plugin does and where host-local keeps its leases
+  - Compare wiring pods to one bridge with giving each pod its own route through the host, and say which packets cross the host's routing in each design
+  - Tell a main plugin from a meta plugin, and say how Multus attaches a second network to a pod
+  - Explain how a host-network agent pod installs a network add-on on a node that is NotReady for want of a CNI configuration
+  - Read a failed CNI call layer by layer in a FailedCreatePodSandBox event, a node's Ready condition and containerd's log

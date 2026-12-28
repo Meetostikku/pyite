@@ -1,0 +1,15 @@
+title: "VPN and private circuits"
+uid: 01MAJKCPN0548T8CCAD7R0BD6R
+track: cloud-hybrid
+# the home page's Cloud networking group (labs/areas.yaml): two VPN tunnels and their failover, a private
+# circuit with one VLAN and one BGP session per virtual interface, a VPN as the circuit's backup, and
+# steering between two circuits (cloud/PLAN.md §4 "cloud-hybrid")
+# after cloud-transit (docs/CURRICULUM.md, module order)
+after: cloud-transit
+# needed first, in other areas: IPsec with BGP over tunnels, multihoming policy, BGP session protection
+requires: [wan-ipsec, inet-multihoming-te, inet-session-hardening]
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-circuits
+  - dc
+  - troubleshooting

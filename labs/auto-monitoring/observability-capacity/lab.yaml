@@ -1,0 +1,123 @@
+title: "Capacity planning from interface counters"
+uid: 01MAQEBJPFZE7NE548VFP721BP
+level: advanced
+duration: 60
+tags: [automation, observability, monitoring, prometheus, promql, alertmanager, capacity-planning, iperf3, frr]
+summary: Put a stepped iperf3 load on the r1–r3 circuit and measure it the way capacity planners and carriers do, with 30-second rates, the 95th percentile against the average and the maximum, headroom against the circuit's contracted 20 Mbit/s, and predict_linear for "when is this link full", ending in an alert that says so ahead of time.
+objectives:
+  - Turn a byte counter into a rate with a recording rule, and explain what the rate's window hides
+  - Measure a stepped load and read it as average, maximum and 95th percentile, as burstable billing does
+  - Compute headroom against a circuit's real capacity, not the port speed the interface reports
+  - Predict when a link fills with predict_linear, alert on it ahead of time, and name the method's limits
+
+web:
+  - {node: monitor, port: 9090, label: Prometheus}
+  - {node: monitor, port: 9093, label: Alertmanager}
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: monitoring LAN (monitor ↔ r1); every scrape and the load test cross it
+    hosts:
+      - {ip: 192.168.1.10, node: monitor, iface: eth1}
+      - {ip: 192.168.1.1, node: r1, iface: eth3}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (OSPF area 0)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth1}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ r3 (OSPF area 0), the 20 Mbit/s circuit this lab plans for
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: eth2}
+      - {ip: 10.0.2.1, node: r3, iface: eth1}
+  - prefix: 10.0.3.0/31
+    use: p2p
+    description: r2 ↔ r3 (OSPF area 0)
+    hosts:
+      - {ip: 10.0.3.0, node: r2, iface: eth2}
+      - {ip: 10.0.3.1, node: r3, iface: eth2}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback, iBGP source, exporters listen here
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback, iBGP source, exporters listen here
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback, iBGP source, exporters and the iperf3 server listen here
+    hosts:
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+  - prefix: 172.16.1.0/24
+    use: other
+    description: customer prefix r1 originates in BGP
+  - prefix: 172.16.2.0/24
+    use: other
+    description: customer prefix r2 originates in BGP
+  - prefix: 172.16.3.0/24
+    use: other
+    description: customer prefix r3 originates in BGP
+
+tests:
+  - name: "Recorded rate on r1–r3, bits per second"
+    node: monitor
+    cmd: prom 'instance_device:node_network_transmit_bits:rate30s{router="r1",device="eth2"}'
+    description: "r1's sending rate on eth2, toward r3, over the last 30 seconds (after Task 1)."
+  - name: "Short load: monitor to r3 at 4 Mbit/s for 10 s"
+    node: monitor
+    cmd: iperf3 -c 10.255.0.3 -b 4M -t 10 -f m | tail -4
+    description: "An iperf3 test across monitor–r1 and r1–r3, so r1 eth2's counter climbs."
+  - name: "r1's shaper on eth2"
+    node: r1
+    cmd: tc -s qdisc show dev eth2
+    description: "The token bucket filter that holds r1–r3 to its contracted 20 Mbit/s, and what it has sent and dropped."
+  - name: "Alerts in Prometheus"
+    node: monitor
+    cmd: curl -s http://127.0.0.1:9090/api/v1/alerts | jq -r '.data.alerts[] | "\(.state)  \(.labels.alertname)  \(.labels.router // "-") \(.labels.device // "")  since \(.activeAt)"'
+    description: "Every alert that is pending or firing now."
+  - name: "The pager's last pages"
+    node: monitor
+    cmd: "tail -n 6 /var/log/pager.jsonl | jq -c '{received, status, alertname, router: .labels.router, device: .labels.device}'"
+    description: "What reached the pager."
+
+checks:
+  - name: "Task 1: Prometheus records every router interface's sending rate over 30 s"
+    node: monitor
+    via: sh
+    cmd: prom 'count(instance_device:node_network_transmit_bits:rate30s)'
+    regex: '\s[5-9]$'
+    wait: 30
+    hint: "Is the rule loaded (curl -s http://127.0.0.1:9090/api/v1/rules | jq '.data.groups[].name')? Check the file with promtool check rules."
+  - name: "Task 2: the stepped load reached r1–r3: r1 eth2's recorded rate passed 1 Mbit/s"
+    node: monitor
+    via: sh
+    cmd: prom 'max_over_time(instance_device:node_network_transmit_bits:rate30s{router="r1",device="eth2"}[15m]) > 1e6'
+    regex: '\s[0-9.e+]+$'
+    hint: "Did iperf3 print sender lines? Does the rate series exist (Task 1), and does traffic to 10.255.0.3 leave r1 on eth2 (traceroute -n 10.255.0.3)?"
+  - name: "Task 3: Prometheus records the 95th percentile of r1 eth2's rate"
+    node: monitor
+    via: sh
+    cmd: prom 'instance_device:node_network_transmit_bits:p95_15m_rate30s{router="r1",device="eth2"} > 0'
+    regex: '\s[0-9.e+]+$'
+    wait: 30
+    hint: "Is the p95 rule in the same group as the rate rule, and does promtool check rules pass?"
+  - name: "Task 4: Prometheus records the headroom on r1–r3 against its 20 Mbit/s capacity"
+    node: monitor
+    via: sh
+    cmd: prom 'instance_device:link_headroom:ratio{router="r1",device="eth2"} >= 0 <= 1'
+    regex: 'device=eth2.*\s[0-9.e+-]+$'
+    wait: 30
+    hint: "Does Prometheus have link_capacity_bits (prom 'link_capacity_bits')? Do its labels match the p95 series on router and device?"
+  - name: "Task 5: the pager received LinkFullSoon for r1 eth2"
+    node: monitor
+    via: sh
+    cmd: jq -s 'any(.[]; .alertname == "LinkFullSoon" and .status == "firing" and .labels.device == "eth2")' /var/log/pager.jsonl
+    regex: '^true$'
+    wait: 60
+    hint: "Is the rule loaded and its prediction above 2e7 during a rising load (prom 'instance_device:node_network_transmit_bits:predict10m_rate30s')? Then check Alerts in Prometheus."

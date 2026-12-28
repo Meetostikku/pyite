@@ -1,0 +1,35 @@
+title: "Fixing findings by hand, and proving each fix"
+uid: 01MA3N5YXVYYF5CVWN74QFHSJG
+duration: 55
+summary: Fix five SSH and session findings on srv1 yourself, root logins, the login notice, idle timeouts and the SSH service at boot, prove each fix with a rescan of just that rule, and see where the scanner is stricter than sshd itself.
+objectives:
+  - Find the file that really sets an SSH option, from the order sshd reads its drop-ins, and change it there
+  - Set the login notice the STIG requires in /etc/issue and in sshd's Banner
+  - Set the SSH and shell idle timeouts the STIG asks for
+  - Prove a fix with a rescan of one rule, then a full rescan, and read what changed
+
+checks:
+  - name: "Task 1: root can't log in over SSH, the scan agrees, and sshd starts at boot"
+    node: srv1
+    via: sh
+    cmd: 'sshd -T 2>/dev/null | grep -qx "permitrootlogin no" && [ "$(rule-result sshd_disable_root_login service_sshd_enabled | grep -c " pass$")" = 2 ] && echo correct || echo "not yet: $(rule-result sshd_disable_root_login service_sshd_enabled | tr "\n" " ")"'
+    contains: correct
+    hint: "sshd -T prints the value sshd uses. grep -ri permitrootlogin /etc/ssh shows every file that sets it. Which file does sshd read first?"
+  - name: "Task 2: srv1 shows the DoD notice in /etc/issue and before every SSH login"
+    node: srv1
+    via: sh
+    cmd: 'sshd -T 2>/dev/null | grep -qx "banner /etc/issue" && [ "$(rule-result banner_etc_issue sshd_enable_warning_banner | grep -c " pass$")" = 2 ] && echo correct || echo "not yet: $(rule-result banner_etc_issue sshd_enable_warning_banner | tr "\n" " ")"'
+    contains: correct
+    hint: "The notice's text is in /root/dod-notice.txt. sshd -T | grep banner shows whether sshd sends a file before login."
+  - name: "Task 3: idle SSH sessions and idle shells end after 10 minutes"
+    node: srv1
+    via: sh
+    cmd: '[ "$(rule-result sshd_set_idle_timeout sshd_set_keepalive accounts_tmout | grep -c " pass$")" = 3 ] && echo correct || echo "not yet: $(rule-result sshd_set_idle_timeout sshd_set_keepalive accounts_tmout | tr "\n" " ")"'
+    contains: correct
+    hint: "sshd -T | grep clientalive shows sshd's two values. For the shell, look in /etc/profile.d: how does the rule want TMOUT set?"
+  - name: "Task 4: /srv/scans/stig-2.xml is a full rescan in which all seven fixed rules pass"
+    node: srv1
+    via: sh
+    cmd: 'grep -q "content_profile_stig\"" /srv/scans/stig-2.xml 2>/dev/null && [ "$(rule-result -f /srv/scans/stig-2.xml sshd_disable_root_login service_sshd_enabled banner_etc_issue sshd_enable_warning_banner sshd_set_idle_timeout sshd_set_keepalive accounts_tmout | grep -c " pass$")" = 7 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "ls -l /srv/scans: is there a stig-2.xml newer than your last fix?"

@@ -1,0 +1,1 @@
+set / routing-policy prefix-set wan-prefixes prefix 0.0.0.0/0 mask-length-range exact

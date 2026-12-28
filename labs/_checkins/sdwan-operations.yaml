@@ -1,0 +1,110 @@
+# Check-in for sdwan-operations (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: sdwan-operations
+ask: 8
+pass: 6
+questions:
+  - q: In MEF 70.2, which of these carries no service attributes at all?
+    options:
+      - The SD-WAN Edge, the box at the site
+      - The SD-WAN UNI, where the subscriber's network meets the service
+      - The SWVC, the one virtual connection the subscriber buys
+    lab: sdwan-reading-mef
+    why: Attributes describe what the subscriber sees. Edges and tunnels belong to the provider's implementation, so MEF 70.2 gives them none.
+  - q: A subscriber lists flow specifications for voice, the ERP app and web browsing, and nothing else. Under MEF 70.2, what happens to a backup job's packets at the UNI?
+    options:
+      - They are dropped, because a packet that fits no application flow has no policy; a catch-all entry at the end avoids that
+      - They take the zone's default policy, like any unlisted traffic
+      - They go over the cheapest underlay as best effort
+    lab: sdwan-reading-mef
+    why: Requirement R96 drops a packet that can't be put in an application flow.
+  - q: Why do a buyer and a seller of an SD-WAN service need MEF 70.2's words, rather than each product's own?
+    options:
+      - So both sides can tell whether two offers, or the offer and the contract, describe the same behavior
+      - Because the standard fixes the price of each attribute
+      - Because the standard tells the provider how to build the tunnels
+    lab: sdwan-reading-mef
+    why: Service attributes say what the subscriber gets, not how it is built or what it costs.
+  - q: Halfway through a move from a carrier MPLS VPN to an overlay, routes start flapping between the two. The hub that joins them passes routes both ways untagged. What would have stopped it?
+    options:
+      - A tag on every route the hub passes from one side to the other, and a filter that refuses tagged routes coming back
+      - A shorter BGP hold time on the overlay
+      - Encrypting the carrier VPN too
+    lab: sdwan-reading-design
+    why: A tag set at the crossing point and a filter on it stop routes circling between the two routing domains.
+  - q: When you size a transport for voice over WireGuard, why does the overhead matter much more than for file transfers?
+    options:
+      - The tunnel adds the same bytes to every packet, and voice packets are small
+      - WireGuard compresses large packets but not small ones
+      - Voice is sent twice, once per transport
+    lab: sdwan-reading-design
+    why: A fixed outer header plus padding is a large share of a 200-byte voice packet and a few percent of a full-size one.
+  - q: A site has two edges sharing a gateway address with VRRP. Edge A's tunnels are all down, but its LAN port is fine. What keeps edge A from staying the active one?
+    options:
+      - Tracking that lowers edge A's VRRP priority when it has no working path to the hubs
+      - VRRP notices the tunnels are down by itself
+      - The controller moves the gateway address
+    lab: sdwan-reading-design
+    why: VRRP only hears hellos on the LAN; tracking ties the priority to what the edge can actually reach.
+  - q: An SD-WAN offer promises "99.99 % availability". What do you need to know before that number means anything?
+    options:
+      - How an outage is counted (from a ticket or from traffic stopping) and what counts as an exception, such as maintenance
+      - Which vendor makes the edge
+      - How many tunnels each site gets
+    lab: sdwan-reading-buying
+    why: MEF 70.2 asks both sides to agree on what an outage and an exception are; without that, the figure can't be checked.
+  - q: You are comparing two SD-WAN offers. Which answer from a provider about a controller outage is the one you want in the contract?
+    options:
+      - The edges go on forwarding with the configuration and keys they have; only changes wait for the controller
+      - The edges stop forwarding until the controller is back, so that nothing runs unchecked
+      - The edges fall back to sending traffic unencrypted until they can fetch new keys
+    lab: sdwan-reading-buying
+    why: The controller builds the network but doesn't carry its traffic; headless edges keep their last version.
+  - q: In sdwan-network, hq learns branch 2's LAN over the private line, broadband and LTE. Why does it use only the first two?
+    options:
+      - Routes learned over LTE get local preference 50, and BGP prefers the higher local preference before anything else
+      - The LTE tunnel has no handshake
+      - LTE routes have a longer AS path
+    lab: sdwan-network
+    why: The controller marks LTE as a backup transport and applies a route-map that lowers local preference on what is learned over it.
+  - q: In sdwan-network, br1's private line goes down during a call. Why are voice packets lost for several seconds before the call moves to broadband?
+    options:
+      - BGP keeps the private-line routes until its hold time runs out, so the call is still sent into the dead tunnel
+      - The phone must ring again first
+      - The controller has to publish a new version first
+    lab: sdwan-network
+    why: The WireGuard interface stays up; only BGP's hold time (9 seconds here) or BFD notices that the far end is gone.
+  - q: In sdwan-network, how does the voice class reach the private line on br1?
+    options:
+      - Its first packet sets the flow's connection mark, every packet gets that mark, and ip rule sends the mark to a table with only private-line routes
+      - The controller writes a static route for each call
+      - The phone sets DSCP EF and the tunnel copies it
+    lab: sdwan-network
+    why: nftables marks the flow; the agent fills table 201 from BGP's routes over the private WAN only.
+  - q: Every branch in sdwan-network breaks out to the SaaS app locally. What does that oblige each branch edge to have?
+    options:
+      - Its own firewall on its underlay ports, since it is now an Internet edge
+      - A second private line
+      - Its own BGP session with the Internet provider
+    lab: sdwan-network
+    why: Local breakout puts the Internet one hop from the branch, so the edge must refuse what it didn't ask for.
+  - q: In sdwan-troubleshooting, you suspect a flow is in the wrong application class on an edge. Which evidence settles it?
+    options:
+      - The flow's connection mark in conntrack, read against the marks and order of the classes the controller rendered for that edge
+      - The tunnel's latest handshake time
+      - The edge's BGP summary
+    lab: sdwan-troubleshooting
+    why: The first class that matches sets the flow's mark, and the mark alone picks the transport's table, so the mark and the rendered classes are the whole story.
+  - q: In sdwan-troubleshooting, why compare an edge's live nftables ruleset with the files the agent loaded in /run/sdwan/?
+    options:
+      - A difference is a change made on the edge by hand, which the controller neither shows nor undoes
+      - The files are newer, so the live ruleset is always out of date
+      - The comparison is how the agent decides when to publish
+    lab: sdwan-troubleshooting
+    why: The agent reloads a table only when the controller's version changes, so a hand-typed rule stays until someone looks.
+  - q: In sdwan-dual-edge, two edges share the LAN's gateway address with VRRP. Why must the return traffic from the hub come back through the edge that is master?
+    options:
+      - A stateful firewall on the other edge has never seen the connection start, so it drops the replies as packets of no known connection
+      - VRRP drops packets that arrive at the backup
+      - The LAN host only accepts packets from the virtual MAC address
+    lab: sdwan-dual-edge
+    why: Connection tracking on an edge knows a connection only if it saw its first packet; replies alone are not part of a connection it knows.

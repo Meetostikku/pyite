@@ -1,0 +1,13 @@
+type: reading
+title: "How a request carries an attack"
+uid: 01MA51F63ZYEBRFJNPJXBZWPKQ
+level: intermediate
+duration: 30
+tags: [security, http, owasp, owasp-top-10, same-origin-policy, cookies, trust-boundaries, injection, access-control, waf, tls]
+summary: What an HTTP request and its answer carry and why every part of a request is input the client chose, where that input meets the application's code (data or instruction), what the browser's same-origin policy separates and what it trusts, the trust boundaries one request crosses, the ten categories of the OWASP Top 10:2025 in plain words, and why secure code, a WAF and TLS are three layers with different jobs.
+objectives:
+  - Name the parts of an HTTP request and response, and say which of them the client controls
+  - Explain the difference between input that stays data and input that changes an instruction, and name the fix for each place it happens
+  - Explain what the same-origin policy stops and what it allows, and why cross-site scripting runs with the site's rights
+  - Find the trust boundaries on a request's path and say what is checked at each
+  - Describe each OWASP Top 10:2025 category in a sentence, and say which layer (code, WAF, TLS) can address it

@@ -1,0 +1,17 @@
+title: "IS-IS in depth"
+uid: 01MA3N5YYQACFS7H10D4VMA09P
+track: isis
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-framing-adjacencies-lsps
+  - fundamentals
+  - reading-broadcast-dis
+  - broadcast-dis
+  - reading-levels-hierarchy
+  - levels
+  - reading-ipv6-multi-topology
+  - ipv6-multi-topology
+  - reading-operations-security
+  - operations-convergence
+  - troubleshooting
+aliases: [07-isis]   # the module's key before ADR-0017 (check-ins, links, test-labs)

@@ -1,0 +1,76 @@
+title: "Network policy with Cilium"
+uid: 01MAKFTEXZJAGRZD4EJZ44WCB4
+level: expert
+tags: [linux, kubernetes, k3s, cilium, ebpf, envoy, hubble, ciliumnetworkpolicy, layer-7, dns, fqdn, zero-trust, security]
+summary: Police the shop's three-node k3s cluster with Cilium 1.20.6 - HTTP rules that let the frontend read the API and not write to it, answered by Envoy with a 403 and seen in Hubble, and egress to a repository outside the cluster by its DNS name, learned by Cilium's DNS proxy.
+
+ipam:
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: leaf1 ↔ spine1
+    hosts:
+      - {ip: 10.0.1.0, node: leaf1, iface: eth1}
+      - {ip: 10.0.1.1, node: spine1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: leaf2 ↔ spine1
+    hosts:
+      - {ip: 10.0.2.0, node: leaf2, iface: eth1}
+      - {ip: 10.0.2.1, node: spine1, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: Router loopbacks (BGP router IDs)
+    hosts:
+      - {ip: 10.255.0.1, node: spine1, iface: lo}
+      - {ip: 10.255.0.11, node: leaf1, iface: lo}
+      - {ip: 10.255.0.12, node: leaf2, iface: lo}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: Rack 1 server LAN (a bridge in leaf1)
+    hosts:
+      - {ip: 192.168.1.1, node: leaf1, iface: br0}
+      - {ip: 192.168.1.10, node: cp, iface: eth1}
+      - {ip: 192.168.1.11, node: w1, iface: eth1}
+      - {ip: 192.168.1.5, node: reg, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: Rack 2 server LAN
+    hosts:
+      - {ip: 192.168.2.1, node: leaf2, iface: eth2}
+      - {ip: 192.168.2.12, node: w2, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: Users' LAN outside the cluster
+    hosts:
+      - {ip: 192.168.20.1, node: leaf2, iface: eth3}
+      - {ip: 192.168.20.100, node: client, iface: eth1}   # repo.example, TCP 80
+      - {ip: 192.168.20.101, node: client, iface: eth1}   # mirror.example, TCP 80 (a second address)
+  - prefix: 192.168.30.0/24
+    use: lan
+    description: Services LAN (the DNS server for the zone example)
+    hosts:
+      - {ip: 192.168.30.1, node: leaf2, iface: eth4}
+      - {ip: 192.168.30.53, node: ns1, iface: eth1}
+  - prefix: 10.42.0.0/16
+    use: other
+    description: Pod network (a /24 per node, given by Kubernetes)
+  - prefix: 10.43.0.0/16
+    use: other
+    description: Service network (ClusterIPs)
+tests:
+  - name: "Who reaches whom"
+    node: cp
+    cmd: |-
+      printf '%s\n' "shop/web http://api.shop:8080/api/items web>api" "dev/probe http://api.shop:8080/api/items probe>api" "shop/web http://repo.example/ web>repo" "shop/web http://mirror.example/ web>mirror" | sh /usr/local/bin/netpol-matrix
+    description: Four connections from the shop's pods, each tried once (2 seconds for one that is refused).
+  - name: "Policies in the cluster"
+    node: cp
+    cmd: kubectl get networkpolicy -A; echo; kubectl get ciliumnetworkpolicy -A
+    description: Every Kubernetes NetworkPolicy and CiliumNetworkPolicy.
+  - name: "Cilium on each node"
+    node: cp
+    cmd: kubectl -n kube-system get pods -o wide -l 'k8s-app in (cilium,cilium-envoy)'; kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg status --brief
+    description: The agent and Envoy pod on each node, and one agent's health.
+steps:   # course order (ADR-0017)
+  - l7
+  - dns-egress

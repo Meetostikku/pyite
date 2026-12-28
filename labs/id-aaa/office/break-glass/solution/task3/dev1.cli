@@ -1,0 +1,5 @@
+set / system logging network-instance default
+set / system logging remote-server 10.60.0.20 transport udp
+set / system logging remote-server 10.60.0.20 remote-port 514
+set / system logging remote-server 10.60.0.20 facility local6 priority match-above informational
+set / system logging remote-server 10.60.0.20 facility auth priority match-above informational

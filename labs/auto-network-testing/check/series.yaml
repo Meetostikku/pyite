@@ -1,0 +1,106 @@
+title: "Testing a change before it ships"
+uid: 01MA681FHWX6JAYN342BBHP6ED
+level: expert
+tags: [automation, testing, pytest, nornir, pre-post-checks, snapshots, intent, source-of-truth, netbox, digital-twin, ospf, bgp, frr]
+summary: Snapshot three FRR routers before and after a change with Nornir and let pytest fail on anything the change did not promise, generate intent tests from NetBox's design that name the broken intent, and try every change on a twin built from the same design before production gets it.
+daemons: [ospfd, bgpd]
+# Memory: about 1.1 GiB in all with everything up, measured in the PYITE VM with docker stats on 18 Dec 2026
+# (netbox ~750 MiB, pg ~110, each FRR router ~30, ctl ~20); the budget for the series is 2.5 GiB.
+
+web:
+  - {node: netbox, port: 80, label: NetBox}
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: lab LAN through sw1 (ctl, the NetBox nodes and eth1 of every router, production and twin); management, not routed
+    hosts:
+      - {ip: 192.168.0.10, node: ctl, iface: eth1}
+      - {ip: 192.168.0.20, node: netbox, iface: eth1}
+      - {ip: 192.168.0.21, node: pg, iface: eth1}
+      - {ip: 192.168.0.22, node: valkey, iface: eth1}
+      - {ip: 192.168.0.1, node: r1, iface: eth1}
+      - {ip: 192.168.0.2, node: r2, iface: eth1}
+      - {ip: 192.168.0.3, node: r3, iface: eth1}
+      - {ip: 192.168.0.11, node: t1, iface: eth1}
+      - {ip: 192.168.0.12, node: t2, iface: eth1}
+      - {ip: 192.168.0.13, node: t3, iface: eth1}
+  - prefix: 10.0.0.0/31
+    use: p2p
+    description: r1–r2 link, OSPF area 0 (the twin's t1–t2 link carries the same addresses)
+    hosts:
+      - {ip: 10.0.0.0, node: r1, iface: eth2}
+      - {ip: 10.0.0.1, node: r2, iface: eth2}
+      - {ip: 10.0.0.0, node: t1, iface: eth2}
+      - {ip: 10.0.0.1, node: t2, iface: eth2}
+  - prefix: 10.0.0.2/31
+    use: p2p
+    description: r1–r3 link, OSPF area 0 (and the twin's t1–t3)
+    hosts:
+      - {ip: 10.0.0.2, node: r1, iface: eth3}
+      - {ip: 10.0.0.3, node: r3, iface: eth2}
+      - {ip: 10.0.0.2, node: t1, iface: eth3}
+      - {ip: 10.0.0.3, node: t3, iface: eth2}
+  - prefix: 10.0.0.4/31
+    use: p2p
+    description: r2–r3 link, OSPF area 0 (and the twin's t2–t3)
+    hosts:
+      - {ip: 10.0.0.4, node: r2, iface: eth3}
+      - {ip: 10.0.0.5, node: r3, iface: eth3}
+      - {ip: 10.0.0.4, node: t2, iface: eth3}
+      - {ip: 10.0.0.5, node: t3, iface: eth3}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback, OSPF and BGP router ID (t1 copies it)
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+      - {ip: 10.255.0.1, node: t1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback, OSPF and BGP router ID (t2 copies it)
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+      - {ip: 10.255.0.2, node: t2, iface: lo}
+  - prefix: 10.255.0.3/32
+    use: loopback
+    description: r3 loopback, OSPF and BGP router ID (t3 copies it)
+    hosts:
+      - {ip: 10.255.0.3, node: r3, iface: lo}
+      - {ip: 10.255.0.3, node: t3, iface: lo}
+  - prefix: 172.16.1.0/24
+    use: lan
+    description: North Works plant LAN behind r1 (lan0, a dummy interface), announced in iBGP
+    hosts:
+      - {ip: 172.16.1.1, node: r1, iface: lan0}
+  - prefix: 172.16.2.0/24
+    use: lan
+    description: North Works SCADA LAN behind r2, routed from ntest-check-prepost (CHG-0470)
+    hosts:
+      - {ip: 172.16.2.1, node: r2, iface: lan0}
+  - prefix: 172.16.3.0/24
+    use: lan
+    description: South Reservoir telemetry LAN behind r3, announced in iBGP
+    hosts:
+      - {ip: 172.16.3.1, node: r3, iface: lan0}
+
+tests:
+  - name: "OSPF and BGP on r1"
+    node: r1
+    cmd: vtysh -c "show ip ospf neighbor"; vtysh -c "show bgp ipv4 unicast summary"; vtysh -c "show ip route"
+    description: r1's OSPF neighbors, its iBGP sessions and its routing table.
+  - name: "OSPF and BGP on t1"
+    node: t1
+    cmd: vtysh -c "show ip ospf neighbor"; vtysh -c "show bgp ipv4 unicast summary"; vtysh -c "show ip route"
+    description: The same on t1, r1's twin (empty until ntest-check-twin builds the twin).
+  - name: "Change log"
+    node: ctl
+    cmd: cat /root/ntest/changes/LOG.txt
+    description: The network team's change records, newest first.
+  - name: "Twin and production configurations"
+    node: ctl
+    cmd: ntest-configs
+    description: Each twin router's running configuration compared with its production router's, line by line.
+steps:   # course order (ADR-0017)
+  - prepost
+  - intent
+  - twin

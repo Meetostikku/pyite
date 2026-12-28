@@ -1,0 +1,48 @@
+title: "Single sign-on for the Harbor office's web apps"
+uid: 01MAK86C8JNHYJR28B85CY11VV
+level: intermediate
+tags: [identity, sso, keycloak, oauth2, openid-connect, oidc, pkce, jwt, saml, mod-auth-openidc, mod-auth-mellon, ldap, mfa, totp, logout]
+summary: Put the Harbor office's web apps behind one identity provider, Keycloak. Sign in to an intranet app with OpenID Connect, protect an API with access tokens, add a SAML app, let the office directory supply users and groups, ask for a second factor, and end sessions everywhere they live.
+
+ipam:
+  - prefix: 10.50.0.0/24
+    use: lan
+    description: the Harbor office LAN, behind sw1
+    hosts:
+      - {ip: 10.50.0.10, node: idp, iface: eth1}
+      - {ip: 10.50.0.21, node: app1, iface: eth1}
+      - {ip: 10.50.0.22, node: app2, iface: eth1}
+      - {ip: 10.50.0.23, node: api1, iface: eth1}
+      - {ip: 10.50.0.30, node: ldap1, iface: eth1}
+      - {ip: 10.50.0.31, node: ws1, iface: eth1}
+
+# every app and the identity provider at a fixed address in the browser (LAB_FORMAT "Web pages"): the issuer
+# and every redirect URI below are these origins exactly; each user's account console is on idp's page too,
+# at /realms/harbor/account/. sso-web.clab.yml reads each page's origin from PYITE_WEB_ORIGIN_<NODE>_<PORT>
+# (Gitea #1565), so the UI opens these pages at that origin on every OS, never on a page port.
+web:
+  - {node: idp, port: 8080, label: "Keycloak admin console", path: /admin/master/console/}
+  - {node: app1, port: 80, label: "app1 (intranet)"}
+  - {node: app2, port: 80, label: "app2 (expenses, SAML)"}
+
+tests:
+  - name: "What does Keycloak publish about the realm?"
+    node: ws1
+    cmd: 'curl -s http://idp:8080/realms/harbor/.well-known/openid-configuration | jq "{issuer, authorization_endpoint, token_endpoint, jwks_uri}" 2>&1'
+    description: The OpenID Connect discovery document an app reads first.
+  - name: "Which apps is Keycloak set up for?"
+    node: idp
+    cmd: 'kcadm.sh get clients -r harbor --fields clientId,protocol,redirectUris 2>&1 | grep -v -E "\"(account|account-console|admin-cli|broker|realm-management|security-admin-console)\"" '
+    description: The realm's clients, without Keycloak's built-in ones.
+  - name: "Sign in to app1 as alice, the way a browser does"
+    node: ws1
+    cmd: 'pyite-sso-walk --user alice --password Alice-2026 http://sso-web--app1--80.localhost:8081/whoami 2>&1 | tail -15'
+    description: Every redirect of a sign-in, from ws1's scripted browser.
+steps:   # course order (ADR-0017)
+  - oidc-login
+  - tokens
+  - saml
+  - directory
+  - mfa
+  - logout
+  - keycloak-ops

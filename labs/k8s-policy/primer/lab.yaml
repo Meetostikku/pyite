@@ -1,0 +1,16 @@
+type: reading
+title: "Network policy in three layers"
+uid: 01MAKD9BY525400PQBRJ583CQM
+level: expert
+duration: 75
+tags: [kubernetes, networkpolicy, cilium, calico, kube-router, host-firewall, clusternetworkpolicy, microsegmentation, zero-trust, envoy, dns, tiers, security]
+summary: How a Kubernetes cluster decides which connections may happen, in three layers - NetworkPolicy, namespaced, allow-only and additive; the network plugin's own policy, with HTTP rules, DNS names, explicit deny and Calico's ordered tiers, side by side for Cilium 1.20 and Calico 3.33; and ClusterNetworkPolicy, the cluster-wide policy for the platform team that replaced AdminNetworkPolicy, with its Admin and Baseline tiers and the Pass action. Then the nodes themselves, which NetworkPolicy doesn't cover, testing a policy with a who-reaches-whom matrix, and kube-router, Calico and Cilium side by side.
+objectives:
+  - Explain when a pod becomes isolated, why NetworkPolicies never conflict, and why both the sender's egress and the receiver's ingress must allow a connection
+  - Read a NetworkPolicy's selectors exactly, including one peer with two selectors against two peers
+  - Compare what Cilium and Calico add to NetworkPolicy - HTTP rules, DNS names, explicit deny, order and tiers - and say which engine offers what
+  - Follow a connection through ClusterNetworkPolicy's Admin tier, NetworkPolicy and the Baseline tier, with Accept, Deny and Pass
+  - Explain why NetworkPolicy doesn't protect nodes or hostNetwork pods, and what Calico host endpoints and Cilium's host firewall do instead
+  - Test a policy with a matrix of new connections, written before the change, with lines that must work and lines that must stay refused
+  - Compare kube-router, Calico and Cilium by what they enforce and how they find who the sender is
+  - Choose the layer a rule belongs in, by who owns it and what it must guarantee

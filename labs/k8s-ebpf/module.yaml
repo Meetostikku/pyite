@@ -1,0 +1,10 @@
+title: "Inside the kernel: eBPF for network engineers"   # a module title must start with a capital (#342)
+uid: 01MAKD2FQG6DEC7WTGVA3D0TRV
+track: ebpf
+after: k8s-services
+requires: [hostnet-linux-stack]   # plat-prereqs table (#1478); plan §4 "Assumes"
+# read and observe (plan D8): bpftool, pwru, prepared bpftrace scripts and a prebuilt XDP object; no compiler
+labs:   # course order (ADR-0017)
+  - primer
+  - observe
+  - troubleshooting

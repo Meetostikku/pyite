@@ -1,0 +1,439 @@
+## platform-cloud-troubleshooting (solved, checks 10/10 pass)
+
+### app1 (shell): ip route get 10.30.1.10 2>&1; echo "rc=$?"
+10.30.1.10 via 10.20.2.1 dev eth1 src 10.20.2.10 uid 0 
+    cache 
+rc=0
+
+### vrouter (shell): ip -o -d link show 2>&1; echo ---; ip route get 10.30.1.10 from 10.20.2.10 iif eth3 2>&1; echo "rc=$?"; echo ---; ip rule show 2>&1; echo ---; ip route show table all match 10.30.1.10 2>&1
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00 promiscuity 0 allmulti 0 minmtu 0 maxmtu 0 addrgenmode eui64 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 
+48900: eth5@if48901: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:05 brd ff:ff:ff:ff:ff:ff link-netnsid 4 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-32680479ebca473c
+48902: eth2@if48903: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:02 brd ff:ff:ff:ff:ff:ff link-netnsid 2 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-76d0b1b48e96177a
+48904: eth7@if48905: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:07 brd ff:ff:ff:ff:ff:ff link-netnsid 7 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-32cb857a0008e79c
+48907: eth1@if48906: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:01 brd ff:ff:ff:ff:ff:ff link-netnsid 1 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-8ad0dfec7e639e7e
+48910: eth4@if48911: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:04 brd ff:ff:ff:ff:ff:ff link-netnsid 3 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-d8dbe0c4e44bc89c
+48915: eth3@if48914: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:03 brd ff:ff:ff:ff:ff:ff link-netnsid 5 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-1b6aa30492fe2c3f
+48916: eth6@if48917: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:06 brd ff:ff:ff:ff:ff:ff link-netnsid 6 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-77f6304fb2a939ab
+48888: eth0@if48889: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:42:ac:14:14:15 brd ff:ff:ff:ff:ff:ff link-netnsid 0 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 
+---
+10.30.1.10 from 10.20.2.10 via 10.255.12.1 dev eth7 table rt-private 
+    cache iif eth3 
+rc=0
+---
+0:	from all lookup local
+10:	from all to 10.20.0.0/16 lookup main
+101:	from all iif eth1 lookup rt-public
+102:	from all iif eth2 lookup rt-public
+103:	from all iif eth3 lookup rt-private
+104:	from all iif eth4 lookup rt-private
+105:	from all iif eth5 lookup rt-private
+901:	from all iif eth1 blackhole
+902:	from all iif eth2 blackhole
+903:	from all iif eth3 blackhole
+904:	from all iif eth4 blackhole
+905:	from all iif eth5 blackhole
+32766:	from all lookup main
+32767:	from all lookup default
+---
+default via 10.20.255.1 dev eth6 table rt-public 
+default via 10.20.1.20 dev eth2 table rt-private onlink 
+10.30.0.0/16 via 10.255.12.1 dev eth7 table rt-private 
+
+### vpcb (shell): ip -o -d link show 2>&1; echo ---; ip route get 10.30.1.10 from 10.20.2.10 iif eth2 2>&1; echo "rc=$?"; echo ---; ip rule show 2>&1; echo ---; ip route show table all match 10.30.1.10 2>&1
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00 promiscuity 0 allmulti 0 minmtu 0 maxmtu 0 addrgenmode eui64 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 
+48905: eth2@if48904: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether aa:c1:ab:ec:ed:6e brd ff:ff:ff:ff:ff:ff link-netnsid 2 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-8c7a2596d9ea4bed
+48912: eth1@if48913: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether aa:c1:ab:e4:0e:1d brd ff:ff:ff:ff:ff:ff link-netnsid 1 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-2e997b2d76803f60
+48884: eth0@if48885: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:42:ac:14:14:18 brd ff:ff:ff:ff:ff:ff link-netnsid 0 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 
+---
+10.30.1.10 from 10.20.2.10 dev eth1 
+    cache iif eth2 
+rc=0
+---
+0:	from all lookup local
+32766:	from all lookup main
+32767:	from all lookup default
+---
+blackhole 10.30.0.0/16 proto 196 metric 20 
+10.30.1.0/24 dev eth1 proto kernel scope link src 10.30.1.1 
+
+### inv1 (shell): ip route get 10.20.2.10 2>&1; echo "rc=$?"
+10.20.2.10 via 10.30.1.1 dev eth1 src 10.30.1.10 uid 0 
+    cache 
+rc=0
+
+### vpcb (shell): ip -o -d link show 2>&1; echo ---; ip route get 10.20.2.10 from 10.30.1.10 iif eth1 2>&1; echo "rc=$?"; echo ---; ip rule show 2>&1; echo ---; ip route show table all match 10.20.2.10 2>&1
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00 promiscuity 0 allmulti 0 minmtu 0 maxmtu 0 addrgenmode eui64 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 
+48905: eth2@if48904: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether aa:c1:ab:ec:ed:6e brd ff:ff:ff:ff:ff:ff link-netnsid 2 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-8c7a2596d9ea4bed
+48912: eth1@if48913: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether aa:c1:ab:e4:0e:1d brd ff:ff:ff:ff:ff:ff link-netnsid 1 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-2e997b2d76803f60
+48884: eth0@if48885: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:42:ac:14:14:18 brd ff:ff:ff:ff:ff:ff link-netnsid 0 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 
+---
+10.20.2.10 from 10.30.1.10 via 10.255.12.0 dev eth2 
+    cache iif eth1 
+rc=0
+---
+0:	from all lookup local
+32766:	from all lookup main
+32767:	from all lookup default
+---
+10.20.0.0/16 nhid 16 via 10.255.12.0 dev eth2 proto 196 metric 20 
+
+### vrouter (shell): ip -o -d link show 2>&1; echo ---; ip route get 10.20.2.10 from 10.30.1.10 iif eth7 2>&1; echo "rc=$?"; echo ---; ip rule show 2>&1; echo ---; ip route show table all match 10.20.2.10 2>&1
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00 promiscuity 0 allmulti 0 minmtu 0 maxmtu 0 addrgenmode eui64 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 
+48900: eth5@if48901: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:05 brd ff:ff:ff:ff:ff:ff link-netnsid 4 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-32680479ebca473c
+48902: eth2@if48903: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:02 brd ff:ff:ff:ff:ff:ff link-netnsid 2 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-76d0b1b48e96177a
+48904: eth7@if48905: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:07 brd ff:ff:ff:ff:ff:ff link-netnsid 7 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-32cb857a0008e79c
+48907: eth1@if48906: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:01 brd ff:ff:ff:ff:ff:ff link-netnsid 1 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-8ad0dfec7e639e7e
+48910: eth4@if48911: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:04 brd ff:ff:ff:ff:ff:ff link-netnsid 3 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-d8dbe0c4e44bc89c
+48915: eth3@if48914: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:03 brd ff:ff:ff:ff:ff:ff link-netnsid 5 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-1b6aa30492fe2c3f
+48916: eth6@if48917: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:06 brd ff:ff:ff:ff:ff:ff link-netnsid 6 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-77f6304fb2a939ab
+48888: eth0@if48889: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:42:ac:14:14:15 brd ff:ff:ff:ff:ff:ff link-netnsid 0 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 
+---
+10.20.2.10 from 10.30.1.10 dev eth3 
+    cache iif eth7 
+rc=0
+---
+0:	from all lookup local
+10:	from all to 10.20.0.0/16 lookup main
+101:	from all iif eth1 lookup rt-public
+102:	from all iif eth2 lookup rt-public
+103:	from all iif eth3 lookup rt-private
+104:	from all iif eth4 lookup rt-private
+105:	from all iif eth5 lookup rt-private
+901:	from all iif eth1 blackhole
+902:	from all iif eth2 blackhole
+903:	from all iif eth3 blackhole
+904:	from all iif eth4 blackhole
+905:	from all iif eth5 blackhole
+32766:	from all lookup main
+32767:	from all lookup default
+---
+default via 10.20.255.1 dev eth6 table rt-public 
+default via 10.20.1.20 dev eth2 table rt-private onlink 
+blackhole 10.20.0.0/16 
+10.20.2.10 dev eth3 scope link 
+
+### vrouter (shell): nft add table inet pyite_trace_u3 && nft 'add chain inet pyite_trace_u3 pre { type filter hook prerouting priority -350; policy accept; }' && nft 'add chain inet pyite_trace_u3 post { type filter hook postrouting priority 500; policy accept; }' && nft 'add rule inet pyite_trace_u3 pre ip daddr 10.30.1.10 tcp dport 8080 tcp flags & (syn | ack) == syn meta nftrace set 1' && nft 'add rule inet pyite_trace_u3 pre ip saddr 10.30.1.10 tcp sport 8080 tcp flags & (syn | rst) != 0 meta nftrace set 1' && nft 'add rule inet pyite_trace_u3 pre ip daddr 10.20.2.10 tcp sport 8080 tcp flags & (syn | rst) != 0 meta nftrace set 1' && { setsid sh -c 'timeout 60 nft monitor trace > /tmp/pyite-trace-u3.txt 2>&1; nft delete table inet pyite_trace_u3 2>/dev/null' </dev/null >/dev/null 2>&1 & } && sleep 0.5 && echo trace-on
+trace-on
+
+### vpcb (shell): nft add table inet pyite_trace_u3 && nft 'add chain inet pyite_trace_u3 pre { type filter hook prerouting priority -350; policy accept; }' && nft 'add chain inet pyite_trace_u3 post { type filter hook postrouting priority 500; policy accept; }' && nft 'add rule inet pyite_trace_u3 pre ip daddr 10.30.1.10 tcp dport 8080 tcp flags & (syn | ack) == syn meta nftrace set 1' && nft 'add rule inet pyite_trace_u3 pre ip saddr 10.30.1.10 tcp sport 8080 tcp flags & (syn | rst) != 0 meta nftrace set 1' && nft 'add rule inet pyite_trace_u3 pre ip daddr 10.20.2.10 tcp sport 8080 tcp flags & (syn | rst) != 0 meta nftrace set 1' && { setsid sh -c 'timeout 60 nft monitor trace > /tmp/pyite-trace-u3.txt 2>&1; nft delete table inet pyite_trace_u3 2>/dev/null' </dev/null >/dev/null 2>&1 & } && sleep 0.5 && echo trace-on
+trace-on
+
+### app1 (shell): timeout 1 bash -c 'exec 3<>/dev/tcp/10.30.1.10/8080' 2>&1; echo "rc=$?"
+rc=0
+
+### vrouter (shell): sleep 0.2; cat /tmp/pyite-trace-u3.txt 2>/dev/null; rm -f /tmp/pyite-trace-u3.txt; nft delete table inet pyite_trace_u3 2>/dev/null; true
+trace id b981bfed inet pyite_trace_u3 pre packet: iif "eth3" ether saddr 02:00:0a:14:02:0a ether daddr 02:00:00:00:fe:03 ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 64 ip id 58060 ip protocol tcp ip length 60 tcp sport 36108 tcp dport 8080 tcp flags == syn tcp window 56760 
+trace id b981bfed inet pyite_trace_u3 pre rule ip daddr 10.30.1.10 tcp dport 8080 tcp flags syn / syn,ack meta nftrace set 1 (verdict continue)
+trace id b981bfed inet pyite_trace_u3 pre policy accept 
+trace id b981bfed inet vpc prerouting packet: iif "eth3" ether saddr 02:00:0a:14:02:0a ether daddr 02:00:00:00:fe:03 ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 64 ip id 58060 ip protocol tcp ip length 60 tcp sport 36108 tcp dport 8080 tcp flags == syn tcp window 56760 
+trace id b981bfed inet vpc prerouting policy accept 
+trace id b981bfed inet vpc nacl packet: iif "eth3" oif "eth7" ether saddr 02:00:0a:14:02:0a ether daddr 02:00:00:00:fe:03 ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 58060 ip protocol tcp ip length 60 tcp sport 36108 tcp dport 8080 tcp flags == syn tcp window 56760 
+trace id b981bfed inet vpc nacl policy accept 
+trace id b981bfed inet vpc forward packet: iif "eth3" oif "eth7" ether saddr 02:00:0a:14:02:0a ether daddr 02:00:00:00:fe:03 ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 58060 ip protocol tcp ip length 60 tcp sport 36108 tcp dport 8080 tcp flags == syn tcp window 56760 
+trace id b981bfed inet vpc forward policy accept 
+trace id b981bfed ip nat POSTROUTING packet: iif "eth3" oif "eth7" ether saddr 02:00:0a:14:02:0a ether daddr 02:00:00:00:fe:03 ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 58060 ip length 60 tcp sport 36108 tcp dport 8080 tcp flags == syn tcp window 56760 
+trace id b981bfed ip nat POSTROUTING policy accept 
+trace id b981bfed inet pyite_trace_u3 post packet: iif "eth3" oif "eth7" ether saddr 02:00:0a:14:02:0a ether daddr 02:00:00:00:fe:03 ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 58060 ip protocol tcp ip length 60 tcp sport 36108 tcp dport 8080 tcp flags == syn tcp window 56760 
+trace id b981bfed inet pyite_trace_u3 post policy accept 
+trace id e5ccea81 inet pyite_trace_u3 pre packet: iif "eth7" ether saddr aa:c1:ab:ec:ed:6e ether daddr 02:00:00:00:fe:07 ip saddr 10.30.1.10 ip daddr 10.20.2.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 0 ip protocol tcp ip length 60 tcp sport 8080 tcp dport 36108 tcp flags == 0x12 tcp window 56688 
+trace id e5ccea81 inet pyite_trace_u3 pre rule ip saddr 10.30.1.10 tcp sport 8080 tcp flags syn,rst meta nftrace set 1 (verdict continue)
+trace id e5ccea81 inet pyite_trace_u3 pre rule ip daddr 10.20.2.10 tcp sport 8080 tcp flags syn,rst meta nftrace set 1 (verdict continue)
+trace id e5ccea81 inet pyite_trace_u3 pre policy accept 
+trace id e5ccea81 inet vpc prerouting packet: iif "eth7" ether saddr aa:c1:ab:ec:ed:6e ether daddr 02:00:00:00:fe:07 ip saddr 10.30.1.10 ip daddr 10.20.2.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 0 ip protocol tcp ip length 60 tcp sport 8080 tcp dport 36108 tcp flags == 0x12 tcp window 56688 
+trace id e5ccea81 inet vpc prerouting policy accept 
+trace id e5ccea81 inet vpc nacl packet: iif "eth7" oif "eth3" ether saddr aa:c1:ab:ec:ed:6e ether daddr 02:00:00:00:fe:07 ip saddr 10.30.1.10 ip daddr 10.20.2.10 ip dscp cs0 ip ecn not-ect ip ttl 62 ip id 0 ip protocol tcp ip length 60 tcp sport 8080 tcp dport 36108 tcp flags == 0x12 tcp window 56688 
+trace id e5ccea81 inet vpc nacl policy accept 
+trace id e5ccea81 inet vpc forward packet: iif "eth7" oif "eth3" ether saddr aa:c1:ab:ec:ed:6e ether daddr 02:00:00:00:fe:07 ip saddr 10.30.1.10 ip daddr 10.20.2.10 ip dscp cs0 ip ecn not-ect ip ttl 62 ip id 0 ip protocol tcp ip length 60 tcp sport 8080 tcp dport 36108 tcp flags == 0x12 tcp window 56688 
+trace id e5ccea81 inet vpc forward rule oifname @sg_app_ports jump sg_app_in (verdict jump sg_app_in)
+trace id e5ccea81 inet vpc sg_app_in rule ct state established,related accept (verdict accept)
+trace id e5ccea81 inet pyite_trace_u3 post packet: iif "eth7" oif "eth3" ether saddr aa:c1:ab:ec:ed:6e ether daddr 02:00:00:00:fe:07 ip saddr 10.30.1.10 ip daddr 10.20.2.10 ip dscp cs0 ip ecn not-ect ip ttl 62 ip id 0 ip protocol tcp ip length 60 tcp sport 8080 tcp dport 36108 tcp flags == 0x12 tcp window 56688 
+trace id e5ccea81 inet pyite_trace_u3 post policy accept 
+
+### vpcb (shell): sleep 0.2; cat /tmp/pyite-trace-u3.txt 2>/dev/null; rm -f /tmp/pyite-trace-u3.txt; nft delete table inet pyite_trace_u3 2>/dev/null; true
+trace id e386d584 inet pyite_trace_u3 pre packet: iif "eth2" ether saddr 02:00:00:00:fe:07 ether daddr aa:c1:ab:ec:ed:6e ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 58060 ip protocol tcp ip length 60 tcp sport 36108 tcp dport 8080 tcp flags == syn tcp window 56760 
+trace id e386d584 inet pyite_trace_u3 pre rule ip daddr 10.30.1.10 tcp dport 8080 tcp flags syn / syn,ack meta nftrace set 1 (verdict continue)
+trace id e386d584 inet pyite_trace_u3 pre policy accept 
+trace id e386d584 inet peering forward packet: iif "eth2" oif "eth1" ether saddr 02:00:00:00:fe:07 ether daddr aa:c1:ab:ec:ed:6e ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 62 ip id 58060 ip protocol tcp ip length 60 tcp sport 36108 tcp dport 8080 tcp flags == syn tcp window 56760 
+trace id e386d584 inet peering forward policy accept 
+trace id e386d584 ip nat POSTROUTING packet: iif "eth2" oif "eth1" ether saddr 02:00:00:00:fe:07 ether daddr aa:c1:ab:ec:ed:6e ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 62 ip id 58060 ip length 60 tcp sport 36108 tcp dport 8080 tcp flags == syn tcp window 56760 
+trace id e386d584 ip nat POSTROUTING policy accept 
+trace id e386d584 inet pyite_trace_u3 post packet: iif "eth2" oif "eth1" ether saddr 02:00:00:00:fe:07 ether daddr aa:c1:ab:ec:ed:6e ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 62 ip id 58060 ip protocol tcp ip length 60 tcp sport 36108 tcp dport 8080 tcp flags == syn tcp window 56760 
+trace id e386d584 inet pyite_trace_u3 post policy accept 
+trace id 78f17c57 inet pyite_trace_u3 pre packet: iif "eth1" ether saddr 02:00:0a:1e:01:0a ether daddr aa:c1:ab:e4:0e:1d ip saddr 10.30.1.10 ip daddr 10.20.2.10 ip dscp cs0 ip ecn not-ect ip ttl 64 ip id 0 ip protocol tcp ip length 60 tcp sport 8080 tcp dport 36108 tcp flags == 0x12 tcp window 56688 
+trace id 78f17c57 inet pyite_trace_u3 pre rule ip saddr 10.30.1.10 tcp sport 8080 tcp flags syn,rst meta nftrace set 1 (verdict continue)
+trace id 78f17c57 inet pyite_trace_u3 pre rule ip daddr 10.20.2.10 tcp sport 8080 tcp flags syn,rst meta nftrace set 1 (verdict continue)
+trace id 78f17c57 inet pyite_trace_u3 pre policy accept 
+trace id 78f17c57 inet peering forward packet: iif "eth1" oif "eth2" ether saddr 02:00:0a:1e:01:0a ether daddr aa:c1:ab:e4:0e:1d ip saddr 10.30.1.10 ip daddr 10.20.2.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 0 ip protocol tcp ip length 60 tcp sport 8080 tcp dport 36108 tcp flags == 0x12 tcp window 56688 
+trace id 78f17c57 inet peering forward policy accept 
+trace id 78f17c57 inet pyite_trace_u3 post packet: iif "eth1" oif "eth2" ether saddr 02:00:0a:1e:01:0a ether daddr aa:c1:ab:e4:0e:1d ip saddr 10.30.1.10 ip daddr 10.20.2.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 0 ip protocol tcp ip length 60 tcp sport 8080 tcp dport 36108 tcp flags == 0x12 tcp window 56688 
+trace id 78f17c57 inet pyite_trace_u3 post policy accept 
+
+### vpcb (shell): vtysh -c 'show ip route 10.20.2.10 json' -c 'show bgp ipv4 unicast 10.20.2.10 json' 2>&1
+{
+  "10.20.0.0/16":[
+    {
+      "prefix":"10.20.0.0/16",
+      "prefixLen":16,
+      "protocol":"static",
+      "vrfId":0,
+      "vrfName":"default",
+      "selected":true,
+      "destSelected":true,
+      "distance":1,
+      "metric":0,
+      "installed":true,
+      "table":254,
+      "internalStatus":16,
+      "internalFlags":73,
+      "internalNextHopNum":1,
+      "internalNextHopActiveNum":1,
+      "nexthopGroupId":16,
+      "installedNexthopGroupId":16,
+      "receivedNexthopGroupId":16,
+      "uptime":"00:01:57",
+      "nexthops":[
+        {
+          "flags":3,
+          "fib":true,
+          "ip":"10.255.12.0",
+          "afi":"ipv4",
+          "interfaceIndex":48905,
+          "interfaceName":"eth2",
+          "active":true,
+          "weight":1
+        }
+      ]
+    }
+  ]
+}
+bgpd is not running
+[exit 1]
+
+### app1 (shell): ip route get 10.30.1.10 2>&1; echo "rc=$?"
+10.30.1.10 via 10.20.2.1 dev eth1 src 10.20.2.10 uid 0 
+    cache 
+rc=0
+
+### vrouter (shell): ip -o -d link show 2>&1; echo ---; ip route get 10.30.1.10 from 10.20.2.10 iif eth3 2>&1; echo "rc=$?"; echo ---; ip rule show 2>&1; echo ---; ip route show table all match 10.30.1.10 2>&1
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00 promiscuity 0 allmulti 0 minmtu 0 maxmtu 0 addrgenmode eui64 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 
+48900: eth5@if48901: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:05 brd ff:ff:ff:ff:ff:ff link-netnsid 4 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-32680479ebca473c
+48902: eth2@if48903: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:02 brd ff:ff:ff:ff:ff:ff link-netnsid 2 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-76d0b1b48e96177a
+48904: eth7@if48905: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:07 brd ff:ff:ff:ff:ff:ff link-netnsid 7 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-32cb857a0008e79c
+48907: eth1@if48906: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:01 brd ff:ff:ff:ff:ff:ff link-netnsid 1 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-8ad0dfec7e639e7e
+48910: eth4@if48911: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:04 brd ff:ff:ff:ff:ff:ff link-netnsid 3 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-d8dbe0c4e44bc89c
+48915: eth3@if48914: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:03 brd ff:ff:ff:ff:ff:ff link-netnsid 5 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-1b6aa30492fe2c3f
+48916: eth6@if48917: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:06 brd ff:ff:ff:ff:ff:ff link-netnsid 6 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-77f6304fb2a939ab
+48888: eth0@if48889: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:42:ac:14:14:15 brd ff:ff:ff:ff:ff:ff link-netnsid 0 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 
+---
+10.30.1.10 from 10.20.2.10 via 10.255.12.1 dev eth7 table rt-private 
+    cache iif eth3 
+rc=0
+---
+0:	from all lookup local
+10:	from all to 10.20.0.0/16 lookup main
+101:	from all iif eth1 lookup rt-public
+102:	from all iif eth2 lookup rt-public
+103:	from all iif eth3 lookup rt-private
+104:	from all iif eth4 lookup rt-private
+105:	from all iif eth5 lookup rt-private
+901:	from all iif eth1 blackhole
+902:	from all iif eth2 blackhole
+903:	from all iif eth3 blackhole
+904:	from all iif eth4 blackhole
+905:	from all iif eth5 blackhole
+32766:	from all lookup main
+32767:	from all lookup default
+---
+default via 10.20.255.1 dev eth6 table rt-public 
+default via 10.20.1.20 dev eth2 table rt-private onlink 
+10.30.0.0/16 via 10.255.12.1 dev eth7 table rt-private 
+
+### vpcb (shell): ip -o -d link show 2>&1; echo ---; ip route get 10.30.1.10 from 10.20.2.10 iif eth2 2>&1; echo "rc=$?"; echo ---; ip rule show 2>&1; echo ---; ip route show table all match 10.30.1.10 2>&1
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00 promiscuity 0 allmulti 0 minmtu 0 maxmtu 0 addrgenmode eui64 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 
+48905: eth2@if48904: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether aa:c1:ab:ec:ed:6e brd ff:ff:ff:ff:ff:ff link-netnsid 2 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-8c7a2596d9ea4bed
+48912: eth1@if48913: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether aa:c1:ab:e4:0e:1d brd ff:ff:ff:ff:ff:ff link-netnsid 1 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-2e997b2d76803f60
+48884: eth0@if48885: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:42:ac:14:14:18 brd ff:ff:ff:ff:ff:ff link-netnsid 0 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 
+---
+10.30.1.10 from 10.20.2.10 dev eth1 
+    cache iif eth2 
+rc=0
+---
+0:	from all lookup local
+32766:	from all lookup main
+32767:	from all lookup default
+---
+blackhole 10.30.0.0/16 proto 196 metric 20 
+10.30.1.0/24 dev eth1 proto kernel scope link src 10.30.1.1 
+
+### inv1 (shell): ip route get 10.20.2.10 2>&1; echo "rc=$?"
+10.20.2.10 via 10.30.1.1 dev eth1 src 10.30.1.10 uid 0 
+    cache 
+rc=0
+
+### vpcb (shell): ip -o -d link show 2>&1; echo ---; ip route get 10.20.2.10 from 10.30.1.10 iif eth1 2>&1; echo "rc=$?"; echo ---; ip rule show 2>&1; echo ---; ip route show table all match 10.20.2.10 2>&1
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00 promiscuity 0 allmulti 0 minmtu 0 maxmtu 0 addrgenmode eui64 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 
+48905: eth2@if48904: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether aa:c1:ab:ec:ed:6e brd ff:ff:ff:ff:ff:ff link-netnsid 2 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-8c7a2596d9ea4bed
+48912: eth1@if48913: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether aa:c1:ab:e4:0e:1d brd ff:ff:ff:ff:ff:ff link-netnsid 1 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-2e997b2d76803f60
+48884: eth0@if48885: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:42:ac:14:14:18 brd ff:ff:ff:ff:ff:ff link-netnsid 0 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 
+---
+10.20.2.10 from 10.30.1.10 via 10.255.12.0 dev eth2 
+    cache iif eth1 
+rc=0
+---
+0:	from all lookup local
+32766:	from all lookup main
+32767:	from all lookup default
+---
+10.20.0.0/16 nhid 16 via 10.255.12.0 dev eth2 proto 196 metric 20 
+
+### vrouter (shell): ip -o -d link show 2>&1; echo ---; ip route get 10.20.2.10 from 10.30.1.10 iif eth7 2>&1; echo "rc=$?"; echo ---; ip rule show 2>&1; echo ---; ip route show table all match 10.20.2.10 2>&1
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00 promiscuity 0 allmulti 0 minmtu 0 maxmtu 0 addrgenmode eui64 numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 
+48900: eth5@if48901: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:05 brd ff:ff:ff:ff:ff:ff link-netnsid 4 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-32680479ebca473c
+48902: eth2@if48903: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:02 brd ff:ff:ff:ff:ff:ff link-netnsid 2 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-76d0b1b48e96177a
+48904: eth7@if48905: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:07 brd ff:ff:ff:ff:ff:ff link-netnsid 7 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-32cb857a0008e79c
+48907: eth1@if48906: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:01 brd ff:ff:ff:ff:ff:ff link-netnsid 1 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-8ad0dfec7e639e7e
+48910: eth4@if48911: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:04 brd ff:ff:ff:ff:ff:ff link-netnsid 3 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-d8dbe0c4e44bc89c
+48915: eth3@if48914: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:03 brd ff:ff:ff:ff:ff:ff link-netnsid 5 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-1b6aa30492fe2c3f
+48916: eth6@if48917: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:00:00:00:fe:06 brd ff:ff:ff:ff:ff:ff link-netnsid 6 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 \    altname clab-o-77f6304fb2a939ab
+48888: eth0@if48889: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default \    link/ether 02:42:ac:14:14:15 brd ff:ff:ff:ff:ff:ff link-netnsid 0 promiscuity 0 allmulti 0 minmtu 68 maxmtu 65535 \    veth addrgenmode eui64 numtxqueues 12 numrxqueues 12 gso_max_size 65536 gso_max_segs 65535 tso_max_size 524280 tso_max_segs 65535 gro_max_size 65536 gso_ipv4_max_size 65536 gro_ipv4_max_size 65536 
+---
+10.20.2.10 from 10.30.1.10 dev eth3 
+    cache iif eth7 
+rc=0
+---
+0:	from all lookup local
+10:	from all to 10.20.0.0/16 lookup main
+101:	from all iif eth1 lookup rt-public
+102:	from all iif eth2 lookup rt-public
+103:	from all iif eth3 lookup rt-private
+104:	from all iif eth4 lookup rt-private
+105:	from all iif eth5 lookup rt-private
+901:	from all iif eth1 blackhole
+902:	from all iif eth2 blackhole
+903:	from all iif eth3 blackhole
+904:	from all iif eth4 blackhole
+905:	from all iif eth5 blackhole
+32766:	from all lookup main
+32767:	from all lookup default
+---
+default via 10.20.255.1 dev eth6 table rt-public 
+default via 10.20.1.20 dev eth2 table rt-private onlink 
+blackhole 10.20.0.0/16 
+10.20.2.10 dev eth3 scope link 
+
+### vrouter (shell): nft add table inet pyite_trace_u4 && nft 'add chain inet pyite_trace_u4 pre { type filter hook prerouting priority -350; policy accept; }' && nft 'add chain inet pyite_trace_u4 post { type filter hook postrouting priority 500; policy accept; }' && nft 'add rule inet pyite_trace_u4 pre ip daddr 10.30.1.10 icmp type echo-request meta nftrace set 1' && nft 'add rule inet pyite_trace_u4 pre ip saddr 10.30.1.10 icmp type echo-reply meta nftrace set 1' && nft 'add rule inet pyite_trace_u4 pre ip daddr 10.20.2.10 icmp type echo-reply meta nftrace set 1' && { setsid sh -c 'timeout 60 nft monitor trace > /tmp/pyite-trace-u4.txt 2>&1; nft delete table inet pyite_trace_u4 2>/dev/null' </dev/null >/dev/null 2>&1 & } && sleep 0.5 && echo trace-on
+trace-on
+
+### vpcb (shell): nft add table inet pyite_trace_u4 && nft 'add chain inet pyite_trace_u4 pre { type filter hook prerouting priority -350; policy accept; }' && nft 'add chain inet pyite_trace_u4 post { type filter hook postrouting priority 500; policy accept; }' && nft 'add rule inet pyite_trace_u4 pre ip daddr 10.30.1.10 icmp type echo-request meta nftrace set 1' && nft 'add rule inet pyite_trace_u4 pre ip saddr 10.30.1.10 icmp type echo-reply meta nftrace set 1' && nft 'add rule inet pyite_trace_u4 pre ip daddr 10.20.2.10 icmp type echo-reply meta nftrace set 1' && { setsid sh -c 'timeout 60 nft monitor trace > /tmp/pyite-trace-u4.txt 2>&1; nft delete table inet pyite_trace_u4 2>/dev/null' </dev/null >/dev/null 2>&1 & } && sleep 0.5 && echo trace-on
+trace-on
+
+### app1 (shell): ping -c 1 -W 1 10.30.1.10 2>&1; echo "rc=$?"
+PING 10.30.1.10 (10.30.1.10) 56(84) bytes of data.
+64 bytes from 10.30.1.10: icmp_seq=1 ttl=62 time=0.670 ms
+
+--- 10.30.1.10 ping statistics ---
+1 packets transmitted, 1 received, 0% packet loss, time 0ms
+rtt min/avg/max/mdev = 0.670/0.670/0.670/0.000 ms
+rc=0
+
+### vrouter (shell): sleep 0.2; cat /tmp/pyite-trace-u4.txt 2>/dev/null; rm -f /tmp/pyite-trace-u4.txt; nft delete table inet pyite_trace_u4 2>/dev/null; true
+trace id c7aecf25 inet pyite_trace_u4 pre packet: iif "eth3" ether saddr 02:00:0a:14:02:0a ether daddr 02:00:00:00:fe:03 ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 64 ip id 18905 ip protocol icmp ip length 84 icmp type echo-request icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id c7aecf25 inet pyite_trace_u4 pre rule ip daddr 10.30.1.10 icmp type echo-request meta nftrace set 1 (verdict continue)
+trace id c7aecf25 inet pyite_trace_u4 pre policy accept 
+trace id c7aecf25 inet vpc prerouting packet: iif "eth3" ether saddr 02:00:0a:14:02:0a ether daddr 02:00:00:00:fe:03 ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 64 ip id 18905 ip protocol icmp ip length 84 icmp type echo-request icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id c7aecf25 inet vpc prerouting policy accept 
+trace id c7aecf25 inet vpc nacl packet: iif "eth3" oif "eth7" ether saddr 02:00:0a:14:02:0a ether daddr 02:00:00:00:fe:03 ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 18905 ip protocol icmp ip length 84 icmp type echo-request icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id c7aecf25 inet vpc nacl policy accept 
+trace id c7aecf25 inet vpc forward packet: iif "eth3" oif "eth7" ether saddr 02:00:0a:14:02:0a ether daddr 02:00:00:00:fe:03 ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 18905 ip protocol icmp ip length 84 icmp type echo-request icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id c7aecf25 inet vpc forward policy accept 
+trace id c7aecf25 ip nat POSTROUTING packet: iif "eth3" oif "eth7" ether saddr 02:00:0a:14:02:0a ether daddr 02:00:00:00:fe:03 ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 18905 ip length 84 icmp type echo-request icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id c7aecf25 ip nat POSTROUTING policy accept 
+trace id c7aecf25 inet pyite_trace_u4 post packet: iif "eth3" oif "eth7" ether saddr 02:00:0a:14:02:0a ether daddr 02:00:00:00:fe:03 ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 18905 ip protocol icmp ip length 84 icmp type echo-request icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id c7aecf25 inet pyite_trace_u4 post policy accept 
+trace id a024d632 inet pyite_trace_u4 pre packet: iif "eth7" ether saddr aa:c1:ab:ec:ed:6e ether daddr 02:00:00:00:fe:07 ip saddr 10.30.1.10 ip daddr 10.20.2.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 26397 ip protocol icmp ip length 84 icmp type echo-reply icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id a024d632 inet pyite_trace_u4 pre rule ip saddr 10.30.1.10 icmp type echo-reply meta nftrace set 1 (verdict continue)
+trace id a024d632 inet pyite_trace_u4 pre rule ip daddr 10.20.2.10 icmp type echo-reply meta nftrace set 1 (verdict continue)
+trace id a024d632 inet pyite_trace_u4 pre policy accept 
+trace id a024d632 inet vpc prerouting packet: iif "eth7" ether saddr aa:c1:ab:ec:ed:6e ether daddr 02:00:00:00:fe:07 ip saddr 10.30.1.10 ip daddr 10.20.2.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 26397 ip protocol icmp ip length 84 icmp type echo-reply icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id a024d632 inet vpc prerouting policy accept 
+trace id a024d632 inet vpc nacl packet: iif "eth7" oif "eth3" ether saddr aa:c1:ab:ec:ed:6e ether daddr 02:00:00:00:fe:07 ip saddr 10.30.1.10 ip daddr 10.20.2.10 ip dscp cs0 ip ecn not-ect ip ttl 62 ip id 26397 ip protocol icmp ip length 84 icmp type echo-reply icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id a024d632 inet vpc nacl policy accept 
+trace id a024d632 inet vpc forward packet: iif "eth7" oif "eth3" ether saddr aa:c1:ab:ec:ed:6e ether daddr 02:00:00:00:fe:07 ip saddr 10.30.1.10 ip daddr 10.20.2.10 ip dscp cs0 ip ecn not-ect ip ttl 62 ip id 26397 ip protocol icmp ip length 84 icmp type echo-reply icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id a024d632 inet vpc forward rule oifname @sg_app_ports jump sg_app_in (verdict jump sg_app_in)
+trace id a024d632 inet vpc sg_app_in rule ct state established,related accept (verdict accept)
+trace id a024d632 inet pyite_trace_u4 post packet: iif "eth7" oif "eth3" ether saddr aa:c1:ab:ec:ed:6e ether daddr 02:00:00:00:fe:07 ip saddr 10.30.1.10 ip daddr 10.20.2.10 ip dscp cs0 ip ecn not-ect ip ttl 62 ip id 26397 ip protocol icmp ip length 84 icmp type echo-reply icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id a024d632 inet pyite_trace_u4 post policy accept 
+
+### vpcb (shell): sleep 0.2; cat /tmp/pyite-trace-u4.txt 2>/dev/null; rm -f /tmp/pyite-trace-u4.txt; nft delete table inet pyite_trace_u4 2>/dev/null; true
+trace id 0d29fa13 inet pyite_trace_u4 pre packet: iif "eth2" ether saddr 02:00:00:00:fe:07 ether daddr aa:c1:ab:ec:ed:6e ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 18905 ip protocol icmp ip length 84 icmp type echo-request icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id 0d29fa13 inet pyite_trace_u4 pre rule ip daddr 10.30.1.10 icmp type echo-request meta nftrace set 1 (verdict continue)
+trace id 0d29fa13 inet pyite_trace_u4 pre policy accept 
+trace id 0d29fa13 inet peering forward packet: iif "eth2" oif "eth1" ether saddr 02:00:00:00:fe:07 ether daddr aa:c1:ab:ec:ed:6e ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 62 ip id 18905 ip protocol icmp ip length 84 icmp type echo-request icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id 0d29fa13 inet peering forward policy accept 
+trace id 0d29fa13 ip nat POSTROUTING packet: iif "eth2" oif "eth1" ether saddr 02:00:00:00:fe:07 ether daddr aa:c1:ab:ec:ed:6e ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 62 ip id 18905 ip length 84 icmp type echo-request icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id 0d29fa13 ip nat POSTROUTING policy accept 
+trace id 0d29fa13 inet pyite_trace_u4 post packet: iif "eth2" oif "eth1" ether saddr 02:00:00:00:fe:07 ether daddr aa:c1:ab:ec:ed:6e ip saddr 10.20.2.10 ip daddr 10.30.1.10 ip dscp cs0 ip ecn not-ect ip ttl 62 ip id 18905 ip protocol icmp ip length 84 icmp type echo-request icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id 0d29fa13 inet pyite_trace_u4 post policy accept 
+trace id 29c86fa7 inet pyite_trace_u4 pre packet: iif "eth1" ether saddr 02:00:0a:1e:01:0a ether daddr aa:c1:ab:e4:0e:1d ip saddr 10.30.1.10 ip daddr 10.20.2.10 ip dscp cs0 ip ecn not-ect ip ttl 64 ip id 26397 ip protocol icmp ip length 84 icmp type echo-reply icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id 29c86fa7 inet pyite_trace_u4 pre rule ip saddr 10.30.1.10 icmp type echo-reply meta nftrace set 1 (verdict continue)
+trace id 29c86fa7 inet pyite_trace_u4 pre rule ip daddr 10.20.2.10 icmp type echo-reply meta nftrace set 1 (verdict continue)
+trace id 29c86fa7 inet pyite_trace_u4 pre policy accept 
+trace id 29c86fa7 inet peering forward packet: iif "eth1" oif "eth2" ether saddr 02:00:0a:1e:01:0a ether daddr aa:c1:ab:e4:0e:1d ip saddr 10.30.1.10 ip daddr 10.20.2.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 26397 ip protocol icmp ip length 84 icmp type echo-reply icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id 29c86fa7 inet peering forward policy accept 
+trace id 29c86fa7 inet pyite_trace_u4 post packet: iif "eth1" oif "eth2" ether saddr 02:00:0a:1e:01:0a ether daddr aa:c1:ab:e4:0e:1d ip saddr 10.30.1.10 ip daddr 10.20.2.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 26397 ip protocol icmp ip length 84 icmp type echo-reply icmp code net-unreachable icmp id 21409 icmp sequence 1 @th,64,96 0xe46c2f6b0000000098010000 
+trace id 29c86fa7 inet pyite_trace_u4 post policy accept 
+Terminated
+
+### vpcb (shell): vtysh -c 'show ip route 10.20.2.10 json' -c 'show bgp ipv4 unicast 10.20.2.10 json' 2>&1
+{
+  "10.20.0.0/16":[
+    {
+      "prefix":"10.20.0.0/16",
+      "prefixLen":16,
+      "protocol":"static",
+      "vrfId":0,
+      "vrfName":"default",
+      "selected":true,
+      "destSelected":true,
+      "distance":1,
+      "metric":0,
+      "installed":true,
+      "table":254,
+      "internalStatus":16,
+      "internalFlags":73,
+      "internalNextHopNum":1,
+      "internalNextHopActiveNum":1,
+      "nexthopGroupId":16,
+      "installedNexthopGroupId":16,
+      "receivedNexthopGroupId":16,
+      "uptime":"00:06:02",
+      "nexthops":[
+        {
+          "flags":3,
+          "fib":true,
+          "ip":"10.255.12.0",
+          "afi":"ipv4",
+          "interfaceIndex":48905,
+          "interfaceName":"eth2",
+          "active":true,
+          "weight":1
+        }
+      ]
+    }
+  ]
+}
+bgpd is not running
+[exit 1]
+
+### vrouter (shell): nft list tables; ls /tmp/pyite-trace-* 2>&1; pgrep -fa 'nft monitor' || echo none
+table ip nat
+table inet vpc
+ls: /tmp/pyite-trace-*: No such file or directory
+442 bash -c nft list tables; ls /tmp/pyite-trace-* 2>&1; pgrep -fa 'nft monitor' || echo none
+
+### vpcb (shell): nft list tables; ls /tmp/pyite-trace-* 2>&1; pgrep -fa 'nft monitor' || echo none
+table ip nat
+table inet peering
+ls: /tmp/pyite-trace-*: No such file or directory
+332 sh -c nft list tables; ls /tmp/pyite-trace-* 2>&1; pgrep -fa 'nft monitor' || echo none
+

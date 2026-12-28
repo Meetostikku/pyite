@@ -1,0 +1,113 @@
+title: "Directory troubleshooting"
+uid: 01MAJ9XZEDGZ9V8Y75Q8BR53X9
+level: intermediate
+duration: 90
+tags: [identity, ldap, openldap, sssd, sudo, tls, syncrepl, acl, troubleshooting]
+summary: Work five tickets on Harbor's directory and the servers that use it - a workstation whose TLS to the directory fails, a person refused on one server though his password works, a sudo rule that lets nobody in, logins that fail only while ldap1 is down, and a helpdesk that can't reset a password - from the symptom, through the layers, to the one line that causes each.
+objectives:
+  - Tell a wrong password from a refused account by reading the server's logs, and follow a refusal back to the groups SSSD found
+  - Compare what a sudo rule names with what sudo looks for, and make SSSD fetch the corrected rule
+  - Read a TLS error from the LDAP tools and find which CA the client was told to trust
+  - Compare two directory servers' contextCSN and read a consumer's own log to find why its copy is behind
+  - Follow a refused write through the access rules in order, and fix it without giving anyone more than the ticket asks
+  - Fix each fault without opening anything wider than the ticket needs
+
+ipam:
+  - prefix: 10.20.0.0/24
+    use: lan
+    description: the Harbor office LAN, behind sw1
+    hosts:
+      - {ip: 10.20.0.11, node: ldap1, iface: eth1}
+      - {ip: 10.20.0.12, node: ldap2, iface: eth1}
+      - {ip: 10.20.0.21, node: srv1, iface: eth1}
+      - {ip: 10.20.0.22, node: srv2, iface: eth1}
+      - {ip: 10.20.0.31, node: ws1, iface: eth1}
+
+checks:
+  - name: "Ticket 1: ldapwhoami -ZZ from ws1 to ldap1 works, with the certificate checked"
+    node: ws1
+    via: sh
+    cmd: 'ldapwhoami -ZZ -x -H ldap://ldap1.harbor.test -D uid=alice,ou=people,dc=harbor,dc=test -w Alice-2026 >/dev/null 2>&1 && echo correct || echo "not yet: StartTLS from ws1 fails"'
+    contains: correct
+    hint: "ldapwhoami -ZZ -x -H ldap://ldap1.harbor.test -d 1 prints the TLS error. Which CA does ws1's LDAP client trust, and where is that set?"
+  - name: "Ticket 2: bob signs in to srv2 with his password"
+    node: ws1
+    via: sh
+    cmd: 'o=$(sshpass -p Bob-2026 ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no -o ConnectTimeout=5 bob@srv2.harbor.test id -u 2>/dev/null); [ "$o" = 10002 ] && echo correct || echo "not yet: bob is refused on srv2"'
+    contains: correct
+    hint: "On srv2, journalctl -u ssh says whether the password or the account check refused him. Then compare id bob on srv1 and on srv2."
+  - name: "Ticket 3: carol may restart nginx on srv1 through sudo"
+    node: srv1
+    via: sh
+    cmd: 'sudo -l -U carol /usr/bin/systemctl restart nginx >/dev/null 2>&1 && echo correct || echo "not yet: no rule lets carol restart nginx"'
+    contains: correct
+    hint: "sudo -l -U carol shows what sudo finds. Read the rule in the directory attribute by attribute, and compare it with bob's, which works."
+  - name: "Ticket 4: ldap2 answers for frank and holds the same directory as ldap1"
+    node: ws1
+    via: sh
+    cmd: 'U="-x -ZZ -LLL -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026"; a=$(ldapsearch -H ldap://ldap1.harbor.test $U -s base -b dc=harbor,dc=test contextCSN 2>/dev/null | grep contextCSN); b=$(ldapsearch -H ldap://ldap2.harbor.test $U -s base -b dc=harbor,dc=test contextCSN 2>/dev/null | grep contextCSN); f=$(ldapsearch -H ldap://ldap2.harbor.test $U -b ou=people,dc=harbor,dc=test "(uid=frank)" uidNumber 2>/dev/null | grep -c "uidNumber: 10006"); [ "$f" = 1 ] && [ -n "$a" ] && [ "$a" = "$b" ] && echo correct || echo "not yet: ldap2 does not answer as ldap1 does"'
+    contains: correct
+    hint: "Compare the contextCSN of dc=harbor,dc=test on both servers. On ldap2, journalctl -u slapd shows what syncrepl tried (do_syncrepl) and what it was told."
+  - name: "Ticket 5: carol (helpdesk) can reset a person's password"
+    node: ws1
+    via: sh
+    cmd: 'ldappasswd -x -ZZ -H ldap://ldap1.harbor.test -D uid=carol,ou=people,dc=harbor,dc=test -w Carol-2026 -s Dave-2026 uid=dave,ou=people,dc=harbor,dc=test >/dev/null 2>&1 && echo correct || echo "not yet: the helpdesk cannot reset a password"'
+    contains: correct
+    hint: "On ldap1, read olcAccess on olcDatabase={1}mdb,cn=config in order, and for dave's userPassword find the first rule whose to matches. Then the first by in it that matches carol."
+  - name: "Baseline: ws1 still checks the directory's certificate"
+    baseline: true
+    node: ws1
+    via: sh
+    cmd: 'grep -qiE "^[[:space:]]*TLS_REQCERT[[:space:]]+(never|allow|try)" /etc/ldap/ldap.conf ~/.ldaprc /root/ldaprc 2>/dev/null && echo "certificate checks are off" || echo "checks on"'
+    contains: checks on
+    hint: "Turning the certificate check off hides the error and the protection with it. Find which CA is trusted instead."
+  - name: "Baseline: srv2 still lets in only ops"
+    baseline: true
+    node: ws1
+    via: sh
+    cmd: 'a=$(sshpass -p Alice-2026 ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no -o ConnectTimeout=5 alice@srv2.harbor.test id -u 2>/dev/null); [ -z "$a" ] && echo "alice refused" || echo "alice signed in"'
+    contains: alice refused
+    hint: "srv2 is for ops only. Fix how SSSD finds bob's groups; don't widen simple_allow_groups."
+  - name: "Baseline: carol gets one command, not root"
+    baseline: true
+    node: srv1
+    via: sh
+    cmd: 'sudo -l -U carol /bin/sh >/dev/null 2>&1 && echo "carol may run a shell" || echo "one command"'
+    contains: one command
+    hint: "The helpdesk rule is for restarting nginx on srv1, nothing more."
+  - name: "Baseline: ldap2 still replicates over TLS and stays read-only"
+    baseline: true
+    node: ldap2
+    via: sh
+    cmd: 'c=$(ldapsearch -Q -LLL -o ldif-wrap=no -Y EXTERNAL -H ldapi:/// -b "olcDatabase={1}mdb,cn=config" -s base olcSyncrepl olcUpdateRef 2>/dev/null); echo "$c" | grep -q "starttls=critical" && echo "$c" | grep -q "tls_reqcert=demand" && echo "$c" | grep -q "^olcUpdateRef: ldap://ldap1.harbor.test" && echo "TLS and read-only" || echo "changed"'
+    contains: TLS and read-only
+    hint: "ldap2 copies every password hash: its connection to ldap1 needs TLS with the certificate checked, and it must keep sending writes to ldap1."
+  - name: "Baseline: the helpdesk resets people's passwords, and nothing more"
+    baseline: true
+    node: ws1
+    via: sh
+    cmd: 'S="-x -ZZ -H ldap://ldap1.harbor.test"; C="-D uid=carol,ou=people,dc=harbor,dc=test -w Carol-2026"; ldapsearch -LLL $S $C -b uid=dave,ou=people,dc=harbor,dc=test -s base userPassword 2>/dev/null | grep -qi "^userPassword" && { echo "carol reads password hashes"; exit 0; }; ldappasswd $S $C -s Sssd-2026 cn=sssd,ou=services,dc=harbor,dc=test >/dev/null 2>&1 && { echo "carol may reset service accounts"; exit 0; }; ldappasswd $S -D uid=alice,ou=people,dc=harbor,dc=test -w Alice-2026 -s Bob-2026 uid=bob,ou=people,dc=harbor,dc=test >/dev/null 2>&1 && { echo "alice may reset passwords"; exit 0; }; echo "people only, by the helpdesk only"'
+    contains: people only, by the helpdesk only
+    hint: "The helpdesk may set passwords in ou=people and read none of them. Service accounts and everyone else stay as they were."
+
+tests:
+  - name: "Who is bob on srv1?"
+    node: srv1
+    cmd: id bob
+    description: bob's number and groups as srv1's SSSD finds them in the directory.
+  - name: "srv2's SSSD settings"
+    node: srv2
+    cmd: grep -v '^ldap_default_authtok' /etc/sssd/sssd.conf; echo; id bob
+    description: srv2's sssd.conf, without the service account's password, and bob as srv2 sees him.
+  - name: "The sudo rules in the directory"
+    node: ws1
+    cmd: ldapsearch -LLL -x -ZZ -H ldap://ldap1.harbor.test -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026 -b ou=sudoers,dc=harbor,dc=test '(objectClass=sudoRole)' 2>&1
+    description: Every sudoRole entry, read with the servers' own account.
+  - name: "Is ldap2 in step with ldap1?"
+    node: ws1
+    cmd: 'for h in ldap1 ldap2; do echo "$h: $(ldapsearch -LLL -x -ZZ -H ldap://$h.harbor.test -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026 -b dc=harbor,dc=test -s base contextCSN 2>&1 | grep -E "contextCSN|ldap_")"; done'
+    description: The contextCSN of each directory server, read with the servers' own account. Equal values mean equal copies.
+  - name: "ws1's LDAP client settings"
+    node: ws1
+    cmd: grep -v '^#' /etc/ldap/ldap.conf | grep .
+    description: The lines in /etc/ldap/ldap.conf that aren't comments.

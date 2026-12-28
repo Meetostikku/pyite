@@ -1,0 +1,74 @@
+title: "Call detail records: who called whom, and for how long"
+uid: 01MAQENR047NKFPSTWX5YTF9BS
+duration: 25
+summary: Turn on the PBX's call detail records (CDRs) with Asterisk's cdr_custom backend, make an answered, a busy and an unanswered call, and read each one's disposition, duration and billsec; then find every record of one call by its linkedid.
+objectives:
+  - Turn on Asterisk CDRs in cdr.conf and write them to a CSV file with cdr_custom, choosing the fields
+  - Read the dispositions ANSWERED, BUSY and NO ANSWER, and explain what each says about the call
+  - Explain duration and billsec, and why they differ for a call that rang before it was answered
+  - Find every record of one call by its uniqueid and linkedid, and say why one call can leave several
+  - Say what Channel Event Logging (CEL) records that CDRs don't
+
+checks:
+  - name: "Task 1: the PBX writes a call detail record for each call, to cdr-custom/Master.csv"
+    node: pbx
+    via: sh
+    cmd: 'asterisk -rx "channel originate Local/600@office application Wait 2" >/dev/null 2>&1; sleep 4; tail -n 3 /var/log/asterisk/cdr-custom/Master.csv 2>&1'
+    regex: '"600",[^\n]*"Echo",[^\n]*"ANSWERED"'
+    hint: 'Set enable=yes in /etc/asterisk/cdr.conf, write the [mappings] line into /etc/asterisk/cdr_custom.conf, then `asterisk -rx "module reload cdr"` and `asterisk -rx "module reload cdr_custom.so"`. The check places a test call to 600.'
+  - name: "Task 2: carol's phone turns calls away as busy"
+    node: pbx
+    via: sh
+    cmd: 'asterisk -rx "channel originate Local/1003@office application Wait 3" >/dev/null 2>&1; sleep 4; grep -o "1003@office:3.*DIALSTATUS=BUSY" /var/log/asterisk/messages | tail -n 1'
+    contains: DIALSTATUS=BUSY
+    hint: 'On carol, change `--auto-answer 180` to `--auto-answer 486` in /etc/pyite/phone.cfg and run `phone restart`. The check places a test call to 1003 and looks in the PBX log for a call to 1003 that ended BUSY (one from Task 3 counts too, after carol''s phone rings again).'
+  - name: "Task 3: alice's call to the echo test (600) was recorded as ANSWERED"
+    node: pbx
+    via: sh
+    cmd: 'grep "^\"[^\"]*\",\"[^\"]*\",\"1001\",\"600\"," /var/log/asterisk/cdr-custom/Master.csv 2>/dev/null | tail -n 1'
+    regex: '"Echo",[^\n]*"ANSWERED"'
+    hint: "From alice, `phone call 600`, wait a few seconds and `phone hangup`; then `tail -n 3 /var/log/asterisk/cdr-custom/Master.csv` on the pbx."
+  - name: "Task 3: alice's call to carol (1003) was recorded as BUSY"
+    node: pbx
+    via: sh
+    cmd: 'grep "^\"[^\"]*\",\"[^\"]*\",\"1001\",\"1003\"," /var/log/asterisk/cdr-custom/Master.csv 2>/dev/null | grep "\"Dial\"" | tail -n 1'
+    contains: '"BUSY"'
+    hint: "From alice, `phone call 1003` and hang up after a few seconds (carol's phone must answer 486, Task 2)."
+  - name: "Task 3: alice's call to bob (1002), abandoned while ringing, was recorded as NO ANSWER"
+    node: pbx
+    via: sh
+    cmd: 'grep "^\"[^\"]*\",\"[^\"]*\",\"1001\",\"1002\"," /var/log/asterisk/cdr-custom/Master.csv 2>/dev/null | grep "\"Dial\"" | tail -n 1'
+    contains: '"NO ANSWER"'
+    hint: "From alice, `phone call 1002` and `phone hangup` after about 6 seconds, before bob answers and before voicemail picks up at 10 s."
+  - name: "Task 3: you counted the records that share the busy call's linkedid"
+    node: pbx
+    via: sh
+    cmd: '[ "$(tr -d " \n" < /root/answers/busy-call-records 2>/dev/null)" = 2 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Take the linkedid (the second field) of alice's call to 1003 and count the lines that carry it: grep -c '\"<linkedid>\"' /var/log/asterisk/cdr-custom/Master.csv"
+
+tests:
+  - name: "The CDR settings"
+    node: pbx
+    cmd: asterisk -rx "cdr show status"
+    description: Whether CDRs are on, which calls they log, and the backends that receive them.
+  - name: "The call records so far"
+    node: pbx
+    cmd: cat /var/log/asterisk/cdr-custom/Master.csv
+    description: Every record cdr_custom has written, one line each, oldest first.
+  - name: "alice calls bob (1002)"
+    node: alice
+    cmd: phone call 1002
+    description: bob's phone rings; run bob answers within 10 seconds to make it an answered call, then alice hangs up.
+  - name: "alice calls the echo test (600) for 5 seconds"
+    node: alice
+    cmd: sh -c 'phone call 600; sleep 5; phone hangup'
+    description: The PBX answers at once and sends alice's audio back.
+  - name: "alice calls carol (1003) for 3 seconds"
+    node: alice
+    cmd: sh -c 'phone call 1003; sleep 3; phone hangup'
+    description: After Task 2, carol's phone answers 486 Busy Here and the call goes on to her voicemail.
+  - name: "alice calls bob (1002) and gives up after 6 seconds"
+    node: alice
+    cmd: sh -c 'phone call 1002; sleep 6; phone hangup'
+    description: bob's phone rings, nobody answers, and alice hangs up before voicemail would pick up at 10 s.

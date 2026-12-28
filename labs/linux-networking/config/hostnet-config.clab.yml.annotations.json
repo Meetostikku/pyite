@@ -1,0 +1,93 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "srv1",
+      "position": {
+        "x": 120,
+        "y": 220
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 400,
+        "y": 120
+      }
+    },
+    {
+      "id": "r2",
+      "position": {
+        "x": 400,
+        "y": 360
+      }
+    },
+    {
+      "id": "ns1",
+      "position": {
+        "x": 640,
+        "y": 120
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 260,
+        "y": 40
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 820,
+        "y": 40
+      },
+      "script": "sudo labctl check hostnet-config",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 820,
+        "y": 100
+      },
+      "script": "sudo labctl solve hostnet-config",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 820,
+        "y": 160
+      },
+      "script": "sudo labctl reset hostnet-config",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 820,
+        "y": 220
+      },
+      "script": "sudo labctl next hostnet-config",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

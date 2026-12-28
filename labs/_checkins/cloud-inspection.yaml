@@ -1,0 +1,181 @@
+# Check-in for cloud-inspection, Inspection and visibility (docs/CHECKIN_DESIGN.md). The first option is the
+# right one; the UI shuffles. Every question was checked against the reading it names (Dec 23).
+module: cloud-inspection
+ask: 10
+pass: 8
+questions:
+  - q: 'A firewall VM runs in its own subnet, but the web subnet''s traffic never reaches it. Where is the mistake most likely?'
+    options:
+      - 'The web subnet''s route table: no route names the firewall''s network interface as its target'
+      - 'The cable between the web subnet and the firewall'
+      - 'The firewall''s own route table, which decides what reaches it'
+    lab: cloud-inspection-primer
+    why: 'In a cloud, traffic reaches an appliance only because a route names it as the next hop; the firewall''s own table only decides where it sends traffic on.'
+  - q: 'What must an AWS appliance''s network interface have so the appliance can forward traffic that isn''t addressed to it?'
+    options:
+      - 'Source/destination checking disabled'
+      - 'A public IP address on every interface'
+      - 'A security group that allows all traffic'
+    lab: cloud-inspection-primer
+    why: 'AWS''s appliance considerations require source/destination checking off, and the appliance in a subnet separate from the traffic it inspects.'
+  - q: 'With transit gateway appliance mode off, a flow between a client in zone 1 and a server in zone 2 fails through a central inspection VPC. Why?'
+    options:
+      - 'The reply enters in zone 2 and reaches the zone 2 appliance, which never saw the request and drops it'
+      - 'The transit gateway can''t route between zones without appliance mode'
+      - 'The two appliances share their state too slowly'
+    lab: cloud-inspection-primer
+    why: 'Without appliance mode, a transit gateway keeps traffic in the zone it entered; appliance mode uses one interface, chosen by flow hash, for both directions.'
+  - q: 'Where do you enable appliance mode?'
+    options:
+      - 'On the transit gateway attachment of the VPC where the appliances run'
+      - 'On every appliance''s network interface'
+      - 'On the route table of each workload subnet'
+    lab: cloud-inspection-primer
+    why: 'AWS sets appliance mode support on the VPC attachment in which the appliance is located.'
+  - q: 'Which field of a default (version 2) AWS flow log record says whether the traffic was allowed?'
+    options:
+      - 'action, with ACCEPT or REJECT'
+      - 'log-status, with OK or NODATA'
+      - 'protocol, with 6 or 17'
+    lab: cloud-inspection-primer
+    why: 'action records the decision; log-status says whether logging itself worked, and protocol is the IANA protocol number.'
+  - q: 'A flow log shows ACCEPT for a ping arriving at an instance and REJECT for the instance''s reply. What refused the reply?'
+    options:
+      - 'A network ACL: it is stateless, while a security group would have allowed the reply to allowed traffic'
+      - 'The security group, because it has no outbound ICMP rule'
+      - 'The internet gateway'
+    lab: cloud-inspection-primer
+    why: 'Security groups are stateful and allow replies; a network ACL judges the reply against its own outbound rules.'
+  - q: 'Which of these does an AWS VPC flow log never record?'
+    options:
+      - 'Traffic to the instance metadata address 169.254.169.254'
+      - 'SSH traffic to an instance'
+      - 'Traffic that a network ACL rejected'
+    lab: cloud-inspection-primer
+    why: 'AWS lists traffic not logged, including instance metadata, the Amazon DNS server, DHCP, ARP and the time service; rejected traffic is logged as REJECT.'
+  - q: 'In production, why might a flow log record of a refused connection arrive several minutes after it happened?'
+    options:
+      - 'Records cover an aggregation interval of up to 10 minutes and are then delivered on a best-effort basis'
+      - 'AWS waits for the connection to close before writing anything'
+      - 'Flow logs are only written when someone reads them'
+    lab: cloud-inspection-primer
+    why: 'AWS aggregates per interval (10 minutes by default, 1 minute if chosen) and typically delivers to CloudWatch Logs in about 5 minutes; the lab models neither delay.'
+  - q: 'How does AWS Traffic Mirroring carry each copy to the target?'
+    options:
+      - 'Inside a VXLAN header on UDP port 4789'
+      - 'Inside Geneve on UDP port 6081'
+      - 'Unchanged, with the target''s address written over the destination'
+    lab: cloud-inspection-primer
+    why: 'Mirrored traffic is VXLAN-encapsulated to the target on 4789; Geneve on 6081 is the gateway load balancer''s.'
+  - q: 'A mirror sensor sees clients'' requests to web1 but none of web1''s answers. What do you check first?'
+    options:
+      - 'The mirror filter''s outbound rules: with none, no outbound traffic is mirrored'
+      - 'The session number, which limits copies to one direction'
+      - 'The VXLAN network identifier, which AWS uses to drop replies'
+    lab: cloud-inspection-primer
+    why: 'Filter rules are evaluated lowest number first, inbound and outbound separately; a filter with no outbound rules mirrors no outbound traffic.'
+  - q: 'An internet gateway has a route table with 10.0.1.0/24 pointing at a Gateway Load Balancer endpoint. What does that do?'
+    options:
+      - 'Traffic arriving from the internet for that subnet goes to the endpoint, and so to an appliance, before the subnet'
+      - 'The subnet''s outbound traffic goes through the appliance, and inbound traffic skips it'
+      - 'Nothing: route tables can only be associated with subnets'
+    lab: cloud-inspection-primer
+    why: 'A gateway route table (ingress routing) intercepts traffic entering through the gateway; the subnet''s own routes must bring replies back the same way.'
+  - q: 'An appliance behind an AWS Gateway Load Balancer logs a connection. What does it see?'
+    options:
+      - 'The original packet with the client''s own source address, inside Geneve on UDP 6081'
+      - 'A new connection from the load balancer''s address, as with a proxy'
+      - 'Only a summary of the flow, like a flow log'
+    lab: cloud-inspection-primer
+    why: 'The gateway load balancer wraps the original packet in Geneve and keeps each flow on one appliance by its 5-tuple, so the appliance sees real addresses in both directions.'
+  - q: 'In the flow-logs lab, inet reaches web1 at its elastic IP address 198.51.100.10. Which destination address does the flow log record on web1''s interface show?'
+    options:
+      - 'web1''s private address, 10.30.1.10: the internet gateway translates the address before the packet reaches the interface'
+      - 'The elastic IP address, 198.51.100.10'
+      - 'The internet gateway''s address'
+    lab: cloud-inspection-path-flow-logs
+    why: 'A flow log watches the network interface, which only ever sees its private address; the one-to-one NAT happens at the internet gateway.'
+  - q: 'After the auditors'' network ACL, inet''s ping to web1 fails. The flow log shows ACCEPT for the echo request and REJECT for the reply. What fixes it?'
+    options:
+      - 'An outbound network ACL rule that allows ICMP from subnet web-a'
+      - 'An outbound ICMP rule in security group web'
+      - 'An inbound ICMP rule in the network ACL'
+    lab: cloud-inspection-path-flow-logs
+    why: 'The network ACL is stateless, so the reply needs its own outbound rule; the security group already lets replies out, and the request was accepted inbound.'
+  - q: 'In the traffic-mirroring lab, Suricata on the sensor reads mirrored packets on eth1. Why does it need no tunnel device to see inside them?'
+    options:
+      - 'Suricata decodes VXLAN on UDP port 4789 itself, so it reads the original packet inside each copy'
+      - 'The VPC router strips the VXLAN header before the sensor gets the copy'
+      - 'Mirrored copies are sent without any encapsulation'
+    lab: cloud-inspection-path-traffic-mirroring
+    why: 'Copies arrive wrapped in VXLAN; Suricata''s VXLAN decoder is on for port 4789 by default, while tcpdump on a VXLAN device is the other way to unwrap them.'
+  - q: 'The internet gateway''s route table sends web-a''s range to the firewall, but web-a''s own default route still points at the internet gateway. What happens to inet''s web requests?'
+    options:
+      - 'They fail: web1''s answers bypass the firewall, which never sees them and drops the rest of the connection'
+      - 'They work, with only the requests inspected'
+      - 'The internet gateway refuses the route table'
+    lab: cloud-inspection-path-ingress-routing
+    why: 'A stateful appliance must see both directions; the subnet''s route table has to send the answers back through the same appliance.'
+  - q: 'Behind the gateway load balancer, how does each appliance receive the traffic it inspects?'
+    options:
+      - 'Inside Geneve on UDP port 6081, with every packet of one flow sent to the same appliance'
+      - 'As new connections from the load balancer''s address'
+      - 'As VXLAN copies, while the original goes straight to web1'
+    lab: cloud-inspection-path-gwlb-geneve
+    why: 'A gateway load balancer forwards the original packets in Geneve and keeps a flow on one appliance (5-tuple stickiness by default), so the appliance can be stateful.'
+  - q: 'In the inspection-hub lab, web1 (zone a) can''t reach app1 (zone b) through the inspection VPC until one setting changes. Which one, and where?'
+    options:
+      - 'Appliance mode, on the inspection VPC''s transit gateway attachment'
+      - 'Source/destination checking, on web1''s network interface'
+      - 'Cross-zone load balancing, on the transit gateway route table'
+    lab: cloud-inspection-path-inspection-hub
+    why: 'Without appliance mode the reply enters the inspection VPC in app1''s zone and meets the other appliance; with it, the transit gateway keeps both directions of the flow on one appliance.'
+  - q: 'In an AWS Network Firewall policy, a stateless rule matches a packet with the action pass. What do the stateful rule groups decide about it?'
+    options:
+      - 'Nothing: a stateless pass sends the packet on without the stateful engine; only forward hands it to the stateful rules'
+      - 'They decide as usual, because every packet meets both engines'
+      - 'They decide first, and the stateless rule only applies if no stateful rule matches'
+    lab: cloud-inspection-primer
+    why: 'Network Firewall evaluates stateless rule groups first; a stateless rule passes, drops, or forwards to the stateful engine.'
+  - q: 'A Network Firewall policy uses action order. A drop rule and a pass rule both match a flow. Which one applies?'
+    options:
+      - 'The pass rule: action order evaluates every pass rule before any drop rule'
+      - 'Whichever rule group has the lower priority number'
+      - 'The drop rule, because drops always win'
+    lab: cloud-inspection-primer
+    why: 'With action order, Suricata processes pass, then drop, then reject, then alert; strict order is the one that follows rule group priority.'
+  - q: 'Azure Firewall has an application rule collection that denies a site at priority 100 and a network rule collection that allows TCP 443 to any address at priority 500. What happens to HTTPS to that site?'
+    options:
+      - 'It is allowed: network rules are processed before application rules whatever their priority, and rules are terminating'
+      - 'It is denied: priority 100 is processed first'
+      - 'It is denied: Azure Firewall denies by default'
+    lab: cloud-inspection-primer
+    why: 'Azure Firewall always processes DNAT, then network, then application rules; priority orders collections within a type.'
+  - q: 'Which AWS tool names the security group, network ACL or route table that blocks a path between two resources, without sending a packet?'
+    options:
+      - 'Reachability Analyzer'
+      - 'VPC Flow Logs'
+      - 'Traffic Mirroring'
+    lab: cloud-inspection-primer
+    why: 'Reachability Analyzer is a configuration analysis: a hop-by-hop path when reachable, the blocking component when not.'
+  - q: 'A custom-format flow log on a firewall appliance''s network interface shows an egress record with srcaddr 10.50.1.10 (the appliance) and pkt-srcaddr 10.30.1.10. Who sent the packet first?'
+    options:
+      - 'The host at 10.30.1.10: pkt-srcaddr keeps the packet''s own source, srcaddr is the interface that sent it on'
+      - 'The appliance: srcaddr is always the original source'
+      - 'Nobody can tell from a flow log'
+    lab: cloud-inspection-path-network-firewall
+    why: 'For outgoing traffic AWS puts the interface''s own address in srcaddr; on an interface that forwards traffic, the real client is only in pkt-srcaddr.'
+  - q: 'An AWS Network Firewall policy in action order has a drop rule for HTTP requests to /admin written above a pass rule for all HTTP from the web tier. What happens to a web tier request for /admin?'
+    options:
+      - 'It passes: in action order every pass rule is evaluated before any drop rule'
+      - 'It is dropped: the rule written first wins'
+      - 'It is dropped and an alert is logged for both rules'
+    lab: cloud-inspection-path-network-firewall
+    why: 'Action order sorts rules by action (pass, drop, reject, alert); only strict order follows the written order. Narrow the pass rule, or use strict order.'
+  - q: 'A stateless rule group passes ICMP, and the stateful rule group has an alert rule for ICMP. Why does the alert log stay empty when you ping?'
+    options:
+      - 'A stateless pass ends inspection, so ICMP never reaches the stateful engine'
+      - 'Alert rules only log dropped packets'
+      - 'The stateful engine ignores ICMP'
+    lab: cloud-inspection-path-network-firewall
+    why: 'Only traffic forwarded to the stateful engine is inspected and logged by it; pass in the stateless group skips it.'

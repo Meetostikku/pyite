@@ -1,0 +1,16 @@
+title: "One outage, every signal"
+uid: 01MAJKX5YQ3MSCGD6YK3CDEVFC
+track: noc
+# the Observability area's last module (labs/areas.yaml): SNMP, logs, flow records, streaming telemetry and SLO
+# alerts joined on one network to work one outage from the page back to the first cause. Observability owns
+# alert design and diagnosis; what happens once a page reaches a person (on-call, incident response,
+# postmortems) belongs to IT operations (plans/observability PLAN.md §0, "Boundary with IT operations")
+after: obs-slo   # area chain: ... obs-telemetry, obs-slo, obs-noc
+requires: [obs-snmp, auto-monitoring, obs-logs, obs-flows, obs-telemetry, obs-slo]   # every signal the incident joins
+# noc-lab is FRR only (no srl1): telemetry is the routers' node_exporter and frr_exporter, scraped by Prometheus,
+# so there is no obs-noc-frr twin. Adding srl1 (gNMI through gnmic) would need that twin (docs/CURRICULUM.md)
+labs:   # course order (ADR-0017)
+  - reading-correlation
+  - stack
+  - incident
+  - troubleshooting

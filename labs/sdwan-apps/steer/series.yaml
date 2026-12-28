@@ -1,0 +1,137 @@
+# Series apps-steer (docs/WORKBOOK_ICD.md §2.1): six labs on one topology.
+title: 'Steering by application: marks, names and local breakout'
+uid: 01MAKDV7RR7N4XXD2GV1J1Y7M7
+level: advanced
+tags:
+- sd-wan
+- application-identification
+- dscp
+- nftables
+- conntrack
+- dnsmasq
+- suricata
+- sni
+- local-breakout
+- ipfix
+- softflowd
+- nfdump
+- nat
+- policy-routing
+- frr
+summary: 'Teach a branch edge to tell applications apart and send each where it belongs: by the DSCP mark a phone
+  sets (and not the one a laptop sets itself), by the addresses its resolver hands out for SaaS names, by the TLS
+  server name Suricata reads without decrypting, then out of the branch''s own broadband with NAT, a default-deny
+  inbound policy, an egress rule and a guest segment that only breaks out; then by measuring each SaaS app over
+  each exit and picking per name, and finally by reading IPFIX flow records to see which app went which way.'
+ipam:
+- prefix: 10.1.0.0/24
+  use: lan
+  description: br1's staff LAN
+  hosts:
+  - {ip: 10.1.0.1, node: br1, iface: eth1}
+  - {ip: 10.1.0.10, node: pc1, iface: eth1}
+- prefix: 10.1.1.0/24
+  use: lan
+  description: br1's voice LAN (the phones' own segment)
+  hosts:
+  - {ip: 10.1.1.1, node: br1, iface: eth5}
+  - {ip: 10.1.1.20, node: ph1, iface: eth1}
+- prefix: 10.1.2.0/24
+  use: lan
+  description: br1's guest segment (visitors' laptops; Internet only, from apps-steer-breakout on)
+  hosts:
+  - {ip: 10.1.2.1, node: br1, iface: eth6}
+  - {ip: 10.1.2.10, node: gst1, iface: eth1}
+- prefix: 10.1.9.0/30
+  use: p2p
+  description: br1 to its classifier ids (traffic copy and set updates)
+  hosts:
+  - {ip: 10.1.9.1, node: br1, iface: eth4}
+  - {ip: 10.1.9.2, node: ids, iface: eth1}
+- prefix: 10.0.0.0/24
+  use: lan
+  description: head office LAN
+  hosts:
+  - {ip: 10.0.0.1, node: hq, iface: eth1}
+  - {ip: 10.0.0.10, node: srv, iface: eth1}
+- prefix: 172.16.0.0/30
+  use: p2p
+  description: hq's private line
+  hosts:
+  - {ip: 172.16.0.1, node: mpls, iface: eth1}
+  - {ip: 172.16.0.2, node: hq, iface: eth2}
+- prefix: 172.16.1.0/30
+  use: p2p
+  description: br1's private line
+  hosts:
+  - {ip: 172.16.1.1, node: mpls, iface: eth2}
+  - {ip: 172.16.1.2, node: br1, iface: eth2}
+- prefix: 198.51.100.0/30
+  use: p2p
+  description: hq's broadband (head office's Internet exit)
+  hosts:
+  - {ip: 198.51.100.1, node: inet, iface: eth1}
+  - {ip: 198.51.100.2, node: hq, iface: eth3}
+- prefix: 203.0.113.0/30
+  use: p2p
+  description: br1's broadband
+  hosts:
+  - {ip: 203.0.113.1, node: inet, iface: eth2}
+  - {ip: 203.0.113.2, node: br1, iface: eth3}
+- prefix: 192.0.2.8/30
+  use: p2p
+  description: video.example's hosting
+  hosts:
+  - {ip: 192.0.2.9, node: inet, iface: eth3}
+  - {ip: 192.0.2.10, node: video, iface: eth1}
+- prefix: 192.0.2.16/30
+  use: p2p
+  description: payroll.example's hosting
+  hosts:
+  - {ip: 192.0.2.17, node: inet, iface: eth4}
+  - {ip: 192.0.2.18, node: payroll, iface: eth1}
+- prefix: 192.0.2.24/30
+  use: p2p
+  description: docs.example's hosting
+  hosts:
+  - {ip: 192.0.2.25, node: inet, iface: eth5}
+  - {ip: 192.0.2.26, node: docs, iface: eth1}
+- prefix: 192.0.2.52/30
+  use: p2p
+  description: the lab's DNS and news.example
+  hosts:
+  - {ip: 192.0.2.54, node: inet, iface: eth6}
+  - {ip: 192.0.2.53, node: web, iface: eth1}
+- prefix: 10.201.0.2/31
+  use: p2p
+  description: tunnel br1–hq over the private WAN (wgm)
+  hosts:
+  - {ip: 10.201.0.2, node: hq, iface: wgm}
+  - {ip: 10.201.0.3, node: br1, iface: wgm}
+- prefix: 10.202.0.2/31
+  use: p2p
+  description: tunnel br1–hq over the Internet (wgi)
+  hosts:
+  - {ip: 10.202.0.2, node: hq, iface: wgi}
+  - {ip: 10.202.0.3, node: br1, iface: wgi}
+tests:
+- name: pc1 opens the video app
+  node: pc1
+  cmd: curl -sk -m 5 https://video.example/
+  description: The page says which address the video app saw the request come from.
+- name: pc1 opens the news site
+  node: pc1
+  cmd: curl -sk -m 5 https://news.example/
+  description: A site that isn't SaaS, reached through head office.
+- name: Traceroute pc1 → video.example
+  node: pc1
+  cmd: traceroute -n -w1 -q1 192.0.2.10
+  trace: true
+  description: Which way the branch sends the video app.
+steps:
+- dscp
+- dns-sets
+- sni
+- breakout
+- saas-paths
+- flows

@@ -1,0 +1,14 @@
+title: "Transit at scale"
+uid: 01MAJKD60ZWJ5DSKPHYX7FAYR7
+track: cloud-transit
+# the home page's Cloud networking group (labs/areas.yaml): hub-and-spoke on three clouds, several hub route
+# tables, the order a hub picks a route in, segmentation, central egress, two regions and the Azure hub-VNet way;
+# the AWS side through OpenTofu against moto and cloudsync, the Azure side by hand (cloud/PLAN.md §4, §5)
+after: cloud-inspection
+# needed first, in other areas: OpenTofu, and IPsec with BGP over tunnels (route-evaluation's VPN)
+requires: [auto-opentofu, wan-ipsec]
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-route-order
+  - hub
+  - troubleshooting

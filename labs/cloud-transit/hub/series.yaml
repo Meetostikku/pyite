@@ -1,0 +1,183 @@
+title: "A transit hub at scale: route order, segmentation, central egress, two regions and the Azure way"
+uid: 01MAKD705PBW5NB6K07E5A36GS
+level: advanced
+tags: [cloud, aws, azure, google-cloud, transit-gateway, hub-and-spoke, route-table, association, propagation, route-priority, blackhole-route, segmentation, nat-gateway, egress, inter-region-peering, route-server, nva, bgp, opentofu, moto]
+summary: Run Pellmoor Freight's four VPCs (prod, dev, shared, egress) on one AWS-style transit gateway made with OpenTofu against the lab's own cloud API — predict which of several routes for one prefix the hub picks, keep prod and dev apart while both reach shared, send every spoke to the Internet through one egress VPC, peer a second region's hub — and then build the Azure way by hand, a hub virtual network with a network virtual appliance and a Route Server stand-in, comparing each step with Azure and Google Cloud.
+# Memory: small containers, no guest VMs: FRR (two hubs, the data center router, and the Azure-style hub's
+# routers), hosts (VPC routers, VMs, NAT and internet gateway nodes, the Internet), pyite/auto x2 (ctl with
+# OpenTofu, api with moto and cloudsync). Size S (the test prints SIZE).
+
+ipam:
+  - prefix: 10.250.0.0/24
+    use: lan
+    description: the provider's control network through ctrl (OpenTofu to the API, the API to the cloud routers); no customer traffic
+    hosts:
+      - {ip: 10.250.0.5, node: api, iface: eth1}
+      - {ip: 10.250.0.10, node: ctl, iface: eth1}
+      - {ip: 10.250.0.21, node: r-prod, iface: eth3}
+      - {ip: 10.250.0.22, node: r-dev, iface: eth3}
+      - {ip: 10.250.0.23, node: r-shared, iface: eth3}
+      - {ip: 10.250.0.24, node: r-egress, iface: eth3}
+      - {ip: 10.250.0.25, node: r-west, iface: eth3}
+      - {ip: 10.250.0.31, node: hub, iface: eth6}
+      - {ip: 10.250.0.32, node: hub2, iface: eth3}
+      - {ip: 10.250.0.41, node: natgw, iface: eth2}
+      - {ip: 10.250.0.42, node: igw, iface: eth3}
+  - prefix: 10.1.1.0/24
+    use: lan
+    description: vpc-prod's subnet prod (the VPC is 10.1.0.0/16); the VPC router answers for .1
+    hosts:
+      - {ip: 10.1.1.10, node: prod1, iface: eth1}
+  - prefix: 10.2.1.0/24
+    use: lan
+    description: vpc-dev's subnet dev (the VPC is 10.2.0.0/16)
+    hosts:
+      - {ip: 10.2.1.10, node: dev1, iface: eth1}
+  - prefix: 10.3.1.0/24
+    use: lan
+    description: vpc-shared's subnet shared (the VPC is 10.3.0.0/16)
+    hosts:
+      - {ip: 10.3.1.10, node: shared1, iface: eth1}
+  - prefix: 10.4.1.0/24
+    use: lan
+    description: vpc-egress's public subnet, where the NAT gateway goes (the VPC is 10.4.0.0/16; 10.4.0.0/28 holds its transit gateway attachment)
+    hosts:
+      - {ip: 10.4.1.20, node: natgw, iface: eth1}
+  - prefix: 10.5.1.0/24
+    use: lan
+    description: vpc-west's subnet in the second region (the VPC is 10.5.0.0/16)
+    hosts:
+      - {ip: 10.5.1.10, node: west1, iface: eth1}
+  - prefix: 10.255.1.0/31
+    use: p2p
+    description: vpc-prod's transit gateway attachment (no addresses in a real cloud)
+    hosts:
+      - {ip: 10.255.1.0, node: r-prod, iface: eth2}
+      - {ip: 10.255.1.1, node: hub, iface: eth1}
+  - prefix: 10.255.2.0/31
+    use: p2p
+    description: vpc-dev's transit gateway attachment
+    hosts:
+      - {ip: 10.255.2.0, node: r-dev, iface: eth2}
+      - {ip: 10.255.2.1, node: hub, iface: eth2}
+  - prefix: 10.255.3.0/31
+    use: p2p
+    description: vpc-shared's transit gateway attachment
+    hosts:
+      - {ip: 10.255.3.0, node: r-shared, iface: eth2}
+      - {ip: 10.255.3.1, node: hub, iface: eth3}
+  - prefix: 10.255.4.0/31
+    use: p2p
+    description: vpc-egress's transit gateway attachment
+    hosts:
+      - {ip: 10.255.4.0, node: r-egress, iface: eth2}
+      - {ip: 10.255.4.1, node: hub, iface: eth4}
+  - prefix: 10.255.5.0/31
+    use: p2p
+    description: vpc-west's attachment to the second region's transit gateway
+    hosts:
+      - {ip: 10.255.5.0, node: r-west, iface: eth2}
+      - {ip: 10.255.5.1, node: hub2, iface: eth1}
+  - prefix: 10.4.255.0/31
+    use: p2p
+    description: vpc-egress's internet gateway attachment (placed by cloudsync once you create the gateway)
+    hosts:
+      - {ip: 10.4.255.0, node: r-egress, iface: eth4}
+      - {ip: 10.4.255.1, node: igw, iface: eth1}
+  - prefix: 192.0.2.0/31
+    use: p2p
+    description: the internet gateway's outside link to the Internet
+    hosts:
+      - {ip: 192.0.2.0, node: inet, iface: eth1}
+      - {ip: 192.0.2.1, node: igw, iface: eth2}
+  - prefix: 203.0.113.0/29
+    use: lan
+    description: the Internet to the transit gateway's two VPN endpoints (203.0.113.2 and .3, placed by cloudsync)
+    hosts:
+      - {ip: 203.0.113.1, node: inet, iface: eth2}
+  - prefix: 203.0.113.80/32
+    use: loopback
+    description: a web server on the Internet ("hello from inet")
+    hosts:
+      - {ip: 203.0.113.80, node: inet, iface: lo}
+  - prefix: 198.51.100.0/31
+    use: p2p
+    description: the data center's Internet uplink
+    hosts:
+      - {ip: 198.51.100.0, node: inet, iface: eth3}
+      - {ip: 198.51.100.1, node: onprem, iface: eth1}
+  - prefix: 198.51.100.10/32
+    use: loopback
+    description: the data center's customer gateway address (the VPN's outside address on its side)
+    hosts:
+      - {ip: 198.51.100.10, node: onprem, iface: lo}
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: the data center LAN (on a dummy interface of onprem)
+    hosts:
+      - {ip: 192.168.10.1, node: onprem, iface: lan0}
+  - prefix: 169.254.10.0/29
+    use: p2p
+    description: the VPN tunnels' inside addresses (/30 each), chosen by cloudsync and shown by vpn-config
+    note: true
+  - prefix: 10.30.1.0/24
+    use: lan
+    description: "Azure side, built by hand: vnet-hub's subnet snet-nva (the VNet is 10.30.0.0/16); the fabric az-sdn answers for .1, Azure's default gateway address, on eth3 toward az-nva and on eth5 toward az-nva2 (one port per NIC)"
+    hosts:
+      - {ip: 10.30.1.4, node: az-nva, iface: eth1}
+      - {ip: 10.30.1.1, node: az-sdn, iface: eth3}
+      - {ip: 10.30.1.5, node: az-nva2, iface: eth1}
+  - prefix: 10.30.2.0/24
+    use: lan
+    description: "Azure side: vnet-hub's RouteServerSubnet, where the Route Server stand-in sits"
+    hosts:
+      - {ip: 10.30.2.4, node: az-rs, iface: eth1}
+      - {ip: 10.30.2.1, node: az-sdn, iface: eth4}
+  - prefix: 10.31.1.0/24
+    use: lan
+    description: "Azure side: vnet-spoke1's subnet snet-app (the VNet is 10.31.0.0/16)"
+    hosts:
+      - {ip: 10.31.1.4, node: az-vm1, iface: eth1}
+      - {ip: 10.31.1.1, node: az-sdn, iface: eth1}
+  - prefix: 10.32.1.0/24
+    use: lan
+    description: "Azure side: vnet-spoke2's subnet snet-app (the VNet is 10.32.0.0/16)"
+    hosts:
+      - {ip: 10.32.1.4, node: az-vm2, iface: eth1}
+      - {ip: 10.32.1.1, node: az-sdn, iface: eth2}
+
+tests:
+  - name: "prod1 reaches shared1 and dev1 (ping and the web page)"
+    node: prod1
+    cmd: for d in 10.3.1.10 10.2.1.10; do echo "== $d"; ping -c 2 -W 1 $d | tail -1; curl -s -m 3 http://$d/ || echo "no answer on port 80"; done
+    description: From prod's VM to shared's and dev's, through the transit gateway.
+  - name: "prod1 traces to shared1"
+    node: prod1
+    cmd: traceroute -n -q1 -w1 10.3.1.10
+    trace: true
+    description: The hops a packet takes from prod to shared.
+  - name: "The transit gateway's route tables (VRFs)"
+    node: hub
+    cmd: for v in $(ip -br link show type vrf | awk '{print $1}'); do echo "== $v"; ip route show vrf $v; done
+    description: Every route in each of the hub's VRFs, one per transit gateway route table, with its next hop.
+  - name: "What the API holds: attachments and routes (ctl)"
+    node: ctl
+    cmd: cloud-show tgw; cloud-show routes
+    description: Each attachment with its association and propagations, and each route table's routes as the API lists them.
+  - name: "BGP on the transit gateway"
+    node: hub
+    cmd: vtysh -c "show bgp vrf all summary"
+    description: The hub's BGP sessions, per VRF, with their state.
+  - name: "What cloudsync did on the hub"
+    node: hub
+    cmd: tail -n 25 /var/log/cloudsync.log
+    description: The node agent's last commands on the transit gateway, each with the API object it comes from.
+views:
+  - tabs: [cloud-routes]   # provider tabs (ADR-0020): a hub or VPC route table in cloud terms
+steps:   # course order (ADR-0017)
+  - route-evaluation
+  - segmentation
+  - hub-vnet-nva
+  - nva-ecmp
+  - centralized-egress
+  - inter-region-peering

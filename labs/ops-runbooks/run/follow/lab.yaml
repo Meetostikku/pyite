@@ -1,0 +1,36 @@
+title: "Follow a runbook by hand, and find the step that no longer matches"
+uid: 01MAKFS7XDBW81J7FQ6BH5FD5A
+duration: 45
+summary: Take priya's ticket, isp2 doesn't see the shop's prefix, and follow the team's runbook by hand from ctl, comparing every step's output with what the runbook expects; tell a symptom the runbook predicts from a step that describes a network that has changed, note that step, notice that the next step as written would quietly create a new, unused prefix list, fix the real list instead, and prove from cust2 that isp2 reaches the shop directly again.
+objectives:
+  - Follow a runbook step by step, comparing each output with its expected output line by line
+  - Tell an output the runbook predicts (a symptom of the fault) from one it doesn't (the runbook is stale) and stop at the second
+  - Explain why a configuration command with a wrong name can succeed silently in FRR, and check what a step changed before trusting it
+  - Fix an outbound prefix list, send the routes to the ISP again, and verify from a customer on that ISP
+checks:
+  - name: "Task 1: ~/runbook-run.md on ctl names the step whose output didn't match the runbook"
+    node: ctl
+    via: sh
+    cmd: 'f=/root/runbook-run.md; [ -s $f ] && grep -qiE "step *#?3([^0-9]|$)|^[[:space:]]*([-*][[:space:]]*)?3[.):]([[:space:]]|$)|TO-ISP2" $f && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Write the note in /root/runbook-run.md on ctl (that is ~ for root): which step number printed something its expected output and its text didn't foresee?"
+  - name: "Task 2: edge2 sends isp2 exactly 198.51.100.0/24, through ISP-OUT, and keeps no unused list TO-ISP2"
+    node: edge2
+    via: sh
+    cmd: 'c=$(vtysh -c "show running-config"); a=$(vtysh -c "show bgp ipv4 unicast neighbors 100.64.2.0 advertised-routes"); echo "$c" | grep -qE "^ip prefix-list ISP-OUT seq [0-9]+ permit 198.51.100.0/24$" && echo "$c" | grep -q "neighbor 100.64.2.0 prefix-list ISP-OUT out" && ! echo "$c" | grep -q "prefix-list TO-ISP2" && echo "$a" | grep -q "Total number of prefixes 1$" && echo "$a" | grep -q "198.51.100.0/24" && echo correct || echo "not yet"'
+    contains: correct
+    wait: 30
+    hint: "On ctl: ssh edge2 'show ip prefix-list' lists every list edge2 has, and ssh edge2 'show bgp ipv4 unicast neighbors 100.64.2.0 advertised-routes' what it sends isp2. Did a step create a list nobody uses?"
+  - name: "Task 2: isp2's best path to 198.51.100.0/24 is the direct one from edge2 (100.64.2.1)"
+    node: isp2
+    cmd: show bgp ipv4 unicast 198.51.100.0/24 json
+    jq: '[.paths[] | select(.bestpath.overall == true) | .nexthops[0].ip][0]'
+    equals: 100.64.2.1
+    wait: 45
+    hint: "Run isp2's paths to the shop from Tests. Has edge2 sent its routes again since the prefix list changed (step 5 of the runbook)?"
+  - name: "Task 3: you noted on priya's ticket (ops/tracker #1) what you found"
+    node: git
+    via: sh
+    cmd: 'curl -sS --max-time 20 --retry 3 -H "Authorization: token $(cat /root/.gitea-admin-token)" "http://127.0.0.1:3000/api/v1/repos/ops/tracker/issues/1/comments" | jq -e ''[.[] | select(.user.login == "you" and (.body | length) > 0)] | length >= 1'' >/dev/null 2>&1 && echo correct || echo "not yet"'
+    contains: correct
+    hint: "A comment by you on ticket 1 of ops/tracker: POST /api/v1/repos/ops/tracker/issues/1/comments with your token from ~/.config/gitea/token, or in Gitea's web page."

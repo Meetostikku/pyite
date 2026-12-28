@@ -1,0 +1,117 @@
+# Check-in for obs-noc, one outage, every signal (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: obs-noc
+ask: 8
+pass: 6
+questions:
+  - q: Why does the Network Time Protocol (NTP) keep a client's clock closest to right when its server is nearby?
+    options:
+      - The client can't see how the round trip splits between the two directions, so a path slower one way shows up as offset error
+      - A nearby server is always stratum 1
+      - Servers far away refuse to answer clients on other networks
+    lab: noc-reading-correlation
+    why: NTP assumes the two directions take the same time, and the shorter the path, the less any difference can cost.
+  - q: An SNMP Get response carries a counter's value. Where does the time that value belongs to come from?
+    options:
+      - The moment the poller received the answer, since the response has no time field
+      - A timestamp the agent adds to every variable binding
+      - The agent's sysUpTime, which every Get response starts with
+    lab: noc-reading-correlation
+    why: A polled value is only as precise as the poll, so with a 60-second poll it says roughly when, not exactly.
+  - q: In a timeline, a router's BGP log line comes before the interface errors that caused it. What do you check first?
+    options:
+      - Each source's event time against its receive time, to see whether the router's clock is off
+      - Whether BGP can fail before its link does
+      - Whether the logs and the metrics use the same retention
+    lab: noc-reading-correlation
+    why: A router whose clock is slow writes its lines "earlier" than they happened, which can put a consequence before its cause.
+  - q: Prometheus names r1 instance="10.0.0.1:9100", and the syslog pipeline names it r1. How do you let one selector find both?
+    options:
+      - Add a host label with the same value, r1, to both, and keep instance for what it is
+      - Rename r1's log stream to its address and port
+      - Query each store separately and compare by eye
+    lab: noc-reading-correlation
+    why: Labels are the second join key, and they only join when both stores use the same names and values for the same things.
+  - q: An inhibition rule mutes BGP alerts while a link-down alert fires, with equal set to the link label. A BGP alert has no link label at all. What happens to it?
+    options:
+      - Every link-down alert mutes it, because a label missing from both alerts counts as equal
+      - No link-down alert can ever mute it
+      - Alertmanager rejects the alert as incomplete
+    lab: noc-reading-correlation
+    why: The topology has to be written into the alerts' labels, or inhibition mutes more than you meant.
+  - q: Why is the page usually the last event in an incident's timeline, not the first?
+    options:
+      - An alert waits for its for duration, and a burn-rate alert for enough of the budget to go, before it fires
+      - Alertmanager sends pages only once an hour
+      - The pager's clock is always behind the routers'
+    lab: noc-reading-correlation
+    why: So you start from the page and walk backward through every source to the earliest change that explains the rest.
+  - q: Why does the noc write every program's target list from one inventory file instead of keeping each list by hand?
+    options:
+      - Lists kept by hand drift apart, which is how a new router ends up watched by nobody
+      - The programs can't read lists that were written by hand
+      - One file makes every program restart less often
+    lab: noc-stack
+    why: Change one file and every program's list follows, with nothing forgotten.
+  - q: A pipeline shows nothing. How do you tell a broken pipeline from one with nothing to show?
+    options:
+      - Cause something you know about, at a time you note, and look for it at the far end
+      - Wait an hour and see whether anything arrives
+      - Restart the collector and assume it works afterwards
+    lab: noc-stack
+    why: A known event is the only way to prove each source sees what it should, and how late it arrives.
+  - q: Each router has its own port to the noc host, on a network that carries nothing but monitoring. What does that buy you?
+    options:
+      - When the routed links fail, the evidence still gets out
+      - The routers' traffic gets more bandwidth
+      - The monitoring needs no labels
+    lab: noc-stack
+    why: That's out-of-band management, so an outage on the data links doesn't also silence the signals about it.
+  - q: softflowd's active timeout is 60 seconds. When does the flow panel first show a 40-second transfer?
+    options:
+      - Only when the transfer ends, all at once
+      - About 10 seconds after it starts
+      - Never, because the transfer is shorter than the timeout
+    lab: noc-stack
+    why: A record leaves when its flow ends or reaches the active timeout, so a shorter timeout means fresher data but more records.
+  - q: The team's only page is a burn-rate alert built from a probe that fetches the page like a user. Why does it know nothing about routers?
+    options:
+      - So it fires for any cause that users feel, including ones nobody thought of
+      - Because the routers' metrics are too slow to alert on
+      - Because Prometheus can't scrape routers
+    lab: noc-incident
+    why: The page says something is wrong for users; finding why is the work the other signals do.
+  - q: A link loses a share of its packets, and minutes later the BGP session over it goes down. Which is the first cause?
+    options:
+      - The packet loss, because the session ended when its keepalives were dropped for the hold time
+      - The BGP session going down, because it paged too
+      - Neither; both are consequences of the page
+    lab: noc-incident
+    why: The first cause is the earliest change that explains the rest; the BGP alert is true but is a consequence.
+  - q: After you add an inhibition rule, a BGP alert no longer reaches the pager. Where is it now?
+    options:
+      - It still exists, and Alertmanager shows it as inhibited
+      - Prometheus deleted it
+      - It waits in the pager until the link alert resolves
+    lab: noc-incident
+    why: A muted alert is still evidence; it just doesn't wake anyone.
+  - q: Packet loss is added by a queueing discipline on a router's sending side. Where does Linux count those drops?
+    options:
+      - In that queue's own counter, such as node_exporter's node_qdisc_drops_total
+      - In the interface's own counters, the ones ip -s link prints
+      - Nowhere; dropped packets aren't counted
+    lab: noc-incident
+    why: The queue counts what it drops, so the interface's counters can look clean while the link loses packets.
+  - q: One signal shows a problem. What should you find before you change anything?
+    options:
+      - A second, independent signal that tells the same story
+      - The alert's for duration
+      - The oldest log line on the router
+    lab: noc-troubleshooting
+    why: A single signal can mislead (late, wrongly timed, or missing because its exporter stopped); two that agree are worth more.
+  - q: A ticket says a service is slow, and nothing is down and no alert has fired. Where do you look first?
+    options:
+      - The probe's phases, to see which part of each fetch got longer, then which way the flow records say the traffic goes
+      - The BGP traps, for sessions that went down
+      - The routers' interface error counters only
+    lab: noc-troubleshooting
+    why: The phases say where the time went, and the flow records say which path the traffic takes.

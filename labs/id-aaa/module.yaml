@@ -1,0 +1,13 @@
+title: "RADIUS and TACACS+ against the directory"
+uid: 01MAKDC37QSGCMRM82RSF50PNJ
+track: aaa
+# the home page's Identity group (labs/areas.yaml): the office's network logins (router, switch port, a TACACS+
+# device) checked by RADIUS and TACACS+ servers that read the directory, made resilient, with a break-glass
+# account for when every server is gone (Identity PLAN §4.5)
+after: id-sso
+requires: [ip-services, security-access-control]
+lab_sequence: yes
+labs:   # course order (ADR-0017)
+  - primer
+  - office
+  - troubleshooting

@@ -1,0 +1,69 @@
+title: "Two RADIUS servers, signed requests and RadSec"
+uid: 01MAKDC3ETXQ4GN24YQ91A4KD9
+duration: 60
+tags: [radius, freeradius, failover, pam-radius, message-authenticator, blastradius, radsec, tls, certificates]
+summary: 'Give the office a second RADIUS server, radius2, that reads the same directory; let r1 fail over to it and time what a failover costs a login; require a Message-Authenticator on every request, the BlastRADIUS fix; carry sw1''s RADIUS inside TLS (RadSec, RFC 6614) with a client certificate; and take the directory away to see why a server that answers "no" locks out the emergency account, and make it stay silent instead.'
+objectives:
+  - 'Build a second RADIUS server from the same directory, so neither server holds anything the other lacks'
+  - 'List two servers on a client and explain how the timeout and the retries decide how long a failover takes'
+  - 'Explain what BlastRADIUS (CVE-2024-3596) forges, and which check stops it: the server refusing an unsigned request, the client refusing an unsigned reply'
+  - 'Explain what RadSec (RADIUS over TLS) protects that the shared secret alone does not, and set it up with certificates from the office CA'
+  - 'Say what a RADIUS server answers when its directory is down, why that locks out the local emergency account, and make the server stay silent instead'
+
+checks:
+  - name: "Task 1: radius2 answers like radius1, from the directory"
+    node: radius2
+    via: sh
+    cmd: 'm() { radtest $1 $2 127.0.0.1 0 testing123 2>&1 | grep -o -E "Management-Privilege-Level = [0-9]+|Received Access-Reject" | head -1; }; a=$(m alice Alice-2026); b=$(m bob Bob-2026); c=$(m carol Carol-2026); [ "$a" = "Management-Privilege-Level = 15" ] && [ "$b" = "Management-Privilege-Level = 1" ] && [ "$c" = "Received Access-Reject" ] && echo correct || echo "not yet: alice ${a:-no level}; bob ${b:-no level}; carol ${c:-accepted}"'
+    contains: correct
+    hint: 'The same ldap module, Auth-Type LDAP and group policy as on radius1 (the radius-directory lab''s Tasks 1 and 2). radius2 already knows r1 and sw1 as clients.'
+  - name: "Task 2: r1 asks radius1 first, then radius2"
+    node: r1
+    via: sh
+    cmd: 's=$(awk "!/^#/ && NF {print \$1}" /etc/pam_radius_auth.conf 2>/dev/null | tr "\n" " "); [ "$s" = "10.60.0.11 10.60.0.12 " ] && echo correct || echo "not yet: r1 asks: ${s:-nobody}"'
+    contains: correct
+    hint: 'One line per server in /etc/pam_radius_auth.conf, in the order pam_radius tries them: address, shared secret, timeout in seconds.'
+  - name: "Task 3: both servers drop a request without a Message-Authenticator, and answer a signed one"
+    timeout: 90
+    node: sw1
+    via: sh
+    cmd: 'o=""; for s in 10.60.0.11 10.60.0.12; do u=$(radius-probe $s alice Alice-2026 --no-ma); g=$(radius-probe $s alice Alice-2026); echo "$u" | grep -q "no answer" && echo "$g" | grep -q "Access-Accept" || o="$o $u; $g;"; done; [ -z "$o" ] && echo correct || echo "not yet:$o"'
+    contains: correct
+    hint: 'In clients.conf on radius1 and radius2: require_message_authenticator = yes for r1 and sw1, then restart freeradius.'
+  - name: "Task 4: sw1's RADIUS goes inside TLS to radius1 on TCP 2083, and radius2 listens for RadSec too"
+    timeout: 90
+    node: sw1
+    via: sh
+    cmd: 'grep -q "^auth_server_addr=127.0.0.1" /etc/hostapd/sw1.conf || { echo "not yet: hostapd still sends RADIUS over UDP to $(sed -n "s/^auth_server_addr=//p" /etc/hostapd/sw1.conf | head -1)"; exit 0; }; r=$(echo "User-Name=alice,User-Password=Alice-2026,Message-Authenticator=0x00" | radclient -t 5 127.0.0.1 auth sw1-local-secret 2>&1); t=$(ss -tn state established "( dport = :2083 )" | grep -c "10.60.0.11:2083"); r2=$(timeout 4 bash -c "</dev/tcp/10.60.0.12/2083" 2>/dev/null && echo open || echo closed); echo "$r" | grep -q "Access-Accept" && [ "$t" -ge 1 ] && [ "$r2" = open ] && echo correct || echo "not yet: through the local proxy: $(echo $r | head -c 100); TLS connections to radius1:2083: $t; radius2 port 2083: $r2"'
+    contains: correct
+    hint: 'radius1 and radius2: a listen section on TCP 2083 with tls (require_client_cert = yes) and a client sw1 with proto = tls. sw1: a local FreeRADIUS on 127.0.0.1 that proxies to them (home_server with proto = tcp and a tls section), and hostapd pointed at it.'
+  - name: "Task 5: radius1 starts without the directory and stays silent when it can't read it"
+    node: radius1
+    via: sh
+    cmd: 'R=/etc/freeradius/3.0; a=$(sed -n "/^authorize {/,/^}/p" $R/sites-available/default | grep -v "^\s*#" | tr -d "\t\n "); p=$(sed -n "/^\s*pool {/,/}/p" $R/mods-available/ldap | grep -c "^\s*start = 0$"); g=$(radtest alice Alice-2026 127.0.0.1 0 testing123 2>&1 | grep -o "Received Access-[A-Za-z]*"); echo "$a" | grep -q "if(fail){do_not_respond}" && [ "$p" = 1 ] && [ "$g" = "Received Access-Accept" ] && echo correct || echo "not yet: do_not_respond after a failed ldap in authorize: $(echo "$a" | grep -q "if(fail){do_not_respond}" && echo yes || echo no); ldap pool start = 0: $([ "$p" = 1 ] && echo yes || echo no); alice with ldap1 up: ${g:-no answer}"'
+    contains: correct
+    hint: 'In mods-available/ldap, the pool''s start = 0. In sites-available/default''s authorize, call ldap with fail = 1 and follow it with if (fail) { do_not_respond }; freeradius -XC, then restart.'
+  - name: "Task 5: radius2 starts without the directory and stays silent when it can't read it"
+    node: radius2
+    via: sh
+    cmd: 'R=/etc/freeradius/3.0; a=$(sed -n "/^authorize {/,/^}/p" $R/sites-available/default | grep -v "^\s*#" | tr -d "\t\n "); p=$(sed -n "/^\s*pool {/,/}/p" $R/mods-available/ldap | grep -c "^\s*start = 0$"); g=$(radtest alice Alice-2026 127.0.0.1 0 testing123 2>&1 | grep -o "Received Access-[A-Za-z]*"); echo "$a" | grep -q "if(fail){do_not_respond}" && [ "$p" = 1 ] && [ "$g" = "Received Access-Accept" ] && echo correct || echo "not yet: do_not_respond after a failed ldap in authorize: $(echo "$a" | grep -q "if(fail){do_not_respond}" && echo yes || echo no); ldap pool start = 0: $([ "$p" = 1 ] && echo yes || echo no); alice with ldap1 up: ${g:-no answer}"'
+    contains: correct
+    hint: 'In mods-available/ldap, the pool''s start = 0. In sites-available/default''s authorize, call ldap with fail = 1 and follow it with if (fail) { do_not_respond }; freeradius -XC, then restart.'
+
+views:
+  - runs:
+      note: "After Task 2. Each run logs alice in to r1 from noc1 and times it. Pin a run with radius1 up, stop it with the lever, run again and compare: the difference is r1's wait for radius1."
+      measured_on: "an SSH login from noc1 to r1 (pam_radius asks radius1, then radius2)"
+      levers:
+        - id: radius1
+          label: radius1's FreeRADIUS
+          node: radius1
+          default: up
+          tip: "Stopping the service makes radius1 silent: r1 waits its timeout (3 s per try in pam_radius_auth.conf) before it asks radius2."
+          choices:
+            - {value: up, label: "up", cmd: "systemctl start freeradius"}
+            - {value: down, label: "stopped", cmd: "systemctl stop freeradius"}
+      run:
+        node: noc1
+        label: "alice logs in to r1"
+        cmd: 't0=$(date +%s%N); o=$(try-login alice Alice-2026 r1 "show running-config"); t1=$(date +%s%N); echo "$o" | grep -q "hostname r1" && r="logged in, privilege 15" || r="refused: $(echo $o | head -c 80)"; echo "alice on r1: $r"; echo "login took $(( (t1 - t0) / 1000000 )) ms"'

@@ -1,0 +1,47 @@
+title: "Objects and one atomic reload"
+uid: 01MA3TV9AY5C8D1B069335MGAS
+duration: 25
+summary: Replace the addresses and ports written into fw1's rules with named objects - host and range sets, a service set, and an address-and-port set for administrator access - kept in one policy file that nft checks and loads in one transaction, so a broken edit never leaves a half-loaded policy.
+objectives:
+  - Explain why a rule base built from objects is easier to change and review than one built from literals
+  - Build named sets for hosts and address ranges, a service set and a concatenated address-and-port set
+  - Keep the whole policy in one file, check it with nft -c and load it in one transaction
+  - Show that a file that fails to load leaves the running rule set exactly as it was
+
+checks:
+  - name: "Task 1: no rule in table ip fw names a literal address, and the rules use sets"
+    node: fw1
+    via: sh
+    cmd: nft -j list table ip fw
+    jq: '([.nftables[] | select(.rule) | .rule.expr[] | select(.match.left.payload.protocol? == "ip" and (.match.left.payload.field == "saddr" or .match.left.payload.field == "daddr")) | .match.right | select((type == "string" and startswith("@")) | not)] | length == 0) and ([.nftables[] | select(.rule) | .rule.expr[] | select((.match.right? | type) == "string" and (.match.right | startswith("@")))] | length >= 6)'
+    equals: "true"
+    hint: "nft list table ip fw on fw1: look for ip saddr or ip daddr followed by an address instead of @set."
+  - name: "Task 1: administrator access is one address-and-port set (ip saddr . tcp dport)"
+    node: fw1
+    via: sh
+    cmd: nft -j list table ip fw
+    jq: '[.nftables[] | select(.rule) | .rule.expr[] | select(.match.left.concat? and ((.match.right | type) == "string"))] | length >= 2'
+    equals: "true"
+    hint: nft list chain ip fw mgmt_to_servers on fw1.
+  - name: "Task 2: the second administrator host 192.168.6.20 is in admin_access, in the file and in the running rule set"
+    node: fw1
+    via: sh
+    cmd: "nft list set ip fw admin_access | grep -q '192.168.6.20 . 22' && grep -q '192.168.6.20 . 22' /root/policy/fw1.nft && echo both"
+    contains: both
+    hint: nft list set ip fw admin_access on fw1, and grep 192.168.6.20 /root/policy/fw1.nft.
+  - name: "Task 2: /root/policy/fw1.nft passes nft -c, and loading a broken copy leaves the rule set unchanged"
+    node: fw1
+    via: sh
+    cmd: "f=/root/policy/fw1.nft; nft -c -f $f || exit 1; a=$(nft list ruleset | sha256sum); sed 's/accept$/acept/' $f > /tmp/broken.nft; nft -f /tmp/broken.nft 2>/dev/null && echo 'broken copy loaded?'; b=$(nft list ruleset | sha256sum); [ \"$a\" = \"$b\" ] && echo 'unchanged'"
+    contains: unchanged
+    hint: Is the whole policy in /root/policy/fw1.nft? nft -c -f /root/policy/fw1.nft on fw1.
+  - name: "Baseline: the flow grid from inet-host (outside) still matches the matrix"
+    node: inet-host
+    via: sh
+    cmd: flowgrid
+    contains: ", 0 mismatches"
+  - name: "Baseline: the flow grid from log1 (mgmt) still matches the matrix"
+    node: log1
+    via: sh
+    cmd: flowgrid
+    contains: ", 0 mismatches"

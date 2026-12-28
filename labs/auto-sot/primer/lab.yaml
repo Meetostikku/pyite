@@ -1,0 +1,14 @@
+type: reading
+title: "Intended state, actual state, and one place to keep the truth"
+uid: 01MA60C00RMDPACQP95RH6E8D8
+level: intermediate
+duration: 35
+tags: [automation, netbox, source-of-truth, intended-state, drift, rest, api, tokens, dynamic-inventory, ansible, dcim, ipam]
+summary: Why a network needs one agreed record of how it should be, what NetBox records (sites, roles, device types, devices, interfaces, cables, VLANs, prefixes and IP addresses), how a program reads and writes it through the REST API with a token, how Ansible takes its inventory from it, and which way to fix things when the record and the network disagree.
+objectives:
+  - Tell intended state from actual state, and say which one NetBox holds and why it does not import the live network on its own
+  - Name the two conditions that make a set of data a source of truth, and spot what goes wrong when there are two
+  - Describe one router in NetBox's terms (site, role, device type, device, interfaces, cable, VLAN, prefix, IP address) in the order they must be created
+  - Read a NetBox REST API request and its answer, and say what a v2 token, a read-only token and a 403 answer mean
+  - Explain how the NetBox inventory plugin turns NetBox's devices into Ansible hosts and groups
+  - Decide, for a difference between NetBox and a router, whether to fix the router or the record, and who decides

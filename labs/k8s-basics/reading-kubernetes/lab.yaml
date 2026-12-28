@@ -1,0 +1,13 @@
+type: reading
+title: "Kubernetes networking: a map of the area"
+uid: 01MAJ9SVVG8CYCKQZ4ZR2R0MC0
+level: advanced
+duration: 30
+tags: [kubernetes, containers, pods, cni, services, kube-proxy, networkpolicy, k3s, flannel, coredns]
+summary: The four jobs every Kubernetes cluster network does (an address for each pod, pod to pod across nodes, Services, and policy), which piece of software does each one and when, how this area's labs take each job apart, and the path into the area from network namespaces and containers in the Linux area.
+objectives:
+  - Name the four jobs of a cluster network and the component that does each (container runtime, CNI plugin, kube-proxy, policy engine)
+  - State the Kubernetes network model's rules for pod addresses and say why it forbids NAT between pods
+  - Follow one pod's start from the scheduler to its address, naming who calls whom
+  - Tell which job is broken from a symptom, and so which lab of this area teaches it
+  - Place this area's labs on the path from network namespaces built by hand to a routed cluster

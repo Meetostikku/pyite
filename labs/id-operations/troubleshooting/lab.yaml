@@ -1,0 +1,57 @@
+title: "Identity operations troubleshooting: the contractor who left"
+uid: 01MAKD0FS5BNNV1S78VA7J58GT
+level: expert
+duration: 75
+tags: [identity, iam, leaver, access-review, troubleshooting, samba, active-directory, keycloak, openid-connect, sssd, rsyslog]
+summary: "dave, a contractor, left Harbor last month and his domain account was disabled. An access review says he can still reach the office's systems. Work three tickets from the evidence on log1, the domain, Keycloak and each server, find every way he still gets in, and close each one without locking out the people who should stay."
+objectives:
+  - "Start from the audit trail: find which system let a person in, when, and with which account"
+  - "List every account a person has, in the domain and on each server, not only the one HR named"
+  - "Follow group membership the way each system reads it, not only the way the directory shows it"
+  - "Tell a refused sign-in from access that is still open, and close it"
+  - "Close each path on the one system that has it, and prove from ws1 that the right people still get in"
+names: off   # AD and Kerberos build names from DNS: every node's names come from the DC's zone ad.harbor.test (#865)
+
+ipam:
+  - prefix: 10.60.0.0/24
+    use: lan
+    description: the Harbor office LAN, behind sw1
+    hosts:
+      - {ip: 10.60.0.10, node: idp, iface: eth1}
+      - {ip: 10.60.0.11, node: dc1, iface: eth1}
+      - {ip: 10.60.0.21, node: app1, iface: eth1}
+      - {ip: 10.60.0.22, node: srv1, iface: eth1}
+      - {ip: 10.60.0.31, node: ws1, iface: eth1}
+      - {ip: 10.60.0.50, node: log1, iface: eth1}
+
+web:
+  - {node: idp, port: 8080, label: "Keycloak admin console", path: /admin/master/console/}
+  - {node: app1, port: 80, label: "app1 (intranet)"}
+
+checks:
+  - name: "Ticket 1: dave can no longer sign in to srv1 with a password, and bob still can"
+    node: ws1
+    via: sh
+    cmd: 'S=(-o BatchMode=no -o PreferredAuthentications=password -o PubkeyAuthentication=no -o GSSAPIAuthentication=no -o ConnectTimeout=8 -n); d=$(sshpass -p Dave-2026 ssh "${S[@]}" dave@srv1.ad.harbor.test id -un 2>&1); [ "$d" = dave ] && { echo "not yet: dave signed in to srv1 with a password"; exit 0; }; b=$(sshpass -p Bob-2026 ssh "${S[@]}" bob@ad.harbor.test@srv1.ad.harbor.test id -un 2>&1); [ "$b" = bob@ad.harbor.test ] && echo correct || echo "not yet: bob cannot sign in to srv1 ($b)"'
+    contains: correct
+    hint: "srv1's log on log1 (/var/log/office/srv1.log) says which account signed in and how. Then ask srv1 which of its sources knows that name: getent -s SOURCE passwd NAME asks one source of the passwd: line in /etc/nsswitch.conf at a time."
+  - name: "Ticket 2: only people in ops open app1's admin pages: bob does, the account in the review doesn't"
+    node: ws1
+    via: sh
+    cmd: 'A=${PYITE_WEB_ORIGIN_APP1_80:-http://iam-troubleshooting--app1--80.localhost:8081}; b=$(pyite-sso-walk --user bob --password Bob-2026 $A/admin/ 2>&1 | tail -1); echo "$b" | grep -q "^final: 200.*admin pages" || { echo "not yet: bob got $b"; exit 0; }; x=$(pyite-sso-walk --user dharbor --password Dharbor-2025 $A/admin/ 2>&1 | tail -1); echo "$x" | grep -q "admin pages" && echo "not yet: dharbor still opens app1''s admin pages" || echo correct'
+    contains: correct
+    wait: 20
+    hint: "Keycloak's admin console (Users, then the user's Groups tab) or kcadm.sh shows the groups it puts in the token. Then compare with what samba-tool group listmembers says for each group involved."
+  - name: "Ticket 3: the browser on dave's old laptop no longer opens app1"
+    node: ws1
+    via: sh
+    cmd: 'A=${PYITE_WEB_ORIGIN_APP1_80:-http://iam-troubleshooting--app1--80.localhost:8081}; for i in $(seq 25); do [ -f /tmp/dave-signed-in ] && break; sleep 3; done; [ -f /tmp/dave-signed-in ] || { echo "not yet: the lab is still starting (daves old laptop has not signed in yet)"; exit 0; }; [ -s /root/dave-laptop.jar ] || { echo "not yet: /root/dave-laptop.jar, the laptop''s cookies, is gone: it is the evidence, and the next leaver''s laptop will not be on your desk"; exit 0; }; o=$(pyite-sso-walk --jar /root/dave-laptop.jar $A/whoami 2>&1 | tail -1); echo "$o" | grep -q "user: dave" && echo "not yet: app1 still answers dave''s laptop: $(echo "$o" | cut -c1-90)" || echo correct'
+    contains: correct
+    wait: 30
+    hint: "pyite-sso-walk --jar /root/dave-laptop.jar shows what app1 answers with that browser's cookies. Compare what app1 decides on its own with what it asks Keycloak, and when."
+  - name: "Ticket 3: the next leaver's open browser session ends within minutes too, and app1 runs what its file says"
+    node: app1
+    via: sh
+    cmd: 'c=$(cat /etc/apache2/sites-enabled/*.conf 2>/dev/null | sed "s/#.*//"); v() { echo "$c" | sed -n "s/^[[:space:]]*$1[[:space:]][[:space:]]*\([0-9-]*\).*/\1/Ip" | tail -1; }; r=$(echo "$c" | grep -iE "^[[:space:]]*OIDCRefreshAccessTokenBeforeExpiry[[:space:]]+[0-9]+[[:space:]]+(logout|authenticate)_on_error" | tail -1 | awk "{print \$2}"); u=$(echo "$c" | grep -iE "^[[:space:]]*OIDCUserInfoRefreshInterval[[:space:]]+[0-9]+[[:space:]]+(logout|authenticate)_on_error" | tail -1 | awk "{print \$2}"); ok=no; [ -n "$r" ] && [ "$r" -ge 120 ] && ok=yes; [ -n "$u" ] && [ "$u" -ge 1 ] && [ "$u" -le 300 ] && ok=yes; m=$(v OIDCSessionMaxDuration); i=$(v OIDCSessionInactivityTimeout); [ -n "$m" ] && [ "$m" -gt 28800 ] && ok=no; [ -n "$i" ] && [ "$i" -gt 3600 ] && ok=no; [ $ok = yes ] || { echo "not yet: a leaver with an open app1 session would still get in for longer than this office allows"; exit 0; }; apache2ctl -t >/dev/null 2>&1 || { echo "not yet: apache2ctl -t finds an error"; exit 0; }; f=$(stat -L -c %Y /etc/apache2/sites-enabled/*.conf | sort -n | tail -1); p=$(cat /run/apache2/apache2.pid 2>/dev/null); n=$(ps -o etimes= --ppid "$p" 2>/dev/null | sort -n | head -1); [ -n "$n" ] && [ $(( $(date +%s) - n )) -ge "$f" ] && echo correct || echo "not yet: Apache has not read app1.conf since it was changed (systemctl reload apache2)"'
+    contains: correct
+    hint: "Read each OIDC directive app1.conf sets, and the ones it leaves at their defaults, in auth_openidc.conf, the module's documented sample configuration. Then check the file with apache2ctl -t and reload Apache."

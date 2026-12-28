@@ -1,0 +1,37 @@
+title: "Route the shop's alerts to people: pages, tickets and a rotation"
+uid: 01MAKG3AMVRECVBHCXQRMJ8HH7
+duration: 45
+summary: "Copperleaf's Alertmanager pages you for every alert, day and night. Route critical alerts to whoever holds the pager in a five-minute rotation of you and jo, written as Alertmanager time intervals, send warnings to a Gitea ticket and info to a log, prove every route with a test file for amtool config routes test, then fire a test warning and a test critical alert and follow each to where it lands."
+objectives:
+  - "Say for an alert whether it should page a person, open a ticket or only be logged, from its severity and what it needs"
+  - "Write Alertmanager routes that send each severity to its receiver, and limit a route to a rotation's shift with active_time_intervals"
+  - "Keep a routing test file and run it with amtool config routes test before every change goes in"
+  - "Follow a test alert from Alertmanager to a Gitea issue or a page on ntfy, and say who got it and why"
+
+checks:
+  - name: "Task 1: in use, your routes: critical to pager-you and pager-jo (each in its shift), warnings to ticket, info to log"
+    node: mon
+    via: sh
+    cmd: oncall-check route
+    contains: correct
+    hint: "amtool config routes test --config.file=/etc/alertmanager/alertmanager.yml severity=critical shows where a critical alert goes. Did oncall-alerts use yours say 'in use: yours'?"
+  - name: "Task 2: /root/oncall/routes-test.txt tests every severity, and every line passes"
+    node: mon
+    via: sh
+    cmd: oncall-check tests
+    contains: correct
+    hint: "oncall-routes-test /root/oncall/routes-test.txt prints PASS or FAIL per line; a FAIL line shows what amtool found instead."
+  - name: "Task 3: a test warning opened a ticket in netops/ops after your routes went into use"
+    node: mon
+    via: sh
+    cmd: oncall-check ticket
+    contains: correct
+    wait: 60
+    hint: "amtool alert query: is your test alert there? tail /var/log/oncall-ticket.jsonl shows what the ticket receiver got."
+  - name: "Task 3: a test critical alert paged the person the clock has on call"
+    node: mon
+    via: sh
+    cmd: oncall-check paged
+    contains: correct
+    wait: 60
+    hint: "pyite-pager pages lists the pages; oncall-clock show says who is on call now."

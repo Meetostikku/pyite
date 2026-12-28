@@ -1,0 +1,77 @@
+title: "Persistent network configuration"
+uid: 01MA3N5YZY4T9MVS1797VPPJE6
+level: intermediate
+tags: [linux, networkmanager, nmcli, netplan, systemd-networkd, networkctl, hostnamectl, systemd-resolved, resolvectl, nsswitch, bonding, bridge, chrony, ntp, timedatectl]
+summary: Give a Linux server addresses, routes, a name, name servers, a bond, a bridge and a time source that all come back after every restart, first with NetworkManager, then with netplan and systemd-networkd.
+
+names: off   # the series teaches name resolution (hostnamectl, /etc/hosts, nsswitch, systemd-resolved, ns1): srv1 and ns1 write their own files (#865)
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: srv1's LAN (IPv6 2001:db8:1::/64)
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: srv1, iface: eth1}
+  - prefix: 2001:db8:1::/64
+    use: lan
+    description: srv1's LAN, IPv6
+    hosts:
+      - {ip: "2001:db8:1::1", node: r1, iface: eth1}
+      - {ip: "2001:db8:1::10", node: srv1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: ns1's network (DNS udp/tcp 53, NTP udp 123)
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: eth2}
+      - {ip: 192.168.2.10, node: ns1, iface: eth1}
+  - prefix: 2001:db8:2::/64
+    use: lan
+    description: ns1's network, IPv6
+    hosts:
+      - {ip: "2001:db8:2::1", node: r1, iface: eth2}
+      - {ip: "2001:db8:2::10", node: ns1, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: srv1's backend network to the backup site
+    hosts:
+      - {ip: 192.168.3.1, node: r2, iface: eth1}
+      - {ip: 192.168.3.10, node: srv1, iface: eth2}
+  - prefix: 10.30.0.0/24
+    use: lan
+    description: the backup site's network, behind r2
+    hosts:
+      - {ip: 10.30.0.1, node: r2, iface: lo}
+  - prefix: 192.168.4.0/24
+    use: lan
+    description: the virtual machines' network, srv1's bond and bridge (lab 4)
+    hosts:
+      - {ip: 192.168.4.1, node: r1, iface: eth3}
+      - {ip: 192.168.4.10, node: srv1, iface: br0}
+
+tests:
+  - name: "srv1: who manages each interface?"
+    node: srv1
+    cmd: 'echo "== NetworkManager"; nmcli device 2>&1; echo; echo "== systemd-networkd"; networkctl 2>&1'
+    description: The device lists of both network managers, side by side.
+  - name: "srv1: addresses and routes"
+    node: srv1
+    cmd: ip -br addr; echo; ip route; echo; ip -6 route show proto static
+    description: What the kernel holds right now.
+  - name: "srv1 pings ns1, IPv4 and IPv6"
+    node: srv1
+    cmd: ping -c2 -W1 192.168.2.10; ping -c2 -W1 2001:db8:2::10
+    description: Through r1, the default gateway.
+  - name: "srv1 pings the backup site"
+    node: srv1
+    cmd: ping -c2 -W1 10.30.0.1
+    description: Through r2, which only a static route points at.
+  - name: "srv1: how a name is resolved"
+    node: srv1
+    cmd: 'hostnamectl; echo; grep "^hosts:" /etc/nsswitch.conf; ls -l /etc/resolv.conf; echo; resolvectl status --no-pager'
+    description: The host's names, the lookup order, and the DNS servers per link.
+steps:   # course order (ADR-0017)
+  - networkmanager
+  - netplan-networkd
+  - name-resolution
+  - bonds-bridges
+  - time

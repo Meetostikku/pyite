@@ -1,0 +1,16 @@
+type: reading
+title: "On-call: who gets the page, and how a rotation stays sustainable"
+uid: 01MAKE7WB5A04EJJMKBTS4XPSW
+level: intermediate
+duration: 55
+tags: [operations, on-call, rotation, paging, escalation, acknowledgment, handover, alerting, alertmanager, sre]
+summary: What on-call is for and what the person holding the pager promises; primary and secondary; a single site against a follow-the-sun rotation; how much on-call the Google SRE books call sustainable, with their own numbers; getting a new engineer ready by checklist and shadowing, and overrides and swaps; tickets as interrupts; a page that escalated, read from the pager's log of a real run; notification rules, time to acknowledge and a runbook link; the handover note; which alerts page a person, which open a ticket and which only go to a log; acknowledgment and escalation; quiet hours and what may still page in them; compensation and fairness as things a team decides; and what goes wrong in a rotation and how it shows.
+objectives:
+  - Say what a person on call promises, and why a page needs an agreed response time
+  - Tell primary from secondary on call, and describe two ways teams split the duties between them
+  - Compare a single-site rotation with follow-the-sun, and say what each costs
+  - Quote the SRE book's limits on on-call time and incidents per shift, and say what they are derived from
+  - Sort an alert into page, ticket or log only, and say what goes in a handover note
+  - Explain what acknowledging a page stops, how an escalation chain moves on, and what may still page in quiet hours
+  - Describe shadowing, reverse shadowing and overrides, and why a generated schedule shouldn't change under people
+  - Read an escalation in the pager's log, and say how notification rules, time to acknowledge and a runbook link help a page reach someone who can act

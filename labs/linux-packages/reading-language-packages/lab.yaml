@@ -1,0 +1,16 @@
+type: reading
+title: "Beyond the distribution: holds, alternatives and language packages"
+uid: 01MAJ9GYJK1PS0DQ8Y9W40G3DB
+level: intermediate
+duration: 35
+tags: [linux, packages, apt-mark, hold, apt-pinning, apt-preferences, versionlock, excludepkgs, update-alternatives, alternatives, dnf-modules, pip, venv, pep-668, npm, npx, cargo, lock-files, supply-chain]
+summary: How to keep one package at a tested version with apt and dnf, how apt's pin priorities pick a version from several repositories, how the alternatives system chooses which program answers to one command name, how pip, npm and cargo install software beside the distribution without breaking it, and how lock files and careful naming protect a project.
+objectives:
+  - Explain what a hold, an apt pin, a dnf versionlock and a dnf excludepkgs entry each stop, and choose the right one for a task
+  - Predict apt's candidate version from two repositories, given their pin priorities and the installed version
+  - Say what a dnf module stream is, how one becomes active, and why modularity is not something to build on now
+  - Trace an alternatives link from the generic name through /etc/alternatives to the real program, and say how automatic and manual mode decide where it points
+  - Say where pip, npm and cargo install software for the whole system, for one user and for one project, and why PEP 668 makes pip refuse the system Python
+  - Describe what a lock file with hashes protects against, and how a mistyped package name becomes a risk
+  - Decide whether a tool should come from the distribution, a language package manager inside a project, or Flatpak
+  - Recognize the signs of a hold blocking an upgrade, an alternative pointing at a removed program, and pip damaging a system tool

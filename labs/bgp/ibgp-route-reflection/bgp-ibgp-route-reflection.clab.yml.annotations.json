@@ -1,0 +1,100 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "rr1",
+      "position": {
+        "x": 400,
+        "y": 60
+      }
+    },
+    {
+      "id": "pe1",
+      "position": {
+        "x": 180,
+        "y": 240
+      }
+    },
+    {
+      "id": "pe2",
+      "position": {
+        "x": 400,
+        "y": 300
+      }
+    },
+    {
+      "id": "pe3",
+      "position": {
+        "x": 620,
+        "y": 240
+      }
+    },
+    {
+      "id": "ce1",
+      "position": {
+        "x": 60,
+        "y": 400
+      }
+    },
+    {
+      "id": "ce3",
+      "position": {
+        "x": 740,
+        "y": 400
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 920,
+        "y": 60
+      },
+      "script": "sudo labctl check bgp-ibgp-route-reflection",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 920,
+        "y": 120
+      },
+      "script": "sudo labctl solve bgp-ibgp-route-reflection",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 920,
+        "y": 180
+      },
+      "script": "sudo labctl reset bgp-ibgp-route-reflection",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-next",
+      "label": "Next lab",
+      "position": {
+        "x": 920,
+        "y": 240
+      },
+      "script": "sudo labctl next bgp-ibgp-route-reflection",
+      "output": "terminal",
+      "icon": "arrow-right",
+      "color": "#1565c0",
+      "timeoutSeconds": 600
+    }
+  ]
+}

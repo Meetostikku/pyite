@@ -1,0 +1,19 @@
+type: reading
+title: "Transit at scale: hub-and-spoke on three clouds"
+uid: 01MAJKD625ED71CXHYPY6GVMKJ
+level: advanced
+duration: 35
+tags: [cloud, aws, azure, google-cloud, transit-gateway, hub-and-spoke, route-table, association, propagation, blackhole, nva, udr, route-server, virtual-wan, network-connectivity-center, opentofu, moto, cloudsync, vrf]
+summary: Why many networks meet at a hub, and how each cloud builds one. AWS Transit Gateway with several route tables, association, propagation and blackhole routes; the Azure hub virtual network with a network virtual appliance, user-defined routes and Route Server; Azure Virtual WAN; Google Cloud Network Connectivity Center; and how this module's labs build a hub from your OpenTofu code, a mock AWS API and Linux VRFs.
+objectives:
+  - Explain why a hub scales better than peering every pair of networks, and what "transitive" means for each
+  - Recall association and propagation in one picture, and predict which hub route table a packet is looked up in, in each direction
+  - Use several route tables and a blackhole route to keep two spokes apart while both reach a shared one
+  - Describe the Azure hub virtual network with an appliance, user-defined routes and Route Server, and say what Route Server does and doesn't do
+  - Compare Azure Virtual WAN and Google Cloud Network Connectivity Center with AWS Transit Gateway, construct by construct
+  - Follow one aws_ec2_transit_gateway_route from tofu apply through moto and cloudsync to a route in a Linux VRF, and say why the Azure side is built by hand
+  - Explain why a VPC attachment needs a subnet in every Availability Zone whose resources use the hub, and how appliance mode keeps both directions of a flow on the same zone's firewall
+  - Say what the owner of a transit gateway shared through AWS Resource Access Manager (RAM) controls, and what an account it is shared with may do
+  - Describe what Azure Virtual WAN's routing intent does for you, and what a hub must not have before you can configure it
+  - Tell which questions Transit Gateway Flow Logs and Route Analyzer each answer, and where to look when neither explains a failure
+  - Name what AWS charges for on a transit gateway, and say who pays an attachment's hours

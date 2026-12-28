@@ -1,0 +1,88 @@
+title: "Growing volumes and adding disks"
+uid: 01MA3N5Z0AHCSQ4HEA6S5TFA1M
+duration: 40
+summary: Grow the mounted website volume and its file system in one step while it is in use, add a third disk to vgoffice when the pool runs short, and cut a logs volume that spans two disks.
+objectives:
+  - Grow a mounted logical volume and its file system together with lvextend -r
+  - Read a volume group's free space and see what happens when a request is larger
+  - Add a disk to a volume group with pvcreate and vgextend
+  - Make a logical volume that spans disks, and find which disks hold it with lvs -o +devices
+  - Say why an XFS volume is planned to grow and not to shrink
+
+checks:
+  - name: "Task 1: vgoffice/web is 600 MiB and its mounted file system has grown with it"
+    node: srv1
+    via: sh
+    cmd: 's=$(lvs --noheadings --units m --nosuffix -o lv_size vgoffice/web 2>/dev/null | tr -d " "); f=$(df -B1M --output=size /srv/web | tail -1 | tr -d " "); [ "$s" = 600.00 ] && [ "$f" -gt 550 ] && echo correct || echo "not yet: volume $s MiB, file system $f MiB"'
+    contains: correct
+    hint: "lvextend -L +SIZE grows the volume; -r also grows the file system on it, while it is mounted. df -h /srv/web shows the file system's size."
+  - name: "Task 2: /dev/sdd is a physical volume in vgoffice"
+    node: srv1
+    via: sh
+    cmd: '[ "$(pvs --noheadings -o vg_name /dev/sdd 2>/dev/null | tr -d " ")" = vgoffice ] && echo correct || echo "not yet: $(pvs --noheadings 2>&1 | tr "\n" ";")"'
+    contains: correct
+    hint: "A disk joins a volume group in two steps: pvcreate, then vgextend VG PV."
+  - name: "Task 3: vgoffice/logs is 1.5 GiB with XFS labeled logs, mounted on /srv/logs from fstab"
+    node: srv1
+    via: sh
+    cmd: '[ "$(lvs --noheadings --units m --nosuffix -o lv_size vgoffice/logs 2>/dev/null | tr -d " ")" = 1536.00 ] && [ "$(blkid -o value -s TYPE /dev/vgoffice/logs)" = xfs ] && [ "$(blkid -o value -s LABEL /dev/vgoffice/logs)" = logs ] && grep -Eq "^/dev/(vgoffice/logs|mapper/vgoffice-logs)[[:space:]]+/srv/logs[[:space:]]+xfs" /etc/fstab && [ "$(findmnt -n -o SOURCE /srv/logs)" = /dev/mapper/vgoffice-logs ] && echo correct || echo "not yet: $(lvs --noheadings vgoffice 2>&1 | tr "\n" ";")"'
+    contains: correct
+    hint: "Before Task 2 the group had too little free space for 1.5 GiB; now it has, spread over several disks, and lvcreate places the volume wherever there is space. mkfs.xfs -L names it; an fstab line and mount -a mount it."
+
+views:
+  - runs:   # Part 1, "Growing a mounted volume": host state (WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 14
+      measured_on: "srv1's df on /srv/web, once a second"
+      note: "Each run writes a file of the size set here to /srv/web as its own unit, pyite-fill, holds it 8 seconds, then deletes it. Run it before Task 1 and pin it, then again after."
+      levers:
+        - {id: mib, label: "How much the run writes", range: [50, 500], step: 50, unit: MiB, default: 300,
+           tip: "head -c copies this many MiB of zeros into /srv/web/pyite-fill.bin (head(1)), which is deleted at the end"}
+      steps:
+        - id: write
+          at: 1
+          node: srv1
+          label: "pyite-fill writes"
+          cmd: >-
+            systemctl stop pyite-fill 2>/dev/null; systemctl reset-failed pyite-fill 2>/dev/null; rm -f /srv/web/pyite-fill.bin /run/pyite-fill.err;
+            systemd-run --unit=pyite-fill --description="Experiments tab write"
+            /bin/sh -c 'head -c {mib}M /dev/zero > /srv/web/pyite-fill.bin 2>/run/pyite-fill.err; sync; sleep 8; rm -f /srv/web/pyite-fill.bin'
+      probes:
+        - id: web
+          label: "/srv/web"
+          node: srv1
+          every: 1
+          state: {mounts: [/srv/web]}
+        - id: disks
+          label: "srv1's disks"
+          node: srv1
+          every: 2
+          state: {disks: [sdb, sdc, sdd]}
+        - id: fill
+          label: "pyite-fill's result"
+          node: srv1
+          at: 11
+          live: false
+          cmd: "grep -c 'No space left on device' /run/pyite-fill.err"
+          metrics:
+            nospace: {regex: "^(\\d+)"}
+      tiles:
+        - {id: size, label: "File system size", probe: web, metric: /srv/web.size_mib, value: last, unit: MiB,
+           tip: "df's 1-block count for /srv/web, in MiB: what the file system has, not the volume"}
+        - {id: peak, label: "Use, at most", probe: web, metric: /srv/web.use_pct, value: max, unit: "%",
+           tip: "df's Used against its size, at the sample with the file in place"}
+        - {id: before, label: "Use before the write", probe: web, metric: /srv/web.use_pct, value: first, unit: "%"}
+        - {id: full, label: "No space left", probe: fill, metric: nospace, value: max,
+           tip: "1 when head stopped with ENOSPC, No space left on device (write(2))"}
+        - {id: sdd, label: "Devices built on /dev/sdd", probe: disks, metric: sdd.holders, value: last,
+           tip: "Devices built directly on /dev/sdd, as lsblk shows them (lsblk(8)): a physical volume gets one once a logical volume uses its extents"}
+        - {id: wrote, label: "Written", value: lever, lever: mib, unit: MiB, show: false}
+      chart: {kind: series, title: "/srv/web's use, each second", probe: web, metrics: [/srv/web.use_pct], unit: "%", labels: ["Use%"]}
+      verdict:
+        - if: "full >= 1"
+          say: "{lever.mib} didn't fit: /srv/web filled up at {peak} of {size}, and head stopped with No space left on device."
+          why: ["The file system is smaller than its 400 MiB volume, because ext4 keeps part of it for its own tables. Grow the volume and the file system with lvextend -r (Task 1), then run again with the same amount."]
+        - if: "pinned.wrote == wrote and pinned.size < size"
+          say: "The same {lever.mib} now takes /srv/web to {peak} of {size}, against {pinned.peak} of {pinned.size} in the pinned run."
+          why: ["The file is the same size; the file system under it grew. lvextend -r added extents to the volume and resize2fs grew ext4 into them while /srv/web stayed mounted."]
+        - say: "The {lever.mib} file took /srv/web from {before} to {peak} of {size}, then the run deleted it."

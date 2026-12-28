@@ -1,0 +1,81 @@
+title: "Keeping scripts in Git"
+uid: 01MA3N5Z025D8EYJ6E5J633EB5
+level: foundation
+duration: 60
+tags: [linux, git, version-control, ssh, scripts]
+summary: Put the server's admin scripts under Git, commit and compare changes, try one on a branch and merge it, then clone the repository to your workstation over SSH and push a fix back.
+objectives:
+  - Make a repository, give Git your name and email, and record a first commit through the staging area, leaving out generated files with .gitignore
+  - Tell the working tree, the staging area and the last commit apart with git status and git diff, and read the history with git log
+  - Make a change on a branch, switch between branches and merge it into main
+  - Clone a repository over SSH, commit a fix on another machine and push it back to the server
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: the office LAN
+    hosts:
+      - {ip: 192.168.1.10, node: srv1, iface: eth1}
+      - {ip: 192.168.1.20, node: ws1, iface: eth1}
+
+checks:
+  - name: "Task 1: /root/adminscripts is a Git repository on branch main, and Git knows your name and email"
+    node: srv1
+    via: sh
+    cmd: 'cd /root/adminscripts 2>/dev/null && [ "$(git rev-parse --show-toplevel 2>/dev/null)" = /root/adminscripts ] && [ "$(git symbolic-ref HEAD 2>/dev/null)" = refs/heads/main ] && [ -n "$(git config --global user.name)" ] && [ -n "$(git config --global user.email)" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "git status in /root/adminscripts says whether it is a repository and which branch you are on; git config --global --list shows your identity."
+  - name: "Task 2: main's commits hold the two scripts and a .gitignore, and no .log file"
+    node: srv1
+    via: sh
+    cmd: 'f=$(git -C /root/adminscripts ls-tree -r --name-only main 2>/dev/null); for n in .gitignore backup-home disk-report; do echo "$f" | grep -qx "$n" || { echo "not yet: $n is not committed"; exit 0; }; done; echo "$f" | grep -q "\.log$" && { echo "not yet: a .log file is committed"; exit 0; }; git -C /root/adminscripts check-ignore -q disk-report.log && echo correct || echo "not yet: disk-report.log is not ignored"'
+    contains: correct
+    hint: "git status lists what is untracked and what is staged; git ls-tree -r --name-only main lists what main's last commit holds."
+  - name: "Task 3: main's disk-report warns at 80% and its comment says at least, in a commit of its own"
+    node: srv1
+    via: sh
+    cmd: 'cd /root/adminscripts 2>/dev/null || { echo "not yet"; exit 0; }; b=$(git show main:disk-report 2>/dev/null); n=$(git rev-list --count main 2>/dev/null); echo "$b" | grep -qx "limit=80" && echo "$b" | grep -q "^# disk-report: list file systems that are at least" && [ "${n:-0}" -ge 2 ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "git diff and git diff --staged show what is not yet staged and not yet committed; git show main:disk-report shows the committed file."
+  - name: "Task 4: uptime-report was committed on branch add-uptime and merged into main"
+    node: srv1
+    via: sh
+    cmd: 'cd /root/adminscripts 2>/dev/null || { echo "not yet"; exit 0; }; git rev-parse -q --verify refs/heads/add-uptime >/dev/null && git cat-file -e add-uptime:uptime-report 2>/dev/null && git merge-base --is-ancestor add-uptime main 2>/dev/null && git cat-file -e main:uptime-report 2>/dev/null && echo correct || echo "not yet"'
+    contains: correct
+    hint: "git log --oneline --decorate --all shows where each branch points."
+  - name: "Task 5: /srv/git/adminscripts.git is a bare repository with main's history, owned by the git account"
+    node: srv1
+    via: sh
+    cmd: 'r=/srv/git/adminscripts.git; [ -d "$r" ] && [ -z "$(find "$r" ! -user git | head -1)" ] && [ "$(sudo -u git git -C "$r" rev-parse --is-bare-repository 2>/dev/null)" = true ] && sudo -u git git -C "$r" cat-file -e main:uptime-report 2>/dev/null && echo correct || echo "not yet"'
+    contains: correct
+    hint: "ls -l /srv/git shows the owner; sudo -u git git -C /srv/git/adminscripts.git log --oneline shows what it holds."
+  - name: "Task 6: ws1 has a clone of srv1's repository in /root/adminscripts, fetched over SSH"
+    node: ws1
+    via: sh
+    cmd: '[ "$(git -C /root/adminscripts remote get-url origin 2>/dev/null)" = "git@192.168.1.10:/srv/git/adminscripts.git" ] && git -C /root/adminscripts cat-file -e origin/main:uptime-report 2>/dev/null && echo correct || echo "not yet"'
+    contains: correct
+    hint: "On ws1: git -C /root/adminscripts remote -v shows where the clone came from."
+  - name: "Task 7: backup-home's fix was committed on ws1 and pushed: srv1's repository has it on main"
+    node: srv1
+    via: sh
+    cmd: 'b=$(sudo -u git git -C /srv/git/adminscripts.git show main:backup-home 2>/dev/null); echo "$b" | grep -q "/srv/backup/home-" && ! echo "$b" | grep -q "/srv/backups/" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "On ws1, git status says whether your branch is ahead of origin/main; on srv1, sudo -u git git -C /srv/git/adminscripts.git log --oneline shows what arrived."
+
+tests:
+  - name: "Run disk-report"
+    node: srv1
+    cmd: /root/adminscripts/disk-report
+    description: The script that lists file systems over the warning limit.
+  - name: "History on srv1"
+    node: srv1
+    cmd: git -C /root/adminscripts log --oneline --decorate --all
+    description: Every commit in the admin's repository, with the branches that point at them.
+  - name: "What srv1's shared repository holds"
+    node: srv1
+    cmd: sudo -u git git -C /srv/git/adminscripts.git log --oneline
+    description: The bare repository that ws1 clones from and pushes to.
+  - name: "State of ws1's clone"
+    node: ws1
+    cmd: cd /root/adminscripts && git status && git log --oneline --decorate -3
+    description: Whether ws1's clone has commits that srv1 has not received yet.

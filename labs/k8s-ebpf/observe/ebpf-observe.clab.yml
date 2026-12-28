@@ -1,0 +1,92 @@
+# eBPF on a Cilium node: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: ebpf-observe
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.10.10 n1 n1-eth1
+        192.168.10.20 lab lab-eth1
+        192.168.10.5 reg reg-eth1
+  groups:
+    host-mgmt:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+        pyite-mgmt: default
+      exec:
+      - nf-links
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    kube-images:
+      kind: linux
+      image: pyite/kube-images:latest
+      labels:
+        nf-kind: kube-images
+      exec:
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    n1:
+      group: host-mgmt
+      image: pyite/kube:latest
+      labels:
+        graph-level: 1
+        pyite-label: n1 · k3s with Cilium
+      binds:
+      - configs/n1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    lab:
+      group: host-mgmt
+      image: pyite/kube:latest
+      labels:
+        graph-level: 1
+        pyite-label: lab · traffic and tools
+      binds:
+      - configs/lab.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    sw1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: sw1 · lab LAN switch
+      binds:
+      - configs/sw1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    reg:
+      group: kube-images
+      labels:
+        graph-level: 1
+        pyite-label: reg · lab registry (Cilium's images)
+      exec:
+      - ip addr add 192.168.10.5/24 dev eth1
+  links:
+  - endpoints:
+    - sw1:eth1
+    - n1:eth1
+  - endpoints:
+    - sw1:eth2
+    - lab:eth1
+  - endpoints:
+    - sw1:eth3
+    - reg:eth1

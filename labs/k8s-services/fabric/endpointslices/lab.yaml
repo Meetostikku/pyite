@@ -1,0 +1,62 @@
+title: "EndpointSlices: who is behind a Service"
+uid: 01MAKE409Q69ZB8STS7H6SQC83
+duration: 35
+summary: Put a Deployment of web pods behind a Service and read the EndpointSlice the control plane keeps for it - scale it and watch the slice grow, fail one pod's readiness probe and see it stay listed but get no traffic, delete a pod that drains, still serving, while it terminates, and put a headless Service over the same pods, which gets a slice and DNS answers but no kube-proxy rules.
+objectives:
+  - Read an EndpointSlice - its addresses, ports, node names, zones and the ready, serving and terminating conditions of each endpoint
+  - Show that scaling a Deployment changes the slice and kube-proxy's backends within seconds
+  - Show that a pod failing its readiness probe stays in the slice as not ready and gets no new connections
+  - Explain graceful termination - a terminating endpoint that is still serving, its preStop hook and the grace period
+  - Show that a headless Service gets an EndpointSlice and DNS answers but no kube-proxy rules
+
+checks:
+  - name: "Baseline: all three nodes are Ready"
+    node: cp
+    via: sh
+    cmd: kubectl get nodes --no-headers | awk '$2=="Ready"' | wc -l
+    regex: "^3$"
+    baseline: true
+    hint: k3s takes under a minute to start; read /var/log/k3s.log on cp, w1 and w2.
+  - name: "Task 1: Service web has ready endpoints on cp, w1 and w2, and cli-w1 reaches it"
+    node: cp
+    via: sh
+    wait: 30
+    cmd: "kubectl get endpointslice -l kubernetes.io/service-name=web -o jsonpath='{range .items[*].endpoints[*]}{.nodeName} {.conditions.ready}{\"\\n\"}{end}' | awk '$2==\"true\" {print $1}' | sort -u | tr '\\n' ' '; echo; kubectl exec cli-w1 -- wget -qO- -T2 http://web/"
+    regex: "^cp w1 w2 \\nweb-\\S+ on (cp|w1|w2)$"
+    hint: Apply the Deployment web, the Service web and the pods cli-w1 and cli-w2 from Task 1, then read kubectl get endpointslice -l kubernetes.io/service-name=web -o yaml.
+  - name: "Task 2: web's slice lists six endpoints that are not terminating"
+    node: cp
+    via: sh
+    cmd: "kubectl get endpointslice -l kubernetes.io/service-name=web -o jsonpath='{range .items[*].endpoints[*]}{.conditions.terminating}{\"\\n\"}{end}' | grep -c '^false$'"
+    regex: "^6$"
+    hint: Scale the Deployment web to six replicas and read kubectl get pods -l app=web -o wide.
+  - name: "Task 3: one web endpoint is neither ready nor serving, and cli-w2's requests never reach it"
+    node: cp
+    via: sh
+    cmd: "s=$(kubectl get endpointslice -l kubernetes.io/service-name=web -o jsonpath='{range .items[*].endpoints[*]}{.targetRef.name} {.conditions.ready} {.conditions.serving} {.conditions.terminating}{\"\\n\"}{end}' | awk '$2==\"false\" && $3==\"false\" && $4==\"false\" {print $1}'); echo \"out of rotation: $(echo \"$s\" | grep -c .)\"; [ -n \"$s\" ] || exit 0; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do kubectl exec cli-w2 -- wget -qO- -T2 http://web/; done | awk -v s=\"$s\" '{n++} $1==s {o++} END {print n+0, o+0}'"
+    regex: "^out of rotation: 1\\n12 0$"
+    hint: Remove /www/ready inside one web pod on w2 (kubectl exec), wait a few seconds for its probe, and read the slice's conditions.
+  - name: "Task 4: one web endpoint is terminating but still serving"
+    node: cp
+    via: sh
+    cmd: "kubectl get endpointslice -l kubernetes.io/service-name=web -o jsonpath='{range .items[*].endpoints[*]}{.conditions.ready} {.conditions.serving} {.conditions.terminating}{\"\\n\"}{end}' | grep -c '^false true true$'"
+    regex: "^1$"
+    hint: Delete one ready web pod on w1 with kubectl delete pod --wait=false. Its drain lasts 14 minutes; if it is over, delete another.
+
+  - name: "Task 5: web-headless has no ClusterIP and no kube-proxy rules, and DNS answers with its ready pods"
+    node: cp
+    via: sh
+    wait: 30
+    cmd: "kubectl get svc web-headless -o jsonpath='{.spec.clusterIP}{\"\\n\"}'; x=$( (iptables-save 2>/dev/null; nft list ruleset 2>/dev/null) ); echo \"rules: $(echo \"$x\" | grep -c web-headless) web: $(echo \"$x\" | grep -c 'default/web[: ]')\"; r=$(kubectl get endpointslice -l kubernetes.io/service-name=web-headless -o jsonpath='{range .items[*].endpoints[?(@.conditions.ready==true)]}{.addresses[0]}{\"\\n\"}{end}' | sort); d=$(kubectl exec cli-w1 -- nslookup web-headless.default.svc.cluster.local | awk '/^Address: 10\\.42\\./ {print $2}' | sort); echo \"ready: $(echo \"$r\" | grep -c .)\"; [ -n \"$r\" ] && [ \"$r\" = \"$d\" ] && echo dns-matches"
+    regex: "^None\\nrules: 0 web: [1-9][0-9]*\\nready: [3-9]\\ndns-matches$"
+    hint: Create Service web-headless with clusterIP None and selector app=web; then compare nslookup web-headless.default.svc.cluster.local from cli-w1 with the ready endpoints of its slice.
+
+tests:
+  - name: "cli-w2 fetches Service web twelve times"
+    node: cp
+    cmd: for i in $(seq 1 12); do kubectl exec cli-w2 -- wget -qO- -T2 http://web/; done | sort | uniq -c
+    description: Twelve new connections from w2's client pod, counted by the web pod that answered; a pod out of rotation never appears.
+  - name: "Conditions of every web endpoint"
+    node: cp
+    cmd: "kubectl get endpointslice -l kubernetes.io/service-name=web -o jsonpath='{range .items[*].endpoints[*]}{.targetRef.name}{\"\\t\"}{.nodeName}{\"\\t\"}{.conditions}{\"\\n\"}{end}'"
+    description: One line per endpoint, with its pod, its node and its ready, serving and terminating conditions.

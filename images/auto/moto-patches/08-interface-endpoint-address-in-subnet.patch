@@ -1,0 +1,18 @@
+moto 5.2.7: an interface VPC endpoint's network interfaces got random 10.x addresses, mostly outside their subnets;
+now each takes the next free address of its subnet, as in AWS (Gitea #1591; moto patch family #1518). Applied by
+images/auto/Dockerfile.
+
+--- a/moto/ec2/models/vpcs.py
++++ b/moto/ec2/models/vpcs.py
+@@ -986,8 +986,9 @@
+         if endpoint_type and endpoint_type.lower() == "interface":
+             network_interface_ids = []
+             for subnet_id in subnet_ids or []:
+-                self.get_subnet(subnet_id)  # type: ignore[attr-defined]
+-                eni = self.create_network_interface(subnet_id, random_private_ip())  # type: ignore[attr-defined]
++                subnet = self.get_subnet(subnet_id)  # type: ignore[attr-defined]
++                # an address of the subnet, as in AWS (Gitea #1591)
++                eni = self.create_network_interface(subnet, subnet.get_available_subnet_ip(vpc_endpoint_id))  # type: ignore[attr-defined]
+                 network_interface_ids.append(eni.id)
+ 
+             dns_entries = create_dns_entries(service_name, vpc_endpoint_id)

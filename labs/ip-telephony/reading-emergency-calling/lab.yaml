@@ -1,0 +1,13 @@
+type: reading
+title: "Emergency calling: recognizing, locating and routing a 911 or 112 call"
+uid: 01MAJ7J70PK2M6WDART2DE1DDX
+level: intermediate
+duration: 35
+tags: [emergency, e911, ng911, "112", psap, urn-service-sos, rfc5031, pidf-lo, rfc6442, lost, rfc5222, held, esrp, rfc6881, mlts, dispatchable-location]
+summary: How a phone system recognizes an emergency call, finds where the caller is, carries that location in the SIP INVITE, routes the call to the right answering point, keeps the line open for a callback, and which U.S. rules apply to an office PBX and to VoIP.
+objectives:
+  - Explain how an emergency call on the old telephone network reached a PSAP by caller number (ANI, selective router, ALI database) and why that breaks for VoIP
+  - Describe how a phone or PBX recognizes an emergency call (dial strings, urn:service:sos) and what the U.S. rules require of an office phone system (direct dialing, notification)
+  - Distinguish location by value (a PIDF-LO body) from location by reference, and read the Geolocation header of an emergency INVITE
+  - Trace how LoST maps a location and a service URN to the answering point, and what an ESRP does
+  - List what a phone must keep working after an emergency call (callback, features turned off) and what each U.S. device class must send as its location

@@ -1,0 +1,125 @@
+title: "Two circuit locations: steering with communities, AS paths and longer prefixes"
+uid: 01MAJZCQQG7ASMDBDR1R578JH2
+duration: 50
+summary: Make Direct Connect location 1 the primary and location 2 the backup, in both directions, with Direct Connect's local-preference communities and the data center's own local preference; then see why AS-path prepending comes after the communities and a longer prefix beats them both, in the order the provider documents.
+objectives:
+  - Tag your routes with Direct Connect's local-preference communities to choose the location the cloud sends by
+  - Choose the location your own routers send by with local preference, while keeping the VPN as the last resort
+  - Explain the provider's order of evaluation (longest prefix, then local-preference communities, then AS path length) and show each step of it on the transit gateway
+  - Steer one part of the data center's range with a longer prefix, without creating a routing loop at home
+checks:
+  - name: "Task 1: the transit gateway sends to 192.168.10.0/24 by location 1 only, with the high community's local preference"
+    node: hub
+    via: sh
+    cmd: 'vtysh -c "show bgp vrf tgw-rt ipv4 unicast 192.168.10.0/24 json" | jq -r ''.paths[] | select(.bestpath.overall) | [.nexthops[0].ip, .locPrf] | join(" ")''; ip route show vrf tgw-rt 192.168.10.0/24 | grep -c "via 10.255.10"'
+    regex: '^10\.255\.101\.0 210\n1$'
+    wait: 60
+    timeout: 30
+    hint: "show bgp vrf tgw-rt ipv4 unicast 192.168.10.0/24 on hub lists both locations' paths with their local preference. Which communities does onprem2 send each location (show bgp ipv4 unicast neighbors 169.254.101.1 advertised-routes detail on onprem2)?"
+  - name: "Task 2: onprem2 sends to 10.20.0.0/16 by location 1 only, and location 2's routes still beat the VPN"
+    node: onprem2
+    via: sh
+    cmd: 'vtysh -c "show ip route 10.20.0.0/16 json" | jq -r ''.["10.20.0.0/16"][] | select(.selected) | [.nexthops[] | select(.active) | .ip] | join(" ")''; vtysh -c "show bgp ipv4 unicast 10.20.0.0/16 json" | jq -r ''[.paths[] | select(.nexthops[0].ip == "169.254.102.1") | .locPrf] | .[0]'''
+    regex: '^169\.254\.101\.1\n(1[0-9][1-9]|1[1-9][0-9])$'
+    wait: 30
+    timeout: 30
+    hint: "show bgp ipv4 unicast 10.20.0.0/16 on onprem2: both locations' paths, with the local preference each one got on the way in."
+  - name: "Task 3: location 2's path on the transit gateway carries AS 65010 three times, and location 1 still wins"
+    node: hub
+    via: sh
+    cmd: 'vtysh -c "show bgp vrf tgw-rt ipv4 unicast 192.168.10.0/24 json" | jq -r ''.paths[] | [.nexthops[0].ip, .aspath.string, (if .bestpath.overall then "best" else "-" end)] | join(" / ")'' | grep "^10.255.10" | sort'
+    regex: '^10\.255\.101\.0 / 65010 / best\n10\.255\.102\.0 / 65010 65010 65010 / -$'
+    wait: 60
+    timeout: 30
+    hint: "The AS path is changed by an outbound route-map on onprem2's session to location 2. show bgp vrf tgw-rt ipv4 unicast 192.168.10.0/24 on hub shows each path's AS path."
+  - name: "Task 4: the transit gateway sends to 192.168.10.0/25 by location 2, and onprem1 has no route for it from onprem2"
+    node: hub
+    via: sh
+    cmd: 'ip route show vrf tgw-rt 192.168.10.0/25'
+    regex: 'via 10\.255\.102\.0'
+    wait: 60
+    timeout: 30
+    hint: "show bgp vrf tgw-rt ipv4 unicast 192.168.10.0/25 on hub. onprem2 can only announce a prefix it has a route for."
+  - name: "Task 4: onprem2 announces 192.168.10.0/25 to location 2 only: not to location 1, not to onprem1"
+    node: onprem2
+    via: sh
+    cmd: 'for n in 169.254.102.1 169.254.101.1 192.168.255.0; do vtysh -c "show bgp ipv4 unicast neighbors $n advertised-routes json" | jq -r --arg n $n ''$n + " " + (if (.advertisedRoutes // {}) | has("192.168.10.0/25") then "yes" else "no" end)''; done'
+    contains: "169.254.102.1 yes\n169.254.101.1 no\n192.168.255.0 no"
+    wait: 30
+    timeout: 30
+    hint: "If onprem1 learns 192.168.10.0/25 from onprem2 over iBGP, it sends its own LAN's traffic to onprem2, which sends it back. show bgp ipv4 unicast neighbors 192.168.255.0 advertised-routes on onprem2."
+
+views:
+  - runs:   # Parts 1 and 3, "Compare runs": the communities against the AS path, on the transit gateway (WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 15
+      note: "Set the two levers, then run: each run reads the transit gateway's choice for 192.168.10.0/24 once a second. Task 3's prepend on location 2 stays as it is. Reset puts back Task 1's communities."
+      measured_on: "the transit gateway's BGP paths and kernel route for 192.168.10.0/24, read once a second"
+      levers:
+        - id: dx1
+          label: "Community on what location 1 hears (TO-DX1)"
+          node: onprem2
+          default: "7300"
+          tip: "The local-preference community onprem2 puts on 192.168.10.0/24 toward location 1. Task 1 set 7300"
+          choices:
+            - value: "7300"
+              label: "7224:7300, high"
+              cmd: "vtysh -c 'configure terminal' -c 'route-map TO-DX1 permit 10' -c 'set community 7224:7300' -c 'end' -c 'clear ip bgp 169.254.101.1 soft out'; sleep 8"
+            - value: "7200"
+              label: "7224:7200, medium"
+              cmd: "vtysh -c 'configure terminal' -c 'route-map TO-DX1 permit 10' -c 'set community 7224:7200' -c 'end' -c 'clear ip bgp 169.254.101.1 soft out'; sleep 8"
+            - value: "7100"
+              label: "7224:7100, low"
+              cmd: "vtysh -c 'configure terminal' -c 'route-map TO-DX1 permit 10' -c 'set community 7224:7100' -c 'end' -c 'clear ip bgp 169.254.101.1 soft out'; sleep 8"
+        - id: dx2
+          label: "Community on what location 2 hears (TO-DX2)"
+          node: onprem2
+          default: "7100"
+          tip: "The local-preference community onprem2 puts on 192.168.10.0/24 toward location 2. Task 1 set 7100"
+          choices:
+            - value: "7300"
+              label: "7224:7300, high"
+              cmd: "vtysh -c 'configure terminal' -c 'route-map TO-DX2 permit 10' -c 'set community 7224:7300' -c 'end' -c 'clear ip bgp 169.254.102.1 soft out'; sleep 8"
+            - value: "7200"
+              label: "7224:7200, medium"
+              cmd: "vtysh -c 'configure terminal' -c 'route-map TO-DX2 permit 10' -c 'set community 7224:7200' -c 'end' -c 'clear ip bgp 169.254.102.1 soft out'; sleep 8"
+            - value: "7100"
+              label: "7224:7100, low"
+              cmd: "vtysh -c 'configure terminal' -c 'route-map TO-DX2 permit 10' -c 'set community 7224:7100' -c 'end' -c 'clear ip bgp 169.254.102.1 soft out'; sleep 8"
+      probes:
+        - id: paths
+          label: "hub's BGP paths for 192.168.10.0/24"
+          node: hub
+          cmd: "vtysh -c 'show bgp vrf tgw-rt ipv4 unicast 192.168.10.0/24'"
+          every: 1
+          ok: {match: "10\\.255\\.101\\.0 from [^\\n]*\\n[^\\n]*best"}
+          metrics:
+            lp1: {regex: "10\\.255\\.101\\.0 from [^\\n]*\\n[^\\n]*localpref (\\d+)"}
+            lp2: {regex: "10\\.255\\.102\\.0 from [^\\n]*\\n[^\\n]*localpref (\\d+)"}
+        - id: route
+          label: "hub's route to 192.168.10.0/24 goes by location 1"
+          node: hub
+          cmd: "ip route show vrf tgw-rt 192.168.10.0/24"
+          every: 1
+          ok: {match: "via 10\\.255\\.101\\.0"}
+      tiles:
+        - {id: lp1, label: "Local preference, location 1", probe: paths, metric: lp1, value: last,
+           tip: "What dx1's FROM-CUSTOMER made of the community onprem2 sent location 1"}
+        - {id: lp2, label: "Local preference, location 2", probe: paths, metric: lp2, value: last,
+           tip: "What dx2's FROM-CUSTOMER made of the community onprem2 sent location 2 (its AS path is 65010 three times, from Task 3)"}
+        - {id: loc1, label: "Location 1 used", probe: route, value: ok_share, unit: "%",
+           tip: "The share of the window's seconds in which the transit gateway's route to 192.168.10.0/24 went by location 1"}
+      chart: {kind: bars, title: "Local preference on the transit gateway", tiles: [lp1, lp2]}
+      verdict:
+        - if: "lp1 is missing or lp2 is missing"
+          say: "The transit gateway didn't have a path from both locations during the run."
+          why: ["Are both circuit sessions Established on onprem2 (show bgp ipv4 unicast summary)? Open the probes below for the paths hub had."]
+        - if: "lp2 > lp1"
+          say: "Location 2 carries the data center's /24 now: local preference {lp2} against {lp1}, though its AS path is three ASes long."
+          why: ["Communities {lever.dx1} on location 1 and {lever.dx2} on location 2. The local preference they set is compared before the AS path, so Task 3's prepend changed nothing: rule 2 decided before rule 3 was reached."]
+        - if: "lp1 == lp2"
+          say: "Both locations at local preference {lp1}: the AS path decided, and location 1 kept the traffic ({loc1} of the window)."
+          why: ["With the same community on both ({lever.dx1}), rule 2 is a tie, so rule 3 compares AS path lengths: location 2's is 65010 three times, from Task 3. Without that prepend this would have been ECMP over both locations."]
+        - say: "Location 1 carries the data center's /24: local preference {lp1} against {lp2} ({loc1} of the window)."
+          why: ["Communities {lever.dx1} on location 1 and {lever.dx2} on location 2: the higher local preference wins before anything else is compared."]
+

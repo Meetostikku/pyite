@@ -1,0 +1,101 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "pc1",
+      "position": {
+        "x": 60,
+        "y": 60
+      }
+    },
+    {
+      "id": "pc2",
+      "position": {
+        "x": 60,
+        "y": 180
+      }
+    },
+    {
+      "id": "pc3",
+      "position": {
+        "x": 60,
+        "y": 300
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 240,
+        "y": 180
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 420,
+        "y": 180
+      }
+    },
+    {
+      "id": "sw2",
+      "position": {
+        "x": 600,
+        "y": 180
+      }
+    },
+    {
+      "id": "srv",
+      "position": {
+        "x": 780,
+        "y": 100
+      }
+    },
+    {
+      "id": "web",
+      "position": {
+        "x": 780,
+        "y": 260
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 960,
+        "y": 60
+      },
+      "script": "sudo labctl check basics-troubleshooting",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 960,
+        "y": 120
+      },
+      "script": "sudo labctl solve basics-troubleshooting",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 960,
+        "y": 180
+      },
+      "script": "sudo labctl reset basics-troubleshooting",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

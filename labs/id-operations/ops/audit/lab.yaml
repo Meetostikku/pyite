@@ -1,0 +1,88 @@
+title: "One audit trail for the office"
+uid: 01MAKD0FNVCRNZ5WFCNVYWXNZW
+duration: 75
+summary: 'Bring the sign-in records of the whole office to one log server, log1: Samba''s authentication audit from the domain controller, sshd and SSSD from srv1, the TACACS+ record of every command typed on the router, and Keycloak''s login and admin events, RADIUS, and the domain''s own changes. Then answer what an investigation asks, from log1 alone: who keeps failing to sign in, where a password is really checked, what was changed on r1, and when an account was disabled. Last, move one sender to syslog over TLS.'
+objectives:
+  - 'Make rsyslog receive the office''s logs over the network and file them by sending host'
+  - 'Turn on Samba''s authentication audit and send it, with the rest of dc1''s log, to log1'
+  - 'Forward a Linux server''s authentication messages (sshd, SSSD) to a central log'
+  - 'Collect a TACACS+ server''s accounting file, so every command on the router is in the central log'
+  - 'Read Keycloak''s login events, and turn on its admin events so changes to the realm are recorded too'
+  - 'Bring a RADIUS server''s sign-in results and the Wi-Fi''s accounting records into the trail'
+  - 'Turn on the domain controller''s audit of directory changes, and find who changed an account, and when'
+  - 'Say what one web sign-in leaves in Keycloak''s records and in the domain controller''s, and which address each one sees'
+  - 'Answer an investigation''s questions from the central log alone, picking the source that holds each answer'
+  - 'Send syslog over TLS and check the receiver''s name (RFC 5425)'
+
+checks:
+  - name: "Task 1: log1 receives syslog on port 514 (UDP and TCP) and files each sender in /var/log/office/<host>.log"
+    node: log1
+    via: sh
+    cmd: 'ss -lun | grep -q ":514 " || { echo "not yet: nothing listens on UDP 514"; exit 0; }; ss -lnt | grep -q ":514 " || { echo "not yet: nothing listens on TCP 514"; exit 0; }; m="audit-check-$$-$RANDOM"; logger --tcp -n 10.60.0.50 -P 514 -t chk "$m" 2>/dev/null; sleep 2; grep -qs "$m" /var/log/office/log1.log && echo correct || echo "not yet: a test line sent to log1 over TCP did not reach /var/log/office/log1.log"'
+    contains: correct
+    wait: 20
+    hint: 'In /etc/rsyslog.d/, load imudp and imtcp with input() on port 514, a template that names the file /var/log/office/%HOSTNAME%.log, and an action that writes to it for messages that come from the network ($fromhost-ip). Restart rsyslog.'
+  - name: "Task 2: dc1's authentication audit reaches log1 (Samba's Auth: lines)"
+    node: log1
+    via: sh
+    cmd: 'grep -qs "Auth: \[" /var/log/office/dc1.log && echo correct || echo "not yet: /var/log/office/dc1.log has no line from Samba''s authentication audit (Auth: [...])"'
+    contains: correct
+    wait: 60
+    hint: 'On dc1: in smb.conf [global], log level = 1 auth_audit:3 and logging = syslog@3 file; restart samba-ad-dc. Then rsyslog on dc1 with a forwarding rule to log1 (@@ is TCP), and enable it.'
+  - name: "Task 3: srv1's sign-ins reach log1 (sshd's Accepted lines)"
+    node: log1
+    via: sh
+    cmd: 'grep -qs "sshd.*Accepted gssapi-with-mic for carol@ad.harbor.test" /var/log/office/srv1.log && echo correct || echo "not yet: /var/log/office/srv1.log has no Accepted line for carol yet"'
+    contains: correct
+    wait: 60
+    hint: 'On srv1, sshd logs to the facility auth (its SyslogFacility, AUTH by default) and PAM and SSSD to authpriv: forward both to log1 in /etc/rsyslog.d/, and enable rsyslog. carol signs in about every 30 s.'
+  - name: "Task 4: every command typed on r1 reaches log1 (tac_plus-ng's accounting records)"
+    node: log1
+    via: sh
+    cmd: 'grep -qs "10.60.0.1.*bob.*show interface" /var/log/office/tacacs1.log && echo correct || echo "not yet: /var/log/office/tacacs1.log has no accounting record of bob''s commands on r1"'
+    contains: correct
+    wait: 60
+    hint: 'tac_plus-ng writes its accounting to /var/log/tac_plus-ng/acct.log on tacacs1. rsyslog''s imfile module reads a file line by line; give it a tag, then forward it to log1. bob looks at r1 about every 30 s.'
+  - name: "Task 5: Keycloak's login events are on log1, and Keycloak records admin events"
+    node: idp
+    via: sh
+    cmd: 'a=$(kcadm.sh get realms/harbor --fields adminEventsEnabled,adminEventsDetailsEnabled --format csv --noquotes 2>/dev/null); [ "$a" = "true,true" ] || { echo "not yet: realm harbor admin events (enabled, details): ${a:-unknown}"; exit 0; }; echo correct'
+    contains: correct
+    hint: 'kcadm.sh update realms/harbor with adminEventsEnabled=true and adminEventsDetailsEnabled=true. Login events already go to log1: Keycloak logs them through its syslog handler.'
+  - name: "Task 5: Keycloak's admin events reach log1"
+    node: log1
+    via: sh
+    cmd: 'grep -qs "operationType=" /var/log/office/idp.log && echo correct || echo "not yet: /var/log/office/idp.log on log1 has no admin event from Keycloak yet (an admin event has operationType=)"'
+    contains: correct
+    wait: 60
+    hint: 'Keycloak sends over UDP to log1 port 514 (its syslog handler; the node''s KC_LOG settings): Task 1 must listen on UDP too.'
+  - name: "Task 6: radius1's sign-in results and the Wi-Fi's accounting records reach log1"
+    node: log1
+    via: sh
+    cmd: 'f=/var/log/office/radius1.log; grep -qs "Login OK: \[carol\]" $f || { echo "not yet: $f has no Login OK line for carol from FreeRADIUS"; exit 0; }; grep -qs "Accounting Start user=carol" $f && grep -qs "Accounting Stop user=carol" $f && echo correct || echo "not yet: $f has no accounting Start and Stop records for carol"'
+    contains: correct
+    wait: 60
+    hint: 'On radius1: radiusd.conf log { destination = syslog }, a linelog module with filename = syslog in the accounting section, then rsyslog forwarding daemon and local5 to log1. carol joins the Wi-Fi about every 30 s.'
+  - name: "Task 7: dc1 records changes to the directory, and you found when your own office-probe run disabled alice"
+    node: log1
+    via: sh
+    cmd: 'a=$(tr -dc 0-9: < /root/answers/alice-disabled 2>/dev/null); echo "$a" | grep -Eq "^[0-9]{2}:[0-9]{2}:[0-9]{2}$" || { echo "not yet: /root/answers/alice-disabled should hold one time, HH:MM:SS"; exit 0; }; grep -hi "alice" /var/log/office/dc1.log 2>/dev/null | grep -i "userAccountControl" | grep -q "$a" && echo correct || echo "not yet: dc1.log on log1 has no change of alice''s userAccountControl at $a"'
+    contains: correct
+    hint: 'On dc1, add dsdb_audit:5 dsdb_password_audit:5 dsdb_group_audit:5 to the log level in smb.conf and restart samba-ad-dc; run office-probe alice 20 on ws1; then grep "Alice Harbor" in /var/log/office/dc1.log on log1 for the line that changes userAccountControl.'
+  - name: "Task 8: from log1 alone: who keeps failing to sign in, which address checks that password at dc1, and the ticket number of bob's change on r1"
+    node: log1
+    via: sh
+    cmd: 'L=/var/log/office/dc1.log; b=$(grep "LDAP,simple bind" $L 2>/dev/null | grep "NT_STATUS_WRONG_PASSWORD" | grep -v "CN=svc-"); tu=$(echo "$b" | sed -n "s/.*mapped to \[HARBOR\].\[\([^]]*\)\].*/\1/p" | sort | uniq -c | sort -rn | awk "NR==1{print \$2}"); [ -n "$tu" ] || { echo "not yet: dc1.log on log1 has no failed LDAP bind yet (Task 2)"; exit 0; }; ta=$(echo "$b" | grep "\[$tu\]" | grep -o "remote host \[ipv4:[0-9.]*" | tail -1 | sed "s/.*ipv4://"); tk=$(grep -o "ticket [0-9]*" /var/log/office/tacacs1.log 2>/dev/null | tail -1 | tr -dc 0-9); u=$(tr -d " \n" < /root/answers/failing-user 2>/dev/null | tr A-Z a-z); a=$(tr -d " \n" < /root/answers/ldap-from 2>/dev/null); c=$(tr -dc 0-9 < /root/answers/r1-ticket 2>/dev/null); [ "$u" = "$tu" ] || { echo "not yet: /root/answers/failing-user (one user name)"; exit 0; }; [ "$a" = "$ta" ] || { echo "not yet: /root/answers/ldap-from (one IPv4 address, from dc1''s Auth: lines for that user''s failed binds)"; exit 0; }; [ -n "$tk" ] && [ "$c" = "$tk" ] && echo correct || echo "not yet: /root/answers/r1-ticket (the ticket number in the description bob set on ethernet-1/1)"'
+    contains: correct
+    hint: 'In dc1.log, the failed LDAP simple binds (status not NT_STATUS_OK) name the account (mapped to) and the service that asked (remote host); confirm in that service''s own file; grep "set / interface" in tacacs1.log.'
+  - name: "Task 9: dc1 sends its log to log1 over TLS, and no longer in plain TCP"
+    node: log1
+    via: sh
+    cmd: 'ss -ltn | grep -q ":6514 " || { echo "not yet: nothing listens on TCP 6514 on log1"; exit 0; }; ss -tn state established "( sport = :6514 )" | grep -q "10.60.0.11:" || { echo "not yet: dc1 has no connection to log1 port 6514"; exit 0; }; ss -tn state established "( sport = :514 )" | grep -q "10.60.0.11:" && echo "not yet: dc1 still sends in plain TCP to port 514" || echo correct'
+    contains: correct
+    wait: 90
+    hint: 'log1: imtcp on port 6514 with StreamDriver.Name="gtls", StreamDriver.Mode="1" and log1''s certificate in global(); dc1: the CA certificate from http://log1/ca.crt and an omfwd action with StreamDriver="gtls", StreamDriverMode="1", StreamDriverAuthMode="x509/name".'
+
+views:
+  - timeline: ldap
+  - timeline: kerberos

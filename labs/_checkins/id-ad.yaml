@@ -1,0 +1,82 @@
+# Check-in for id-ad (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: id-ad
+ask: 8
+pass: 6
+questions:
+  - q: An Active Directory domain controller is three services in one. Which three?
+    options:
+      - An LDAP directory, a Kerberos KDC and a DNS server for the domain
+      - A web server, a mail server and a file server
+      - A DHCP server, a DNS server and a firewall
+    lab: ad-primer
+    why: The directory holds the accounts, the KDC issues tickets from those same accounts, and DNS tells clients where the DCs are.
+  - q: With two DCs, where can an administrator create a new user?
+    options:
+      - On either DC; replication copies the change to the other
+      - Only on the first DC, which is the master copy
+      - On both, by hand, so they stay the same
+    lab: ad-primer
+    why: AD replication is multi-master, so each DC accepts writes and passes them on (samba-tool drs showrepl shows the links).
+  - q: How does a member server find a domain controller to talk to?
+    options:
+      - It asks DNS for SRV records such as _ldap._tcp.dc._msdcs.<domain>
+      - It broadcasts on the LAN until a DC answers
+      - It reads the DC's address from /etc/hosts, which the join wrote there
+    lab: ad-reading-dns
+    why: The DCs register SRV records in the domain's zone, and clients look those up; that is why members must use the DCs, or a server that forwards to them, for DNS.
+  - q: A workstation sends an unsigned DNS update for its name to the DC. What happens, with the default secure-only updates?
+    options:
+      - The DC refuses it; only updates signed with Kerberos (GSS-TSIG) are allowed
+      - The DC accepts it, since it came from the LAN
+      - The DC accepts it and asks an administrator to approve it later
+    lab: ad-domain-dns
+    why: Secure dynamic updates sign each change with the machine's Kerberos key, so one host can't take over another's name.
+  - q: Why give the helpdesk group the right to reset passwords in OU=Staff instead of adding it to Domain Admins?
+    options:
+      - The helpdesk can do its job, but can't change admin accounts or anything outside that OU
+      - Domain Admins can't reset passwords
+      - Rights on an OU replicate faster than group membership
+    lab: ad-domain-users-ous
+    why: A delegated right on one OU is the least access the job needs; carol could reset bob's password but not the administrator's.
+  - q: What does a fine-grained password policy (PSO) let you do?
+    options:
+      - Set a stricter policy, such as a longer minimum length, for one group like Domain Admins
+      - Give each user their own encryption type
+      - Turn off password expiry for the whole domain
+    lab: ad-domain-users-ous
+    why: The domain has one default policy; a PSO applies different settings to the users and groups it is linked to.
+  - q: srv1 joined the domain with adcli. What lets alice sign in with ssh using her ticket instead of a password?
+    options:
+      - srv1's host keytab from the join, SSSD knowing alice, and GSSAPI on in sshd
+      - A copy of alice's password hash stored on srv1
+      - A trust between srv1 and ws1
+    lab: ad-domain-join-linux
+    why: The join made a computer account and keytab, SSSD maps alice@ad.harbor.test to a Linux user, and sshd accepts her service ticket through GSSAPI.
+  - q: dc1 is stopped. alice runs kinit on ws1. What happens?
+    options:
+      - It works: the client finds dc2 in the same SRV records and dc2's KDC answers
+      - It fails until dc1 is back, because dc1 made the domain
+      - It works only if alice types dc2's address
+    lab: ad-domain-second-dc
+    why: Both DCs register SRV records, and each one runs a KDC with the replicated accounts.
+  - q: Why set server signing = mandatory on the file server?
+    options:
+      - Every SMB message is then signed, so a machine in the middle can't change it or relay the session
+      - It encrypts the files on disk
+      - It makes clients sign a usage agreement
+    lab: ad-domain-file-share
+    why: A client that won't sign is refused, as the lab showed with --client-protection=off.
+  - q: Why does the baseline turn off RC4 and NTLM on the DCs?
+    options:
+      - Both are old and weak ways to prove who you are; AES Kerberos covers what the office needs
+      - They use too much memory
+      - Samba can't replicate accounts that use them
+    lab: ad-domain-secure-defaults
+    why: RC4 keys and NTLM responses are much easier to attack than AES Kerberos, so a domain that doesn't need them turns them off (Samba smb.conf(5), Microsoft's guidance on NTLM).
+  - q: alice is also an administrator. What does the baseline give her?
+    options:
+      - A second account, alice-adm, for admin work only; her daily account stays a plain user
+      - Domain Admins membership on her daily account, with a longer password
+      - The administrator's password, kept in a safe
+    lab: ad-domain-secure-defaults
+    why: If a daily account that reads email and browses is stolen, it should not hold admin rights.

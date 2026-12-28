@@ -1,0 +1,60 @@
+title: "Measure the drain: core2 taken out with and without max-metric"
+uid: 01MAKFVR30ANWRD9FBX51XH2T6
+duration: 40
+tags: [change-management, change-window, drain, ospf, max-metric, rfc6987, stub-router, dead-interval, convergence, bgp, graceful-shutdown, rfc8326, runs]
+summary: Drain core2 with OSPF max-metric by hand and read on edge2 that the traffic has moved, undrain it, then freeze core2 in the Runs tab with and without the drain while cust2 probes web1, and compare the loss; read the edge drain's plan, BGP graceful shutdown first and its wait.
+objectives:
+  - Drain a core router with max-metric router-lsa administrative and show on its neighbor that the traffic moved while the router stays reachable
+  - Explain why a drain needs a wait, and which observation ends the wait
+  - Measure a quiet router failure with and without a drain, and say what sets the outage without one
+  - Tell a quiet failure (a frozen router) from a loud one (a pulled cable), and why a planned window can't count on the loud kind
+  - Read the edge drain's plan and say why BGP graceful shutdown goes first and OSPF follows after a wait
+checks:
+  - name: "Task 1: a snapshot of the network with core2 drained is saved in ~/changes/core2-drain/drained.txt"
+    node: ctl
+    via: sh
+    cmd: 'grep -q "drained: core2 (ospf max-metric)" /root/changes/core2-drain/drained.txt 2>/dev/null && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Drain core2 first (ssh core2: configure terminal, router ospf, max-metric router-lsa administrative), then chg-check show | tee ~/changes/core2-drain/drained.txt. Its drained: line must name core2."
+  - name: "Task 2: core2 is undrained, edge2 reaches web1 through core2 again, and the restored snapshot is saved"
+    node: ctl
+    via: sh
+    cmd: |
+      grep -q "drained: none" /root/changes/core2-drain/restored.txt 2>/dev/null &&
+      ! ssh core2 'show running-config' | grep -q '^ max-metric router-lsa administrative' &&
+      ssh edge2 'show ip route 198.51.100.10' | grep -q '10.0.0.3, via eth5' && echo correct || echo "not yet"
+    contains: correct
+    wait: 30
+    hint: "ssh core2 'show running-config': is max-metric router-lsa administrative still there (Reset in the Experiments tab removes the drain lever's)? ssh edge2 'show ip route 198.51.100.10': via 10.0.0.3 on eth5? Then chg-check show | tee ~/changes/core2-drain/restored.txt."
+views:
+  - runs:
+      workload: convergence
+      protocol: ospf
+      note: "For Part 2, after Task 2: each run sets core2's drain from these settings, waits until the network has settled, then freezes core2 or pulls its uplink while cust2 probes web1. Reset puts back the series' state: core2 not drained."
+      measured_on: "cust2's probe to web1 (100 pings a second), the recorder's captures on every link, and the four routers' FRR logs, SPF counters and routes"
+      probe: {node: cust2, dst: 198.51.100.10}
+      seconds: 30
+      settle: 8
+      levers:
+        - id: fault
+          kind: fault
+          label: Failure
+          default: hang
+          tip: "What happens a second into the run. A freeze keeps core2's interfaces up, as a hung routing process would: its neighbors notice only when their 4 s dead interval runs out."
+          choices:
+            - {value: hang, label: "core2 freezes (its links stay up)", fault: hang, node: core2}
+            - {value: cut, label: "Pull core2's uplink to edge2", fault: cut, link: "core2:eth5"}
+        - id: drain
+          label: core2 drained first
+          role: drain
+          default: "off"
+          tip: "Task 1's drain: max-metric router-lsa administrative under router ospf on core2, so edge2 and core1 leave it out of their transit paths before the failure."
+          choices:
+            - value: "off"
+              label: "No drain"
+              cmd:
+                core2: ["configure terminal", "router ospf", " no max-metric router-lsa administrative", "end"]
+            - value: "on"
+              label: "max-metric on core2"
+              cmd:
+                core2: ["configure terminal", "router ospf", " max-metric router-lsa administrative", "end"]

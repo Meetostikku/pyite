@@ -1,0 +1,8 @@
+# Lesson videos (one per Part of a reading lesson), streamed from `base` and downloadable for offline use.
+# Each file's name carries the first 12 hex digits of its sha256, so a file at a key never changes; a new
+# recording gets a new key. sha256 and bytes let PYITE check a download. Parts count a reading's ## sections
+# that teach something, as the video recorder does (labctl/ui/play.js PART_SKIP).
+base: https://videos.pyite.network
+# Empty since Dec 26, 2026: the male-voice (am_michael) recordings were deleted from R2; the female-voice (af_heart)
+# recordings replace them.
+lessons: {}

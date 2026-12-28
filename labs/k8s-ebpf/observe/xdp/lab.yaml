@@ -1,0 +1,62 @@
+title: "A prebuilt XDP program at the driver hook"
+uid: 01MAKD2FQYWZTZV6635P22QQX4
+duration: 45
+summary: Read the verifier refusing a prebuilt XDP object, then load a good one with bpftool and attach it to n1's eth1 with ip link, drop a test flow at the XDP hook and read the program's own counters against nftables counters for the same traffic, trace the drop with pwru in native and in generic mode on a veth, and pin the program's map so its counters survive a reload.
+objectives:
+  - Read a verifier refusal in bpftool's log, and confirm that a refused load leaves nothing loaded or attached
+  - Load an XDP object with bpftool, attach the pinned program with ip link, and read the verifier log, ip -d link and bpftool net for it
+  - Read a per-CPU array map's counters with bpftool map dump and add them up
+  - Show that a flow XDP drops never reaches nftables, while a flow nftables drops went through the whole receive path to get there
+  - Trace an XDP drop with pwru in native and in generic mode on a veth, and tell the two paths apart by the functions they pass
+  - Pin a map and reload a program with it, so its counters survive, and list links with bpftool link show
+
+checks:
+  - name: "Baseline: lab reaches n1"
+    node: lab
+    via: sh
+    cmd: ping -c2 -W1 192.168.10.10
+    contains: " 0% packet loss"
+    baseline: true
+    hint: Check eth1's address on lab and n1 with ip -br addr. An XDP program that drops ICMP would stop this too.
+  - name: "Task 1: the verifier refused xdp_bad, its log is kept, and nothing of it was loaded"
+    node: n1
+    via: sh
+    cmd: 'f=/root/ebpf/verifier-bad.txt; echo "refused=$(grep -c "invalid mem access .map_value_or_null." $f 2>/dev/null) log=$(grep -c "^processed [0-9]* insns" $f 2>/dev/null) loaded=$(bpftool -j prog show 2>/dev/null | jq "[.[] | select(.name == \"xdp_bad\")] | length") pin=$([ -e /sys/fs/bpf/xdp_bad ] && echo yes || echo no)"'
+    regex: "^refused=[1-9]\\d* log=[1-9]\\d* loaded=0 pin=no$"
+    hint: On n1, run bpftool -d prog load /opt/pyite/ebpf/xdp_bad.o /sys/fs/bpf/xdp_bad type xdp 2>&1 | tee /root/ebpf/verifier-bad.txt, and read the end of the log.
+  - name: "Task 2: xdp_drop_9999 is attached to n1 eth1"
+    node: n1
+    via: sh
+    cmd: 'x=$(bpftool -j net show dev eth1 | jq -r ".[0].xdp[0] // empty | \"\\(.mode) \\(.id)\""); [ -n "$x" ] && echo "${x% *} $(bpftool -j prog show id ${x#* } | jq -r .name)"; true'
+    regex: "^(driver|generic) xdp_drop_9999$"
+    hint: On n1, bpftool prog load /opt/pyite/ebpf/xdp_drop_9999.o /sys/fs/bpf/xdp_drop_9999 type xdp, then ip link set dev eth1 xdpdrv pinned /sys/fs/bpf/xdp_drop_9999, then bpftool net show dev eth1.
+  - name: "Task 3: XDP dropped UDP 9999 before nftables saw it; nftables dropped UDP 9998"
+    node: n1
+    via: sh
+    cmd: 'x=$(bpftool -j map dump name xdp_stats 2>/dev/null | jq "[.[] | (.formatted // .) | select(.key == 1) | .values[] | .value] | add // 0"); r() { nft -j list chain inet lab input | jq "[.nftables[] | .rule? | select(.comment == \"$1\") | .expr[] | .counter?.packets // empty] | add // 0"; }; echo "xdp=$x nft9999=$(r udp-9999-seen) nft9998=$(r udp-9998)"'
+    regex: "^xdp=\\d{4,} nft9999=0 nft9998=\\d{4,}$"
+    hint: With the program attached, run the series test "UDP 9999 and 9998 from lab", then read bpftool map dump name xdp_stats and nft list table inet lab on n1.
+  - name: "Task 4: the native-mode drop was traced on n1, and no generic XDP ran"
+    node: n1
+    via: sh
+    cmd: 'ns=$(stat -L -c %i /proc/self/ns/net); f=/root/ebpf/pwru-native.txt; t=$(grep -E "192\.168\.10\.20:[0-9]+->192\.168\.10\.10:9999\(udp\) kfree_skb_reason\(SKB_DROP_REASON_" $f 2>/dev/null | awk -v ns="$ns" "\$4 == ns" | head -1 | grep -oE "SKB_DROP_REASON_[A-Z_]+"); g=$(grep -cE "\(udp\) (do_xdp_generic|bpf_prog_run_generic_xdp)" $f 2>/dev/null); echo "trace=$([ -s $f ] && echo yes || echo no) generic=${g:-0} drop=${t:-none}"'
+    regex: "^trace=yes generic=0 drop=SKB_DROP_REASON_[A-Z_]+$"
+    hint: With the program attached in native mode, run pwru on n1 with a filter for udp dst port 9999, piped to tee /root/ebpf/pwru-native.txt, and send the UDP 9999 flow from lab.
+  - name: "Task 5: the program runs on n1 eth1 in generic mode"
+    node: n1
+    via: sh
+    cmd: 'x=$(bpftool -j net show dev eth1 | jq -r ".[0].xdp[0] // empty | \"\\(.mode) \\(.id)\""); [ -n "$x" ] && echo "${x% *} $(bpftool -j prog show id ${x#* } | jq -r .name)"; true'
+    regex: "^generic xdp_drop_9999$"
+    hint: ip link set dev eth1 xdp off, rm the pin, load the object again with bpftool and attach it with xdpgeneric pinned.
+  - name: "Task 6: the generic-mode drop was traced on n1, and its reason recorded"
+    node: n1
+    via: sh
+    cmd: 'ns=$(stat -L -c %i /proc/self/ns/net); f=/root/ebpf/pwru-generic.txt; t=$(grep -E "192\.168\.10\.20:[0-9]+->192\.168\.10\.10:9999\(udp\) kfree_skb_reason\(SKB_DROP_REASON_" $f 2>/dev/null | awk -v ns="$ns" "\$4 == ns" | head -1 | grep -oE "SKB_DROP_REASON_[A-Z_]+"); g=$(grep -cE "\(udp\) (do_xdp_generic|bpf_prog_run_generic_xdp)" $f 2>/dev/null); r=$(tr -d " \n" < /root/ebpf/xdp-generic-reason 2>/dev/null); echo "generic=$([ "${g:-0}" -gt 0 ] && echo yes || echo no) trace=${t:-none} reason=SKB_DROP_REASON_${r#SKB_DROP_REASON_}"'
+    regex: "^generic=yes trace=(SKB_DROP_REASON_[A-Z_]+) reason=\\1$"
+    hint: Run pwru on n1 with a filter for udp dst port 9999, piped to tee /root/ebpf/pwru-generic.txt, send the UDP 9999 flow from lab again, and write the reason from n1's kfree_skb_reason line of your trace.
+  - name: "Task 7: xdp_stats is pinned, and the program on n1 eth1 counts into the pinned map"
+    node: n1
+    via: sh
+    cmd: 'm=$(bpftool -j map show pinned /sys/fs/bpf/xdp_stats 2>/dev/null | jq -r ".id // empty"); x=$(bpftool -j net show dev eth1 | jq -r ".[0].xdp[0].id // empty"); u=$([ -n "$x" ] && bpftool -j prog show id "$x" | jq -r --arg m "${m:-x}" "if ([.map_ids[]? | tostring] | index(\$m)) then \"yes\" else \"no\" end"); d=$(bpftool -j map dump pinned /sys/fs/bpf/xdp_stats 2>/dev/null | jq "[.[] | (.formatted // .) | select(.key == 1) | .values[] | .value] | add // 0"); echo "pinned=$([ -n "$m" ] && echo yes || echo no) used=${u:-no} drops=$d"'
+    regex: "^pinned=yes used=yes drops=[1-9]\\d*$"
+    hint: bpftool map pin name xdp_stats /sys/fs/bpf/xdp_stats; detach the program and remove its pin; load it again with map name xdp_stats pinned /sys/fs/bpf/xdp_stats and attach it with xdpgeneric pinned.

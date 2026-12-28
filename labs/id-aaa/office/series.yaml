@@ -1,0 +1,49 @@
+title: "Network logins for the Harbor office"
+uid: 01MAKDC3B2JWC1XRHSX40RKPD3
+level: advanced
+tags: [identity, aaa, radius, eap-tls, crl, coa, freeradius, rlm-ldap, ldap, 802.1x, eap-ttls, dynamic-vlan, message-authenticator, blastradius, radsec, tacacs, tac-plus-ng, srlinux, accounting, break-glass, pam-radius, frr]
+summary: Make the Harbor office's network logins come from the directory. FreeRADIUS checks router logins and desk ports against OpenLDAP, and the person's groups decide their router role and their VLAN. Then a second RADIUS server, Message-Authenticator and RadSec keep it working and safe, tac_plus-ng authorizes and records every command on an SR Linux device, a break-glass account lets you in only when every server is gone, accounting records who was on which desk port, and EAP-TLS replaces the desk password with a certificate.
+
+ipam:
+  - prefix: 10.60.0.0/24
+    use: lan
+    description: the server room, behind sw2
+    hosts:
+      - {ip: 10.60.0.1, node: r1, iface: eth2}
+      - {ip: 10.60.0.10, node: ldap1, iface: eth1}
+      - {ip: 10.60.0.11, node: radius1, iface: eth1}
+      - {ip: 10.60.0.12, node: radius2, iface: eth1}
+      - {ip: 10.60.0.13, node: tacacs1, iface: eth1}
+      - {ip: 10.60.0.20, node: noc1, iface: eth1}
+      - {ip: 10.60.0.30, node: dev1, iface: e1-1}
+  - prefix: 10.60.1.0/24
+    use: lan
+    description: switch management, untagged on the sw1 uplink
+    hosts:
+      - {ip: 10.60.1.1, node: r1, iface: eth1}
+      - {ip: 10.60.1.2, node: sw1, iface: br0}
+  - prefix: 10.60.10.0/24
+    use: lan
+    description: VLAN 10, staff desks
+    hosts:
+      - {ip: 10.60.10.1, node: r1, iface: eth1.10}
+      - {ip: 10.60.10.10, node: pc1, iface: eth1}
+  - prefix: 10.60.30.0/24
+    use: lan
+    description: VLAN 30, contractors' desks
+    hosts:
+      - {ip: 10.60.30.1, node: r1, iface: eth1.30}
+      - {ip: 10.60.30.10, node: pc1, iface: eth1}
+
+tests:
+  - name: "radius1: last decisions"
+    node: radius1
+    cmd: tail -n 8 /var/log/freeradius/radius.log
+    description: FreeRADIUS's log of accepted and rejected logins.
+steps:   # course order (ADR-0017)
+  - radius-directory
+  - radius-resilient
+  - tacacs
+  - break-glass
+  - accounting
+  - eap-tls

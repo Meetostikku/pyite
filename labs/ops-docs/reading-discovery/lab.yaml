@@ -1,0 +1,16 @@
+type: reading
+title: "Discovery: what the running network says about itself"
+uid: 01MAKD99Z9H82Z2BZ6Y3VDWWET
+level: intermediate
+duration: 50
+tags: [itops, operations, documentation, discovery, lldp, lldpd, lldpcli, json, arp, neighbor-table, ospf, netbox, cables, reconcile, drift, change-log, cdp, snmp, lldp-mib, bridge-fdb, config-backup, rancid, oxidized]
+summary: How the running network becomes a documentation source; reading LLDP neighbors, interface addresses, the neighbor (ARP) table and OSPF neighbors as JSON, joining them into one list of links, each as (device, interface, peer device, peer interface); comparing that list with NetBox's cables in three buckets; deciding which side to correct and who decides, with a change-log message naming the ticket; why the script never syncs by itself; the running configuration as documentation, with backup tools such as RANCID and Oxidized; what discovery cannot see; and how discovery goes wrong and how you'd see it.
+objectives:
+  - Say what each of four discovery sources (LLDP neighbors, interface addresses, the neighbor table, OSPF neighbors) can tell you about a link, and what it cannot
+  - Read the parts of lldpcli's JSON output a collector needs, and say why the port ID must be the interface name and why the management port eth0 is left out
+  - Normalize links from both ends into one (device, interface, peer device, peer interface) list, so a link seen twice counts once
+  - Sort a comparison with NetBox's cables into in both, discovered only and NetBox only, and give the likely causes of each
+  - Decide whether the record or the network is wrong, name who decides, and record a NetBox fix with a changelog_message that names the ticket
+  - Explain why the reconcile script reports instead of syncing, and name four things discovery cannot see
+  - Explain what a backup of the running configuration records that a repository of intended configurations doesn't, and how tools such as RANCID and Oxidized keep it
+  - Tell a collector fault from a real difference in a reconcile report, and read one moved cable as one change

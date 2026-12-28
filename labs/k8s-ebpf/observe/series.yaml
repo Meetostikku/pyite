@@ -1,0 +1,43 @@
+title: "eBPF on a Cilium node"
+uid: 01MAKD2FQN6JYECH1W98BJH1FP
+level: expert
+tags: [linux, kubernetes, k3s, cilium, ebpf, bpf, bpftool, pwru, bpftrace, xdp, tc, tcx, cgroup, maps, nftables, drop-reasons]
+summary: Read and observe the eBPF on a one-node k3s cluster that Cilium networks - the programs on a pod's veth and at the cgroup root and the maps that hold a Service, one packet traced through the kernel's functions with pwru to the reason it was dropped, prepared bpftrace scripts that count drops, retransmits and a function's latency, and a prebuilt XDP program attached at the driver hook and compared with an nftables drop of the same traffic. Nothing is compiled; every program is read, traced or attached.
+
+ipam:
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: Lab LAN on sw1 between n1, lab and reg
+    hosts:
+      - {ip: 192.168.10.10, node: n1, iface: eth1}
+      - {ip: 192.168.10.20, node: lab, iface: eth1}
+      - {ip: 192.168.10.5, node: reg, iface: eth1}
+  - prefix: 10.42.0.0/16
+    use: other
+    description: Pod network (n1's PodCIDR from k3s, 10.42.0.0/24)
+  - prefix: 10.43.0.0/16
+    use: other
+    description: Service network (ClusterIPs), translated by Cilium's eBPF programs
+
+tests:
+  - name: "Cilium and the web pods"
+    node: n1
+    cmd: kubectl -n kube-system get pods -o wide; echo; kubectl -n web get pods,svc -o wide
+    description: Whether Cilium's agent runs, and the addresses of the web pods, the client pod and Service web.
+  - name: "Network programs on n1"
+    node: n1
+    cmd: bpftool net show
+    description: Every eBPF program attached to n1's interfaces (XDP, tcx, tc), in bpftool's order.
+  - name: "nftables drops on n1"
+    node: n1
+    cmd: nft list table inet lab
+    description: The lab's nftables rules on n1 and their packet counters.
+  - name: "UDP 9999 and 9998 from lab (1000 each)"
+    node: lab
+    cmd: "python3 -c 'import socket; s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); [s.sendto(b\"x\" * 100, (\"192.168.10.10\", p)) for p in (9999, 9998) for _ in range(1000)]'; echo sent"
+    description: The test flows ebpf-observe-xdp compares - 1000 datagrams to UDP 9999 and 1000 to UDP 9998 on n1.
+steps:   # course order (ADR-0017)
+  - read
+  - pwru
+  - bpftrace
+  - xdp

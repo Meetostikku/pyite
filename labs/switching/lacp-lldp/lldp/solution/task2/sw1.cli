@@ -1,0 +1,2 @@
+set / interface ethernet-1/1 description "sw2 eth2"
+set / interface ethernet-1/2 description "sw2 eth1"

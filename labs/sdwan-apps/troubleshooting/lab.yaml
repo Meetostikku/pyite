@@ -1,0 +1,149 @@
+title: SD-WAN application steering troubleshooting
+uid: 01MAKDV7TY71G9KNRGC1X0MCGY
+level: advanced
+duration: 60
+tags:
+- troubleshooting
+- sd-wan
+- application-identification
+- local-breakout
+- nat
+- nftables
+- conntrack
+- dnsmasq
+- suricata
+summary: 'Work three tickets on a branch that steers by application: the video app goes the slow way, nobody can
+  reach the payroll app after a change, and the security team finds traffic leaving the branch past head office''s
+  web filter. Follow one flow at a time through its class, its table and its exit.'
+objectives:
+- 'Follow one flow from the user to its exit: the set or rule that classified it, its conntrack mark, its table, its route'
+- Tell which part of the edge made each decision about a flow
+- Read a flow's conntrack entry
+- Find out what wrote a piece of state before changing it
+ipam:
+- prefix: 10.1.0.0/24
+  use: lan
+  description: br1's staff LAN
+  hosts:
+  - {ip: 10.1.0.1, node: br1, iface: eth1}
+  - {ip: 10.1.0.10, node: pc1, iface: eth1}
+- prefix: 10.1.1.0/24
+  use: lan
+  description: br1's voice LAN (the phones' own segment)
+  hosts:
+  - {ip: 10.1.1.1, node: br1, iface: eth5}
+  - {ip: 10.1.1.20, node: ph1, iface: eth1}
+- prefix: 10.1.9.0/30
+  use: p2p
+  description: br1 to its classifier ids (traffic copy and set updates)
+  hosts:
+  - {ip: 10.1.9.1, node: br1, iface: eth4}
+  - {ip: 10.1.9.2, node: ids, iface: eth1}
+- prefix: 10.0.0.0/24
+  use: lan
+  description: head office LAN
+  hosts:
+  - {ip: 10.0.0.1, node: hq, iface: eth1}
+  - {ip: 10.0.0.10, node: srv, iface: eth1}
+- prefix: 172.16.0.0/30
+  use: p2p
+  description: hq's private line
+  hosts:
+  - {ip: 172.16.0.1, node: mpls, iface: eth1}
+  - {ip: 172.16.0.2, node: hq, iface: eth2}
+- prefix: 172.16.1.0/30
+  use: p2p
+  description: br1's private line
+  hosts:
+  - {ip: 172.16.1.1, node: mpls, iface: eth2}
+  - {ip: 172.16.1.2, node: br1, iface: eth2}
+- prefix: 198.51.100.0/30
+  use: p2p
+  description: hq's broadband (head office's Internet exit)
+  hosts:
+  - {ip: 198.51.100.1, node: inet, iface: eth1}
+  - {ip: 198.51.100.2, node: hq, iface: eth3}
+- prefix: 203.0.113.0/30
+  use: p2p
+  description: br1's broadband
+  hosts:
+  - {ip: 203.0.113.1, node: inet, iface: eth2}
+  - {ip: 203.0.113.2, node: br1, iface: eth3}
+- prefix: 192.0.2.8/30
+  use: p2p
+  description: video.example's hosting
+  hosts:
+  - {ip: 192.0.2.9, node: inet, iface: eth3}
+  - {ip: 192.0.2.10, node: video, iface: eth1}
+- prefix: 192.0.2.16/30
+  use: p2p
+  description: payroll.example's hosting
+  hosts:
+  - {ip: 192.0.2.17, node: inet, iface: eth4}
+  - {ip: 192.0.2.18, node: payroll, iface: eth1}
+- prefix: 192.0.2.24/30
+  use: p2p
+  description: docs.example's hosting
+  hosts:
+  - {ip: 192.0.2.25, node: inet, iface: eth5}
+  - {ip: 192.0.2.26, node: docs, iface: eth1}
+- prefix: 192.0.2.52/30
+  use: p2p
+  description: the lab's DNS and news.example
+  hosts:
+  - {ip: 192.0.2.54, node: inet, iface: eth6}
+  - {ip: 192.0.2.53, node: web, iface: eth1}
+- prefix: 10.201.0.2/31
+  use: p2p
+  description: tunnel br1–hq over the private WAN (wgm)
+  hosts:
+  - {ip: 10.201.0.2, node: hq, iface: wgm}
+  - {ip: 10.201.0.3, node: br1, iface: wgm}
+- prefix: 10.202.0.2/31
+  use: p2p
+  description: tunnel br1–hq over the Internet (wgi)
+  hosts:
+  - {ip: 10.202.0.2, node: hq, iface: wgi}
+  - {ip: 10.202.0.3, node: br1, iface: wgi}
+checks:
+- name: 'Ticket 1: the video app leaves the branch directly'
+  node: pc1
+  via: sh
+  wait: 90
+  cmd: curl -sk -m 5 https://video.example/
+  contains: 'video.example: hello, seen from 203.0.113.2'
+  hint: "The page says which address it saw. Follow video.example's flow on br1: which class did it get, which table does that class use, and what does that table say for this one address? Then ask who wrote that route."
+- name: 'Ticket 1: saas-pick keeps the video app on the exit the design prefers'
+  node: br1
+  via: sh
+  wait: 30
+  cmd: saas-pick status
+  regex: '(?s)^running.*video\.example 192\.0\.2\.10 \(limit 20 ms\): direct [0-9.]+ ms, hq [0-9.]+ ms -> direct'
+  hint: "saas-pick status on br1: is it running, what does it measure for video.example over each exit, and what does it pick? The design prefers the branch's own broadband for every SaaS app."
+- name: 'Ticket 2: staff at the branch reach the payroll app'
+  node: pc1
+  via: sh
+  wait: 90
+  cmd: curl -sk -m 5 https://payroll.example/
+  contains: 'payroll.example: hello, seen from 203.0.113.2'
+  hint: "Does the request leave the branch, and by which exit? Compare the conntrack entry of a payroll flow with one of a video flow: what address do the replies go to in each?"
+- name: 'Ticket 3: the news site goes through head office again, and the SaaS apps still break out'
+  node: pc1
+  via: sh
+  wait: 90
+  cmd: curl -sk -m 5 https://news.example/; curl -sk -m 5 https://video.example/
+  regex: '(?s)news\.example: hello, seen from 198\.51\.100\.2.*video\.example: hello, seen from 203\.0\.113\.2'
+  hint: "Which class is the news site's flow in, and why? Look at what is in each set and ask how each address got there. A fix that stops new entries leaves the old ones until they expire."
+tests:
+- name: pc1 opens the video app
+  node: pc1
+  cmd: curl -sk -m 5 https://video.example/
+  description: The page says which address the video app saw.
+- name: pc1 opens the payroll app
+  node: pc1
+  cmd: curl -sk -m 5 https://payroll.example/
+  description: The payroll app, a SaaS app that should break out.
+- name: pc1 opens the news site
+  node: pc1
+  cmd: curl -sk -m 5 https://news.example/
+  description: Not SaaS; goes through head office.

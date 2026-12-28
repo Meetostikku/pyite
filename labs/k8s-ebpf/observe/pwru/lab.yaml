@@ -1,0 +1,36 @@
+title: "Trace one packet with pwru"
+uid: 01MAKD2FQT2K7CHDGXKG3B1M6M
+duration: 30
+summary: Trace packets through n1's kernel with pwru - every function a packet passed, filtered by a pcap expression - and find where two connections die and why from the drop reason the kernel recorded, then follow a pod's request through Cilium's tc programs.
+objectives:
+  - Read pwru's output - the packet's sk_buff, the network namespace, the interface, the tuple and the kernel function - and choose a pcap filter for one flow
+  - Find where a connection is dropped and read the kernel's drop reason and the function that dropped it
+  - Tell a firewall drop from a reverse-path drop by their drop reasons, and explain why the second one happens
+  - Follow a pod's request across Cilium's tc programs with pwru's tc tracing
+
+checks:
+  - name: "Baseline: lab reaches n1"
+    node: lab
+    via: sh
+    cmd: ping -c2 -W1 192.168.10.10
+    contains: " 0% packet loss"
+    baseline: true
+    hint: Check eth1's address on lab and n1 with ip -br addr, and sw1's bridge with bridge link.
+  - name: "Task 1: lab's connection to TCP 8081 was traced to its drop on n1, and its reason and caller recorded"
+    node: n1
+    via: sh
+    cmd: 'ns=$(stat -L -c %i /proc/self/ns/net); l=$(grep -E "192\.168\.10\.20:[0-9]+->192\.168\.10\.10:8081\(tcp\) kfree_skb_reason\(SKB_DROP_REASON_" /root/ebpf/pwru-8081.txt 2>/dev/null | awk -v ns="$ns" "\$4 == ns" | head -1); t=$(echo "$l" | grep -oE "SKB_DROP_REASON_[A-Z_]+"); c=$(echo "$l" | awk "{print \$NF}" | sed "s/\[.*//"); r=$(tr -d " \n" < /root/ebpf/drop-reason-8081 2>/dev/null); f=$(tr -d " \n" < /root/ebpf/drop-caller-8081 2>/dev/null); echo "trace=${t:-none} caller=${c:-none}"; echo "reason=${r#SKB_DROP_REASON_} caller=$(echo "$f" | sed "s/\[.*//")"'
+    regex: "^trace=SKB_DROP_REASON_NETFILTER_DROP caller=nft_do_chain\nreason=NETFILTER_DROP caller=nft_do_chain$"
+    hint: "On n1, run pwru with --output-caller and a filter for TCP port 8081 from 192.168.10.20, piped to tee /root/ebpf/pwru-8081.txt, then open the connection from lab. Write the reason and the caller from n1's kfree_skb_reason line of your own trace."
+  - name: "Task 2: the spoofed ping was traced to its drop on n1, and its reason recorded"
+    node: n1
+    via: sh
+    cmd: 'ns=$(stat -L -c %i /proc/self/ns/net); t=$(grep -E "10\.99\.0\.1:[0-9]+->192\.168\.10\.10:[0-9]+\(icmp\) kfree_skb_reason\(SKB_DROP_REASON_" /root/ebpf/pwru-rp.txt 2>/dev/null | awk -v ns="$ns" "\$4 == ns" | head -1 | grep -oE "SKB_DROP_REASON_[A-Z_]+"); r=$(tr -d " \n" < /root/ebpf/drop-reason-rp 2>/dev/null); echo "rp=$(sysctl -n net.ipv4.conf.eth1.rp_filter) trace=${t:-none} reason=SKB_DROP_REASON_${r#SKB_DROP_REASON_}"'
+    regex: "^rp=1 trace=SKB_DROP_REASON_IP_RPFILTER reason=SKB_DROP_REASON_IP_RPFILTER$"
+    hint: "On lab, add 10.99.0.1/32 to eth1 and ping n1 from it (ping -I 10.99.0.1). On n1, run pwru with a filter for src host 10.99.0.1, piped to tee /root/ebpf/pwru-rp.txt, and write the reason from your own trace."
+  - name: "Task 3: client's request was traced through Cilium's tc programs, and the first one recorded"
+    node: n1
+    via: sh
+    cmd: 'ip=$(kubectl -n web get pod client -o jsonpath="{.status.podIP}"); l=$(grep -F "$ip:" /root/ebpf/pwru-tc.txt 2>/dev/null | grep -oE "bpf_prog_[0-9a-f]{16}_cil_[a-z_]+\[bpf\]\(tc\)" | head -1); tag=$(echo "$l" | cut -d_ -f3); n=$(echo "$l" | sed -E "s/^bpf_prog_[0-9a-f]+_//; s/\[.*//"); k=$(bpftool -j prog show 2>/dev/null | jq -r --arg t "$tag" --arg n "$n" "[.[] | select(.tag == \$t and .name == \$n)] | length"); echo "trace=${n:-none} loaded=$([ "${k:-0}" -gt 0 ] && echo yes || echo no) file=$(tr -d " \n" < /root/ebpf/first-tc-prog 2>/dev/null)"'
+    regex: "^trace=cil_from_container loaded=yes file=cil_from_container$"
+    hint: Run pwru with --filter-trace-tc and --filter-track-skb on client's pod address, piped to tee /root/ebpf/pwru-tc.txt, while client fetches http://web.web/, and read the first tc program name in your trace.

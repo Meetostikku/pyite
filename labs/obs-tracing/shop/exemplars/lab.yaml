@@ -1,0 +1,42 @@
+title: "From a burn-rate alert to an exemplar's trace and its log lines"
+uid: 01MAKG0GNCGS5G9HY4KHZKN8C6
+duration: 50
+summary: "Scrape the front's latency histogram with Prometheus and its exemplars, add a multiwindow burn-rate alert for a 250 ms latency SLO, slow the path until it pages, then follow one slow bucket's exemplar to its trace in Jaeger and to the order's log lines on both services."
+objectives:
+  - Turn on Prometheus' exemplar storage and read exemplars from an OpenMetrics scrape and from the query_exemplars API
+  - Write a latency SLI from histogram buckets and a burn-rate alert on a long and a short window
+  - Follow an alert to a slow request with an exemplar's trace ID, and read that trace's spans
+  - Find the same request's log lines on every service by its trace ID
+checks:
+  - name: "Task 1: Prometheus scrapes front's /metrics"
+    node: obs
+    via: sh
+    wait: 30
+    cmd: |
+      curl -s http://127.0.0.1:9090/api/v1/targets | jq -r '.data.activeTargets[] | .scrapeUrl + " " + .health'
+    contains: "http://front:8080/metrics up"
+    hint: "pidof prometheus; /var/log/prometheus.log says why it stopped. The scrape target is in /etc/prometheus/prometheus.yml."
+  - name: "Task 2: Prometheus has loaded the burn-rate alert"
+    node: obs
+    via: sh
+    wait: 20
+    cmd: |
+      curl -s http://127.0.0.1:9090/api/v1/rules | jq -r '.data.groups[].rules[].name'
+    contains: ShopLatencyBudgetBurn
+    hint: "promtool check rules /etc/prometheus/rules/shop-slo.yml finds mistakes in the file; kill -HUP $(pidof prometheus) makes Prometheus read it again."
+  - name: "Task 4: the burn-rate alert fires"
+    node: obs
+    via: sh
+    wait: 90
+    cmd: |
+      curl -s http://127.0.0.1:9090/api/v1/alerts | jq -r '.data.alerts[] | .labels.alertname + " " + .state'
+    contains: "ShopLatencyBudgetBurn firing"
+    hint: "Are orders flowing (orders --background on cli1)? Is the delay on r1's eth4 (tc qdisc show dev eth4)? Query shop:order_slow_ratio:rate30s in Prometheus: it must pass 0.144."
+  - name: "Task 5: an exemplar names a slow order's trace, and Jaeger has it"
+    node: obs
+    via: sh
+    wait: 30
+    cmd: |
+      now=$(date +%s); tid=$(curl -s "http://127.0.0.1:9090/api/v1/query_exemplars?query=shop_order_duration_seconds_bucket&start=$((now - 300))&end=$now" | jq -r '[.data[].exemplars[] | select((.value | tonumber) > 0.25 and .timestamp < now - 15)][-1].labels.trace_id'); curl -s "http://127.0.0.1:16686/api/v3/traces/$tid" | jq -r '.result.resourceSpans[].resource.attributes[] | select(.key == "service.name") | .value.stringValue' | sort | tr '\n' ' '
+    contains: "back front"
+    hint: "Exemplars need Prometheus started with --enable-feature=exemplar-storage and orders slower than 250 ms in the last few minutes."

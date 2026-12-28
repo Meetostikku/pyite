@@ -1,0 +1,15 @@
+type: reading
+title: "Devices, drivers and kernel modules"
+uid: 01MAJ78GVPV40ADK2A1T7329BK
+level: intermediate
+duration: 40
+tags: [linux, kernel, modules, drivers, modprobe, sysfs, udev, udevadm, hotplug, firmware, interface-names]
+summary: How Linux finds and drives hardware, from built-in drivers and loadable kernel modules through modprobe, sysfs and the kernel's device events to udev rules and stable interface names, and how to read what goes wrong.
+objectives:
+  - Tell a built-in driver from a loadable module, and read lsmod, /proc/modules and modinfo field by field
+  - Load, remove and configure modules with modprobe and /etc/modprobe.d, and explain why depmod and the initramfs matter
+  - Choose between blacklist, install /bin/false and the kernel command line to keep a driver from loading, and say what each one blocks
+  - Navigate sysfs from a device to its bus, class, driver and module parameters, and explain how it differs from /proc
+  - Trace a hot-plugged device from the kernel's uevent through udev's rules and the modalias to a bound driver and a /dev node
+  - Write and test a udev rule that matches a device and adds a symlink, and predict which rule file wins when two share a name
+  - Explain how predictable network interface names are chosen, and diagnose a missing firmware file, a blacklisted driver or a renamed interface

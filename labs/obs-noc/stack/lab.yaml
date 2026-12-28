@@ -1,0 +1,157 @@
+title: "Every signal on one network, provisioned from one inventory"
+uid: 01MAKF4DSRN953GGX8P11SZMFZ
+level: advanced
+duration: 50
+tags: [observability, noc, inventory, provisioning, prometheus, loki, promtail, rsyslog, snmptrapd, softflowd, nfcapd, grafana, alertmanager, blackbox, frr, bgp]
+summary: "Run every pipeline of the area on one host for a four-router network: add a router to the inventory that drives all the collectors, check each source with an event you cause yourself (a link you take down, a transfer of a known size), and turn the flow exporter's active timeout to see how late each signal arrives."
+objectives:
+  - Say which pipeline carries each signal from a router to the noc host, and whose clock stamps it
+  - Add a device to one inventory and have every collector's configuration written from it
+  - Check each source with a known event, and read the same event in traps, logs, metrics and the dashboard
+  - Measure how long each signal takes to show an event, and change the one that is slowest
+web:
+  - {node: noc, port: 3000, label: Grafana, path: /d/noc-router}
+  - {node: noc, port: 9090, label: Prometheus}
+  - {node: noc, port: 9093, label: Alertmanager}
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: cli1's LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: cli1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: cli2's LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: eth2}
+      - {ip: 192.168.2.10, node: cli2, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: probe1's LAN (its probes of web1 leave here)
+    hosts:
+      - {ip: 192.168.3.1, node: r1, iface: eth3}
+      - {ip: 192.168.3.10, node: probe1, iface: eth1}
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: r1 ↔ r2 (eBGP AS65001 ↔ AS65002), the primary path
+    hosts:
+      - {ip: 10.0.12.0, node: r1, iface: eth4}
+      - {ip: 10.0.12.1, node: r2, iface: eth1}
+  - prefix: 10.0.13.0/31
+    use: p2p
+    description: r1 ↔ r3 (eBGP AS65001 ↔ AS65003), the backup path
+    hosts:
+      - {ip: 10.0.13.0, node: r1, iface: eth5}
+      - {ip: 10.0.13.1, node: r3, iface: eth1}
+  - prefix: 10.0.24.0/31
+    use: p2p
+    description: r2 ↔ r4 (eBGP AS65002 ↔ AS65004)
+    hosts:
+      - {ip: 10.0.24.0, node: r2, iface: eth2}
+      - {ip: 10.0.24.1, node: r4, iface: eth1}
+  - prefix: 10.0.34.0/31
+    use: p2p
+    description: r3 ↔ r4 (eBGP AS65003 ↔ AS65004), a longer route
+    hosts:
+      - {ip: 10.0.34.0, node: r3, iface: eth2}
+      - {ip: 10.0.34.1, node: r4, iface: eth2}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: web1's LAN, the service everyone uses
+    hosts:
+      - {ip: 203.0.113.1, node: r4, iface: eth3}
+      - {ip: 203.0.113.10, node: web1, iface: eth1}
+  - prefix: 192.168.101.0/24
+    use: lan
+    description: r1's management LAN to noc (syslog, traps, IPFIX, scrapes)
+    hosts:
+      - {ip: 192.168.101.1, node: r1, iface: eth6, name: true}
+      - {ip: 192.168.101.10, node: noc, iface: eth1}
+  - prefix: 192.168.102.0/24
+    use: lan
+    description: r2's management LAN to noc
+    hosts:
+      - {ip: 192.168.102.1, node: r2, iface: eth3, name: true}
+      - {ip: 192.168.102.10, node: noc, iface: eth2}
+  - prefix: 192.168.103.0/24
+    use: lan
+    description: r3's management LAN to noc
+    hosts:
+      - {ip: 192.168.103.1, node: r3, iface: eth3, name: true}
+      - {ip: 192.168.103.10, node: noc, iface: eth3}
+  - prefix: 192.168.104.0/24
+    use: lan
+    description: r4's management LAN to noc
+    hosts:
+      - {ip: 192.168.104.1, node: r4, iface: eth4, name: true}
+      - {ip: 192.168.104.10, node: noc, iface: eth4}
+  - prefix: 192.168.105.0/24
+    use: lan
+    description: probe1's management LAN to noc (Prometheus asks for probes here)
+    hosts:
+      - {ip: 192.168.105.1, node: probe1, iface: eth2, name: true}
+      - {ip: 192.168.105.10, node: noc, iface: eth5}
+  - {prefix: 10.255.0.1/32, use: loopback, description: r1 loopback, hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]}
+  - {prefix: 10.255.0.2/32, use: loopback, description: r2 loopback, hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]}
+  - {prefix: 10.255.0.3/32, use: loopback, description: r3 loopback, hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]}
+  - {prefix: 10.255.0.4/32, use: loopback, description: r4 loopback, hosts: [{ip: 10.255.0.4, node: r4, iface: lo}]}
+checks:
+  - name: "Task 1: Prometheus scrapes r4's node_exporter, labeled host=r4"
+    node: noc
+    via: sh
+    wait: 40
+    cmd: |
+      prom 'up{job="node", host="r4"}'
+    regex: 'host=r4.*  1$'
+    hint: "Is r4 in /etc/noc/inventory (name, management address 192.168.104.1, roles router)? Did you run noc-render after saving it? cat /etc/prometheus/targets/node.json shows what Prometheus reads."
+  - name: "Task 1: Loki holds r4's heartbeat lines under host=r4"
+    node: noc
+    via: sh
+    wait: 60
+    cmd: |
+      lq '{job="syslog", host="r4"}' --since=2m --limit=50 2>/dev/null | wc -l
+    regex: '^[1-9]'
+    hint: "cat /etc/rsyslog.d/senders.json: is 192.168.104.1 there as r4? noc-render sends rsyslog a HUP so it reads the table again. r4 logs a heartbeat every 30 s."
+  - name: "Task 2: a linkDown trap from r4, under host=r4"
+    node: noc
+    via: sh
+    wait: 30
+    cmd: |
+      lq '{job="traps", host="r4", trap="linkDown"}' --since=30m --limit=10 2>/dev/null | wc -l
+    regex: '^[1-9]'
+    hint: "Take r4's eth2 down for 15 s (ip link set eth2 down), then up. r4's snmpd checks link state every 5 s. tail /var/log/noc/traps.log shows what the handler wrote."
+  - name: "Task 3: the flow records hold a transfer of at least 20 MB to web1's port 5203"
+    node: noc
+    via: sh
+    wait: 60
+    cmd: |
+      grep 'dport=5203' /var/log/noc/flows.log | sed 's/.*bytes=//' | awk '{s += $1} END {print s + 0}'
+    regex: '^(2[0-9]|[3-9][0-9])[0-9]{6}$'
+    hint: "Did iperf3 -c web1 -p 5203 -n 20M finish on cli1? A record leaves r1 at the active timeout or after the connection's FINs, then waits for nfcapd's next file (10 s) and flow2loki's next look (5 s)."
+  - name: "Task 4: r1's softflowd cuts long flows every 10 s (maxlife=10)"
+    node: r1
+    via: sh
+    cmd: |
+      for p in $(pgrep -x softflowd); do tr '\0' ' ' < /proc/$p/cmdline; echo; done
+    regex: '(?s)-i 4[: ]eth4 .*maxlife=10.*-i 5[: ]eth5 .*maxlife=10|-i 5[: ]eth5 .*maxlife=10.*-i 4[: ]eth4 .*maxlife=10'
+    hint: "Start both softflowd processes again with -t maxlife=10 (the command in Task 4 stops the old ones first)."
+tests:
+  - name: "noc: the newest line of each kind"
+    node: noc
+    cmd: |-
+      for f in /var/log/noc/traps.log /var/log/noc/flows.log; do echo "== $f"; tail -n 2 "$f"; done; for f in /var/log/remote/*.log; do echo "== $f"; tail -n 1 "$f"; done
+    description: The last trap, the last flow records and each router's last log line, as noc wrote them.
+  - name: "noc: what Prometheus scrapes"
+    node: noc
+    cmd: |-
+      curl -s http://127.0.0.1:9090/api/v1/targets | jq -r '.data.activeTargets[] | "\(.labels.job)  \(.labels.host)  \(.health)"'
+    description: Every scrape target, its host label and whether its last scrape worked.
+  - name: "noc: alerts firing now"
+    node: noc
+    cmd: prom 'ALERTS{alertstate="firing"}'
+    description: Every alert Prometheus has firing, with its labels.
+  - name: "r1: BGP sessions and the path to web1"
+    node: r1
+    cmd: vtysh -c 'show bgp summary' -c 'show ip route 203.0.113.0/24'
+    description: r1's sessions to r2 and r3, and which one carries web1's prefix.

@@ -1,0 +1,13 @@
+type: reading
+title: "A network's logs: from a router's line to a store you can search"
+uid: 01MAJJX6EK11T9KK1QCC6ABY3S
+level: intermediate
+duration: 25
+tags: [syslog, logs, rsyslog, relay, collector, loki, labels, streams, retention, cardinality, observability]
+summary: "Who sends logs in a network and what one message is worth, why logs go through a relay to a collector, what a log store keeps and what keeping it costs, how logs and metrics answer different questions, and how Loki splits a message into a few labels and the text it searches."
+objectives:
+  - Name the senders in a network and say what each one's logs tell you
+  - Explain what a relay does that a router can't, and where it sits
+  - Estimate how much a log feed stores per day, and what retention costs
+  - Tell when a question needs logs and when it needs a metric
+  - Choose Loki labels that stay few, and keep the rest in the line

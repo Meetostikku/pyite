@@ -1,0 +1,35 @@
+title: "Zero trust access through a broker overlay: OpenZiti"
+uid: 01MAKE1R92BVSV3BWQCW1KQV42
+duration: 40
+summary: Publish head office's HR application as an OpenZiti service with no inbound port open anywhere, enroll a connector at head office that dials out to the overlay, and enroll alice's laptop at home, which then reaches the HR app and nothing else.
+objectives:
+  - Describe a service in OpenZiti and say who may host it and who may dial it
+  - Enroll a connector that only dials out, so head office opens no port
+  - Enroll a user's device and show it reaches the one application its identity allows, not the server next to it
+checks:
+  - name: "Task 1: hr-app may be hosted by #connectors and dialed by #staff; payroll-console only by #payroll-admins"
+    node: zctl
+    via: sh
+    cmd: ziti edge login zctl:1280 -u admin -p Lab-Ziti-2026 -y >/dev/null 2>&1; for p in hr-bind hr-dial payroll-dial; do ziti edge list service-policies "name=\"$p\"" 2>&1 | grep "│ $p "; done
+    regex: '(?s)│ hr-bind\s+│ Bind\s+│ AnyOf\s+│ #hr\s+│ #connectors\s+│.*│ hr-dial\s+│ Dial\s+│ AnyOf\s+│ #hr\s+│ #staff\s+│.*│ payroll-dial\s+│ Dial\s+│ AnyOf\s+│ #payroll\s+│ #payroll-admins\s+│'
+    hint: "ziti edge list services and ziti edge list service-policies on zctl"
+  - name: "Task 2: the connector at head office hosts hr-app (a terminator on pop1)"
+    node: zctl
+    via: sh
+    wait: 90
+    cmd: ziti edge login zctl:1280 -u admin -p Lab-Ziti-2026 -y >/dev/null 2>&1; ziti edge list edge-routers 2>&1; ziti edge list identities 2>&1; ziti edge list terminators 2>&1
+    regex: 'hr-app\s*│\s*pop1'
+    hint: "systemctl status ziti-host on zconn, and journalctl -u ziti-host: did it find the service?"
+  - name: "Task 3: alice at home reaches the HR app through the overlay"
+    node: home
+    via: sh
+    wait: 90
+    cmd: systemctl is-active ziti-proxy; curl -s -m5 http://127.0.0.1:8080/
+    regex: '(?s)^active.*Harbor HR'
+    hint: "systemctl status ziti-proxy on home, and ziti edge list identities on zctl: which attributes does alice have?"
+  - name: "Task 3: the controller says alice (attribute staff) may dial hr-app and not payroll-console"
+    node: zctl
+    via: sh
+    cmd: ziti edge login zctl:1280 -u admin -p Lab-Ziti-2026 -y >/dev/null 2>&1; ziti edge list identities 'name="alice"' 2>&1 | grep '│ alice '; ziti edge policy-advisor identities alice hr-app 2>&1 | grep -E '^(OKAY|ERROR)'; ziti edge policy-advisor identities alice payroll-console 2>&1 | grep -E '^(OKAY|ERROR)'
+    regex: '(?s)│ alice\s+│ Default\s+│ staff\s+│.*OKAY : alice \(\d+\) -> hr-app \(\d+\) Common Routers: \(1/1\) Dial: Y.*ERROR: alice \(\d+\) -> payroll-console \(\d+\) .*Dial: N'
+    hint: "ziti edge list identities and ziti edge list service-policies on zctl: which attributes does alice have, and which roles does each Dial policy want?"

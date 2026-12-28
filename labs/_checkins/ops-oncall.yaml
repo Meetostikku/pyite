@@ -1,0 +1,90 @@
+# Check-in for ops-oncall, On-call: who gets the page (docs/CHECKIN_DESIGN.md). The first option is the right one;
+# the UI shuffles. Every question was checked against the lab it names (Dec 24).
+module: ops-oncall
+ask: 8
+pass: 6
+questions:
+  - q: 'A disk on web1 will be full in about two days. Who should hear about it, and how?'
+    options:
+      - 'Someone in working hours, through a ticket: it needs a person, but not tonight'
+      - 'The person on call, through a page: every alert that needs a person is a page'
+      - 'Nobody: it is only a warning, so a log line is enough'
+    lab: oncall-primer
+    why: 'Severity decides who and when: a page is for what can''t wait, a ticket for what needs a person in working hours, a log for what needs nobody.'
+  - q: 'Your route to pager-you has active_time_intervals: [you-shift] and continue: true; the next route sends to pager-jo in jo-shift. A critical alert fires in jo''s shift. What happens?'
+    options:
+      - 'Your route matches but sends nothing, continue carries the alert on, and jo''s route pages jo'
+      - 'Both of you are paged, because continue sends to both routes'
+      - 'Nobody is paged, because the first route that matches ends the walk'
+    lab: oncall-shift-route
+    why: 'A route outside its active time interval sends no notifications but still matches; continue: true lets the alert go on to the next sibling.'
+  - q: 'amtool config routes test reports pager-you,pager-jo for a critical alert, at any time of day. Why is that not a bug?'
+    options:
+      - 'The routing test checks which routes match, not the clock: time intervals only decide whether a matched route sends'
+      - 'Because both of you are always paged for critical alerts'
+      - 'Because amtool reads the time intervals in UTC'
+    lab: oncall-shift-route
+    why: 'A routing test proves the tree, not the clock; who is really paged depends on which interval holds when the alert arrives.'
+  - q: 'A page has been unacknowledged for 60 seconds and the escalation policy says jo after 60 s, lee after 120 s. What happens next?'
+    options:
+      - 'The pager sends it to jo as well; if nobody acknowledges by 120 s, to lee'
+      - 'The pager takes it away from you and gives it to jo'
+      - 'Alertmanager sends the alert again to pager-jo'
+    lab: oncall-shift-escalate
+    why: 'Escalation is the pager''s, not Alertmanager''s: each step adds a person to an open page until someone acknowledges it.'
+  - q: 'What does acknowledging a page promise?'
+    options:
+      - 'That a person has it and is working on it: escalation stops, the problem may not be fixed yet'
+      - 'That the problem is fixed'
+      - 'That the alert will stop firing'
+    lab: oncall-shift-escalate
+    why: 'An acknowledgment stops the escalation and says someone owns the page; the alert resolves only when the cause is gone. The note says what you are doing.'
+  - q: 'Every customer and every server pages separately during one outage. Which setting folds them into one page?'
+    options:
+      - 'group_by on the labels that matter, such as alertname and service, instead of ''...'''
+      - 'repeat_interval'
+      - 'A longer for: on the alert rule'
+    lab: oncall-shift-fatigue
+    why: 'group_by decides which alerts share one notification; ''...'' groups by every label, so each label set is its own page.'
+  - q: 'Your tuned configuration pages half as often as the found one. What must the second run also show before you call it better?'
+    options:
+      - 'That the real outage still paged someone'
+      - 'That the escalations went to zero'
+      - 'That each page was acknowledged faster'
+    lab: oncall-shift-fatigue
+    why: 'Fewer pages are only better if the outage still pages: a configuration can be quiet because it is blind.'
+  - q: 'With the rotation in active_time_intervals, a page from your shift never hears that its alert ended in jo''s shift. Why, and what fixes it?'
+    options:
+      - 'Your route sends nothing outside your shift and jo''s never paged it; a never-muted route that passes only resolved alerts to the pager'
+      - 'Alertmanager never sends resolved notifications; nothing can fix it'
+      - 'The pager drops resolved messages at night; turning off quiet hours fixes it'
+    lab: oncall-shift-fatigue
+    why: 'A muted route sends no notifications, resolved ones included; the resolver route has no time interval and pages nobody.'
+  - q: 'A route''s time interval gives times 09:00 to 17:00 and location: Europe/Berlin. Alertmanager runs on a server whose clock is set to UTC. When may the route notify?'
+    options:
+      - 'From 09:00 to 17:00 on Berlin''s clock, in summer and in winter'
+      - 'From 09:00 to 17:00 on the server''s clock, UTC, whatever the location says'
+      - 'From 09:00 to 17:00 on the clock of the person the receiver pages'
+    lab: oncall-troubleshooting
+    why: 'An entry''s location names the IANA time zone its times are read in; Alertmanager follows that zone''s summer and winter time. The server''s own clock is used only when location is ''Local''.'
+  - q: 'Someone adds a new first child route: severity="critical" and service="db", receiver pager-dba, no continue. Until then a critical db alert paged you through a severity="critical" route further down. Who gets that alert now?'
+    options:
+      - 'Only the DBA: the new route matches first, and without continue it ends the walk'
+      - 'You and the DBA: every route that matches the alert sends it'
+      - 'Only you: Alertmanager tries the most general routes first'
+    lab: oncall-troubleshooting
+    why: 'Alertmanager tries the child routes in the order written and stops at the first match unless that route says continue: true; amtool config routes test shows the receivers before the change goes in.'
+  - q: 'In the pager''s log, a page has a send event with step 0, then an escalate event with step 1 and skipped: true, and no send for step 1. What happened?'
+    options:
+      - 'The primary got the page; step 1 came due, but its person already had the page, so nothing more was sent'
+      - 'The step 1 delivery failed: ntfy refused the page'
+      - 'Someone acknowledged the page before step 1 came due'
+    lab: oncall-troubleshooting
+    why: 'Step 0 is the primary from Alertmanager; a step is skipped when its person already has the page. A failed delivery is a send with ok: false, and an acknowledged page writes no more escalate events.'
+  - q: 'Why does the end of a shift get a written handover note, and not only a chat message?'
+    options:
+      - 'The next person can act on the open items without asking, and the note stays with the tracker''s history'
+      - 'Because the pager closes all open pages at the shift change'
+      - 'Because Alertmanager reads the note to route the next alerts'
+    lab: oncall-shift-escalate
+    why: 'A handover lists what is open and what to watch, where the next person and later reviews can find it.'

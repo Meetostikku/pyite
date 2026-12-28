@@ -1,0 +1,131 @@
+title: "Encapsulation modes: IP-in-IP, VXLAN, CrossSubnet and none"
+uid: 01MAJWRAYM4WTXH2QXNHP6RG53
+duration: 35
+summary: Add an IP pool that uses VXLAN and one that uses VXLAN only between subnets next to the default IP-in-IP pool, then switch the default pool to no encapsulation, capture what each puts on the leaf-spine links, compare what each mode costs, and see that without encapsulation pods reach each other only where the network has routes to their blocks.
+objectives:
+  - Read the route each encapsulation mode installs to another node's block (tunl0, vxlan.calico or the plain LAN) and its MTU
+  - Capture IP-in-IP (IP protocol 4) and VXLAN (UDP 4789) between the racks and name the outer and inner addresses
+  - Explain CrossSubnet - plain routing inside a subnet, encapsulation only across it
+  - Show that with no encapsulation a pod packet leaves the node with its own address, and why the fabric drops it
+  - Compare what VXLAN, IP-in-IP and no encapsulation cost in bytes on the wire and in MTU
+
+checks:
+  - name: "Baseline: pods a (w1) and b (w2) are running"
+    node: cp
+    via: sh
+    cmd: kubectl get pod a b -o jsonpath='{range .items[*]}{.spec.nodeName} {.status.phase}{"\n"}{end}'
+    regex: "^w1 Running\\nw2 Running$"
+    baseline: true
+    hint: This step starts from install solved; read kubectl get pods -A -o wide on cp.
+  - name: "Task 1: pool vxlan - cp reaches w2's block of it over vxlan.calico, and va (w1) reaches vb (w2)"
+    node: cp
+    via: sh
+    cmd: |-
+      b=$(kubectl get blockaffinities.crd.projectcalico.org -o custom-columns=N:.spec.node,C:.spec.cidr --no-headers | awk '$1=="w2" && $2 ~ /^10[.]44[.]/ {print $2}')
+      [ -n "$b" ] && ip route show $b
+      kubectl exec va -- ping -c 2 -W 2 $(kubectl get pod vb -o jsonpath='{.status.podIP}') 2>/dev/null | grep -c "bytes from"
+    regex: "dev vxlan\\.calico[\\s\\S]*\\n2$"
+    hint: Add an IPPool named vxlan for 10.44.0.0/16 with vxlanMode Always and ipipMode Never (calicoctl apply), then start pods va on w1 and vb on w2 with the annotation cni.projectcalico.org/ipv4pools set to ["vxlan"].
+  - name: "Task 2: pool cross - plain route to w1's block of it, VXLAN to w2's"
+    node: cp
+    via: sh
+    cmd: |-
+      for n in w1 w2; do
+        b=$(kubectl get blockaffinities.crd.projectcalico.org -o custom-columns=N:.spec.node,C:.spec.cidr --no-headers | awk -v n=$n '$1==n && $2 ~ /^10[.]45[.]/ {print $2}')
+        [ -n "$b" ] && echo "$n $(ip route show $b)"
+      done
+    regex: "^w1 \\S+ via 192\\.168\\.1\\.11 dev eth1[^\\n]*\\nw2 \\S+ via \\S+ dev vxlan\\.calico"
+    hint: Add an IPPool named cross for 10.45.0.0/16 with vxlanMode CrossSubnet, then start pods xa on w1 and xb on w2 from it. cp and w1 share 192.168.1.0/24; w2 is in 192.168.2.0/24.
+  - name: "Task 3: the default pool without encapsulation - c on cp reaches a in its rack, but not b in the other"
+    node: cp
+    via: sh
+    cmd: 'ip route | grep "^10\.42\." | grep -c "vxlan.calico\|tunl0"; for p in a b; do ip=$(kubectl get pod $p -o jsonpath="{.status.podIP}"); [ -n "$ip" ] || { echo "$p has no IP"; continue; }; kubectl exec c -- ping -c 2 -W 2 $ip 2>/dev/null | grep -c "bytes from"; done'
+    regex: "^0\\n2\\n0$"
+    hint: Set the default pool's ipipMode and vxlanMode to Never, then start pod c on cp from the default pool (annotation cni.projectcalico.org/ipv4pools ["default-ipv4-ippool"]) and ping a and b from it.
+
+views:
+  - runs:
+      workload: probes
+      seconds: 30
+      measured_on: "perf-cli on cp sending 20 MB to perf-srv on w1, captured on leaf1's port to w1"
+      levers:
+        - id: mode
+          label: Default pool's encapsulation
+          default: vxlan
+          choices:
+            - {value: vxlan, label: VXLAN}
+            - {value: ipip, label: IP-in-IP}
+            - {value: none, label: None}
+      setup:
+        - {node: cp, cmd: "kubectl apply -f /root/perf.yaml"}
+        - {node: cp, cmd: "kubectl wait --for=condition=Ready pod/perf-srv pod/perf-cli --timeout=5s", ready: 180}
+        - node: cp
+          when: {mode: [vxlan]}
+          cmd: "calicoctl patch ippool default-ipv4-ippool -p '{\"spec\":{\"ipipMode\":\"Never\",\"vxlanMode\":\"Always\"}}'"
+        - node: cp
+          when: {mode: [ipip]}
+          cmd: "calicoctl patch ippool default-ipv4-ippool -p '{\"spec\":{\"ipipMode\":\"Always\",\"vxlanMode\":\"Never\"}}'"
+        - node: cp
+          when: {mode: [none]}
+          cmd: "calicoctl patch ippool default-ipv4-ippool -p '{\"spec\":{\"ipipMode\":\"Never\",\"vxlanMode\":\"Never\"}}'"
+        - node: cp
+          when: {mode: [vxlan]}
+          ready: 60
+          cmd: "ip route get $(kubectl get pod perf-srv -o jsonpath='{.status.podIP}') | grep -q 'dev vxlan.calico'"
+        - node: cp
+          when: {mode: [ipip]}
+          ready: 60
+          cmd: "ip route get $(kubectl get pod perf-srv -o jsonpath='{.status.podIP}') | grep -q 'dev tunl0'"
+        - node: cp
+          when: {mode: [none]}
+          ready: 60
+          cmd: "ip route get $(kubectl get pod perf-srv -o jsonpath='{.status.podIP}') | grep -q 'dev eth1'"
+      settle: 5
+      captures:
+        - {id: wire, label: "leaf1 eth3 (to w1)", node: leaf1, iface: eth3, filter: "udp port 4789 or ip proto 4 or tcp port 5201"}
+      probes:
+        - id: perf
+          label: iperf3, 20 MB from perf-cli to perf-srv
+          node: cp
+          at: 1
+          timeout: 90
+          cmd: "kubectl exec perf-cli -- iperf3 -c $(kubectl get pod perf-srv -o jsonpath='{.status.podIP}') -n 20M -J"
+          metrics:
+            payload: {json: end.sum_sent.bytes}
+            retr: {json: end.sum_sent.retransmits}
+        - id: route
+          label: cp's route to perf-srv
+          node: cp
+          at: end
+          cmd: "ip=$(kubectl get pod perf-srv -o jsonpath='{.status.podIP}'); ip route get $ip; ip -o link show $(ip route get $ip | grep -o 'dev [^ ]*' | head -1 | cut -d' ' -f2)"
+          metrics:
+            mtu: {regex: "mtu (\\d+)"}
+            via_vxlan: {count: "dev vxlan\\.calico"}
+            via_tunl: {count: "dev tunl0"}
+      restore:
+        - {node: cp, cmd: "calicoctl patch ippool default-ipv4-ippool -p '{\"spec\":{\"ipipMode\":\"Never\",\"vxlanMode\":\"Never\"}}'"}
+      tiles:
+        - {id: payload, label: Payload sent, probe: perf, metric: payload, value: first, scale: 0.000001, unit: MB}
+        - {id: wire_b, label: "Crossed leaf1's port to w1", probe: wire, metric: bytes, value: first, scale: 0.000001, unit: MB}
+        - {id: packets, label: Frames on that port, probe: wire, metric: packets, value: first, unit: count}
+        - {id: overhead, label: Wire bytes per payload byte, ratio_of: [wire_b, payload], better: lower}
+        - {id: mtu, label: MTU toward perf-srv, probe: route, metric: mtu, value: first, better: higher}
+        - {id: retr, label: Retransmits, probe: perf, metric: retr, value: first, unit: count, better: lower}
+        - {id: vx, label: Route through vxlan.calico, probe: route, metric: via_vxlan, value: first, show: false}
+        - {id: tun, label: Route through tunl0, probe: route, metric: via_tunl, value: first, show: false}
+      chart: {kind: bars, title: "Payload, and what crossed the wire for it", tiles: [payload, wire_b]}
+      verdict:
+        - if: "vx > 0 and pinned.overhead is present"
+          say: "VXLAN: {overhead} bytes crossed leaf1's port per byte of payload, against {pinned.overhead} in the pinned run; the route's MTU was {mtu}, against {pinned.mtu}."
+          why: ["Each packet carried an outer Ethernet, IPv4, UDP and VXLAN header around the pod's own frame; {packets} frames crossed the port."]
+        - if: "vx > 0"
+          say: "VXLAN: {overhead} bytes crossed leaf1's port per byte of payload, through vxlan.calico with MTU {mtu}. Pin this run and run IP-in-IP and None to compare."
+        - if: "tun > 0 and pinned.overhead is present"
+          say: "IP-in-IP: {overhead} bytes crossed leaf1's port per byte of payload, against {pinned.overhead} in the pinned run; the route's MTU was {mtu}, against {pinned.mtu}."
+          why: ["Each packet carried one outer IPv4 header; {packets} frames crossed the port."]
+        - if: "tun > 0"
+          say: "IP-in-IP: {overhead} bytes crossed leaf1's port per byte of payload, through tunl0 with MTU {mtu}."
+        - if: "pinned.overhead is present"
+          say: "None: {overhead} bytes crossed leaf1's port per byte of payload, against {pinned.overhead} in the pinned run; the route's MTU was {mtu}, against {pinned.mtu}."
+          why: ["The pod's packets crossed the link as they were sent, so only the headers and acknowledgments TCP sends anyway were added; {packets} frames crossed the port."]
+        - say: "None: {overhead} bytes crossed leaf1's port per byte of payload, on the plain LAN route with MTU {mtu}."

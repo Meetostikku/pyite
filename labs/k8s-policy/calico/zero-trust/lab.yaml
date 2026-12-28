@@ -1,0 +1,81 @@
+title: "Zero trust with NetworkPolicy"
+uid: 01MAKFTEX7S8M7V2N0X6PFQGZ3
+duration: 55
+summary: Close the shop and pay namespaces with a default deny, then open each flow on the security team's spec one at a time - DNS, the frontend to its API, the API to the ledger in another namespace, the operations team's monitoring, a database outside the cluster, and the status page's calls to the API server - and prove the result with a who-reaches-whom matrix.
+objectives:
+  - Isolate every pod in a namespace for both directions with a default-deny NetworkPolicy, and say why DNS stops too
+  - Open one flow with an ingress policy on the receiver and an egress policy on the sender
+  - Write a peer that selects pods in another namespace, and tell one list item with two selectors from two list items
+  - Allow a destination outside the cluster with ipBlock, and see where Calico's NAT changes the source address
+  - Open a pod's egress to the API server under a default deny, by the address and port the kubernetes Service is rewritten to
+
+checks:
+  - name: "Baseline: the shop's pods are Running"
+    node: cp
+    via: sh
+    cmd: for n in shop pay dev ops; do kubectl get pods -n $n --no-headers | awk '{print $3}'; done | sort -u
+    regex: "^Running$"
+    baseline: true
+    hint: cp.sh creates the pods at start, after Calico; kubectl get pods -A -o wide on cp shows which are not Running yet.
+  - name: "Task 1: shop and pay each have a default deny for both directions, and dev/probe reaches nothing in them"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      for n in shop pay; do kubectl get networkpolicy default-deny -n $n -o jsonpath='{.spec.podSelector}{.spec.policyTypes}{.spec.ingress}{.spec.egress} '; done
+      printf '%s\n' "dev/probe http://api.shop:8080/api/items probe>api" "dev/probe http://ledger.pay:8080/ probe>ledger" | sh /usr/local/bin/netpol-matrix | tr '\n' ' '
+    regex: '^\{\}\["Ingress","Egress"\] \{\}\["Ingress","Egress"\] probe>api=no probe>ledger=no $'
+    hint: A NetworkPolicy named default-deny in each of shop and pay, with podSelector {} and policyTypes Ingress and Egress, and no rules.
+  - name: "Task 2: shop and pay have allow-dns, and their pods resolve names"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      kubectl get networkpolicy allow-dns -n shop -o name; kubectl get networkpolicy allow-dns -n pay -o name
+      printf '%s\n' "shop/web dns:api.shop.svc.cluster.local web>dns" "pay/ledger dns:api.shop.svc.cluster.local ledger>dns" | sh /usr/local/bin/netpol-matrix | tr '\n' ' '
+    regex: '^networkpolicy\S*/allow-dns\nnetworkpolicy\S*/allow-dns\nweb>dns=ok ledger>dns=ok $'
+    hint: In each namespace, a NetworkPolicy allow-dns selecting every pod for Egress, to the pods labeled k8s-app=kube-dns in the namespace kube-system (one list item with both selectors), on UDP and TCP 53.
+  - name: "Task 3: shop/web gets /api/items from api by name; dev/probe still can't"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      kubectl exec -n shop web -- wget -qO- -T2 http://api.shop:8080/api/items
+      printf '%s\n' "dev/probe http://api.shop:8080/api/items probe>api" | sh /usr/local/bin/netpol-matrix
+    regex: '^items\nprobe>api=no$'
+    hint: Two policies in shop - one on app=api allowing ingress from app=web on TCP 8080, one on app=web allowing egress to app=api on TCP 8080.
+  - name: "Task 4: api reaches ledger and web doesn't; only ops/monitor reads api's metrics"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      printf '%s\n' "shop/api http://ledger.pay:8080/ api>ledger" "shop/web http://ledger.pay:8080/ web>ledger" "ops/monitor http://api.shop:9090/ monitor>metrics" "ops/backup http://api.shop:9090/ backup>metrics" "shop/monitor http://api.shop:9090/ shopmon>metrics" | sh /usr/local/bin/netpol-matrix | tr '\n' ' '
+    regex: '^api>ledger=ok web>ledger=no monitor>metrics=ok backup>metrics=no shopmon>metrics=no $'
+    hint: Ingress to ledger from app=api pods in the namespace shop, egress from api to app=ledger pods in pay, and ingress to api on 9090 from app=monitor pods in the namespace ops - each peer one list item holding both selectors.
+  - name: "Task 5: api reads orders-db outside the cluster; web can't"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      kubectl exec -n shop api -- sh -c 'nc -w 2 192.168.20.100 5432 </dev/null'
+      printf '%s\n' "shop/web tcp://192.168.20.100:5432 web>orders-db" | sh /usr/local/bin/netpol-matrix
+    regex: '^orders-db\nweb>orders-db=no$'
+    hint: An egress policy on app=api in shop to ipBlock 192.168.20.100/32 on TCP 5432.
+  - name: "Task 6: shop/monitor gets an answer from the API server; web doesn't, and monitor can't reach cp's kubelet"
+    node: cp
+    via: sh
+    timeout: 60
+    cmd: |-
+      o=$(kubectl exec -n shop monitor -- wget -qO- -T2 http://kubernetes.default.svc:443/ 2>&1); case $o in *'400 Bad Request'*) echo '400 Bad Request' ;; *'download timed out'*) echo none ;; *) echo "err:$o" | head -n1 ;; esac
+      o=$(kubectl exec -n shop web -- wget -qO- -T2 http://kubernetes.default.svc:443/ 2>&1); case $o in *'400 Bad Request'*) echo '400 Bad Request' ;; *'download timed out'*) echo none ;; *) echo "err:$o" | head -n1 ;; esac
+      o=$(kubectl exec -n shop monitor -- wget -qO- -T2 http://192.168.1.10:10250/ 2>&1); case $o in *'400 Bad Request'*) echo '400 Bad Request' ;; *'download timed out'*) echo none ;; *) echo "err:$o" | head -n1 ;; esac
+    regex: '^400 Bad Request\nnone\nnone$'
+    hint: An egress NetworkPolicy on app=monitor in shop to the API server's address and port after the Service's rewrite - kubectl get endpointslice -n default -l kubernetes.io/service-name=kubernetes shows them.
+  - name: "The matrix matches the spec"
+    node: cp
+    via: sh
+    timeout: 90
+    cmd: |-
+      printf '%s\n' "shop/web http://api.shop:8080/api/items web>api" "dev/probe http://api.shop:8080/api/items probe>api" "shop/api http://ledger.pay:8080/ api>ledger" "shop/web http://ledger.pay:8080/ web>ledger" "ops/monitor http://api.shop:9090/ monitor>metrics" "ops/backup http://api.shop:9090/ backup>metrics" "shop/monitor http://api.shop:9090/ shopmon>metrics" "shop/api tcp://192.168.20.100:5432 api>orders-db" "shop/web tcp://192.168.20.100:5432 web>orders-db" | sh /usr/local/bin/netpol-matrix | tr '\n' ' '
+    regex: '^web>api=ok probe>api=no api>ledger=ok web>ledger=no monitor>metrics=ok backup>metrics=no shopmon>metrics=no api>orders-db=ok web>orders-db=no $'
+    hint: Run the Tests entry Who reaches whom and compare it line by line with the spec table in the Scenario.

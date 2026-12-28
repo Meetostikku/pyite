@@ -1,0 +1,35 @@
+title: "Streams: file descriptors, redirection and xargs"
+uid: 01MA3N5Z08Q35RA4TGNYNMFJWK
+duration: 45
+summary: See the three file descriptors every program starts with, send stdout and stderr exactly where you want them (and learn why 2>&1 must come last), throw output away, copy it with tee, write a file with a here-document, and turn a list into arguments with xargs.
+objectives:
+  - Explain file descriptors 0, 1 and 2, and send both of a program's outputs into one file in the order they were written
+  - Throw stderr away with /dev/null and copy stdout to the screen and the end of a log with tee -a
+  - Write a script with a here-document, and say when the shell expands what is inside it
+  - Turn lines of input into command arguments with xargs, names with spaces included
+
+checks:
+  - name: "Task 1: /root/answers/nightly.out holds all five lines nightly writes, errors included, in order"
+    node: srv1
+    via: sh
+    cmd: '[ "$(cat /root/answers/nightly.out 2>/dev/null)" = "$(/usr/local/bin/nightly 2>&1)" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "cat /root/answers/nightly.out shows what landed in it. The shell sets up redirections from left to right."
+  - name: "Task 2: nightly's progress lines were added to the end of its log, the old lines are still there, and no error line is in it"
+    node: srv1
+    via: sh
+    cmd: 'l=/var/log/nightly/nightly.log; [ "$(wc -l < $l)" -gt 6 ] && [ "$(head -n 6 $l | grep -c "done, 2 reports")" = 2 ] && [ "$(tail -n 3 $l)" = "$(/usr/local/bin/nightly 2>/dev/null)" ] && ! grep -qE "warning|error" $l && echo correct || echo "not yet"'
+    contains: correct
+    hint: "head and tail on /var/log/nightly/nightly.log show what is at each end. Without -a, tee starts the file afresh."
+  - name: "Task 3: /usr/local/bin/greet is an executable script, and greet Ann prints Hello, Ann"
+    node: srv1
+    via: sh
+    cmd: '[ -x /usr/local/bin/greet ] && grep -qF "\$1" /usr/local/bin/greet && [ "$(/usr/local/bin/greet Ann 2>/dev/null)" = "Hello, Ann" ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "cat /usr/local/bin/greet shows what the here-document wrote. Did the shell expand $1 while writing it?"
+  - name: "Task 4: the three logs named in /srv/archive/compress.list are compressed, and the fourth log is not"
+    node: srv1
+    via: sh
+    cmd: 'cd /srv/archive && [ -f web-2026-11.log.gz ] && [ -f mail-2026-11.log.gz ] && [ -f "old app.log.gz" ] && [ ! -e "old app.log" ] && [ -f web-2026-12.log ] && echo correct || echo "not yet"'
+    contains: correct
+    hint: "ls -l /srv/archive shows what is compressed. xargs -t prints each command before it runs it."

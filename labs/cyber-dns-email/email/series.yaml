@@ -1,0 +1,89 @@
+title: "Email authentication and transport security"
+uid: 01MA4K17SEWA7XE33KQTTT56ZZ
+level: advanced
+tags: [security, email, smtp, spf, dkim, dmarc, starttls, dane, tlsa, dnssec, postfix, rspamd, spoofing]
+summary: Two mail domains, a validating resolver and an attacker on the internet. Watch a forged boss's mail land, then stop it step by step with SPF, DKIM and DMARC, see why forwarding and mailing lists bend each one, and make delivery to the partner refuse to fall back to clear text when the attacker strips STARTTLS, with DANE.
+names: off   # the lab teaches mail routing through DNS: names come from its own DNS server (#865)
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: ns1, the DNS server for every domain in the lab
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: ns1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: resolver, the validating resolver every host asks
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: eth2}
+      - {ip: 192.168.2.10, node: resolver, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: mta1, pyite.lab's outbound mail server
+    hosts:
+      - {ip: 192.168.3.1, node: r1, iface: eth3}
+      - {ip: 192.168.3.10, node: mta1, iface: eth1}
+  - prefix: 192.168.4.0/24
+    use: lan
+    description: mx1, pyite.lab's inbound mail server
+    hosts:
+      - {ip: 192.168.4.1, node: r1, iface: eth4}
+      - {ip: 192.168.4.10, node: mx1, iface: eth1}
+  - prefix: 192.168.5.0/24
+    use: lan
+    description: pyite.lab's users (alice's computer)
+    hosts:
+      - {ip: 192.168.5.1, node: r1, iface: eth5}
+      - {ip: 192.168.5.10, node: clients, iface: eth1}
+  - prefix: 192.168.6.0/24
+    use: lan
+    description: partner.lab's mail server, behind the router the attacker controls
+    hosts:
+      - {ip: 192.168.6.1, node: attacker, iface: eth2}
+      - {ip: 192.168.6.10, node: mx2, iface: eth1}
+  - prefix: 192.168.7.0/24
+    use: lan
+    description: fwd1, partner.lab's list server
+    hosts:
+      - {ip: 192.168.7.1, node: r1, iface: eth6}
+      - {ip: 192.168.7.10, node: fwd1, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: the attacker's network (documentation range, RFC 5737)
+    hosts:
+      - {ip: 198.51.100.1, node: r1, iface: eth7}
+      - {ip: 198.51.100.10, node: attacker, iface: eth1}
+
+web:
+  - {node: mx2, port: 8080, label: carol's mailbox, path: /carol}
+  - {node: mx1, port: 8080, label: pyite.lab mailboxes}
+
+tests:
+  - name: "alice writes to carol"
+    node: clients
+    cmd: |
+      printf 'From: Alice <alice@pyite.lab>\r\nTo: carol@partner.lab\r\nSubject: Lunch on Friday? %s\r\n\r\nShall we meet at noon?\r\n' "$(date +%T)" |
+        curl -s -m 10 smtp://mta1.pyite.lab --mail-from alice@pyite.lab --mail-rcpt carol@partner.lab -T - && echo "mta1 accepted it"
+    description: alice hands a message for carol to pyite.lab's outbound server, mta1, with curl's SMTP client.
+  - name: "carol's mailbox"
+    node: mx2
+    cmd: mailbox carol | head -24
+    description: carol's messages on mx2, newest first, each with rspamd's Authentication-Results.
+  - name: "mx2: the last mail log lines"
+    node: mx2
+    cmd: tail -n 12 /var/log/postfix.log
+    description: What Postfix on mx2 accepted, rejected or delivered.
+  - name: "mx2: rspamd's last verdicts"
+    node: mx2
+    cmd: tail -n 4 /var/log/rspamd/rspamd.log
+    description: One line per message rspamd scanned on mx2, with its action and the symbols that fired.
+  - name: "mta1: the last mail log lines"
+    node: mta1
+    cmd: tail -n 12 /var/log/postfix.log
+    description: What mta1 accepted from alice and how it delivered it (relay, TLS, status).
+steps:   # course order (ADR-0017)
+  - spf
+  - dkim
+  - dmarc
+  - transport

@@ -1,0 +1,90 @@
+title: "Kerberos troubleshooting"
+uid: 01MAJR7ECGWEK4BTRM6PR8F8GV
+level: intermediate
+duration: 60
+tags: [identity, kerberos, mit-krb5, kdc, ssh, spnego, troubleshooting]
+summary: Work four tickets on Harbor's realm - a server that refuses everyone's ticket, an intranet that keeps asking for a password, one person who can't get a ticket at all, and a server that can't reach the KDC - by reading which side gave the error and what each side expected, down to the one thing that causes each.
+objectives:
+  - Tell from an error message and the KDC's log whether a failure came from the KDC, the client, or the service
+  - Compare what the refusing side expected with what the other side holds, and follow a working twin line by line
+  - Trace a client's steps with KRB5_TRACE, from the name typed to the KDC it tried to reach
+  - Fix each cause where it lives, without opening anything wider than the ticket needs
+names: off   # Kerberos builds service names from DNS: names come from ns1's zones (#865)
+
+ipam:
+  - prefix: 10.30.0.0/24
+    use: lan
+    description: the Harbor office LAN, behind sw1
+    hosts:
+      - {ip: 10.30.0.2, node: ns1, iface: eth1}
+      - {ip: 10.30.0.11, node: kdc1, iface: eth1}
+      - {ip: 10.30.0.21, node: srv1, iface: eth1}
+      - {ip: 10.30.0.22, node: web1, iface: eth1}
+      - {ip: 10.30.0.31, node: ws1, iface: eth1}
+
+checks:
+  - name: "Ticket 1: alice signs in to srv1 with her ticket"
+    node: ws1
+    via: sh
+    cmd: 'export KRB5CCNAME=FILE:/tmp/chk-t1; echo Alice-2026 | kinit alice >/dev/null 2>&1 || { echo "not yet: alice cannot get a TGT"; exit 0; }; o=$(ssh -o GSSAPIAuthentication=yes -o BatchMode=yes -o PasswordAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 alice@srv1.harbor.test id -un 2>&1); kdestroy 2>/dev/null; [ "$o" = alice ] && echo correct || echo "not yet: ssh said: $o"'
+    contains: correct
+    hint: "Work out which of the three exchanges failed, and which party took part in it. Then compare what that party needed with what it holds."
+  - name: "Ticket 1: srv1 still accepts only tickets for its own name"
+    baseline: true
+    node: srv1
+    via: sh
+    cmd: 'sshd -T 2>/dev/null | grep -qx "gssapistrictacceptorcheck yes" && echo correct || echo "not yet: sshd on srv1 no longer runs with the strict acceptor check"'
+    contains: correct
+    hint: "The scenario keeps sshd's settings as they are."
+  - name: "Ticket 2: the intranet greets alice without asking for a password"
+    node: ws1
+    via: sh
+    cmd: 'export KRB5CCNAME=FILE:/tmp/chk-t2; echo Alice-2026 | kinit alice >/dev/null 2>&1 || { echo "not yet: alice cannot get a TGT"; exit 0; }; o=$(curl -s --negotiate -u : http://web1.harbor.test/intranet/ 2>&1); kdestroy 2>/dev/null; echo "$o" | grep -q "Signed in as alice@HARBOR.TEST" && echo correct || echo "not yet: the intranet answered: $(echo "$o" | head -2 | tr "\n" " ")"'
+    contains: correct
+    hint: "After a failed curl --negotiate, klist shows which service tickets alice got, and the KDC's log shows what was asked for. Then ask DNS about each name on that path."
+  - name: "Ticket 2: ws1 keeps the office's krb5.conf, and the name is fixed where it lives"
+    node: ws1
+    via: sh
+    cmd: '[ "$(sha256sum /etc/krb5.conf | cut -d" " -f1)" = ffb602561d2ac307cda3741732cce527783756313afb78449ce0e9abb193c6ff ] || { echo "not yet: ws1''s /etc/krb5.conf is not the office''s file any more"; exit 0; }; host 10.30.0.22 2>/dev/null | grep -q "pointer web1\.harbor\.test\.$" && echo correct || echo "not yet: DNS does not name 10.30.0.22 web1.harbor.test"'
+    contains: correct
+    hint: "The scenario keeps every machine's krb5.conf."
+  - name: "Ticket 2: web1 answers only for its own name"
+    baseline: true
+    node: web1
+    via: sh
+    cmd: 'o=$(klist -k /etc/apache2/http.keytab 2>/dev/null | awk "/@HARBOR.TEST/ {print \$2}" | sort -u); [ "$o" = "HTTP/web1.harbor.test@HARBOR.TEST" ] && echo correct || echo "not yet: web1''s keytab holds: $(echo $o)"'
+    contains: correct
+    hint: "The scenario keeps web1 accepting only tickets for its own name."
+  - name: "Ticket 3: bob gets a ticket on ws1"
+    node: ws1
+    via: sh
+    cmd: 'o=$(echo Bob-2026 | KRB5CCNAME=FILE:/tmp/chk-t3 kinit bob 2>&1); r=$?; rm -f /tmp/chk-t3; [ $r = 0 ] && echo correct || echo "not yet: $(echo "$o" | tail -1)"'
+    contains: correct
+    hint: "Read the KDC's journal for bob's request first. Then compare bob's principal with one that works, line by line."
+  - name: "Ticket 3: bob keeps his password and his pre-authentication"
+    baseline: true
+    node: kdc1
+    via: sh
+    cmd: 'g=$(kadmin.local -q "getprinc bob" 2>/dev/null); echo "$g" | grep -q "^Attributes: .*REQUIRES_PRE_AUTH" || { echo "not yet: bob no longer requires pre-authentication"; exit 0; }; echo "$g" | grep -q "^Key: vno 1," && echo correct || echo "not yet: bob''s keys changed: the fix needs no new password"'
+    contains: correct
+    hint: "The scenario keeps bob's password and every principal's pre-authentication."
+  - name: "Ticket 4: alice gets a ticket on web1"
+    node: web1
+    via: sh
+    cmd: 'o=$(echo Alice-2026 | KRB5CCNAME=FILE:/tmp/chk-t4 timeout 40 kinit alice 2>&1); r=$?; rm -f /tmp/chk-t4; [ $r = 0 ] && echo correct || echo "not yet: $(echo "$o" | tail -1)"'
+    contains: correct
+    hint: "env KRB5_TRACE=/dev/stdout kinit alice on web1 prints each step, with the address and port it sends to. Then ask what is between web1 and that port."
+  - name: "Ticket 4: web1 keeps the office's krb5.conf"
+    baseline: true
+    node: web1
+    via: sh
+    cmd: '[ "$(sha256sum /etc/krb5.conf | cut -d" " -f1)" = ffb602561d2ac307cda3741732cce527783756313afb78449ce0e9abb193c6ff ] && echo correct || echo "not yet: web1''s /etc/krb5.conf is not the office''s file any more"'
+    contains: correct
+    hint: "The scenario keeps every machine's krb5.conf."
+  - name: "Ticket 4: the rest of kdc1 stays as it was"
+    baseline: true
+    node: kdc1
+    via: sh
+    cmd: 'nft list table inet harbor 2>/dev/null | grep -q "tcp dport 749" && echo correct || echo "not yet: kdc1 no longer limits who may reach kadmind on TCP 749"'
+    contains: correct
+    hint: "The scenario keeps everything else kdc1 enforces. Change only what stands between web1 and the KDC."

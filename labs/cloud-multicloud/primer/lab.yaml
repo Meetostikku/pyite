@@ -1,0 +1,15 @@
+type: reading
+title: "Two clouds and a data center: joining AWS and Azure"
+uid: 01MAKD7JXFFDDMKTJFXYBQJTJF
+level: advanced
+duration: 30
+tags: [cloud, aws, azure, google-cloud, multicloud, site-to-site-vpn, ipsec, bgp, asn, apipa, mtu, mss, mss-clamping, pmtud, transit-gateway, opentofu, moto]
+summary: Three ways to join two clouds (a VPN between their gateways, a detour through your data center, or private circuits to a router in a colocation facility), the defaults that differ between AWS, Azure and Google Cloud (the provider-side ASN, the BGP link-local addresses, the MTU inside each network and what each VPN does about segment size), who learns which prefixes once the clouds are joined, and what this module's labs build through OpenTofu and a mock AWS API and what they build by hand.
+objectives:
+  - Compare a direct cloud-to-cloud VPN, a path through the data center and a colocation router for latency, bandwidth and setup effort
+  - Pick ASNs and tunnel inside addresses that both AWS and Azure accept, and explain why the Azure gateway must be active-active to reach both tunnels of an AWS VPN connection
+  - Explain why large transfers between clouds can hang while small requests work, and how MSS clamping prevents it where Path MTU Discovery can't
+  - Predict which prefixes a transit gateway and an Azure VPN gateway advertise to each side, and which static routes a VPC still needs
+  - Explain why equal-cost multipath (ECMP) over several VPN tunnels raises the total bandwidth, but not what one flow can get
+  - Describe how Google Cloud's HA VPN and Cloud Router connect to AWS with four tunnels, and what a gateway with only one active interface gives up
+  - Say which parts of this module's labs your OpenTofu creates, which parts the lab's reconciler builds, and which parts stand in for Azure by hand

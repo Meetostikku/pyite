@@ -1,0 +1,203 @@
+title: "Incident troubleshooting: the green page, the stuck notice and the silent bots"
+uid: 01MAKDFKZH3MX6N80JAMXCD4J8
+level: intermediate
+duration: 60
+tags: [operations, itops, incident, troubleshooting, status-page, gatus, timeline, bots, gitea, pager]
+summary: "The morning after an outage at Copperleaf Outfitters, three tickets wait on the incident process itself, not the network. The status page stayed green while customers couldn't buy, it still tells customers this morning that last night's fix is being watched, and the colleagues in the ticket stopped answering. Find in each case where the process tool and reality part ways, fix the tool, and put the record right."
+objectives:
+  - Compare what a status page shows with what customers got, and change the page until the two agree
+  - Follow an update from where it is written to where it is read
+  - Find out from the records what a process tool did and why, and repair it where the team keeps it
+  - Close each ticket with the record and the tool both right
+
+web:
+  - {node: git, port: 3000, label: Gitea}
+  - {node: mon, port: 8080, label: Status page (Gatus)}
+  - {node: mon, port: 2586, label: Pager (ntfy)}
+  - {node: mon, port: 9093, label: Alertmanager}
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: ops LAN through sw1 (ctl, git, mon, the four Copperleaf routers' SSH and deploy, the web servers, the probes' metrics); management only, not routed
+    hosts:
+      - {ip: 192.168.0.10, node: ctl, iface: eth1}
+      - {ip: 192.168.0.11, node: git, iface: eth1}
+      - {ip: 192.168.0.12, node: mon, iface: eth1}
+      - {ip: 192.168.0.1, node: edge1, iface: eth1, name: true}
+      - {ip: 192.168.0.2, node: edge2, iface: eth1, name: true}
+      - {ip: 192.168.0.3, node: core1, iface: eth1, name: true}
+      - {ip: 192.168.0.4, node: core2, iface: eth1, name: true}
+      - {ip: 192.168.0.31, node: web1, iface: eth1}
+      - {ip: 192.168.0.32, node: web2, iface: eth1}
+      - {ip: 192.168.0.41, node: cust1, iface: eth1}
+      - {ip: 192.168.0.42, node: cust2, iface: eth1}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: the shop's public space, AS 64500; both edges announce it as one /24 to their ISP (a blackhole route holds it)
+  - prefix: 198.51.100.0/26
+    use: lan
+    description: shop LAN A behind core1 (passive in OSPF)
+    hosts:
+      - {ip: 198.51.100.1, node: core1, iface: eth4}
+      - {ip: 198.51.100.10, node: web1, iface: eth2}
+  - prefix: 198.51.100.64/26
+    use: lan
+    description: shop LAN B behind core2 (passive in OSPF)
+    hosts:
+      - {ip: 198.51.100.65, node: core2, iface: eth4}
+      - {ip: 198.51.100.74, node: web2, iface: eth2}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: Copperleaf loopbacks and router IDs, in OSPF; iBGP edge1–edge2 runs between them
+    hosts:
+      - {ip: 10.255.0.1, node: edge1, iface: lo}
+      - {ip: 10.255.0.2, node: edge2, iface: lo}
+      - {ip: 10.255.0.3, node: core1, iface: lo}
+      - {ip: 10.255.0.4, node: core2, iface: lo}
+  - prefix: 10.255.1.0/24
+    use: loopback
+    description: the ISPs' router IDs
+    hosts:
+      - {ip: 10.255.1.1, node: isp1, iface: lo}
+      - {ip: 10.255.1.2, node: isp2, iface: lo}
+  - prefix: 10.0.0.0/31
+    use: p2p
+    description: edge1–core1, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.0, node: edge1, iface: eth3}
+      - {ip: 10.0.0.1, node: core1, iface: eth2}
+  - prefix: 10.0.0.2/31
+    use: p2p
+    description: edge2–core2, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.2, node: edge2, iface: eth3}
+      - {ip: 10.0.0.3, node: core2, iface: eth2}
+  - prefix: 10.0.0.4/31
+    use: p2p
+    description: core1–core2, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.4, node: core1, iface: eth3}
+      - {ip: 10.0.0.5, node: core2, iface: eth3}
+  - prefix: 10.0.0.6/31
+    use: p2p
+    description: edge1–edge2, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.6, node: edge1, iface: eth4}
+      - {ip: 10.0.0.7, node: edge2, iface: eth4}
+  - prefix: 100.64.1.0/31
+    use: p2p
+    description: circuit to isp1, eBGP AS 64500–AS 64511 (isp1's addresses)
+    hosts:
+      - {ip: 100.64.1.0, node: isp1, iface: eth1}
+      - {ip: 100.64.1.1, node: edge1, iface: eth2}
+  - prefix: 100.64.2.0/31
+    use: p2p
+    description: circuit to isp2, eBGP AS 64500–AS 64512 (isp2's addresses)
+    hosts:
+      - {ip: 100.64.2.0, node: isp2, iface: eth1}
+      - {ip: 100.64.2.1, node: edge2, iface: eth2}
+  - prefix: 100.64.0.0/31
+    use: p2p
+    description: isp1–isp2 peering, eBGP AS 64511–AS 64512
+    hosts:
+      - {ip: 100.64.0.0, node: isp1, iface: eth2}
+      - {ip: 100.64.0.1, node: isp2, iface: eth2}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: isp1's customers (cust1), announced by isp1
+    hosts:
+      - {ip: 203.0.113.1, node: isp1, iface: eth3}
+      - {ip: 203.0.113.10, node: cust1, iface: eth2}
+  - prefix: 192.0.2.0/24
+    use: lan
+    description: isp2's customers (cust2), announced by isp2
+    hosts:
+      - {ip: 192.0.2.1, node: isp2, iface: eth3}
+      - {ip: 192.0.2.10, node: cust2, iface: eth2}
+
+
+checks:
+  - name: "Task 1: the status page shows the shop as customers on both providers get it"
+    node: mon
+    wait: 40
+    via: sh
+    cmd: |
+      python3 - <<'PY'
+      import json, urllib.request
+      st = json.load(urllib.request.urlopen("http://127.0.0.1:8080/api/v1/endpoints/statuses", timeout=5))
+      shop = [e for e in st if e.get("group") == "shop"]
+      inside = [e["name"] for e in shop if any((r.get("hostname") or "").startswith("192.168.0.") for r in e.get("results") or [])]
+      outside = [e["name"] for e in shop if e.get("results") and not any(r.get("hostname") for r in e["results"])]
+      if inside:
+          print("not yet: rows in the shop's group that don't show what customers get: " + ", ".join(inside))
+      elif len(outside) < 2:
+          print("not yet: the shop's group shows %d of the 2 providers' customers" % len(outside))
+      else:
+          print("customers-view: " + ", ".join(sorted(outside)))
+      PY
+    contains: customers-view
+    hint: "For each row in the shop's group, where does its request start, and where do customers' requests start? What on mon already knows what each customer sees?"
+  - name: "Task 2: an incident's final update will reach the status page"
+    node: mon
+    via: sh
+    cmd: |
+      python3 - <<'PY'
+      import ast
+      src = open("/usr/local/bin/status-sync").read()
+      env = {}
+      try:
+          tree = ast.parse(src)
+          keep = [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))
+                  or (isinstance(n, ast.Assign) and any(getattr(t, "id", "") in ("TYPES", "RX") for t in n.targets))]
+          exec(compile(ast.Module(body=keep, type_ignores=[]), "status-sync", "exec"), env)
+          miss = [s for s in ("investigating", "identified", "monitoring", "resolved")
+                  if not (env["RX"].match("/status %s: test" % s) and env["RX"].match("/status %s: test" % s).group(1).lower() in env["TYPES"])]
+      except Exception as e:
+          miss = ["(status-sync could not be read: %s)" % e]
+      print("not yet: an update the page would not show: /status " + miss[0]) if miss else print("updates-ok")
+      PY
+    contains: updates-ok
+    hint: "Follow one update from INC #2 to the page: which updates did statuspage confirm in the ticket, and which did it not? Then read what runs on mon between the tracker and the page."
+  - name: "Task 2: the status page says INC #2 is over"
+    node: mon
+    wait: 30
+    via: sh
+    cmd: |
+      python3 - <<'PY'
+      import json, urllib.request
+      tok = open("/etc/status-sync.token").read().strip()
+      cs = json.load(urllib.request.urlopen(urllib.request.Request("http://192.168.0.11:3000/api/v1/repos/ops/tracker/issues/2/comments?limit=100",
+                     headers={"Authorization": "token " + tok}), timeout=10))
+      page = open("/etc/gatus/announcements.yaml").read()
+      shown = '"Resolved:' in page
+      confirmed = any(c["user"]["login"] == "statuspage" and "Resolved:" in c["body"] for c in cs)
+      if shown and confirmed:
+          print("page-over")
+      else:
+          print("not yet: the page's announcements end with: " + (page.strip().splitlines() or ["none"])[-1].strip()[:160])
+      PY
+    contains: page-over
+    hint: "A program that is already running keeps the code it started with. Once the page shows INC #2's final update, statuspage confirms it in INC #2."
+  - name: "Task 3: the bots will follow INC #4 and the next new incident"
+    node: git
+    via: sh
+    cmd: |
+      T=$(cat /root/.gitea-admin-token)
+      f=$(curl -sS --max-time 20 --retry 3 -H "Authorization: token $T" "http://127.0.0.1:3000/api/v1/repos/ops/tracker/raw/.gitea/ISSUE_TEMPLATE/incident.yaml")
+      l=$(curl -sS --max-time 20 --retry 3 -H "Authorization: token $T" "http://127.0.0.1:3000/api/v1/repos/ops/tracker/issues/4" | jq -r '[.labels[].name] | join(",")')
+      if ! printf '%s\n' "$f" | grep -Eq '^labels:.*incident'; then echo "not yet: an incident opened now would not reach the bots"
+      elif ! printf '%s' "$l" | grep -qw incident; then echo "not yet: INC #4 does not reach the bots"
+      else echo "labeled"; fi
+    contains: labeled
+    hint: "Compare INC #2, which the bots answered, with INC #4, which they ignore. What do the bots look at before they read a comment? Where did the difference come from, and will the next incident have it too?"
+  - name: "Task 3: sam answers in INC #4 again"
+    node: git
+    wait: 60
+    via: sh
+    cmd: |
+      T=$(cat /root/.gitea-admin-token)
+      curl -sS --max-time 20 --retry 3 -H "Authorization: token $T" "http://127.0.0.1:3000/api/v1/repos/ops/tracker/issues/4/comments?limit=50" |
+        jq -r 'if any(.[]; .user.login == "sam") then "sam answered" else "not yet: no comment from sam in INC #4" end'
+    contains: sam answered
+    hint: "A bot reacts to new comments. Once the ticket is right, ask again."

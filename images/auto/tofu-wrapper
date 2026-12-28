@@ -1,0 +1,50 @@
+#!/bin/sh
+# pyite/auto: `tofu` for every shell on the node (installed as /usr/local/sbin/tofu, ahead of the real binary,
+# /usr/local/bin/tofu, on the PATH of docker exec, labctl exec, login shells, ssh and sudo: images/auto/Dockerfile).
+#
+# THE SWITCH: OpenTofu's provider log, which the viewer's "API to data plane" tab reads (labctl/pyite/tabs/cloud_api.py).
+# 1 = each `tofu apply` or `tofu destroy` in a cloud lab leaves the AWS provider's DEBUG log of that run (each API call
+# and moto's answer, credentials scrubbed) in /var/log/tofu.log, replacing the last one; 0 = no log, OpenTofu as
+# shipped. Change the one line below and rebuild pyite/auto. PYITE_TOFU_LOG=0 or 1 in a command's own environment
+# decides for that run only (PYITE_TOFU_LOG=0 tofu apply), whatever the line says.
+PYITE_TOFU_LOG=${PYITE_TOFU_LOG:-1}
+#
+# The log is written only when all of these hold, else this is plain `exec tofu`:
+#   - the command is apply or destroy (the runs that call the API to change it; plan, show, init... leave the last
+#     apply's log alone)
+#   - a cloud lab: the root module (the current folder, or -chdir=) has a provider "aws" block. Every cloud lab's ctl
+#     writes one (/root/cloud); no Automation lab uses the AWS provider (netbox, dns and local only)
+#   - the caller set none of TF_LOG, TF_LOG_PROVIDER, TF_LOG_PATH (theirs win), and /var/log is writable
+# OpenTofu writes into a private temporary folder (mktemp -d: mode 0700); pyite-tofu-scrub (images/auto/tofu-scrub)
+# takes every credential out on the way to /var/log/tofu.log (mode 0600), and the temporary folder is removed, also
+# when tofu fails or is interrupted. tofu's stdout, stderr and exit code are its own.
+real=/usr/local/bin/tofu
+cmd= dir=.
+for a in "$@"; do
+  case $a in
+    -chdir=*) dir=${a#-chdir=} ;;
+    -*) ;;
+    *) cmd=$a; break ;;
+  esac
+done
+case $cmd in apply|destroy) ;; *) exec "$real" "$@" ;; esac
+[ "$PYITE_TOFU_LOG" = 1 ] && [ -z "${TF_LOG:-}${TF_LOG_PROVIDER:-}${TF_LOG_PATH:-}" ] && [ -w /var/log ] &&
+  cat "$dir"/*.tf 2>/dev/null | grep -Eq '^[[:space:]]*provider[[:space:]]+"aws"' || exec "$real" "$@"
+
+tmp=$(mktemp -d /tmp/pyite-tofu.XXXXXX) || exec "$real" "$@"
+finish() {
+  if [ -f "$tmp/tofu.log" ]; then
+    if (umask 077; /usr/bin/python3 -I /usr/local/sbin/pyite-tofu-scrub < "$tmp/tofu.log" > /var/log/tofu.log.part); then
+      mv -f /var/log/tofu.log.part /var/log/tofu.log
+    else
+      rm -f /var/log/tofu.log.part /var/log/tofu.log
+    fi
+  fi
+  rm -rf "$tmp"
+}
+trap finish EXIT
+# Ctrl-C and friends go to tofu as well (same process group), which stops cleanly; the shell only waits for it
+trap 'sig=130' INT; trap 'sig=143' TERM; trap 'sig=129' HUP
+TF_LOG_PROVIDER=DEBUG TF_LOG_PATH="$tmp/tofu.log" "$real" "$@"
+rc=$?
+exit "${sig:-$rc}"

@@ -1,0 +1,104 @@
+# Check-in for k8s-gateway (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+# Each question points at the lab that covers it best (the gw-edge steps, or gw-primer for what no lab runs).
+module: k8s-gateway
+ask: 8
+pass: 6
+questions:
+  - q: In the Gateway API's three-tier model, which object does an application developer write to expose her app on a shared Gateway?
+    options:
+      - An HTTPRoute (or another route) in her own namespace, naming the Gateway in parentRefs
+      - The Gateway, adding a listener for her host name
+      - The GatewayClass
+    lab: gw-edge-roles
+    why: Infrastructure providers write GatewayClasses, cluster operators write Gateways, and application developers write routes; a route attaches only if a listener accepts it.
+  - q: A Gateway in namespace infra has a listener with no allowedRoutes field. A team's HTTPRoute in namespace shop names it in parentRefs. What happens?
+    options:
+      - The route is not attached, because allowedRoutes defaults to Same, the Gateway's own namespace only
+      - The route attaches, because it names the Gateway
+      - The Gateway is rejected
+    lab: gw-edge-roles
+    why: Routes from other namespaces need from All or a Selector on the listener; the route reports Accepted=False with NotAllowedByListeners.
+  - q: An HTTPRoute in namespace shop sends /pay to a Service in namespace payments and shows ResolvedRefs=False, reason RefNotPermitted. What fixes it?
+    options:
+      - A ReferenceGrant in payments, from HTTPRoutes in shop to Services
+      - A ReferenceGrant in shop, to the payments namespace
+      - A listener in payments
+    lab: gw-edge-roles
+    why: The owner of the namespace being referenced allows the reference, with a ReferenceGrant in that namespace; grants can't open other namespaces.
+  - q: A Gateway has HTTP listeners on port 80 for shop.example and for *.example. A request for shop.example/blog matches no route on the shop.example listener. What does the client get?
+    options:
+      - A 404, because a request matches exactly one listener and never falls back to another
+      - Whatever a route on the *.example listener has for /blog
+      - A connection refused
+    lab: gw-primer
+    why: The specification requires each request to match a single listener, the most specific host name; unmatched there means a 404.
+  - q: An HTTPRoute has a rule with PathPrefix /, and another with PathPrefix / and a header match x-canary yes. A request for /cart carries x-canary yes. Which rule takes it?
+    options:
+      - The one with the header match, because with equal prefixes more header matches win
+      - The first rule in the list
+      - Both, split by weight
+    lab: gw-edge-matching
+    why: Precedence is Exact path, then longest prefix, then method, then most headers, then most query parameters; list order only breaks remaining ties.
+  - q: Pods must present their own certificates to clients, so the Gateway must not decrypt their traffic. What do you use?
+    options:
+      - A TLS listener in Passthrough mode and a TLSRoute matched by SNI
+      - An HTTPS listener and an HTTPRoute
+      - An HTTP listener with a RequestRedirect filter
+    lab: gw-edge-tls
+    why: In Passthrough the Gateway reads only the SNI name in the ClientHello and forwards the encrypted stream to the backend; HTTPS listeners terminate TLS.
+  - q: A cluster still runs Ingress NGINX after March 2026 and every site works. What is the risk?
+    options:
+      - The project was retired, so no fix will come for any vulnerability found in it
+      - Its pods stop on the next Kubernetes upgrade
+      - Its Ingress objects stop being read
+    lab: gw-primer
+    why: Kubernetes ended all maintenance in March 2026; existing deployments keep running, which is why the project told users to check their clusters.
+  - q: ingress2gateway converts an Ingress NGINX Ingress and warns that configuration-snippet is unsupported. What next?
+    options:
+      - Work out what the snippet did and rebuild it with an API field or the implementation's own extension before moving traffic
+      - Apply the output; the warning is informational
+      - Copy the snippet into an annotation on the HTTPRoute
+    lab: gw-primer
+    why: A snippet is raw NGINX configuration with no translation; its behavior is missing until someone rebuilds it, and the Gateway API's extension points are not annotations.
+  - q: A Gateway's LoadBalancer Service gets 198.51.100.20 from a Cilium LB IPAM pool, but client outside the cluster still can't reach it. What is most likely missing?
+    options:
+      - An announcement of the address to the network, such as a CiliumBGPAdvertisement the nodes' BGP sessions send
+      - A second pool
+      - A ReferenceGrant for the Gateway's Service
+    lab: gw-edge-lb-address
+    why: LB IPAM only assigns the address; the fabric learns where to send it from the /32s each selected node announces over BGP, or from ARP answers with L2 announcements.
+  - q: A Service's LoadBalancer address is announced with Cilium L2 announcements on a rack's LAN. How is its traffic spread over the rack's nodes?
+    options:
+      - It isn't; the node holding the Service's lease answers ARP, so every packet for the address enters through that one node
+      - Evenly, by ECMP, over every node the policy selects
+      - By the router, round-robin over the nodes' hardware addresses
+    lab: gw-edge-lb-address
+    why: ARP maps an address to one hardware address; only the lease holder answers, and another node takes over when the lease runs out.
+  - q: Users report a 404 for a site on a shared Gateway after a change. Where do you look first?
+    options:
+      - The status Kubernetes wrote, level by level - the listeners' attachedRoutes, then the route's status.parents conditions and reasons - before changing anything
+      - Restart the Envoy pods
+      - Recreate the route with kubectl apply, since apply would have refused a broken one
+    lab: gw-troubleshooting
+    why: kubectl apply stores any valid route; only the controller's conditions say whether it attached and resolved its references, and the reason points at the cause.
+  - q: An HTTPRoute rule has timeouts request 4s and backendRequest 2s, and no retries. The backend takes 3 seconds. What does the client get?
+    options:
+      - A 504 from the Gateway after about 2 seconds
+      - The backend's answer after 3 seconds
+      - A 504 after 4 seconds
+    lab: gw-edge-matching
+    why: The single backend request hits its 2-second limit first, and the Gateway answers in the backend's place; request covers the whole exchange, retries included.
+  - q: Secret infra/shop-cert, named by an HTTPS listener, gets a new certificate and key. What else must change for clients to get the new certificate?
+    options:
+      - Nothing; the listener names the Secret, and Cilium picks up its new data without a restart
+      - The Gateway, with a new listener
+      - The Envoy pods must be restarted
+    lab: gw-edge-tls
+    why: Rotation is new data in the same Secret; that is also how cert-manager renews certificates for Gateways.
+  - q: The Gateway ends HTTPS, but a backend must get TLS too while routes still match on paths. What do you add?
+    options:
+      - A BackendTLSPolicy on the backend's Service, with the CA that signed its certificate and the hostname it carries
+      - A TLS listener in Passthrough mode
+      - A second HTTPS listener on the backend's port
+    lab: gw-edge-tls
+    why: The Gateway decrypts, routes, and opens TLS again to the pod, checking its certificate against caCertificateRefs and hostname; passthrough would hide the paths.

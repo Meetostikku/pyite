@@ -1,0 +1,89 @@
+# Check-in for obs-flows, flow records with NetFlow, IPFIX and sFlow (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: obs-flows
+ask: 8
+pass: 6
+questions:
+  - q: A client opens one Transmission Control Protocol (TCP) connection to a server and downloads a page. How many flows does an exporter keyed on the 5-tuple see?
+    options:
+      - Two, one for each direction, because the key includes source and destination
+      - One, because it is one connection
+      - One per packet
+    lab: flow-primer
+    why: A flow is one direction of one conversation, so the server's replies are a flow of their own.
+  - q: Why can an IP Flow Information Export (IPFIX) collector read a record with a field it has never seen, when a NetFlow version 5 collector couldn't?
+    options:
+      - IPFIX sends a template first that lists each field's number and length, and version 5 has one fixed record layout
+      - IPFIX records are sent as text with the field names in them
+      - IPFIX collectors download new fields from the exporter's vendor
+    lab: flow-primer
+    why: With templates, a new field is a new entry in a template, not a new export format and a new collector.
+  - q: How does sFlow differ from NetFlow and IPFIX in what it sends?
+    options:
+      - It keeps no flow cache, and sends the headers of one packet in N at once, so the collector builds the flows
+      - It sends a record for every packet, unsampled
+      - It sends its records only when a flow ends
+    lab: flow-primer
+    why: An sFlow agent samples packets and sends their headers within about a second; the collector scales them up by the sampling rate.
+  - q: In an IPFIX message, what ties a data set's bytes to their meaning?
+    options:
+      - The data set's ID, which is the ID of the template that describes its records
+      - Field names written before each value
+      - The sequence number in the message header
+    lab: flow-reading-ipfix
+    why: A data record is only values packed back to back; without the right template its bytes are noise, or wrong numbers that look plausible.
+  - q: A collector restarts, and for a while it stores nothing from one exporter sending over the User Datagram Protocol (UDP), then everything is normal. What was it most likely waiting for?
+    options:
+      - The exporter's next template refresh, since it can't decode data sets without the templates
+      - The exporter's active timeout to pass
+      - The exporter to resend the records it missed
+    lab: flow-reading-ipfix
+    why: Over UDP an exporter must resend its templates at regular intervals, and softflowd does it every 16 messages, which on a quiet exporter can be many minutes.
+  - q: A flow record counts 25,156,201 bytes for a transfer that iperf3 says sent about 25.06 million. Why is the record higher?
+    options:
+      - The record counts whole Internet Protocol (IP) packets, headers included, and iperf3 counts only its data
+      - The exporter counted some packets twice
+      - The record includes the collector's own traffic
+    lab: flow-edge-export
+    why: A flow record's byte count starts at the IP header, so the gap of about 0.4% is the IP and TCP headers.
+  - q: softflowd runs with its default active timeout of a week. A backup runs from 01:00 to 05:00. When does the collector first hear about it?
+    options:
+      - When the backup's connection ends, at about 05:00
+      - Within a minute of 01:00
+      - Never, because a flow that long isn't exported
+    lab: flow-edge-timeouts
+    why: The active timeout is what cuts a busy flow into records, and with a week's timeout the connection is one record, sent when it closes.
+  - q: A host sends one short burst of UDP packets and stops. What decides when its record reaches the collector?
+    options:
+      - The idle timeout for UDP, plus the wait for the exporter's next check of its cache
+      - The end-of-flow marker in the last packet
+      - The collector's file rotation alone
+    lab: flow-edge-timeouts
+    why: UDP has no end marker like TCP's FIN, so the exporter can only wait for the flow to go quiet for the idle timeout.
+  - q: With sampling at 1 packet in 10, 200 flows of 5 packets each are sent. What do the scaled-up records show?
+    options:
+      - Each small flow is wrong (0 or 10 packets), but their total comes out close to 1,000
+      - Each small flow is shown as exactly 5 packets
+      - Nothing at all, because sampling drops small flows
+    lab: flow-edge-sampling
+    why: Sampled records answer how much and who most over many packets, and can't be trusted flow by flow.
+  - q: How does the collector know to multiply a sampling exporter's counts by 10?
+    options:
+      - The exporter announces its sampling rate in an options record, a record about the exporter itself
+      - Every data record carries its own multiplier
+      - The collector measures the link's speed and works it out
+    lab: flow-edge-sampling
+    why: A collector that never learns or ignores the rate shows the link ten times quieter than it is.
+  - q: After a local preference change, customer A's traffic to the server leaves through the other provider. What do the collector's records by autonomous system (AS) show?
+    options:
+      - The same destination AS as before, with a different neighbor AS and AS path
+      - A different destination AS
+      - No AS numbers, because the exporter doesn't send them
+    lab: flow-edge-analysis
+    why: The destination's AS doesn't change when the path does; the collector's own Border Gateway Protocol (BGP) session gives it the new neighbor AS and path.
+  - q: A report is missing records the team expects. What's a sound way to find where they went missing?
+    options:
+      - Start where the records are wrong and walk back towards the packets, comparing each stage's evidence
+      - Restart the exporter and the collector, then look again
+      - Turn off sampling everywhere and compare
+    lab: flow-troubleshooting
+    why: The fault lies between the last hop where the numbers were right and the first where they weren't.

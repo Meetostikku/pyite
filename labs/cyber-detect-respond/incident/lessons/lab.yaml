@@ -1,0 +1,42 @@
+title: "Lessons learned: the report, and a detection for the gap"
+uid: 01MA3PWXVEFKZTECTSD636G84A
+duration: 35
+summary: Write the post-incident report, a timeline from the record and the journal, the root cause, what worked and what didn't, and actions with owners and dates, then turn the biggest detection gap into a Loki rule that alerts when a server starts a new systemd timer, and prove it on a replay.
+objectives:
+  - Build a timeline from the incident record and the evidence, every entry with its time and its source
+  - Tell the root cause apart from the symptoms, and write actions that each have an owner and a date
+  - Find the step of the attack that no rule saw, and write a LogQL alert rule for it in Loki's ruler
+  - Replay the attacker's step harmlessly and watch the new alert reach Alertmanager
+
+tests:
+  - name: "Replay persistence on srv1"
+    node: srv1
+    cmd: systemd-run --on-active=1h --unit=ir1-replay-$(date +%s) /bin/true
+    description: Starts a harmless timer (it would run /bin/true in an hour), the step the intruder took with dbus-helper.timer.
+
+checks:
+  - name: "Task 1: /root/cases/IR-1-report.md has its five sections, a timeline in time order from the first login, and actions with owners and dates"
+    node: siem
+    via: sh
+    cmd: >-
+      f=/root/cases/IR-1-report.md; [ -s $f ] || { echo "not yet: no report"; exit 0; };
+      ok=yes; for h in Timeline "Root cause" "What worked" "What didn't" Actions; do grep -q "^## $h" $f || { ok=no; echo "no section $h"; }; done;
+      tl=$(awk '/^## Timeline/{t=1; next} /^## /{t=0} t' $f | grep -Eo '^- 20[0-9-]+T[0-9:]+Z');
+      [ $(echo "$tl" | grep -c .) -ge 5 ] || { ok=no; echo "fewer than 5 timed entries"; };
+      [ "$tl" = "$(echo "$tl" | sort)" ] || { ok=no; echo "timeline not in time order"; };
+      first=$(grep -i '^- First login:' /root/cases/IR-1.md | grep -Eo '20[0-9-]+T[0-9:]+Z');
+      echo "$tl" | grep -q -- "- $first" || { ok=no; echo "timeline lacks the record's first login $first"; };
+      acts=$(awk '/^## Actions/{t=1; next} /^## /{t=0} t' $f | grep '^- ');
+      [ $(echo "$acts" | grep -c .) -ge 2 ] && ! echo "$acts" | grep -Eiv 'owner: *[^ ].*due: *20[0-9]{2}-[0-9]{2}-[0-9]{2}' | grep -q . || { ok=no; echo "actions need owner: and due: YYYY-MM-DD"; };
+      [ $ok = yes ] && echo correct
+    contains: correct
+    hint: "Timeline entries look like '- 2026-12-18T04:42:20Z what happened (source)'; each action '- what. owner: who due: 2027-01-15'."
+  - name: "Task 2: a replayed timer on srv1 raises NewSystemdTimer in Alertmanager"
+    node: siem
+    via: sh
+    cmd: >-
+      ssh -n srv1 'sudo systemd-run --on-active=1h --unit=ir1-replay-$(date +%s) /bin/true' >/dev/null 2>&1;
+      for i in $(seq 25); do curl -s 127.0.0.1:9093/api/v2/alerts | jq -e '.[] | select(.labels.alertname=="NewSystemdTimer" and .labels.host=="srv1" and .status.state=="active")' >/dev/null && { echo correct; exit 0; }; sleep 2; done;
+      echo "not yet: no active NewSystemdTimer alert for host srv1"
+    contains: correct
+    hint: "curl -s localhost:3100/prometheus/api/v1/rules lists the rules Loki loaded; try your expression with logcli query first."

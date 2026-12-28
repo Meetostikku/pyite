@@ -1,0 +1,14 @@
+title: "SASE and SSE: security service edge from open-source parts"
+uid: 01MAJ9PG6Z4039S4F3015G6QTZ
+track: sse
+# the fourth module of the SD-WAN and SASE area (labs/areas.yaml): the security half of SASE, built from
+# open-source parts at a point of presence: a web gateway, malware scanning, ZTNA two ways, a firewall
+# as a service (docs/CURRICULUM.md, SD-WAN and SASE). Defensive only: every lab builds or tunes a control.
+after: sdwan-apps   # plan §4: overlays, paths, apps, then sase-sse
+requires: [security-reading-zero-trust]   # its zero trust ideas and the ZTNA-against-VPN comparison
+labs:   # course order (ADR-0017)
+  - primer
+  - reading-web-gateway
+  - reading-ztna
+  - pop
+  - troubleshooting

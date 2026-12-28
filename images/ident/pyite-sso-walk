@@ -1,0 +1,359 @@
+#!/usr/bin/python3
+"""pyite-sso-walk: a scripted browser for the id-sso labs, run on ws1.
+
+It signs in to a lab web app the way a browser does: it follows every redirect, keeps cookies, fills the
+identity provider's sign-in form (and its one-time-code form), and submits the auto-posting forms SAML uses.
+Each request and answer is printed as one line, so the whole exchange reads as a ladder:
+
+    pyite-sso-walk --user alice --password Alice-2026 http://sso-web--app1--80.localhost:8081/
+
+Lab pages have names like http://<lab>--<node>--<port>.localhost:8081 (the PYITE web proxy, LAB_FORMAT
+"Web pages"). ws1 has no proxy, so the walk sends each request straight to <node>:<port> inside the lab and
+keeps the page's name in the Host header: the apps and Keycloak see the same names a browser sends. A browser
+counts http://*.localhost as a secure context and keeps Secure cookies there; so does this walk.
+"""
+import argparse
+import base64
+import hashlib
+import hmac
+import html
+import http.client
+import json
+import re
+import struct
+import sys
+import time
+import urllib.parse
+
+# <lab>--<node>--<port>.localhost: a node name has single dashes only, so the last two `--` split it
+PAGE = re.compile(r"^(?P<lab>[a-z0-9-]+)--(?P<node>[a-z0-9]+(?:-[a-z0-9]+)*)--(?P<port>\d+)\.localhost$")
+SECRET_KEYS = {"code", "state", "nonce", "session_state", "code_challenge", "SAMLRequest", "SAMLResponse",
+               "SAMLart", "Signature", "session_code", "execution", "tab_id", "client_data", "id_token_hint"}
+
+
+def totp(secret: str, at: float | None = None, step: int = 30, digits: int = 6) -> str:
+    """RFC 6238 time-based one-time password (HMAC-SHA1, 30-second steps), from a base32 secret."""
+    key = base64.b32decode(secret.replace(" ", "").upper() + "=" * (-len(secret.replace(" ", "")) % 8))
+    mac = hmac.new(key, struct.pack(">Q", int((time.time() if at is None else at) // step)), hashlib.sha1).digest()
+    off = mac[-1] & 0x0F
+    return str((struct.unpack(">I", mac[off:off + 4])[0] & 0x7FFFFFFF) % 10 ** digits).zfill(digits)
+
+
+def shown(url: str, full: bool) -> str:
+    """The URL as printed: query values that carry codes or signatures are cut short unless --full."""
+    if full:
+        return url
+    u = urllib.parse.urlsplit(url)
+    q = [(k, (v[:8] + "…") if k in SECRET_KEYS and len(v) > 8 else v)
+         for k, v in urllib.parse.parse_qsl(u.query, keep_blank_values=True)]
+    return urllib.parse.urlunsplit(u._replace(query="&".join(f"{k}={v}" for k, v in q)))
+
+
+def saml_summary(b64: str) -> list[str]:
+    """What a SAML 2.0 response says (SAML Core: Issuer, Destination, Audience, NameID, Conditions) and which
+    parts carry an XML signature. Read, NOT verified: the service provider checks the signature."""
+    b64 = b64.strip()
+    if b64.startswith("<"):
+        x = b64
+    else:
+        try:
+            x = base64.b64decode(b64).decode("utf-8", "replace")
+        except ValueError:
+            return ["not base64 and not XML: can't read it"]
+
+    def first(tag: str, attr: str | None = None) -> str:
+        m = re.search(rf"<(?:\w+:)?{tag}\b([^>]*)>(.*?)</(?:\w+:)?{tag}>", x, re.S) if attr is None else \
+            re.search(rf"<(?:\w+:)?{tag}\b[^>]*\b{attr}=\"([^\"]*)\"", x)
+        return (m[2] if attr is None else m[1]).strip() if m else "-"
+    signed = []
+    if re.search(r"<(?:\w+:)?Response\b[^>]*>\s*(?:<(?:\w+:)?Issuer\b.*?</(?:\w+:)?Issuer>\s*)?<(?:\w+:)?Signature\b", x, re.S):
+        signed.append("the response")
+    if re.search(r"<(?:\w+:)?Assertion\b[^>]*>\s*<(?:\w+:)?Issuer\b.*?</(?:\w+:)?Issuer>\s*<(?:\w+:)?Signature\b", x, re.S):
+        signed.append("the assertion")
+    return [f"Issuer: {first('Issuer')}", f"Destination: {first('Response', 'Destination')}",
+            f"Audience: {first('Audience')}", f"NameID: {first('NameID')}",
+            f"valid: {first('Conditions', 'NotBefore')} to {first('Conditions', 'NotOnOrAfter')}",
+            f"signed: {', '.join(signed) or 'nothing'}"]
+
+
+def jwt_claims(token: str) -> dict:
+    """The claims of a JSON Web Token (RFC 7519), decoded but NOT checked: reading, not trusting."""
+    part = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+
+
+class Walk:
+    def __init__(self, args):
+        self.a = args
+        self.jar: dict[str, dict[str, tuple[str, str]]] = {}   # host -> name -> (value, path)
+        self.hops = 0
+        self.refused = False
+        self.filled: set[str] = set()   # each kind of form is filled once; shown again means it was refused
+
+    def target(self, host: str) -> tuple[str, int]:
+        name, _, port = host.partition(":")
+        m = PAGE.match(name)
+        if m:
+            return m["node"], int(m["port"])
+        return name, int(port or 80)
+
+    def cookies_for(self, host: str, path: str) -> str:
+        return "; ".join(f"{n}={v}" for n, (v, p) in self.jar.get(host, {}).items() if path.startswith(p))
+
+    def keep(self, host: str, headers) -> list[str]:
+        names = []
+        for raw in headers.get_all("Set-Cookie") or []:
+            parts = [p.strip() for p in raw.split(";")]
+            name, _, value = parts[0].partition("=")
+            attrs = {k.lower(): v for k, _, v in (p.partition("=") for p in parts[1:])}
+            path = attrs.get("path") or "/"
+            gone = attrs.get("max-age") == "0" or value == "" or "1970" in attrs.get("expires", "")
+            if gone:
+                self.jar.get(host, {}).pop(name, None)
+            else:
+                self.jar.setdefault(host, {})[name] = (value, path)
+            names.append(("-" if gone else "") + name)
+        return names
+
+    def send(self, method: str, url: str, body: str | None = None, origin: str | None = None):
+        u = urllib.parse.urlsplit(url)
+        node, port = self.target(u.netloc)
+        path = (u.path or "/") + (f"?{u.query}" if u.query else "")
+        headers = {"Host": u.netloc, "User-Agent": "pyite-sso-walk", "Accept": "text/html,application/json"}
+        c = self.cookies_for(u.netloc, u.path or "/")
+        if c:
+            headers["Cookie"] = c
+        if body is not None:
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+            headers["Origin"] = origin or "null"
+        conn = http.client.HTTPConnection(node, port, timeout=self.a.timeout)
+        t0 = time.monotonic()
+        try:
+            conn.request(method, path, body=body, headers=headers)
+            r = conn.getresponse()
+        except OSError as e:
+            print(f"{self.hops + 1:2d} -> {method} {shown(url, self.a.full)}")
+            print(f"   <- no answer from {node}:{port}: {e}")
+            raise SystemExit(3)
+        data = r.read().decode("utf-8", "replace")
+        ms = (time.monotonic() - t0) * 1000
+        set_names = self.keep(u.netloc, r.headers)
+        self.hops += 1
+        print(f"{self.hops:2d} -> {method} {shown(url, self.a.full)}")
+        loc = r.headers.get("Location")
+        tail = f"  Location: {shown(urllib.parse.urljoin(url, loc), self.a.full)}" if loc else ""
+        ck = f"  sets {', '.join(set_names)}" if set_names else ""
+        print(f"   <- {r.status} {r.reason} ({ms:.0f} ms){tail}{ck}")
+        conn.close()
+        return r.status, r.headers, data
+
+    def forms(self, page: str):
+        """Every <form> on the page: (action, method, {name: value}) with its inputs' current values."""
+        out = []
+        for m in re.finditer(r"<form\b([^>]*)>(.*?)</form>", page, re.S | re.I):
+            attrs = dict(re.findall(r'(\w[\w-]*)\s*=\s*"([^"]*)"', m[1]))
+            fields = {}
+            for i in re.finditer(r"<input\b([^>]*)>", m[2], re.I):
+                ia = dict(re.findall(r'(\w[\w-]*)\s*=\s*"([^"]*)"', i[1]))
+                if ia.get("name"):
+                    fields[ia["name"]] = html.unescape(ia.get("value", ""))
+            out.append((html.unescape(attrs.get("action", "")), attrs.get("method", "get").upper(), fields))
+        return out
+
+    @staticmethod
+    def page_error(page: str) -> str:
+        """The message the identity provider shows above a form it sent back (Keycloak: input-error, alerts)."""
+        # the page's alert first (Keycloak's kc-feedback-text: "Account is disabled…"), then a field's own error
+        m = re.search(r'class="[^"]*(?:kc-feedback-text|alert-error)[^"]*"[^>]*>(.*?)</', page, re.S) or \
+            re.search(r'id="input-error[^"]*"[^>]*>(.*?)</span>', page, re.S)
+        return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", m[1])).split()) if m else "no message on the page"
+
+    def once(self, kind: str, page: str) -> bool:
+        if kind in self.filled:
+            print(f"   page: the {kind} form again: refused ({self.page_error(page)})")
+            self.refused = True
+            return False
+        self.filled.add(kind)
+        return True
+
+    def fresh_code(self, secret: str) -> str:
+        """The current code, but never one already used: an identity provider refuses a code twice (Keycloak's
+        default), so when this 30-second window's code was sent before, wait for the next window, as a person
+        would. The secret's file keeps the secret and the last window used."""
+        used = -1
+        if self.a.totp_file:
+            try:
+                parts = open(self.a.totp_file).read().split()
+                used = int(parts[1]) if len(parts) > 1 and parts[0] == secret else -1
+            except (OSError, ValueError):
+                pass
+        step = int(time.time() // 30)
+        if step <= used:
+            wait = (used + 1) * 30 - time.time() + 0.5
+            print(f"   (this window's code was used already: waiting {wait:.0f} s for the next one)")
+            time.sleep(max(wait, 0))
+            step = int(time.time() // 30)
+        if self.a.totp_file:
+            with open(self.a.totp_file, "w") as fh:
+                fh.write(f"{secret} {step}\n")
+        return totp(secret, step * 30 + 1)
+
+    def next_step(self, url: str, page: str):
+        """What a person (or the page's own script) does next on this page, or None to stop."""
+        for action, method, f in self.forms(page):
+            target = urllib.parse.urljoin(url, action)
+            if "SAMLResponse" in f or "SAMLRequest" in f or "SAMLart" in f:
+                print("   page: a form that posts itself (SAML POST binding)")
+                if "SAMLResponse" in f:
+                    for line in saml_summary(f["SAMLResponse"]):
+                        print(f"     {line}")
+                return method, target, f
+            if "username" in f and "password" in f:
+                if not self.a.user:
+                    print("   page: the sign-in form (give --user and --password to fill it)")
+                    self.refused = True   # stopped before the sign-in finished
+                    return None
+                if not self.once("sign-in", page):
+                    return None
+                print(f"   page: the sign-in form; filling it in as {self.a.user}")
+                return "POST", target, {**f, "username": self.a.user, "password": self.a.password or ""}
+            if "totpSecret" in f and "totp" in f:
+                # Keycloak's authenticator setup page: the secret an authenticator app would scan from the QR code
+                if not self.a.totp_file:
+                    print("   page: asks you to set up a one-time-code authenticator (give --totp-file to enrol)")
+                    self.refused = True   # stopped before the sign-in finished
+                    return None
+                if not self.once("authenticator setup", page):
+                    return None
+                secret = base64.b32encode(f["totpSecret"].encode()).decode().rstrip("=")
+                self.a.totp = secret
+                code = self.fresh_code(secret)
+                print(f"   page: authenticator setup; secret kept in {self.a.totp_file}, first code {code}")
+                return "POST", target, {**f, "totp": code, "userLabel": "pyite-sso-walk"}
+            if "otp" in f or "totp" in f:
+                if not self.a.totp and self.a.totp_file:
+                    try:
+                        self.a.totp = open(self.a.totp_file).read().split()[0]
+                    except (OSError, IndexError):
+                        pass
+                if not self.a.totp:
+                    print("   page: asks for a one-time code (give --totp with the secret)")
+                    self.refused = True   # stopped before the sign-in finished
+                    return None
+                if not self.once("one-time code", page):
+                    return None
+                code = self.fresh_code(self.a.totp)
+                print(f"   page: asks for a one-time code; sending {code}")
+                return "POST", target, {**f, ("otp" if "otp" in f else "totp"): code}
+        return None
+
+    def run(self, url: str) -> int:
+        method, body, origin = "GET", None, None
+        status, data = 0, ""
+        for _ in range(self.a.max_hops):
+            status, headers, data = self.send(method, url, body, origin)
+            loc = headers.get("Location")
+            if status in (301, 302, 303, 307, 308) and loc:
+                nxt = urllib.parse.urljoin(url, loc)
+                if status in (307, 308):
+                    origin = None
+                else:
+                    method, body = "GET", None
+                url = nxt
+                continue
+            step = self.next_step(url, data) if status == 200 else None
+            if not step:
+                break
+            method, target, fields = step
+            origin = "null"   # pages with Referrer-Policy: no-referrer post with Origin: null
+            body = urllib.parse.urlencode(fields) if method == "POST" else None
+            url = target if method == "POST" else f"{target}?{urllib.parse.urlencode(fields)}"
+        else:
+            print(f"stopped after {self.a.max_hops} requests: the pages keep redirecting (a loop?)")
+            return 2
+        title = re.search(r"<title>(.*?)</title>", data, re.S | re.I)
+        h = re.search(r"<h1[^>]*>(.*?)</h1>", data, re.S | re.I)
+        text = re.sub(r"<[^>]+>", " ", (h[1] if h else title[1] if title else data[:200]))
+        print(f"final: {status} at {shown(url, self.a.full)}: {' '.join(text.split())[:160]}")
+        if self.a.show:
+            body = data if "<" not in data[:200] else re.sub(r"<[^>]+>", " ", data)
+            print("--- the page:")
+            print("\n".join(line.rstrip() for line in html.unescape(body).strip().splitlines() if line.strip()))
+        return 0 if 200 <= status < 300 and not self.refused else 1
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="pyite-sso-walk", description=__doc__.split("\n\n")[0])
+    p.add_argument("url", nargs="?", help="the page to open, e.g. http://sso-web--app1--80.localhost:8081/")
+    p.add_argument("--read-saml", action="store_true",
+                   help="read a SAML response (base64 or XML) on standard input and print what it says")
+    p.add_argument("--user")
+    p.add_argument("--password")
+    p.add_argument("--totp", metavar="SECRET", help="base32 one-time-code secret, to answer the code form")
+    p.add_argument("--totp-file", metavar="FILE",
+                   help="the one-time-code secret's file: written when the identity provider asks to set one up, "
+                        "read when it asks for a code")
+    p.add_argument("--then", action="append", default=[], metavar="URL",
+                   help="after the first page, open this one too with the same cookies, without filling the sign-in form "
+                        "(repeatable)")
+    p.add_argument("--full", action="store_true", help="print codes and signatures in full")
+    p.add_argument("--show", action="store_true", help="print the last page in full, as text")
+    p.add_argument("--jar", metavar="FILE",
+                   help="keep cookies in FILE between walks, as one browser keeps them (read at start, written at the end)")
+    p.add_argument("--max-hops", type=int, default=25)
+    p.add_argument("--timeout", type=float, default=15)
+    p.add_argument("--token-out", metavar="FILE",
+                   help="after signing in, write the access token app1 holds for you to FILE (to call an API with)")
+    p.add_argument("--claims", action="store_true",
+                   help="after signing in, print the ID token's claims (app1's ?info=json page)")
+    a = p.parse_args(argv)
+    if a.read_saml:
+        for line in saml_summary(sys.stdin.read()):
+            print(line)
+        return 0
+    if not a.url:
+        p.error("give the page to open")
+    w = Walk(a)
+    if a.jar:
+        try:
+            w.jar = {h: {n: tuple(v) for n, v in c.items()} for h, c in json.load(open(a.jar)).items()}
+        except (OSError, ValueError):
+            pass
+    rc = w.run(a.url)
+    # pages opened after the first one don't fill the sign-in form: they show single sign-on at work, or that
+    # the session at the identity provider has ended
+    a.user = None
+    for extra in a.then:
+        print(f"--- then {shown(extra, a.full)}")
+        w.filled.clear()
+        rc = w.run(extra) or rc
+    if a.jar:
+        with open(a.jar, "w") as fh:
+            json.dump(w.jar, fh)
+    if a.token_out and rc == 0:
+        o = urllib.parse.urlsplit(a.url)
+        status, _, data = w.send("GET", f"{o.scheme}://{o.netloc}/redirect_uri?info=json")
+        try:
+            tok = json.loads(data)["access_token"]
+            with open(a.token_out, "w") as f:
+                f.write(tok + "\n")
+            c = jwt_claims(tok)
+            print(f"access token written to {a.token_out}: aud {c.get('aud')}, expires in {int(c['exp'] - time.time())} s")
+        except (ValueError, KeyError, IndexError):
+            print(f"no access token there ({status})")
+            rc = 1
+    if a.claims and rc == 0:
+        o = urllib.parse.urlsplit(a.url)
+        status, _, data = w.send("GET", f"{o.scheme}://{o.netloc}/redirect_uri?info=json")
+        try:
+            info = json.loads(data)
+            print(json.dumps({"id_token": info.get("id_token"), "access_token_expires": info.get("access_token_expires"),
+                              "access_token_claims": jwt_claims(info["access_token"]) if info.get("access_token") else None},
+                             indent=1))
+        except (ValueError, KeyError, IndexError):
+            print(f"no claims page there ({status})")
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

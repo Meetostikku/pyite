@@ -1,0 +1,76 @@
+title: "Streaming telemetry pipelines, end to end"
+uid: 01MAKGKENXMJ0ZB5GT12X2Z6WW
+level: advanced
+tags: [telemetry, gnmi, gnmic, sr-linux, prometheus, alertmanager, grafana, snmp_exporter, frr_exporter, node_exporter, on-change, sample, cardinality, push, pull, frr, bgp]
+summary: "Run gnmic as a collector for two SR Linux routers with a Prometheus output, shape the stream with processors and count the series it makes; read one link's counter through SNMP, an FRR exporter and gNMI during a burst and see which one shows it; turn on-change state into Alertmanager pages and time a link pull to each page, gNMI against FRR's scraped exporter."
+web:
+  - {node: collector, port: 3000, label: Grafana}
+  - {node: collector, port: 9090, label: Prometheus}
+  - {node: collector, port: 9093, label: Alertmanager}
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: cli1's LAN behind srl1
+    hosts:
+      - {ip: 192.168.1.1, node: srl1, iface: e1-1}
+      - {ip: 192.168.1.10, node: cli1, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: srl1 ↔ r1 (eBGP AS65001 ↔ AS65000), the link every lab measures
+    hosts:
+      - {ip: 10.0.1.0, node: srl1, iface: e1-2}
+      - {ip: 10.0.1.1, node: r1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ srl2 (eBGP AS65000 ↔ AS65002)
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: eth2}
+      - {ip: 10.0.2.1, node: srl2, iface: e1-1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: srv1's LAN behind srl2 (iperf3 server)
+    hosts:
+      - {ip: 192.168.2.1, node: srl2, iface: e1-2}
+      - {ip: 192.168.2.10, node: srv1, iface: eth1}
+  - prefix: 172.16.1.0/24
+    use: lan
+    description: telemetry LAN, srl1 ↔ collector (gNMI on TCP 57400)
+    hosts:
+      - {ip: 172.16.1.1, node: srl1, iface: e1-3}
+      - {ip: 172.16.1.10, node: collector, iface: eth1}
+  - prefix: 172.16.2.0/24
+    use: lan
+    description: telemetry LAN, srl2 ↔ collector (gNMI on TCP 57400)
+    hosts:
+      - {ip: 172.16.2.1, node: srl2, iface: e1-3}
+      - {ip: 172.16.2.10, node: collector, iface: eth2}
+  - prefix: 172.16.3.0/24
+    use: lan
+    description: telemetry LAN, r1 ↔ collector (scrapes on TCP 9100 and 9342, SNMP on UDP 161)
+    hosts:
+      - {ip: 172.16.3.1, node: r1, iface: eth3}
+      - {ip: 172.16.3.10, node: collector, iface: eth3}
+  - {prefix: 10.255.0.1/32, use: loopback, description: srl1 system0, hosts: [{ip: 10.255.0.1, node: srl1, iface: system0}]}
+  - {prefix: 10.255.0.2/32, use: loopback, description: srl2 system0, hosts: [{ip: 10.255.0.2, node: srl2, iface: system0}]}
+  - {prefix: 10.255.0.3/32, use: loopback, description: r1 loopback, hosts: [{ip: 10.255.0.3, node: r1, iface: lo}]}
+tests:
+  - name: "collector: what Prometheus scrapes, and whether each answers"
+    node: collector
+    cmd: prom up
+    description: One line per scrape target with 1 (answered) or 0.
+  - name: "collector: series per scrape"
+    node: collector
+    cmd: prom scrape_samples_scraped
+    description: How many samples each target gave on its last scrape.
+  - name: "collector: gnmic's log, last lines"
+    node: collector
+    cmd: tail -n 8 /var/log/gnmic.log 2>/dev/null
+    description: What the collector says about its targets and subscriptions.
+  - name: "r1: BGP sessions"
+    node: r1
+    cmd: vtysh -c 'show bgp summary'
+    description: r1's sessions to srl1 and srl2.
+steps:   # course order (ADR-0017)
+  - pipeline
+  - compare
+  - events

@@ -1,0 +1,4 @@
+grep -q '^simple_allow_groups' /etc/sssd/sssd.conf ||
+  sed -i 's/^access_provider = ad$/access_provider = simple\nsimple_allow_groups = staff@ad.harbor.test/' /etc/sssd/sssd.conf
+systemctl restart sssd
+for i in $(seq 40); do id alice@ad.harbor.test >/dev/null 2>&1 && break; sleep 3; done

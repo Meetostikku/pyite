@@ -1,0 +1,12 @@
+title: "Cilium end to end"
+uid: 01MAKD6Q0671CMA8GHYCC1VKR1
+track: cilium
+# the home page's Kubernetes group (labs/areas.yaml): Cilium's agent and identities, its eBPF datapath on each
+# pod's device, tunnel and native routing with BGP to the fabric, kube-proxy replacement, Hubble, WireGuard
+# (docs/CURRICULUM.md, Kubernetes; plan pyite-agents/plans/k8s/PLAN.md §4)
+after: k8s-ebpf
+requires: [k8s-ebpf, k8s-services, k8s-routing]   # PLAN §4 "Assumes" (#1478; main ignores it until that lands)
+labs:   # course order (ADR-0017)
+  - primer
+  - fabric
+  - troubleshooting

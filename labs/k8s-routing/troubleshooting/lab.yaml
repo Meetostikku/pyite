@@ -1,0 +1,80 @@
+title: "Calico troubleshooting"
+uid: 01MAJWRB2MGF4D4EAFMQV1F6HS
+level: expert
+duration: 50
+tags: [linux, kubernetes, k3s, troubleshooting, calico, bgp, bird, frr, datacenter, leaf-spine]
+summary: Work three tickets on a k3s cluster routed by Calico over BGP to an FRR leaf-spine fabric - a node that never becomes Ready, a page in rack 1 that users can't reach, and a page in rack 2 that users can't reach either - from what Kubernetes, calicoctl and BIRD say on the nodes and what FRR says on the leaves.
+objectives:
+  - Work a Calico ticket layer by layer, from the side that reported it, through the pod, calico-node, the node's BGP sessions and the fabric's routes
+  - Read a node's health from both Kubernetes and the node itself (pod status and events, node conditions, the runtime's and Calico's own logs)
+  - Read a BGP session and a route from both ends, and on each router before and after its policy
+  - Fix each ticket where it was caused, within the fabric's house rules, and confirm it from the side that reported it
+
+checks:
+  - name: "Baseline: the three nodes have registered"
+    node: cp
+    via: sh
+    cmd: kubectl get nodes --no-headers | wc -l
+    regex: "^3$"
+    baseline: true
+    hint: k3s takes under a minute to start; read /var/log/k3s.log on cp, w1 and w2.
+  - name: "Baseline: calico-node runs on cp and w1"
+    node: cp
+    via: sh
+    cmd: kubectl -n kube-system get pods -l k8s-app=calico-node -o wide --no-headers | awk '$3=="Running" {print $7}' | sort | grep -v w2 | tr '\n' ' '
+    regex: "^cp w1 $"
+    baseline: true
+    hint: Calico installs in the background a minute after the nodes register; read /var/log/pyite-tickets.log on cp.
+  - name: "Ticket 1: w2 is Ready and its calico-node runs"
+    node: cp
+    via: sh
+    cmd: kubectl get node w2 --no-headers | awk '{print $2}'; kubectl -n kube-system get pods -l k8s-app=calico-node --field-selector spec.nodeName=w2 --no-headers | awk '{print $2}'
+    regex: "^Ready\\n1/1$"
+    hint: Start from calico-node's pod on w2 - its status, which of its containers waits, its events - and the node's conditions. Then compare w2 with a node that works.
+  - name: "Ticket 2: the client opens the shop page on 10.42.10.10"
+    node: client
+    via: sh
+    cmd: wget -qO- -T 3 http://10.42.10.10/
+    regex: "^shop$"
+    hint: Does leaf1 know a route to 10.42.10.10? Read each end of the BGP sessions in rack 1 - calicoctl node status on w1, and the neighbor detail on leaf1.
+  - name: "Ticket 2: leaf1's session with w1 is Established, with leaf1 still AS 65101 and w1 in AS 64512"
+    node: leaf1
+    cmd: show bgp neighbors 192.168.1.11 json
+    jq: '.["192.168.1.11"] | "\(.bgpState) \(.localAs) \(.remoteAs)"'
+    equals: "Established 65101 64512"
+    hint: show bgp neighbors 192.168.1.11 on leaf1 and calicoctl node status on w1. The house rules keep leaf1's AS and its peer group as they are.
+  - name: "Ticket 3: the client opens the reports page on 10.42.20.20"
+    node: client
+    via: sh
+    cmd: wget -qO- -T 3 http://10.42.20.20/
+    regex: "^reports$"
+    hint: Follow 10.42.20.20 hop by hop from w2 outward, with a command per hop, and compare each hop with rack 1's.
+  - name: "Ticket 3: leaf2 learns w2's block over BGP, and K8S-IN still lets in only prefixes inside 10.42.0.0/16"
+    node: leaf2
+    via: sh
+    cmd: |
+      r=$(vtysh -c 'show ip route 10.42.20.20 json'); echo "$r" | grep -q '"protocol":"bgp"' && echo "$r" | grep -q '"ip":"192.168.2.12"' && echo ROUTE_BGP; vtysh -c 'show running-config' | awk '/^ +neighbor K8S route-map K8S-IN in$/ {ap=1} /^ +neighbor 192\.168\.2\.12 route-map / {bad=1} /^ip prefix-list K8S-PODS / && $6=="permit" { split($7,a,"/"); if ($7=="any" || $7 !~ /^10\.42\./ || a[2]+0 < 16) bad=1 } /^route-map K8S-IN / {rm=1; act=$3; m=0; next} rm && /^ *match ip address prefix-list K8S-PODS$/ {m=1} rm && /^(exit|!|route-map )/ { if (act=="permit" && !m) bad=1; rm=0 } END { print ((ap && !bad) ? "POLICY_OK" : "POLICY_CHANGED") }'
+    regex: "^ROUTE_BGP\nPOLICY_OK$"
+    hint: show ip route 10.42.20.20 and show running-config on leaf2. The house rules keep the peer group's inbound route map K8S-IN, letting in only prefixes inside 10.42.0.0/16.
+
+tests:
+  - name: "Nodes and Calico's pods"
+    node: cp
+    cmd: kubectl get nodes -o wide; echo; kubectl get pods -A -o wide
+    description: Which nodes are Ready, and where calico-node and the tickets' pods run.
+  - name: "Recent events"
+    node: cp
+    cmd: kubectl get events -A --sort-by=.lastTimestamp | tail -20
+    description: What the kubelet and the scheduler reported last, including image pull errors.
+  - name: "BGP on leaf1"
+    node: leaf1
+    cmd: show bgp ipv4 unicast summary
+    description: leaf1's sessions with the spine and the rack 1 nodes.
+  - name: "BGP on leaf2"
+    node: leaf2
+    cmd: show bgp ipv4 unicast summary
+    description: leaf2's sessions with the spine and the rack 2 node.
+  - name: "Pod blocks on spine1"
+    node: spine1
+    cmd: show ip route 10.42.0.0/16 longer-prefixes
+    description: Which pod blocks and addresses the fabric carries.

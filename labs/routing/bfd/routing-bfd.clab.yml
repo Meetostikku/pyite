@@ -1,0 +1,131 @@
+# BFD: fast failure detection: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: routing-bfd
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        192.168.1.10 h1 h1-eth1
+        10.255.0.1 r1 r1-system0
+        192.168.1.1 r1-e1-3
+        10.0.1.0 r1-e1-1
+        10.0.2.0 r1-e1-2
+        10.255.0.2 r2 r2-lo
+        10.0.1.1 r2-eth1
+        10.0.3.0 r2-eth2
+        10.255.0.3 r3 r3-lo
+        10.0.2.1 r3-eth1
+        10.0.4.0 r3-eth2
+        10.255.0.4 r4 r4-lo
+        192.168.2.1 r4-eth3
+        10.0.3.1 r4-eth1
+        10.0.4.1 r4-eth2
+        192.168.2.10 h2 h2-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    srl:
+      kind: nokia_srlinux
+      image: ghcr.io/nokia/srlinux:25.10.1
+      type: ixr-d2l
+      labels:
+        nf-kind: srl
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    h1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Client · 192.168.1.10
+      binds:
+      - configs/h1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    r1:
+      group: srl
+      labels:
+        graph-level: 1
+        pyite-label: SR Linux · West edge
+      startup-config: configs/r1.cli
+    r2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: FRR · Primary transit
+      env:
+        PYITE_FRR_DAEMONS: bfdd staticd
+      binds:
+      - configs/r2.conf:/etc/pyite/start.conf:ro
+    r3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: FRR · Backup transit
+      env:
+        PYITE_FRR_DAEMONS: bfdd staticd
+      binds:
+      - configs/r3.conf:/etc/pyite/start.conf:ro
+    r4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: FRR · East edge
+      env:
+        PYITE_FRR_DAEMONS: bfdd staticd
+      binds:
+      - configs/r4.conf:/etc/pyite/start.conf:ro
+    h2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Server · 192.168.2.10
+      binds:
+      - configs/h2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - h1:eth1
+    - r1:e1-3
+  - endpoints:
+    - r1:e1-1
+    - r2:eth1
+  - endpoints:
+    - r1:e1-2
+    - r3:eth1
+  - endpoints:
+    - r2:eth2
+    - r4:eth1
+  - endpoints:
+    - r3:eth2
+    - r4:eth2
+  - endpoints:
+    - r4:eth3
+    - h2:eth1

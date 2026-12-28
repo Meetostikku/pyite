@@ -1,0 +1,106 @@
+title: "Telemetry pipeline troubleshooting: the frozen counter, the rule that never fires and the series that multiply"
+uid: 01MAKGJYHWM6T5D58T4D1M9EJX
+variant_of: 01MAKGKF8NNW69FYV4C3HKD9BN
+level: advanced
+duration: 60
+tags: [telemetry, troubleshooting, prometheus, alertmanager, node_exporter, textfile, frr_exporter, cardinality, promql, bgp, frr, observability]
+summary: "Work three tickets on the FRR routers' metrics pipeline: a session-reset counter that never moves though the session was reset, a BGP alert that never fires though the dashboard shows the session down, and a series count that keeps climbing. Follow each from the router through the exporter and the scrape to the rule, and fix it where it broke."
+objectives:
+  - Follow a value from FRR through an exporter's page and a scrape to a query, and say where it stopped
+  - Check a stored value against the router's own view, and account for any difference
+  - Test an alerting rule's expression by hand before trusting the rule's health
+  - Find what makes the number of series grow, from Prometheus's own counts, and stop it where it starts
+web:
+  - {node: collector, port: 9090, label: Prometheus}
+  - {node: collector, port: 9093, label: Alertmanager}
+  - {node: collector, port: 3000, label: Grafana}
+ipam:
+  - prefix: 192.168.11.0/24
+    use: lan
+    description: cli1's LAN, behind r1
+    hosts:
+      - {ip: 192.168.11.1, node: r1, iface: eth1}
+      - {ip: 192.168.11.10, node: cli1, iface: eth1}
+  - prefix: 192.168.22.0/24
+    use: lan
+    description: srv1's LAN, behind r2
+    hosts:
+      - {ip: 192.168.22.1, node: r2, iface: eth1}
+      - {ip: 192.168.22.10, node: srv1, iface: eth1}
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: r1 ↔ r2 (eBGP AS65001 ↔ AS65002), the monitored link
+    hosts:
+      - {ip: 10.0.12.0, node: r1, iface: eth2}
+      - {ip: 10.0.12.1, node: r2, iface: eth2}
+  - prefix: 10.0.13.0/31
+    use: p2p
+    description: r1 ↔ r3 (eBGP AS65001 ↔ AS65003)
+    hosts:
+      - {ip: 10.0.13.0, node: r1, iface: eth3}
+      - {ip: 10.0.13.1, node: r3, iface: eth1}
+  - prefix: 10.0.23.0/31
+    use: p2p
+    description: r2 ↔ r3 (eBGP AS65002 ↔ AS65003)
+    hosts:
+      - {ip: 10.0.23.0, node: r2, iface: eth3}
+      - {ip: 10.0.23.1, node: r3, iface: eth2}
+  - prefix: 192.168.100.0/24
+    use: lan
+    description: the collector's LAN, behind r3; every scrape crosses it
+    hosts:
+      - {ip: 192.168.100.1, node: r3, iface: eth3}
+      - {ip: 192.168.100.10, node: collector, iface: eth1}
+  - {prefix: 10.255.0.1/32, use: loopback, description: "r1 loopback, its exporters listen here", hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]}
+  - {prefix: 10.255.0.2/32, use: loopback, description: "r2 loopback, its exporters listen here", hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]}
+  - {prefix: 10.255.0.3/32, use: loopback, description: "r3 loopback, its exporters listen here", hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]}
+checks:
+  - name: "Ticket 1: Prometheus has r2's real count of drops on its session to r1, and follows it as it changes"
+    node: collector
+    via: sh
+    wait: 60
+    cmd: |
+      curl -s --get --data-urlencode 'query=count(bgp_neighbor_connections_dropped_total{router="r2",peer="10.0.12.0"} >= 1 and on(router) (time() - node_textfile_mtime_seconds{router="r2"} < 60))' http://127.0.0.1:9090/api/v1/query
+    jq: '.data.result[0].value[1] // "0"'
+    equals: "1"
+    hint: "Compare three places: what r2's FRR says (show bgp neighbors 10.0.12.0, Connections ... dropped), what r2's node_exporter page says (curl -s http://10.255.0.2:9100/metrics | grep -E 'bgp_neighbor|textfile'), and what Prometheus stores. Then ask how old each piece is."
+  - name: "Ticket 2: the pager got BGPPeerDown for r3's session to r2"
+    node: collector
+    via: sh
+    wait: 40
+    cmd: |
+      jq -r 'select(.status == "firing" and .alertname == "BGPPeerDown") | "\(.router) \(.peer)"' /var/log/pager.jsonl 2>/dev/null
+    contains: "r3 10.0.23.0"
+    hint: "A rule can be healthy and still match nothing. Copy the rule's expression and run it by hand with prom; then run it without its comparison. After the fix, pull r2–r3 again (pull eth2 on r3, restore eth2 after the page)."
+  - name: "Ticket 3: r1's textfile counters are two series each, as many as r1 has sessions"
+    node: collector
+    via: sh
+    wait: 90
+    cmd: |
+      curl -s --get --data-urlencode 'query=count(count_over_time(bgp_neighbor_connections_established_total{router="r1"}[1m]))' http://127.0.0.1:9090/api/v1/query
+    jq: '.data.result[0].value[1] // "0"'
+    equals: "2"
+    hint: "Which series are new? count by (__name__) ({router=\"r1\"}) over a few minutes, then look at one metric's series side by side: which label is different in each? A fixed series takes a minute to leave this check's window."
+
+
+tests:
+  - name: "Series in Prometheus's head block"
+    node: collector
+    cmd: prom 'prometheus_tsdb_head_series'
+    description: "Every series Prometheus holds in memory right now. Run it twice a minute apart."
+  - name: "The pages received so far"
+    node: collector
+    cmd: pager-log
+    description: "Every alert the pager got from Alertmanager, with the time it arrived."
+  - name: "The team's rules, as Prometheus loaded them"
+    node: collector
+    cmd: curl -s http://127.0.0.1:9090/api/v1/rules | jq -r '.data.groups[].rules[] | "\(.name)  health=\(.health)  state=\(.state // "-")  \(.query)"'
+    description: "Each rule, whether it evaluated without an error, its state and its expression."
+  - name: "Each router's textfile: age in seconds"
+    node: collector
+    cmd: prom 'time() - node_textfile_mtime_seconds'
+    description: "How long ago each .prom file node_exporter reads was last changed."
+  - name: "Every BGP session's state, as Prometheus has it"
+    node: collector
+    cmd: prom 'frr_bgp_peer_state'
+    description: "1 Established, 0 Down, per router and neighbor, from the last scrape of frr_exporter."

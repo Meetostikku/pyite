@@ -1,0 +1,15 @@
+# the same snapshot with the cloud-dns-resolve series' map: resolvers on nodes of their own, the interface endpoint
+# on svc (address from the API, destination NAT to the service), the gateway endpoint by Name tag
+vpcs:
+  vpc-app: {router: vra}
+  vpc-data: {router: vrb}
+nodes:
+  app1: {router_port: eth1}
+  db1: {router_port: eth1}
+dns: {}
+resolvers:
+  vpc-app: {node: rsa, router_port: eth6, port: eth1, public: [10.250.0.53]}
+  vpc-data: {node: rsb, router_port: eth3, port: eth1, public: [10.250.0.53]}
+vpc_endpoints:
+  monitoring-if: {node: svc, router_port: eth4, port: eth1, service: 198.18.20.10, outside: eth2}
+  s3-gw: {router_port: eth5, addr: 10.255.9.1, prefixes: [198.18.10.0/24]}

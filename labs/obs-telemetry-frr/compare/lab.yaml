@@ -1,0 +1,172 @@
+title: "One counter, three pipelines: SNMP, a 15-second scrape and a 1-second scrape"
+uid: 01MAKG8DC3R4AGNZXMEFXPYMJD
+variant_of: 01MAKGKEZCA5JQ41DJX26QDP2Y
+level: advanced
+duration: 55
+tags: [telemetry, snmp, snmp_exporter, prometheus, node_exporter, frr_exporter, cadence, scrape-interval, burst, irate, frr, observability]
+summary: "Read r1 eth2's sent bytes three ways at once: SNMP through snmp_exporter every 30 s, node_exporter every 15 s and node_exporter every second. Send a 10-second burst and see how big each pipeline says it was, then make the fast scrape cheaper."
+objectives:
+  - Poll an SNMP agent through snmp_exporter, and say what its URL parameters and relabeling do
+  - Explain why a rate computed from two samples can't show a burst shorter than the time between them
+  - Predict the peak each pipeline shows for a burst, from the burst's bytes and the interval
+  - Say what a faster scrape costs the router and the collector, and cut that cost per job
+  - Say what SR Linux's 1-second gNMI sample gives that a 1-second scrape doesn't
+web:
+  - {node: collector, port: 9090, label: Prometheus}
+  - {node: collector, port: 3000, label: Grafana}
+ipam:
+  - prefix: 192.168.11.0/24
+    use: lan
+    description: cli1's LAN, behind r1
+    hosts:
+      - {ip: 192.168.11.1, node: r1, iface: eth1}
+      - {ip: 192.168.11.10, node: cli1, iface: eth1}
+  - prefix: 192.168.22.0/24
+    use: lan
+    description: srv1's LAN, behind r2
+    hosts:
+      - {ip: 192.168.22.1, node: r2, iface: eth1}
+      - {ip: 192.168.22.10, node: srv1, iface: eth1}
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: r1 ↔ r2 (eBGP AS65001 ↔ AS65002), the monitored link
+    hosts:
+      - {ip: 10.0.12.0, node: r1, iface: eth2}
+      - {ip: 10.0.12.1, node: r2, iface: eth2}
+  - prefix: 10.0.13.0/31
+    use: p2p
+    description: r1 ↔ r3 (eBGP AS65001 ↔ AS65003)
+    hosts:
+      - {ip: 10.0.13.0, node: r1, iface: eth3}
+      - {ip: 10.0.13.1, node: r3, iface: eth1}
+  - prefix: 10.0.23.0/31
+    use: p2p
+    description: r2 ↔ r3 (eBGP AS65002 ↔ AS65003)
+    hosts:
+      - {ip: 10.0.23.0, node: r2, iface: eth3}
+      - {ip: 10.0.23.1, node: r3, iface: eth2}
+  - prefix: 192.168.100.0/24
+    use: lan
+    description: the collector's LAN, behind r3; every scrape crosses it
+    hosts:
+      - {ip: 192.168.100.1, node: r3, iface: eth3}
+      - {ip: 192.168.100.10, node: collector, iface: eth1}
+  - {prefix: 10.255.0.1/32, use: loopback, description: "r1 loopback, its exporters listen here", hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]}
+  - {prefix: 10.255.0.2/32, use: loopback, description: "r2 loopback, its exporters listen here", hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]}
+  - {prefix: 10.255.0.3/32, use: loopback, description: "r3 loopback, its exporters listen here", hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]}
+checks:
+  - name: "Task 1: Prometheus holds r1 eth2's ifHCOutOctets from the SNMP job"
+    node: collector
+    via: sh
+    wait: 45
+    cmd: |
+      curl -s --get --data-urlencode 'query=count(ifHCOutOctets{job="snmp",ifName="eth2"})' http://127.0.0.1:9090/api/v1/query
+    jq: '.data.result[0].value[1] // "0"'
+    equals: "1"
+    hint: "Ask snmp_exporter by hand: curl -s 'http://127.0.0.1:9116/snmp?target=10.255.0.1&module=if_mib&auth=public_v2' | grep -c ifHCOutOctets. Then look at the snmp job's target in /api/v1/targets: its scrapeUrl and lastError."
+  - name: "Task 2: the node-fast job scrapes r1 at least 20 times in 30 seconds"
+    node: collector
+    via: sh
+    wait: 45
+    cmd: |
+      curl -s --get --data-urlencode 'query=count_over_time(node_network_transmit_bytes_total{job="node-fast",device="eth2"}[30s])' http://127.0.0.1:9090/api/v1/query
+    jq: '(.data.result[0].value[1] // "0" | tonumber) >= 20'
+    equals: "true"
+    hint: "Is there a job named node-fast with scrape_interval: 1s, and a scrape_timeout shorter than that? reload-prom says if the file is wrong."
+  - name: "Task 3: the fast pipeline saw the burst at more than 15 Mbit/s"
+    node: collector
+    via: sh
+    wait: 30
+    cmd: |
+      curl -s --get --data-urlencode 'query=max_over_time(irate(node_network_transmit_bytes_total{job="node-fast",device="eth2"}[1m])[5m:1s]) * 8' http://127.0.0.1:9090/api/v1/query
+    jq: '(.data.result[0].value[1] // "0" | tonumber) > 15000000'
+    equals: "true"
+    hint: "Run the burst from cli1 (iperf3 -c 192.168.22.10 -b 20M -t 10) after Task 2's job exists. Did iperf3 say it sent about 25 MB? peaks shows each pipeline's highest rate."
+  - name: "Task 4: the fast job brings fewer samples per scrape than the 15-second job"
+    node: collector
+    via: sh
+    wait: 30
+    cmd: |
+      curl -s --get --data-urlencode 'query=count(scrape_samples_scraped{job="node-fast"} < on(router) scrape_samples_scraped{job="node",router="r1"})' http://127.0.0.1:9090/api/v1/query
+    jq: '.data.result[0].value[1] // "0"'
+    equals: "1"
+    hint: "prom 'scrape_samples_scraped{router=\"r1\"}' shows both. The node-fast job's params go to node_exporter as URL parameters: look at its scrapeUrl in /api/v1/targets."
+
+tests:
+  - name: "Burst: 20 Mbit/s for 10 s from cli1 to srv1"
+    node: cli1
+    cmd: iperf3 -c 192.168.22.10 -b 20M -t 10 | tail -4
+    description: "The burst Part 3 measures: about 25 MB across r1–r2 in 10 seconds."
+  - name: "Each pipeline's highest rate in the last 3 minutes"
+    node: collector
+    cmd: peaks 3
+    description: "From the SNMP job, the 15-second node job and the node-fast job, in Mbit/s."
+  - name: "snmp_exporter's answer for r1 eth2"
+    node: collector
+    cmd: curl -s 'http://127.0.0.1:9116/snmp?target=10.255.0.1&module=if_mib&auth=public_v2' | grep -E '^(ifHCOutOctets|ifOperStatus|snmp_scrape_(duration_seconds|pdus_returned))' | grep -E 'eth2|snmp_scrape'
+    description: "One SNMP walk turned into a page: the counter, the interface's state, and what the walk cost."
+  - name: "Samples and duration per scrape, per job"
+    node: collector
+    cmd: prom 'scrape_samples_scraped{router="r1"}'; echo; prom 'scrape_duration_seconds{router="r1"}'
+    description: "What each of r1's jobs brings per scrape, and how long it takes."
+  - name: "r1's exporters: CPU seconds used so far"
+    node: collector
+    cmd: prom 'process_cpu_seconds_total{router="r1"}'
+    description: "node_exporter's and frr_exporter's own processor time, from their own pages."
+
+views:
+  - runs:
+      workload: probes
+      seconds: 75
+      measured_on: "collector's Prometheus: the highest rate each pipeline showed for r1 eth2 during the window"
+      levers:
+        - id: burst
+          label: "Burst length"
+          node: cli1
+          default: "10"
+          tip: "How long cli1 sends at 20 Mbit/s, starting 5 s into the window"
+          choices:
+            - {value: "2", label: "2 s"}
+            - {value: "10", label: "10 s"}
+            - {value: "30", label: "30 s"}
+        - id: fast
+          label: "node-fast job's scrape interval"
+          node: collector
+          default: 1s
+          tip: "set-fast-interval changes the node-fast job (Task 2) and reloads Prometheus"
+          choices:
+            - {value: 1s, label: "1 s", cmd: "set-fast-interval 1s"}
+            - {value: 2s, label: "2 s", cmd: "set-fast-interval 2s"}
+            - {value: 5s, label: "5 s", cmd: "set-fast-interval 5s"}
+      steps:
+        - {id: burst, at: 5, node: cli1, cmd: "iperf3 -c 192.168.22.10 -b 20M -t {burst} >/dev/null", label: "cli1 sends at 20 Mbit/s"}
+      probes:
+        - id: peaks
+          label: "collector reads each pipeline's highest rate"
+          node: collector
+          cmd: "peaks 2"
+          at: end
+          metrics:
+            snmp: {regex: "snmp_30s ([0-9.]+)"}
+            node: {regex: "node_15s ([0-9.]+)"}
+            fast: {regex: "node_fast ([0-9.]+)"}
+      tiles:
+        - {id: snmp, label: "SNMP, every 30 s", probe: peaks, metric: snmp, value: last, unit: Mbit/s, better: higher,
+           tip: "The highest irate of ifHCOutOctets from the snmp job"}
+        - {id: node, label: "node_exporter, every 15 s", probe: peaks, metric: node, value: last, unit: Mbit/s, better: higher,
+           tip: "The highest irate of r1 eth2's bytes from the node job"}
+        - {id: fast, label: "node_exporter, node-fast job", probe: peaks, metric: fast, value: last, unit: Mbit/s, better: higher,
+           tip: "The same counter from the node-fast job, at the interval the lever sets"}
+      chart: {kind: bars, title: "The burst's peak, as each pipeline saw it", tiles: [snmp, node, fast]}
+      verdict:
+        - if: "fast < 1 and node < 1"
+          say: "No pipeline saw the burst."
+          why: ["Did iperf3 reach srv1? Run the burst test and look at its last lines. Task 2's node-fast job has to exist for its tile."]
+        - if: "fast > 15 and node < 0.8 * fast"
+          say: "The node-fast job saw {fast}, the 15-second job {node}, SNMP {snmp}, for a burst of {lever.burst} at 20 Mbit/s."
+          why: ["A rate from two samples is the bytes between them divided by the time between them. A burst shorter than the interval is spread over the whole interval, so the slower the pipeline, the flatter the burst."]
+        - if: "fast < 15"
+          say: "Even the node-fast job, at {lever.fast}, saw only {fast} of the 20 Mbit/s burst; the 15-second job {node}, SNMP {snmp}."
+          why: ["The burst lasted {lever.burst}. With an interval longer than the burst, every pipeline averages it with silence."]
+        - say: "Every pipeline saw about the same: node-fast {fast}, 15-second {node}, SNMP {snmp}."
+          why: ["A burst of {lever.burst} is longer than every interval, so each pipeline had at least one interval full of traffic."]

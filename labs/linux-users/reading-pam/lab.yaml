@@ -1,0 +1,15 @@
+type: reading
+title: "PAM: how Linux decides a login"
+uid: 01MAJ78GVPQXG7HEH6KV7B1A3N
+level: intermediate
+duration: 35
+tags: [linux, users, pam, pam.d, authentication, pam_unix, pam_faillock, faillock, pam_pwquality, pam_pwhistory, pam_nologin, nologin, rbash, pam_limits, pam_umask, pam-auth-update, authselect, lockout]
+summary: How Pluggable Authentication Modules (PAM) turn the files in /etc/pam.d into a yes or a no for every login, from the four management groups and the control values to the distribution helpers, password quality and history, lockout after failed logins, refusing logins on purpose, the session stack, and how to change PAM without locking everyone out.
+objectives:
+  - Walk one login through a PAM stack line by line and predict the outcome from each module's result and its control value
+  - Translate the simple controls (required, requisite, sufficient, optional) into the bracket syntax and explain what include and substack add
+  - Find which /etc/pam.d files a service reads, and choose between editing a file and using pam-auth-update (Debian) or authselect (Red Hat Enterprise Linux)
+  - Explain how pam_pwquality and pam_pwhistory judge a new password, and read their settings in pwquality.conf and on the module line
+  - Explain how pam_faillock counts failures, locks and unlocks an account, and how an administrator views and resets the count with faillock
+  - Compare pam_nologin, the nologin shell and a restricted shell as ways to refuse or narrow a login
+  - Change a PAM file safely with a root shell kept open and a second session to test, and read the log lines that show what went wrong

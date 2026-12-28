@@ -1,0 +1,241 @@
+title: "One VPC over two hosts: VXLAN, and EVPN as the mapping service"
+uid: 01MAKDCH9TXW5M3DD5ZH7ZHDVG
+duration: 60
+summary: Build by hand, in FRR and Linux, what a provider's software does under vpc-dev - two hypervisor hosts that each run the VPC's subnets as a bridge and a VXLAN tunnel endpoint, a route reflector in the data center network that tells every host which host holds each VM (EVPN as an analogy for the mapping service), a distributed VPC router with the same gateway address and MAC on every host, and hosts that answer ARP themselves - then see that the physical network only ever carries host addresses.
+objectives:
+  - Explain the underlay and the overlay, and why the physical network between hosts never needs a VM's address
+  - Run internal BGP with the EVPN address family from each host to one route reflector, and say what the reflector stores and what it doesn't forward
+  - Build a layer 2 VNI per subnet as a Linux bridge with a VXLAN device, and read the EVPN MAC routes that tell hv1 which host holds ovm2
+  - Build a distributed router for the VPC (a VRF, a layer 3 VNI and an anycast gateway on every host) and read the EVPN MAC/IP and IP prefix routes that let ovm1 reach ovm3 in another subnet
+  - Make the hosts answer ARP for known VMs themselves, and compare what this analogy shows with what AWS, Azure and Google Cloud publish about their hosts
+checks:
+  - name: "Task 1: hv1 has an established BGP EVPN session to the route reflector 10.200.0.254"
+    node: hv1
+    cmd: show bgp l2vpn evpn summary json
+    jq: '[(.peers // {}) | to_entries[] | select(.value.state == "Established") | .key] | sort | join(",")'
+    equals: "10.200.0.254"
+    wait: 30
+    hint: "show bgp l2vpn evpn summary on hv1 shows the session's state. A session that stays in Active or Connect: check that both ends use their loopbacks (update-source lo) and the same AS, and that hv1 pings 10.200.0.254 from 10.200.0.1."
+  - name: "Task 1: hv2 has an established BGP EVPN session to the route reflector 10.200.0.254"
+    node: hv2
+    cmd: show bgp l2vpn evpn summary json
+    jq: '[(.peers // {}) | to_entries[] | select(.value.state == "Established") | .key] | sort | join(",")'
+    equals: "10.200.0.254"
+    wait: 30
+    hint: "show bgp l2vpn evpn summary on hv2."
+  - name: "Task 1: the fabric has EVPN sessions with both hosts"
+    node: fabric
+    cmd: show bgp l2vpn evpn summary json
+    jq: '[(.peers // {}) | to_entries[] | select(.value.state == "Established") | .key] | sort | join(",")'
+    equals: "10.200.0.1,10.200.0.2"
+    wait: 30
+    hint: "show bgp l2vpn evpn summary on fabric lists both hosts and their state."
+  - name: "Task 2: hv1 has subnet 1's bridge br-s1 with ovm1's port and VXLAN device vx10341 (VNI 10341), both up"
+    node: hv1
+    via: sh
+    cmd: ip -d -j link show
+    jq: '(map(select(.ifname=="vx10341"))[0] // {}) as $v | (map(select(.ifname=="eth2"))[0] // {}) as $e | ($v.linkinfo.info_data.id // 0 | tostring) + "|" + ($v.linkinfo.info_data.local // "") + "|" + ($v.master // "") + "|" + ($e.master // "") + "|" + (($v.flags // []) | index("UP") != null | tostring)'
+    equals: "10341|10.200.0.1|br-s1|br-s1|true"
+    hint: "ip -d link show vx10341 and bridge link on hv1: the VXLAN device needs VNI 10341 and local 10.200.0.1, and it and eth2 must both have master br-s1."
+  - name: "Task 2: hv2 has br-s1 with ovm2's port and vx10341, and br-s2 with ovm3's port and vx10342"
+    node: hv2
+    via: sh
+    cmd: ip -d -j link show
+    jq: '[["vx10341","eth2","br-s1"],["vx10342","eth3","br-s2"]] as $want | . as $l | [$want[] | . as $w | ($l | map(select(.ifname==$w[0]))[0] // {}) as $v | ($l | map(select(.ifname==$w[1]))[0] // {}) as $e | ($v.linkinfo.info_data.id // 0 | tostring) + ":" + ($v.linkinfo.info_data.local // "") + ":" + ($v.master // "") + ":" + ($e.master // "")] | join(",")'
+    equals: "10341:10.200.0.2:br-s1:br-s1,10342:10.200.0.2:br-s2:br-s2"
+    hint: "ip -d link show type vxlan and bridge link on hv2."
+  - name: "Task 2: ovm1 on hv1 reaches ovm2 on hv2 in the same subnet"
+    node: ovm1
+    via: sh
+    cmd: ping -c3 -W1 10.34.1.12
+    contains: " 0% packet loss"
+    wait: 30
+    hint: "show evpn vni 10341 on hv1 lists the remote tunnel endpoints it floods to. No remote VTEP: check that hv2 has the same VNI and that both hosts have advertise-all-vni."
+  - name: "Task 2: a full 1500-byte packet crosses between the hosts without being fragmented"
+    node: ovm1
+    via: sh
+    cmd: ping -c2 -W1 -M do -s 1472 10.34.1.12
+    contains: " 0% packet loss"
+    wait: 20
+    hint: "ip link show on hv1: compare the MTU of vx10341, br-s1 and eth1. ping -M do sets Don't Fragment, so a packet that doesn't fit is refused, not split."
+  - name: "Task 2: hv1 learned from EVPN that ovm2's MAC 02:00:0a:22:01:0c is behind hv2 (10.200.0.2)"
+    node: hv1
+    cmd: show evpn mac vni 10341 json
+    jq: '[(.macs // {}) | to_entries[] | select(.key == "02:00:0a:22:01:0c") | (.value.type // "") + "|" + (.value.remoteVtep // "")] | join(",")'
+    equals: "remote|10.200.0.2"
+    wait: 30
+    hint: "Ping ovm2 from ovm1 first, then show evpn mac vni 10341 on hv1 and show bgp l2vpn evpn route type macip on fabric."
+  - name: "Task 2: hv1 floods subnet 1's broadcasts to hv2 only, learned from hv2's EVPN route type 3"
+    node: hv1
+    cmd: show evpn vni 10341 json
+    jq: '[.remoteVteps[]? | .ip] | sort | join(",")'
+    equals: "10.200.0.2"
+    wait: 30
+    hint: "show bgp l2vpn evpn route type multicast on hv1 shows which hosts announced VNI 10341."
+  - name: "Task 3: hv1 has layer 3 VNI 10340 up and mapped to VRF vpc-dev"
+    node: hv1
+    cmd: show evpn vni 10340 json
+    jq: '(.type // "") + "|" + (.tenantVrf // "") + "|" + (.state // "")'
+    equals: "L3|vpc-dev|Up"
+    wait: 20
+    hint: "show evpn vni on hv1, and ip -d link show vx10340: it must sit in a bridge that is itself in VRF vpc-dev."
+  - name: "Task 3: hv2 has layer 3 VNI 10340 up and mapped to VRF vpc-dev"
+    node: hv2
+    cmd: show evpn vni 10340 json
+    jq: '(.type // "") + "|" + (.tenantVrf // "") + "|" + (.state // "")'
+    equals: "L3|vpc-dev|Up"
+    wait: 20
+    hint: "show evpn vni on hv2."
+  - name: "Task 3: ovm2 reaches its gateway 10.34.1.1, answered by hv2 itself"
+    node: ovm2
+    via: sh
+    cmd: ping -c3 -W1 10.34.1.1
+    contains: " 0% packet loss"
+    wait: 20
+    hint: "ip addr show br-s1 on hv2: the gateway address belongs on the subnet's bridge, and the bridge in VRF vpc-dev."
+  - name: "Task 3: ovm1 (10.34.1.11, on hv1) reaches ovm3 (10.34.2.13, on hv2) in the other subnet"
+    node: ovm1
+    via: sh
+    cmd: ping -c3 -W1 10.34.2.13
+    contains: " 0% packet loss"
+    wait: 40
+    hint: "show ip route vrf vpc-dev on hv1 and hv2: each needs a way to the other's subnet over br-vpc."
+  - name: "Task 3: hv1 learned subnet 2 (10.34.2.0/24) from an EVPN IP prefix route, over the layer 3 VNI"
+    node: hv1
+    cmd: show ip route vrf vpc-dev 10.34.2.0/24 json
+    jq: '((.["10.34.2.0/24"][0].protocol) // "") + "|" + ((.["10.34.2.0/24"][0].nexthops[0].interfaceName) // "")'
+    equals: "bgp|br-vpc"
+    wait: 30
+    hint: "show bgp l2vpn evpn route type prefix on hv1. hv2 sends a VRF's subnets as type 5 routes only once its BGP instance for vpc-dev redistributes them and advertises ipv4 unicast."
+  - name: "Task 3: hv1 knows from an EVPN MAC/IP route that 10.34.1.12 lives on hv2 (10.200.0.2)"
+    node: hv1
+    cmd: show bgp l2vpn evpn route type macip json
+    jq: '[.. | objects | select(.routeType? == 2 and .ip? == "10.34.1.12" and .nexthops? != null) | .nexthops[0].ip] | unique | join(",")'
+    equals: "10.200.0.2"
+    wait: 40
+    hint: "A host learns a VM's IP address when the VM talks to its gateway. show evpn arp-cache vni 10341 on hv2 shows what hv2 learned locally."
+  - name: "Task 3: the route reflector holds a MAC/IP route for each of the three VMs"
+    node: fabric
+    cmd: show bgp l2vpn evpn route type macip json
+    jq: '[.. | objects | select(.routeType? == 2 and (.ip? // "" | startswith("10.34."))) | .ip] | unique | join(",")'
+    equals: "10.34.1.11,10.34.1.12,10.34.2.13"
+    wait: 40
+    hint: "show bgp l2vpn evpn route type macip on fabric. A VM appears once it has sent something through its host's gateway."
+  - name: "Baseline: the fabric's own routing table holds no VM address, only host addresses"
+    node: fabric
+    cmd: show ip route json
+    jq: '[keys[] | select(startswith("10.34."))] | length'
+    equals: 0
+    baseline: true
+    hint: "show ip route on fabric."
+  - name: "Task 4: hv1 answers ARP for known VMs itself on subnet 1 (neigh_suppress on vx10341)"
+    node: hv1
+    via: sh
+    cmd: bridge -d -j link show dev vx10341
+    jq: '[.[] | .neigh_suppress] | first // false | tostring'
+    equals: "true"
+    hint: "bridge -d link show dev vx10341 on hv1 prints the port's flags."
+  - name: "Task 4: hv2 answers ARP for known VMs itself on both subnets"
+    node: hv2
+    via: sh
+    cmd: 'for d in vx10341 vx10342; do bridge -d -j link show dev $d 2>/dev/null | jq -r ''[.[] | .neigh_suppress] | first // false''; done | tr "\n" " "'
+    contains: "true true"
+    hint: "bridge -d link show on hv2."
+  - name: "Task 4: fabric watches hv2's link for the next two checks (both hosts' EVPN sessions are up)"
+    node: fabric
+    via: sh
+    cmd: 'n=$(vtysh -c "show bgp l2vpn evpn summary json" | grep -cE "\"state\": ?\"Established\""); [ "$n" -ge 2 ] || { echo "only $n EVPN sessions"; exit 0; }; rm -f /tmp/pyite-arp.txt; (timeout 25 tcpdump -lnni eth2 udp port 4789 > /tmp/pyite-arp.txt 2>/dev/null &); sleep 2; echo listening'
+    contains: "listening"
+    timeout: 30
+    hint: "show bgp l2vpn evpn summary on fabric: both hosts must be Established. This check only starts a capture on fabric's eth2 for the two checks after it."
+  - name: "Task 4: ovm1 reaches ovm2 again after flushing its neighbor table"
+    node: ovm1
+    via: sh
+    cmd: ip neigh flush dev eth1; ping -c2 -W1 10.34.1.12
+    contains: " 0% packet loss"
+    timeout: 30
+    hint: "ovm1 has to ask for ovm2's MAC again. ip neigh show dev br-s1 on hv1 shows the entries suppression answers from."
+  - name: "Task 4: ovm1's ping crossed the fabric, its ARP request didn't"
+    node: fabric
+    via: sh
+    cmd: 'sleep 1; i=$(grep -c "10.34.1.11 > 10.34.1.12: ICMP echo request" /tmp/pyite-arp.txt 2>/dev/null); a=$(grep -c "who-has 10.34.1.12 tell 10.34.1.11" /tmp/pyite-arp.txt 2>/dev/null); echo "echo requests ${i:-none}, ARP requests ${a:-none}"'
+    regex: '^echo requests [1-9][0-9]*, ARP requests 0$'
+    timeout: 30
+    hint: "Run the three Task 4 checks together (Check runs them in order): fabric captures on eth2 while ovm1 flushes its neighbors and pings ovm2. ARP requests inside VXLAN mean hv1 still floods them: bridge -d link show dev vx10341 on hv1."
+tests:
+  - name: "ovm1 pings ovm2"
+    node: ovm1
+    cmd: ping -c 4 10.34.1.12
+    description: Four pings from ovm1 on hv1 to ovm2 on hv2, in the same subnet; each one crosses the fabric inside VXLAN.
+  - name: "ovm1 to ovm3, across the hosts and subnets"
+    node: ovm1
+    cmd: traceroute -n -q1 -w1 10.34.2.13
+    trace: true
+    description: The route from ovm1 to ovm3. Each host routes the packet once, so the router hops you see are the two hosts answering for the VPC's gateway, then ovm3.
+  - name: "What the fabric sees on hv2's link"
+    node: fabric
+    cmd: timeout 15 tcpdump -nn -e -c 8 -i eth2 udp port 4789
+    description: Run it, then ping ovm3 from ovm1. Every packet on the wire is host to host, 10.200.0.1 to 10.200.0.2, UDP port 4789.
+  - name: "The mapping, as the route reflector holds it"
+    node: fabric
+    cmd: vtysh -c "show bgp l2vpn evpn route type macip"
+    description: Every MAC and MAC/IP route the hosts announced, with the host (next hop) that holds each VM.
+  - name: "hv1's VPC router table"
+    node: hv1
+    cmd: ip route show vrf vpc-dev
+    description: Connected subnet 1, the other host's VMs and subnets over br-vpc (the layer 3 VNI), and the unreachable default.
+
+views:
+  - runs:   # Part 4, "Measure it": one ARP exchange, with hv1's suppression off and on (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 10
+      note: "For Part 4, after Task 2: each run sets neigh_suppress on hv1's vx10341 as the lever says, starts a capture on fabric's link to hv2, then flushes ovm1's neighbor table and pings ovm2 three times. Leave the lever on after your runs: Task 4's checks want it on, and Reset turns it off."
+      measured_on: "fabric's eth2 (toward hv2), captured during the run, and ovm1's ping to ovm2"
+      levers:
+        - id: suppress
+          label: ARP suppression on hv1's vx10341
+          node: hv1
+          default: "off"
+          tip: "The bridge-port flag neigh_suppress on the VXLAN device: with it on, hv1's bridge answers ARP requests for addresses FRR installed from EVPN itself."
+          choices:
+            - {value: "off", label: "Off (flooded)", cmd: "bridge link set dev vx10341 neigh_suppress off"}
+            - {value: "on", label: "On (hv1 answers)", cmd: "bridge link set dev vx10341 neigh_suppress on"}
+      steps:
+        - id: listen
+          at: 0
+          node: fabric
+          label: "fabric starts capturing on eth2"
+          cmd: "rm -f /tmp/pyite-run-arp.txt; (timeout 9 tcpdump -lnni eth2 udp port 4789 > /tmp/pyite-run-arp.txt 2>/dev/null &)"
+      probes:
+        - id: ping
+          label: "ovm1 forgets its neighbors, then pings ovm2"
+          node: ovm1
+          at: 2
+          cmd: "ip neigh flush dev eth1; ping -c 3 -i 0.5 -W 1 10.34.1.12"
+          ok: {match: " 0% packet loss"}
+          metrics:
+            first_ms: {regex: "icmp_seq=1 ttl=\\d+ time=([\\d.]+) ms"}
+        - id: wire
+          label: "what crossed fabric's eth2"
+          node: fabric
+          at: end
+          cmd: "sleep 4; cat /tmp/pyite-run-arp.txt"
+          metrics:
+            arp: {count: "who-has 10\\.34\\.1\\.12 tell 10\\.34\\.1\\.11"}
+            echo: {count: "10\\.34\\.1\\.11 > 10\\.34\\.1\\.12: ICMP echo request"}
+      tiles:
+        - {id: arp, label: "ARP requests across the fabric", probe: wire, metric: arp, value: first, better: lower,
+           tip: "ovm1's who-has 10.34.1.12, flooded inside VXLAN from hv1 to hv2"}
+        - {id: echo, label: "Echo requests across the fabric", probe: wire, metric: echo, value: first,
+           tip: "ovm1's pings to ovm2, inside VXLAN: they cross either way"}
+        - {id: first_ms, label: "First ping's round trip", probe: ping, metric: first_ms, value: first, unit: ms,
+           tip: "The first ping waits for the ARP answer; with suppression hv1 answers it from its own table"}
+      chart: {kind: bars, title: "Packets inside VXLAN on fabric's eth2", tiles: [arp, echo]}
+      verdict:
+        - if: "echo == 0"
+          say: "No ping crossed the fabric: is subnet 1 built on both hosts (Task 2)?"
+        - if: "arp == 0"
+          say: "{echo} echo requests crossed the fabric and no ARP request: hv1 answered ovm1's who-has itself, with {lever.suppress}."
+          why: ["The first ping's round trip was {first_ms}. With suppression, the bridge answers from the neighbor entry FRR installed from hv2's EVPN type 2 route; only the VM's own traffic goes over VXLAN."]
+        - say: "{arp} ARP request crossed the fabric inside VXLAN, with {echo} echo requests: hv1 flooded ovm1's who-has to hv2, with {lever.suppress}."
+          why: ["The first ping's round trip was {first_ms}, an ARP exchange across both hosts included. hv1 knew ovm2's MAC and IP from EVPN, but without neigh_suppress its bridge floods every ARP request to the other hosts of the VNI."]

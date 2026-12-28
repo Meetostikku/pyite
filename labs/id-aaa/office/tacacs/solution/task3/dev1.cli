@@ -1,0 +1,2 @@
+set / system aaa accounting accounting-method [ tac ]
+set / system aaa accounting event command record start-stop

@@ -1,0 +1,180 @@
+# ECMP and elephant flows: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: ai-ecmp-elephant-flows
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.255.0.101 spine1 spine1-lo
+        10.0.1.1 spine1-eth1
+        10.0.5.1 spine1-eth2
+        10.255.0.102 spine2 spine2-lo
+        10.0.2.1 spine2-eth1
+        10.0.6.1 spine2-eth2
+        10.255.0.103 spine3 spine3-lo
+        10.0.3.1 spine3-eth1
+        10.0.7.1 spine3-eth2
+        10.255.0.104 spine4 spine4-lo
+        10.0.4.1 spine4-eth1
+        10.0.8.1 spine4-eth2
+        10.255.0.1 leaf1 leaf1-lo
+        10.0.1.0 leaf1-eth1
+        10.0.2.0 leaf1-eth2
+        10.0.3.0 leaf1-eth3
+        10.0.4.0 leaf1-eth4
+        192.168.1.1 leaf1-eth5
+        10.255.0.2 leaf2 leaf2-lo
+        10.0.5.0 leaf2-eth1
+        10.0.6.0 leaf2-eth2
+        10.0.7.0 leaf2-eth3
+        10.0.8.0 leaf2-eth4
+        192.168.2.1 leaf2-eth5
+        192.168.1.10 gpu1 gpu1-eth1
+        192.168.2.10 gpu2 gpu2-eth1
+  groups:
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: AS65100 · spine 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/spine1.conf:/etc/pyite/start.conf:ro
+    spine2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: AS65100 · spine 2
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/spine2.conf:/etc/pyite/start.conf:ro
+    spine3:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: AS65101 · spine 3
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/spine3.conf:/etc/pyite/start.conf:ro
+    spine4:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: AS65101 · spine 4
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/spine4.conf:/etc/pyite/start.conf:ro
+    leaf1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: AS65001 · Rail 0
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/leaf1.conf:/etc/pyite/start.conf:ro
+      exec:
+      - sysctl -w net.ipv4.fib_multipath_hash_policy=0
+      - tc qdisc replace dev eth1 root tbf rate 10mbit burst 32kbit latency 50ms
+      - tc qdisc replace dev eth2 root tbf rate 10mbit burst 32kbit latency 50ms
+      - tc qdisc replace dev eth3 root tbf rate 10mbit burst 32kbit latency 50ms
+      - tc qdisc replace dev eth4 root tbf rate 10mbit burst 32kbit latency 50ms
+    leaf2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: AS65002 · Rail 1
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/leaf2.conf:/etc/pyite/start.conf:ro
+      exec:
+      - sysctl -w net.ipv4.fib_multipath_hash_policy=0
+      - tc qdisc replace dev eth1 root tbf rate 10mbit burst 32kbit latency 50ms
+      - tc qdisc replace dev eth2 root tbf rate 10mbit burst 32kbit latency 50ms
+      - tc qdisc replace dev eth3 root tbf rate 10mbit burst 32kbit latency 50ms
+      - tc qdisc replace dev eth4 root tbf rate 10mbit burst 32kbit latency 50ms
+    gpu1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: gpu1 · sender
+      binds:
+      - configs/gpu1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    gpu2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: gpu2 · receiver
+      binds:
+      - configs/gpu2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - leaf1:eth1
+    - spine1:eth1
+  - endpoints:
+    - leaf1:eth2
+    - spine2:eth1
+  - endpoints:
+    - leaf1:eth3
+    - spine3:eth1
+  - endpoints:
+    - leaf1:eth4
+    - spine4:eth1
+  - endpoints:
+    - leaf2:eth1
+    - spine1:eth2
+  - endpoints:
+    - leaf2:eth2
+    - spine2:eth2
+  - endpoints:
+    - leaf2:eth3
+    - spine3:eth2
+  - endpoints:
+    - leaf2:eth4
+    - spine4:eth2
+  - endpoints:
+    - leaf1:eth5
+    - gpu1:eth1
+  - endpoints:
+    - leaf2:eth5
+    - gpu2:eth1

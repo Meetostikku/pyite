@@ -1,0 +1,49 @@
+title: "WPA2-Personal and the captured handshake"
+uid: 01MA4MCDXTRTNEDEGKQ6TY29AC
+duration: 25
+summary: Join a WPA2-Personal Wi-Fi, see its 4-way handshake recorded off the air, learn from a measured run why that makes a short passphrase weak, then replace it with a long one and see the fix in layers (long passphrase, WPA3-SAE, PMF).
+objectives:
+  - Explain how a WPA2-Personal client associates and where the 4-way handshake is on the air
+  - Record a handshake with a monitor radio and read the EAPOL key frames
+  - Say why one recorded handshake lets a short passphrase be guessed offline, with no lockout
+  - Replace a weak passphrase with a long one, and name what WPA3-SAE and PMF add
+
+checks:
+  - name: "Baseline: laptop1 is associated to the staff Wi-Fi"
+    baseline: true
+    node: laptop1
+    via: sh
+    cmd: wpa_cli -p /run/wpa status
+    contains: "wpa_state=COMPLETED"
+    hint: Run laptop1's Wi-Fi status from Tests. wpa_supplicant should report COMPLETED.
+  - name: "Baseline: laptop1 reaches the staff server over the Wi-Fi"
+    baseline: true
+    node: laptop1
+    via: sh
+    cmd: ping -c3 -W1 192.168.30.10
+    contains: " 0% packet loss"
+    hint: laptop1 gets a DHCP address over the bridged AP and routes to srv1 through gw.
+  - name: "Task 1: the staff passphrase is long and no longer summer2024"
+    node: ap1
+    via: sh
+    cmd: "p=$(sed -n 's/^wpa_passphrase=//p' /etc/hostapd-staff.conf); [ \"$p\" != summer2024 ] && [ ${#p} -ge 20 ] && echo LONG || echo SHORT"
+    contains: "LONG"
+    hint: Set wpa_passphrase in /etc/hostapd-staff.conf on ap1 to at least 20 characters, reload hostapd, and give laptop1 and laptop2 the same passphrase.
+
+tests:
+  - name: "laptop1: Wi-Fi status"
+    node: laptop1
+    cmd: wpa_cli -p /run/wpa status
+    description: "What wpa_supplicant reports for laptop1: its state, SSID, BSSID and key management."
+  - name: "laptop1: reach the staff server"
+    node: laptop1
+    cmd: ping -c3 -W1 192.168.30.10
+    description: A ping from laptop1 to srv1 (192.168.30.10), over the bridged AP and through gw.
+  - name: "sensor: watch the air for a handshake"
+    node: sensor
+    cmd: timeout 15 tcpdump -i mon0 -nn -e 'ether proto 0x888e'
+    description: The sensor's monitor radio shows EAPOL key frames for 15 s. Run it, then laptop1 join the Wi-Fi again, to see a fresh 4-way handshake.
+  - name: "laptop1: join the Wi-Fi again"
+    node: laptop1
+    cmd: wpa_cli -p /run/wpa reassociate
+    description: laptop1 associates again with ap1, which runs a fresh 4-way handshake.

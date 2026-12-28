@@ -1,0 +1,101 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "pc1",
+      "position": {
+        "x": 60,
+        "y": 60
+      }
+    },
+    {
+      "id": "guest",
+      "position": {
+        "x": 60,
+        "y": 320
+      }
+    },
+    {
+      "id": "r1",
+      "position": {
+        "x": 260,
+        "y": 190
+      }
+    },
+    {
+      "id": "edge",
+      "position": {
+        "x": 460,
+        "y": 190
+      }
+    },
+    {
+      "id": "web",
+      "position": {
+        "x": 660,
+        "y": 190
+      }
+    },
+    {
+      "id": "sw1",
+      "position": {
+        "x": 260,
+        "y": 400
+      }
+    },
+    {
+      "id": "noc",
+      "position": {
+        "x": 120,
+        "y": 520
+      }
+    },
+    {
+      "id": "tick",
+      "position": {
+        "x": 400,
+        "y": 520
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 840,
+        "y": 60
+      },
+      "script": "sudo labctl check services-troubleshooting-frr",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 840,
+        "y": 120
+      },
+      "script": "sudo labctl solve services-troubleshooting-frr",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 840,
+        "y": 180
+      },
+      "script": "sudo labctl reset services-troubleshooting-frr",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

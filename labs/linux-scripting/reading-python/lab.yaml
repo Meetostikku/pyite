@@ -1,0 +1,15 @@
+type: reading
+title: "From bash to Python: scripts for administrators"
+uid: 01MAJ9GYJKQDFXGYRXH98P38JK
+level: intermediate
+duration: 40
+tags: [linux, python, python3, scripting, venv, pip, pep-668, subprocess, argparse, pathlib, logging, json, csv, traceback]
+summary: When an administrator's bash script should become a Python script, and how to write that script well, from the shebang, virtual environments and the "externally-managed-environment" refusal to the core language, the standard library modules administrators use, a worked disk-usage report and reading a traceback.
+objectives:
+  - Decide whether a task belongs in bash or Python, using the Google Shell Style Guide's rule and the data the task handles
+  - Make a Python file run as a script with a shebang line, and explain the difference between running a script and importing a module
+  - Create a virtual environment, install into it, and explain why pip refuses to install into Debian's or Ubuntu's own Python (PEP 668)
+  - Read a short administration script and explain each line, including lists, dictionaries, loops, functions, try/except and f-strings
+  - Run a command from Python with subprocess.run safely, using a list of arguments, check=True and captured output, and say why shell=True is risky with untrusted input
+  - Read a traceback from the bottom up to find the exception and the line that raised it
+  - Diagnose the common failures of administration scripts, such as indentation errors, a module missing from the interpreter that runs, and a failed command nobody checked

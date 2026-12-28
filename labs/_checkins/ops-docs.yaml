@@ -1,0 +1,97 @@
+# Check-in for ops-docs, documentation from the running network (docs/CHECKIN_DESIGN.md). The first option is the
+# right one; the UI shuffles. Every question follows the lab it names (Dec 24).
+module: ops-docs
+ask: 8
+pass: 6
+questions:
+  - q: '"How to restore web1 from backup" and "the Copperleaf IP plan": which two Diátaxis kinds are they?'
+    options:
+      - 'A how-to guide and reference'
+      - 'A tutorial and explanation'
+      - 'Both are reference, because both are about Copperleaf'
+    lab: docs-primer
+    why: 'A how-to guide serves someone doing a job; reference is consulted to look something up.'
+  - q: 'Why is Copperleaf''s network diagram generated from NetBox instead of drawn by hand?'
+    options:
+      - 'A hand-drawn diagram is a second copy of the cabling, and copies fall behind'
+      - 'Graphviz draws prettier diagrams than people do'
+      - 'NetBox can''t store cables any other way'
+    lab: docs-primer
+    why: 'Generated from NetBox''s cables, the diagram is right whenever NetBox is, and the pipeline checks NetBox against the network.'
+  - q: 'What does a changelog_message add to a NetBox change record?'
+    options:
+      - 'Why the object changed, usually the ticket, next to NetBox''s own before and after copies'
+      - 'A copy of the object, because NetBox doesn''t keep one'
+      - 'An approval: without it NetBox refuses the write'
+    lab: docs-asbuilt-reconcile
+    why: 'NetBox writes the change record itself; the message, accepted on writes since v4.4, says why.'
+  - q: 'The neighbor table shows web1''s address on core1 eth4. What can it tell you that LLDP can''t here?'
+    options:
+      - 'Which port web1 is on, although web1 runs no LLDP daemon'
+      - 'Which port of web1 is used'
+      - 'Nothing: the neighbor table only lists routers'
+    lab: docs-reading-discovery
+    why: 'An address seen on a port places a device that sends no LLDP, but only on the router''s side.'
+  - q: 'The reconcile lists a link as discovered only. What does the reconcile script do about it?'
+    options:
+      - 'Nothing: it reports, and a person decides which side is wrong'
+      - 'It adds the cable to NetBox'
+      - 'It shuts the interface on the router'
+    lab: docs-reading-discovery
+    why: 'Writing automatically would turn every unapproved change into the plan; NetBox''s documentation discourages importing live state without review.'
+  - q: 'Why does docs-collect leave sw1''s links to ctl, git and netbox as not checked?'
+    options:
+      - 'Neither end of those links is an LLDP source the collector reads'
+      - 'sw1 is a switch, and switches never send LLDP'
+      - 'The ops LAN uses no IP addresses'
+    lab: docs-asbuilt-discover
+    why: 'The collector reads LLDP from the routers and sw1''s ports toward them; hosts without lldpd leave their links not checked.'
+  - q: 'The shop runs on web1 behind core1. Why does its depends_on list core2 and edge2 as well?'
+    options:
+      - 'Either core can carry the traffic to either edge, so losing any of the four can affect it'
+      - 'Because NetBox requires every router in a dependency list'
+      - 'Only for the diagram''s layout'
+    lab: docs-asbuilt-tour
+    why: 'Both edges send a default route into OSPF, so web1''s traffic can leave through core2 and edge2 when edge1 fails.'
+  - q: 'core1''s journal says CHG-0931 moved the core1-core2 link to eth3, and NetBox still has the cable on eth5. Which side do you fix?'
+    options:
+      - 'NetBox, with a changelog_message naming the approved ticket'
+      - 'The routers, moving the link back to eth5'
+      - 'Neither: drift is normal and needs no record'
+    lab: docs-asbuilt-reconcile
+    why: 'An approved change that NetBox missed is a documentation gap; the record follows the ticket.'
+  - q: 'edge2 eth4''s description says core2, while NetBox and LLDP both say the link goes to edge1. How is it fixed?'
+    options:
+      - 'A pull request to netops/network, reviewed, merged, then deployed to edge2'
+      - 'Change NetBox to say core2'
+      - 'Edit edge2 by hand and leave the repository as it is'
+    lab: docs-asbuilt-reconcile
+    why: 'The network is wrong here, and the network''s configuration changes only by reviewed pull request.'
+  - q: 'Why does the generated network diagram leave out a cable whose status is planned?'
+    options:
+      - 'A planned cable doesn''t exist yet, so a diagram of the network as built must not show it'
+      - 'Graphviz can''t draw dashed lines'
+      - 'NetBox hides planned cables from the API'
+    lab: docs-asbuilt-generate
+    why: 'docs-generate draws connected cables only; planned ones are recorded in NetBox but not built.'
+  - q: 'The docs pipeline''s reconcile step fails. Why is that better than publishing anyway?'
+    options:
+      - 'Publishing would put drift in front of readers as fact; the failure makes a person decide first'
+      - 'A failed run is faster'
+      - 'Gitea deletes the site when a run succeeds'
+    lab: docs-asbuilt-pipeline
+    why: 'The pipeline publishes only when NetBox and the network agree, so the published docs can be trusted.'
+  - q: 'In the overlay that docs-generate --discovery draws, what does a red dashed line between two ports mean?'
+    options:
+      - 'NetBox documents the cable, but discovery didn''t see it, although one of its ends was asked'
+      - 'Discovery saw the link, but NetBox has no cable for it'
+      - 'Neither end of the link can be asked, so it isn''t checked'
+    lab: docs-asbuilt-generate
+    why: 'Red dashed is NetBox only; blue is discovered only, gray dotted is not checked, and black is in both.'
+  - q: 'You follow a wrong document back along its chain, from the published file toward the routers. Where is the fault?'
+    options:
+      - 'At the first part whose output is wrong while its input is right'
+      - 'At the published file, because that is where readers see the problem'
+      - 'At the routers, because every document starts there'
+    lab: docs-troubleshooting
+    why: 'Each part of the chain keeps its own record; a fix further along only hides the cause, and one further back changes something that was right.'

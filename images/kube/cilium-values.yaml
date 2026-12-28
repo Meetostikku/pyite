@@ -1,0 +1,70 @@
+# Helm values for Cilium 1.20.6 on the PYITE k3s labs, installed offline from the chart in this image:
+#   helm install cilium /opt/pyite/charts/cilium-1.20.6.tgz -n kube-system -f /opt/pyite/cilium-values.yaml
+# Made for the labs/k8s-routing/fabric topology (cp 192.168.1.10, w1, w2; the registry node reg at 192.168.1.5); the
+# Cilium trial T1 (Dec 24) passed with these settings before bpf.masquerade and rollOutCiliumPods were added.
+# Each node, before k3s starts: `mount --make-rshared /`, then
+#   mountpoint -q /sys/fs/bpf || mount -t bpf bpf /sys/fs/bpf; mount --make-shared /sys/fs/bpf
+# k3s runs with --flannel-backend=none --disable-network-policy --disable-kube-proxy, and its registries.yaml
+# mirrors quay.io to http://192.168.1.5:5000 (pyite/kube-images), so every image below comes from reg.
+# Envoy (the cilium-envoy DaemonSet, the chart's default) stays on: Gateway API and L7 policy need it.
+# The states in /opt/pyite/cilium/ (maglev, geneve, native, wireguard, dp-netkit, dp-dsr, dp-bwm) each hold only
+# their own keys: helm upgrade ... -f /opt/pyite/cilium-values.yaml -f /opt/pyite/cilium/<state>.yaml (see each file).
+# A lab with other addresses copies this file and changes k8sServiceHost (and devices if the cluster NIC differs).
+
+# The API server's address: with kube-proxy off, nothing else turns the kubernetes Service's ClusterIP into it.
+k8sServiceHost: 192.168.1.10
+k8sServicePort: 6443
+# Cilium does the Services itself (eBPF) instead of kube-proxy.
+kubeProxyReplacement: true
+# The cluster NIC. Without it Cilium picks eth0, the container's management link.
+devices: eth1
+# Pod traffic between nodes in VXLAN tunnels; each node's pod range is the one Kubernetes gave it (10.42.N.0/24).
+routingMode: tunnel
+tunnelProtocol: vxlan
+ipam:
+  mode: kubernetes
+ipv4NativeRoutingCIDR: 10.42.0.0/16
+# One operator: a lab cluster has three nodes and no need for a standby.
+operator:
+  replicas: 1
+  image:
+    useDigest: false
+# The node containers share the VM's cgroup v2 tree, already mounted at /sys/fs/cgroup: Cilium uses it as it is.
+cgroup:
+  autoMount:
+    enabled: false
+  hostRoot: /sys/fs/cgroup
+bpf:
+  autoMount:
+    enabled: true
+  # masquerading in eBPF instead of iptables (recommended with kube-proxy replacement; netkit needs it)
+  masquerade: true
+# a change to the cilium-config ConfigMap (helm upgrade with another state file) restarts the agents
+rollOutCiliumPods: true
+hubble:
+  relay:
+    enabled: true
+    image:
+      useDigest: false
+  ui:
+    enabled: true
+    frontend:
+      image:
+        useDigest: false
+    backend:
+      image:
+        useDigest: false
+# reg holds one architecture of each image, so the multi-architecture index digests the chart names don't match
+# what reg serves: every image by its tag only.
+image:
+  useDigest: false
+envoy:
+  image:
+    useDigest: false
+# Off by default; a lab turns them on at install with --set gatewayAPI.enabled=true (apply
+# /opt/pyite/gateway-api/standard-install.yaml first: Cilium checks for the CRDs when it starts) or
+# --set bgpControlPlane.enabled=true.
+gatewayAPI:
+  enabled: false
+bgpControlPlane:
+  enabled: false

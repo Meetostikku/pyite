@@ -1,0 +1,60 @@
+title: "SNMP at scale"
+uid: 01MAJB4CHM6VD0P4ZYENMD8VZ3
+level: advanced
+tags: [snmp, mib, getbulk, if-mib, counters, snmpv3, usm, vacm, traps, informs, agentx, net-snmp, frr, monitoring]
+summary: "Poll two FRR routers' interface tables from a management station with GetBulk, turn counters into rates and see what a 32-bit counter does, lock the agents down with SNMPv3 users and views, send traps and informs, and read FRR's own OSPF and BGP MIBs through AgentX."
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: office LAN; pc1 sends a steady 8 Mbit/s to nms across it
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: pc1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: operations LAN; nms polls (udp 161) and receives traps (udp 162) here
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: eth2}
+      - {ip: 192.168.2.10, node: nms, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (OSPF area 0, eBGP AS65001 ↔ AS65002)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth3}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback, router ID
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback, router ID; nms polls r2 here
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 172.16.2.0/24
+    use: other
+    description: customer prefix r2 originates in BGP
+tests:
+  - name: "nms: r1's interface names, one GetBulk walk"
+    node: nms
+    cmd: snmpbulkwalk -v2c -c lab-ro 192.168.2.1 IF-MIB::ifName
+    description: "Every ifIndex on r1 with its interface name."
+  - name: "nms: r1's 64-bit input byte counters"
+    node: nms
+    cmd: snmpbulkwalk -v2c -c lab-ro 192.168.2.1 IF-MIB::ifHCInOctets
+    description: "Counter64 values, one per interface; run it twice and see eth1's climb."
+  - name: "nms: the last traps received"
+    node: nms
+    cmd: tail -n 12 /var/log/snmptraps.log
+    description: "One entry per trap or inform, with who sent it and what it carried."
+  - name: "pc1: is the steady stream running?"
+    node: pc1
+    cmd: 'pgrep -a iperf3 || echo "no stream: run steady-traffic"'
+    description: "pc1 sends 8 Mbit/s of UDP to nms all the time, so the counters move."
+steps:   # order of the steps (ADR-0017)
+  - poll
+  - wrap
+  - v3
+  - traps
+  - agentx

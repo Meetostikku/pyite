@@ -1,0 +1,15 @@
+#!/bin/bash
+# Start the listeners a client/server node offers, then idle.
+lldpd -I '*,!eth0,!lo' >/dev/null 2>&1
+# Traffic budget backstop (WORKBOOK_ICD §8.6): abort any test averaging over 50 Mbit/s for 2 s.
+iperf3 -s -D --server-bitrate-limit 50M/2 >/dev/null 2>&1
+mkdir -p /srv && echo "hello from $(hostname)" > /srv/index.html
+for spec in ${NF_LISTEN//,/ }; do
+  proto=${spec%%:*}; port=${spec##*:}
+  case "$proto:$port" in
+    tcp:80|tcp:8080) (cd /srv && python3 -m http.server "$port" >/dev/null 2>&1 &) ;;
+    tcp:*) socat -T5 "TCP-LISTEN:$port,fork,reuseaddr" SYSTEM:"echo $(hostname) tcp/$port" >/dev/null 2>&1 & ;;
+    udp:*) socat -T5 "UDP-RECVFROM:$port,fork,reuseaddr" SYSTEM:"echo $(hostname) udp/$port" >/dev/null 2>&1 & ;;
+  esac
+done
+exec sleep infinity

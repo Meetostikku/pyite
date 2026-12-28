@@ -1,0 +1,46 @@
+title: "Hub and spoke: every branch tunnels to head office"
+uid: 01MAJ9P837HB29FAPGX2VABV50
+duration: 40
+summary: Join a second branch to the hub with a WireGuard tunnel over each transport and eBGP over each tunnel, watch branch-to-branch traffic turn around at the hub, then join a branch that sits behind NAT, where only the branch can open the tunnel.
+objectives:
+  - Build one WireGuard tunnel per transport from a branch to a hub and run eBGP over each
+  - Explain why branch-to-branch traffic crosses the hub in a hub-and-spoke overlay, and show it with traceroute and the BGP AS path
+  - Join an edge behind NAT by letting it open the tunnel and keep the NAT mapping alive
+checks:
+  - name: "Task 1: br2 has a WireGuard handshake with hq over the private WAN"
+    node: br2
+    via: sh
+    cmd: ping -c2 -W1 10.201.0.4 >/dev/null 2>&1; wg show wgm-hq latest-handshakes 2>&1
+    regex: '\s[1-9][0-9]+\s*$'
+    hint: "wg show wgm-hq on br2 and wg show wgm-br2 on hq: does each have the other's public key, and is br2's endpoint hq's private-WAN address and port?"
+  - name: "Task 1: br2 has a WireGuard handshake with hq over the Internet"
+    node: br2
+    via: sh
+    cmd: ping -c2 -W1 10.202.0.4 >/dev/null 2>&1; wg show wgi-hq latest-handshakes 2>&1
+    regex: '\s[1-9][0-9]+\s*$'
+    hint: "wg show wgi-hq on br2: which endpoint does it send to? hq listens for br2 on the port its interface wgi-br2 shows."
+  - name: "Task 2: br1 learns br2's LAN through hq (AS path 65100 65102)"
+    node: br1
+    via: sh
+    cmd: vtysh -c "show ip bgp 10.2.0.0/24"
+    contains: "65100 65102"
+    hint: "show bgp summary on br2: are both sessions to hq Established, and does br2 announce 10.2.0.0/24 (network under address-family ipv4 unicast)?"
+  - name: "Task 2: pc1's traffic to pc2 turns around at hq"
+    node: pc1
+    via: sh
+    cmd: traceroute -n -w1 -q1 10.2.0.10
+    regex: '10\.20[12]\.0\.2 (.|\n)*10\.2\.0\.10 '
+    hint: "traceroute -n 10.2.0.10 on pc1: where does it stop? ip route get 10.2.0.10 on br1 shows which tunnel br1 uses."
+  - name: "Task 3: hq has learned br3's address from br3's own packets (the home router's public address)"
+    node: hq
+    via: sh
+    cmd: wg show wgi-br3 endpoints
+    contains: "203.0.113.10:"
+    hint: "wg show wgi-hq on br3: does br3 know hq's endpoint, and does it send keepalives? hq can't start this tunnel."
+  - name: "Task 3: pc3 reaches srv at head office"
+    node: pc3
+    via: sh
+    cmd: ping -c3 -W1 10.0.0.10
+    contains: "bytes from 10.0.0.10"
+    wait: 20
+    hint: "show bgp summary on br3: is the session to hq Established? ip route get 10.0.0.10 on br3."

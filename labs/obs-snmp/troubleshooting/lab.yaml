@@ -1,0 +1,81 @@
+title: "SNMP troubleshooting"
+uid: 01MAJCNXYCEZSRM8XBYCSC2RZV
+level: advanced
+duration: 45
+tags: [snmp, snmpv3, usm, vacm, traps, counters, net-snmp, frr, troubleshooting]
+summary: "Work three tickets about the team's SNMP setup, a poller that went quiet after it moved to 64-bit counters, a monitoring user that one router suddenly doesn't know, and SNMPv3 traps that reach the management station but are never logged, by reading each error word for word and asking each layer what it saw."
+objectives:
+  - Tell SNMP's errors apart, and say which layer (transport, version, USM, VACM, receiver) each comes from
+  - Find a fault by splitting the path in two and looking on the wire
+  - Fix the layer that's wrong without weakening security, and prove the fix with the real request or event
+
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: office LAN; pc1 sends a steady 8 Mbit/s to nms across it
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth1}
+      - {ip: 192.168.1.10, node: pc1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: operations LAN; nms polls (udp 161) and receives traps (udp 162) here
+    hosts:
+      - {ip: 192.168.2.1, node: r1, iface: eth2}
+      - {ip: 192.168.2.10, node: nms, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: r1 ↔ r2 (OSPF area 0, eBGP AS65001 ↔ AS65002)
+    hosts:
+      - {ip: 10.0.1.0, node: r1, iface: eth3}
+      - {ip: 10.0.1.1, node: r2, iface: eth1}
+  - prefix: 10.255.0.1/32
+    use: loopback
+    description: r1 loopback, router ID
+    hosts:
+      - {ip: 10.255.0.1, node: r1, iface: lo}
+  - prefix: 10.255.0.2/32
+    use: loopback
+    description: r2 loopback, router ID; nms polls r2 here
+    hosts:
+      - {ip: 10.255.0.2, node: r2, iface: lo}
+  - prefix: 172.16.2.0/24
+    use: other
+    description: customer prefix r2 originates in BGP
+
+tests:
+  - name: "nms: one poll of r1 eth1"
+    node: nms
+    cmd: poll-rate 192.168.2.1 eth1 5 1
+    description: "What the team's poller prints for r1 eth1, over 5 seconds."
+  - name: "nms: mon reads both routers"
+    node: nms
+    cmd: 'for a in 192.168.2.1 10.255.0.2; do snmpget -v3 -l authPriv -u mon -a SHA-256 -A mon-auth-pass -x AES -X mon-priv-pass $a sysUpTime.0 2>&1; done'
+    description: "The monitoring user's request to each router, and each answer."
+  - name: "nms: the last notifications"
+    node: nms
+    cmd: tail -n 6 /var/log/snmptraps.log
+    description: "What snmptrapd accepted and logged."
+  - name: "r1: flap eth3 once"
+    node: r1
+    cmd: 'ip link set eth3 down; sleep 10; ip link set eth3 up; echo flapped'
+    description: "Takes r1's link to r2 down for 10 seconds, so r1 sends a linkDown and a linkUp."
+
+checks:
+  - name: "Ticket 1: poll-rate prints r1 eth1's rate again"
+    node: nms
+    via: sh
+    cmd: 'poll-rate 192.168.2.1 eth1 5 1 2>&1'
+    regex: 'eth1 ([6-9][0-9]{6}|10[0-9]{6}) bit/s'
+    hint: "Compare the script's request with one that works, by hand: the same counter, the same router, one thing different."
+  - name: "Ticket 2: mon reads r2 at authPriv"
+    node: nms
+    via: sh
+    cmd: 'snmpget -v3 -l authPriv -u mon -a SHA-256 -A mon-auth-pass -x AES -X mon-priv-pass 10.255.0.2 IF-MIB::ifName.1 2>&1'
+    contains: "STRING: lo"
+    hint: "Unknown user name is USM's answer. mon works on r1 and fails on r2, so split it there: put the two routers' agent configuration and stored users side by side, line by line, and ask what last week's change touched."
+  - name: "Ticket 3: nms logged a linkDown from r1"
+    node: nms
+    via: sh
+    cmd: 'grep -E "\[UDP: \[192\.168\.2\.1\]:.*SNMP v3, user traps.*IF-MIB::linkDown" /var/log/snmptraps.log | tail -n 1'
+    contains: "IF-MIB::linkDown"
+    hint: "The traps arrive, so nms drops them. Read snmptrapd.conf next to one decoded trap from the capture, field by field: what does the receiver know about this sender's user, and what does the trap carry?"

@@ -1,0 +1,83 @@
+title: "Flow records from an edge router, end to end"
+uid: 01MAK7PDEFDPZ529XNQ9ZA9MAF
+level: advanced
+tags: [flows, ipfix, netflow, softflowd, nfcapd, nfdump, nfacctd, pmacct, top-talkers, flow-cache, active-timeout, idle-timeout, sampling, iperf3, frr, bgp]
+summary: "Export IPFIX from a site's edge router with softflowd and collect it with nfcapd: compare one transfer's bytes in its record with iperf3's own count, cut a long transfer into records with the active timeout and see how long a short one waits for its record, then sample 1 packet in 10 and see which flows the estimate gets right, and finally add AS numbers from BGP with pmacct's nfacctd and find whose traffic moved when the routing changed."
+ipam:
+  - prefix: 192.168.11.0/24
+    use: lan
+    description: customer A's LAN (cli1)
+    hosts:
+      - {ip: 192.168.11.1, node: edge, iface: eth1}
+      - {ip: 192.168.11.10, node: cli1, iface: eth1}
+  - prefix: 192.168.12.0/24
+    use: lan
+    description: customer B's LAN (cli2)
+    hosts:
+      - {ip: 192.168.12.1, node: edge, iface: eth2}
+      - {ip: 192.168.12.10, node: cli2, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: edge ↔ isp1 (eBGP AS65000 ↔ AS65101)
+    hosts:
+      - {ip: 10.0.1.0, node: edge, iface: eth3}
+      - {ip: 10.0.1.1, node: isp1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: edge ↔ isp2 (eBGP AS65000 ↔ AS65102)
+    hosts:
+      - {ip: 10.0.2.0, node: edge, iface: eth4}
+      - {ip: 10.0.2.1, node: isp2, iface: eth1}
+  - prefix: 10.0.0.0/31
+    use: p2p
+    description: edge ↔ core (iBGP AS65000)
+    hosts:
+      - {ip: 10.0.0.0, node: edge, iface: eth5}
+      - {ip: 10.0.0.1, node: core, iface: eth1}
+  - prefix: 10.0.12.0/31
+    use: p2p
+    description: isp1 ↔ isp2 (eBGP AS65101 ↔ AS65102)
+    hosts:
+      - {ip: 10.0.12.0, node: isp1, iface: eth3}
+      - {ip: 10.0.12.1, node: isp2, iface: eth2}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: srv1's LAN, isp1's customer
+    hosts:
+      - {ip: 203.0.113.1, node: isp1, iface: eth2}
+      - {ip: 203.0.113.10, node: srv1, iface: eth1}
+  - prefix: 192.168.50.0/24
+    use: lan
+    description: the collector's LAN (IPFIX on UDP 4739)
+    hosts:
+      - {ip: 192.168.50.1, node: core, iface: eth2}
+      - {ip: 192.168.50.10, node: collector, iface: eth1}
+  - {prefix: 198.51.100.0/24, use: lan, description: "isp2's customer prefix (198.51.100.1 on isp2's loopback)", hosts: [{ip: 198.51.100.1, node: isp2, iface: lo}]}
+  - {prefix: 10.255.0.1/32, use: loopback, description: edge loopback, hosts: [{ip: 10.255.0.1, node: edge, iface: lo}]}
+  - {prefix: 10.255.0.2/32, use: loopback, description: core loopback, hosts: [{ip: 10.255.0.2, node: core, iface: lo}]}
+  - {prefix: 10.255.1.1/32, use: loopback, description: isp1 loopback, hosts: [{ip: 10.255.1.1, node: isp1, iface: lo}]}
+  - {prefix: 10.255.2.1/32, use: loopback, description: isp2 loopback, hosts: [{ip: 10.255.2.1, node: isp2, iface: lo}]}
+tests:
+  - name: "edge: softflowd processes and their statistics"
+    node: edge
+    cmd: |-
+      pgrep -a softflowd; for c in /run/softflowd-*.ctl; do [ -S "$c" ] && { echo "== $c"; softflowctl -c "$c" statistics | head -8; }; done
+    description: Each softflowd edge runs, and what its flow cache has expired and exported.
+  - name: "collector: newest flow records"
+    node: collector
+    cmd: |-
+      nfdump -R /var/lib/flows -N -q -O tstart -o 'fmt:%ts %td %pr %sap -> %dap %pkt %byt' 2>/dev/null | tail -15
+    description: The last records nfcapd wrote, oldest first.
+  - name: "collector: nfcapd's files"
+    node: collector
+    cmd: ls -l /var/lib/flows | tail -8
+    description: nfcapd writes a new file every 10 seconds; nfcapd.current is the one still being written.
+  - name: "edge: BGP sessions"
+    node: edge
+    cmd: vtysh -c 'show bgp summary'
+    description: edge's sessions to isp1, isp2 and core.
+steps:   # course order (ADR-0017)
+  - export
+  - timeouts
+  - sampling
+  - analysis

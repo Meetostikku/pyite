@@ -1,0 +1,310 @@
+# A security service edge at two points of presence: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: sse-pop
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.1.0.10 pc1 pc1-eth1
+        10.1.0.1 br1 br1-eth1
+        203.0.113.2 br1-eth2
+        10.250.0.3 br1-wg-pop1
+        10.250.1.3 br1-wg-pop2
+        10.2.0.10 pc2 pc2-eth1
+        10.2.0.1 br2 br2-eth1
+        203.0.113.6 br2-eth2
+        10.250.0.5 br2-wg-pop1
+        203.0.113.1 inet inet-eth1
+        203.0.113.5 inet-eth2
+        203.0.113.9 inet-eth8
+        198.51.100.1 inet-eth3
+        198.51.100.5 inet-eth4
+        198.51.100.9 inet-eth6
+        198.51.100.13 inet-eth7
+        198.51.100.17 inet-eth9
+        192.0.2.1 inet-eth5
+        198.51.100.2 pop1 pop1-eth1
+        10.255.53.1 pop1-eth2
+        10.250.0.2 pop1-wg-br1
+        10.250.0.4 pop1-wg-br2
+        10.255.53.2 pdns1 pdns1-eth1
+        198.51.100.6 pop2 pop2-eth1
+        10.250.1.2 pop2-wg-br1
+        192.0.2.10 web web-eth1
+        10.0.1.1 hq hq-eth1
+        10.0.2.1 hq-eth2
+        10.0.3.1 hq-eth3
+        198.51.100.10 hq-eth4
+        10.0.1.10 app app-eth1
+        10.0.2.10 nbr nbr-eth1
+        10.0.3.10 zconn zconn-eth1
+        198.51.100.14 zctl zctl-eth1
+        203.0.113.10 home home-eth1
+        198.51.100.18 idp idp-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    keycloak:
+      kind: linux
+      image: pyite/keycloak:latest
+      labels:
+        nf-kind: keycloak
+      exec:
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    pc1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: pc1 · laptop at branch 1
+      binds:
+      - configs/pc1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    br1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: br1 · branch 1 edge
+        pyite-daemons: staticd
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/br1.conf:/etc/pyite/start.conf:ro
+      - configs/br1.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    pc2:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: pc2 · till at branch 2
+      binds:
+      - configs/pc2.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    br2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: br2 · branch 2 edge
+        pyite-daemons: staticd
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/br2.conf:/etc/pyite/start.conf:ro
+      - configs/br2.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    inet:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: inet · the Internet
+        pyite-daemons: staticd
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/inet.conf:/etc/pyite/start.conf:ro
+      - configs/inet.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    pop1:
+      group: host
+      image: pyite/sse:latest
+      labels:
+        graph-level: 1
+        pyite-label: pop1 · near point of presence
+      binds:
+      - configs/pop1.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    pdns1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: pdns1 · pop1's DNS resolver
+      env:
+        NF_LISTEN: none
+      binds:
+      - configs/pdns1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    pop2:
+      group: host
+      image: pyite/sse:latest
+      labels:
+        graph-level: 1
+        pyite-label: pop2 · far point of presence
+      binds:
+      - configs/pop2.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    web:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: web · in-lab web sites and DNS
+      env:
+        NF_LISTEN: none
+      binds:
+      - configs/web.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    hq:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: hq · head office edge
+        pyite-daemons: staticd
+      env:
+        PYITE_FRR_DAEMONS: staticd
+      binds:
+      - configs/hq.conf:/etc/pyite/start.conf:ro
+      - configs/hq.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    app:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: app · HR application
+      env:
+        NF_LISTEN: none
+      binds:
+      - configs/app.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    nbr:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: nbr · payroll server
+      env:
+        NF_LISTEN: none
+      binds:
+      - configs/nbr.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    zconn:
+      group: host
+      image: pyite/sse:latest
+      labels:
+        graph-level: 1
+        pyite-label: zconn · ZTNA connector
+      binds:
+      - configs/zconn.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    zctl:
+      group: host
+      image: pyite/sse:latest
+      labels:
+        graph-level: 1
+        pyite-label: zctl · ZTNA controller
+      binds:
+      - configs/zctl.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    home:
+      group: host
+      image: pyite/sse:latest
+      labels:
+        graph-level: 1
+        pyite-label: home · alice's laptop at home
+      binds:
+      - configs/home.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    idp:
+      group: keycloak
+      labels:
+        graph-level: 1
+        pyite-label: idp · identity provider (Keycloak)
+      env:
+        KC_HTTP_PORT: '8081'
+        KC_HOSTNAME: http://sse-pop--idp--8081.localhost:8081
+        KC_HOSTNAME_BACKCHANNEL_DYNAMIC: 'true'
+      binds:
+      - configs/idp.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - pc1:eth1
+    - br1:eth1
+  - endpoints:
+    - br1:eth2
+    - inet:eth1
+  - endpoints:
+    - pc2:eth1
+    - br2:eth1
+  - endpoints:
+    - br2:eth2
+    - inet:eth2
+  - endpoints:
+    - pop1:eth1
+    - inet:eth3
+  - endpoints:
+    - pdns1:eth1
+    - pop1:eth2
+  - endpoints:
+    - pop2:eth1
+    - inet:eth4
+  - endpoints:
+    - web:eth1
+    - inet:eth5
+  - endpoints:
+    - hq:eth4
+    - inet:eth6
+  - endpoints:
+    - zctl:eth1
+    - inet:eth7
+  - endpoints:
+    - home:eth1
+    - inet:eth8
+  - endpoints:
+    - app:eth1
+    - hq:eth1
+  - endpoints:
+    - nbr:eth1
+    - hq:eth2
+  - endpoints:
+    - zconn:eth1
+    - hq:eth3
+  - endpoints:
+    - idp:eth1
+    - inet:eth9

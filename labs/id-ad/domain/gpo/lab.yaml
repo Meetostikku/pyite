@@ -1,0 +1,39 @@
+title: "Who may sign in to the servers: a Group Policy"
+uid: 01MARBYV0JYZRD49EXQ1T3BPN3
+duration: 75
+summary: 'Move the rule of who may sign in to srv1 out of its own sssd.conf and into the domain: a Group Policy Object linked to the servers'' OU grants the logon rights to staff, SSSD reads it, first in permissive mode, where it only logs, then enforcing, where dave the contractor is refused at the console and over SSH while alice still signs in.'
+objectives:
+  - 'Create a Group Policy Object with samba-tool, link it to an OU, and move a computer account into that OU'
+  - 'Write the logon rights of a GPO''s security template by hand, and raise its version where clients read it'
+  - 'Copy SYSVOL to the other DC, since Samba does not replicate it'
+  - 'Switch SSSD to the AD access provider, and read what GPO-based access control does in permissive mode'
+  - 'Enforce the policy, and show a user outside the allowed group refused at the console and over SSH'
+
+checks:
+  - name: "Task 1: a GPO named Harbor Servers Logon is linked to OU=Servers, and SRV1 is in that OU"
+    node: dc2
+    via: sh
+    cmd: 'L="ldbsearch -H /var/lib/samba/private/sam.ldb"; G=$($L -b CN=Policies,CN=System,DC=ad,DC=harbor,DC=test "(displayName=Harbor Servers Logon)" cn 2>/dev/null | sed -n "s/^cn: //p"); [ -n "$G" ] || { echo "not yet: the domain has no GPO named Harbor Servers Logon"; exit 0; }; $L -b OU=Servers,DC=ad,DC=harbor,DC=test -s base gPLink 2>/dev/null | tr -d "\n " | grep -q -i -F "$G" || { echo "not yet: OU=Servers does not link $G"; exit 0; }; $L -b OU=Servers,DC=ad,DC=harbor,DC=test "(sAMAccountName=SRV1\$)" dn 2>/dev/null | grep -q "^dn: " && echo correct || echo "not yet: SRV1 is not in OU=Servers"'
+    contains: correct
+    hint: 'samba-tool gpo create, then gpo setlink OU=Servers,DC=ad,DC=harbor,DC=test with the GPO''s {GUID} from gpo listall, then computer move SRV1 into the OU; all with an administrator ticket and --use-kerberos=required.'
+  - name: "Task 2: on dc1 too, the GPO grants both logon rights to staff, at version 1, with the security extension named"
+    node: dc1
+    via: sh
+    cmd: 'L="ldbsearch -H /var/lib/samba/private/sam.ldb"; G=$($L -b CN=Policies,CN=System,DC=ad,DC=harbor,DC=test "(displayName=Harbor Servers Logon)" cn 2>/dev/null | sed -n "s/^cn: //p"); [ -n "$G" ] || { echo "not yet: dc1 has no GPO named Harbor Servers Logon"; exit 0; }; D=/var/lib/samba/sysvol/ad.harbor.test/Policies/$G; S=$(wbinfo --name-to-sid="HARBOR\\staff" 2>/dev/null | cut -d" " -f1); f="$D/Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf"; [ -f "$f" ] || { echo "not yet: dc1 SYSVOL has no GptTmpl.inf for $G"; exit 0; }; for r in SeInteractiveLogonRight SeRemoteInteractiveLogonRight; do tr -d "\r" < "$f" | grep -q "^$r = \*$S$" || { echo "not yet: GptTmpl.inf on dc1 does not give $r to staff ($S)"; exit 0; }; done; v=$(tr -d "\r" < "$D/GPT.INI" | sed -n "s/^Version=//p"); o=$($L -b "CN=$G,CN=Policies,CN=System,DC=ad,DC=harbor,DC=test" -s base versionNumber gPCMachineExtensionNames 2>/dev/null); n=$(echo "$o" | sed -n "s/^versionNumber: //p"); [ "${v:-0}" -ge 1 ] && [ "$v" = "$n" ] || { echo "not yet: GPT.INI on dc1 says version ${v:-none}, the directory ${n:-none}"; exit 0; }; echo "$o" | grep -q -i "827D319E-6EAC-11D2-A4EA-00C04F79F83A" && echo correct || echo "not yet: gPCMachineExtensionNames does not name the security extension"'
+    contains: correct
+    hint: 'Write Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf in the GPO''s folder on dc2, with a [Privilege Rights] section; set Version=1 in GPT.INI and versionNumber 1 on the GPO object, with gPCMachineExtensionNames; sysvolreset; then copy SYSVOL from dc2 to dc1 with rsync, and sysvolreset there.'
+  - name: "Task 3: srv1 uses the AD access provider, and SSSD logged that dave would have been denied"
+    node: srv1
+    via: sh
+    cmd: 'grep -q "^access_provider = ad$" /etc/sssd/sssd.conf || { echo "not yet: srv1 sssd.conf does not set access_provider = ad"; exit 0; }; journalctl --no-pager 2>/dev/null | grep -q "would have been denied GPO-based logon access" && echo correct || echo "not yet: the journal on srv1 has no permissive-mode warning from SSSD"'
+    contains: correct
+    hint: 'access_provider = ad in place of simple (drop simple_allow_groups), ad_gpo_access_control = permissive, restart sssd; then try dave with sssctl user-checks -a acct -s sshd. The warning goes to the system log: journalctl.'
+  - name: "Task 4: enforcing on srv1: SSSD refuses dave by the GPO, and lets alice in at the console"
+    node: srv1
+    via: sh
+    cmd: 'grep -q "^ad_gpo_access_control = enforcing$" /etc/sssd/sssd.conf || { echo "not yet: srv1 sssd.conf does not set ad_gpo_access_control = enforcing"; exit 0; }; grep -q "^access_provider = ad$" /etc/sssd/sssd.conf || { echo "not yet: srv1 sssd.conf does not set access_provider = ad"; exit 0; }; d=$(sssctl user-checks -a acct -s sshd dave@ad.harbor.test 2>&1 </dev/null); echo "$d" | grep -q "pam_acct_mgmt: Permission denied" || { echo "not yet: dave over SSH: $(echo "$d" | grep pam_acct_mgmt)"; exit 0; }; grep -q "GPO access check failed" /var/log/sssd/sssd_ad.harbor.test.log 2>/dev/null || { echo "not yet: sssd_ad.harbor.test.log has no GPO access check failure"; exit 0; }; a=$(sssctl user-checks -a acct -s login alice@ad.harbor.test 2>&1 </dev/null); echo "$a" | grep -q "pam_acct_mgmt: Success" && echo correct || echo "not yet: alice at the console: $(echo "$a" | grep pam_acct_mgmt)"'
+    contains: correct
+    hint: 'ad_gpo_access_control = enforcing, restart sssd. sssctl user-checks -a acct -s sshd for dave, -s login for alice; the domain log is /var/log/sssd/sssd_ad.harbor.test.log.'
+views:
+  - timeline: kerberos
+  - timeline: ldap

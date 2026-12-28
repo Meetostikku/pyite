@@ -1,0 +1,96 @@
+type: lab
+title: "Telemetry troubleshooting: the graph with holes, the panel that never drew and the series that kept multiplying"
+uid: 01MAKGKF8NNW69FYV4C3HKD9BN
+level: advanced
+duration: 50
+tags: [telemetry, gnmi, gnmic, sr-linux, prometheus, grafana, cardinality, troubleshooting]
+summary: "Three tickets from a network operations center's telemetry pipeline: srl2's uplink graph has holes, srl1's uplink panel has never drawn anything and gnmic logs no error, and the number of series from one router keeps climbing. Follow each from the router through gnmic and its page to Prometheus, and fix it where it broke."
+objectives:
+  - Find why a graph has gaps, by following its samples from the router to the panel
+  - Find why a panel stays empty when no log shows an error, by asking the router directly
+  - Find what makes the number of series grow, from Prometheus's own counts, and stop it where it starts
+ipam:
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: cli1's LAN behind srl1
+    hosts:
+      - {ip: 192.168.1.1, node: srl1, iface: e1-1}
+      - {ip: 192.168.1.10, node: cli1, iface: eth1}
+  - prefix: 10.0.1.0/31
+    use: p2p
+    description: srl1 ↔ r1 (eBGP AS65001 ↔ AS65000), srl1's uplink
+    hosts:
+      - {ip: 10.0.1.0, node: srl1, iface: e1-2}
+      - {ip: 10.0.1.1, node: r1, iface: eth1}
+  - prefix: 10.0.2.0/31
+    use: p2p
+    description: r1 ↔ srl2 (eBGP AS65000 ↔ AS65002), srl2's uplink
+    hosts:
+      - {ip: 10.0.2.0, node: r1, iface: eth2}
+      - {ip: 10.0.2.1, node: srl2, iface: e1-1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: srv1's LAN behind srl2
+    hosts:
+      - {ip: 192.168.2.1, node: srl2, iface: e1-2}
+      - {ip: 192.168.2.10, node: srv1, iface: eth1}
+  - prefix: 172.16.1.0/24
+    use: lan
+    description: telemetry LAN, srl1 ↔ collector (gNMI on TCP 57400)
+    hosts:
+      - {ip: 172.16.1.1, node: srl1, iface: e1-3}
+      - {ip: 172.16.1.10, node: collector, iface: eth1}
+  - prefix: 172.16.2.0/24
+    use: lan
+    description: telemetry LAN, srl2 ↔ collector (gNMI on TCP 57400)
+    hosts:
+      - {ip: 172.16.2.1, node: srl2, iface: e1-3}
+      - {ip: 172.16.2.10, node: collector, iface: eth2}
+  - prefix: 172.16.3.0/24
+    use: lan
+    description: telemetry LAN, r1 ↔ collector
+    hosts:
+      - {ip: 172.16.3.1, node: r1, iface: eth3}
+      - {ip: 172.16.3.10, node: collector, iface: eth3}
+  - {prefix: 10.255.0.1/32, use: loopback, description: srl1 system0, hosts: [{ip: 10.255.0.1, node: srl1, iface: system0}]}
+  - {prefix: 10.255.0.2/32, use: loopback, description: srl2 system0, hosts: [{ip: 10.255.0.2, node: srl2, iface: system0}]}
+  - {prefix: 10.255.0.3/32, use: loopback, description: r1 loopback, hosts: [{ip: 10.255.0.3, node: r1, iface: lo}]}
+web:
+  - {node: collector, port: 3000, label: Grafana}
+  - {node: collector, port: 9090, label: Prometheus}
+tests:
+  - name: "collector: gnmic's page, series per router"
+    node: collector
+    cmd: |-
+      curl -s 127.0.0.1:9804/metrics | grep -v '^#' | grep -o 'source="[a-z0-9]*"' | sort | uniq -c
+    description: How many series the NOC collector's page holds now, by router.
+  - name: "collector: series per scrape"
+    node: collector
+    cmd: prom 'scrape_samples_scraped{job="gnmic"}'
+    description: Samples in Prometheus's last scrape of gnmic.
+  - name: "collector: gnmic's log, last lines"
+    node: collector
+    cmd: tail -n 8 /var/log/gnmic-noc.log
+    description: What the collector says about its targets and subscriptions.
+checks:
+  - name: "Ticket 1: srl2's uplink is in Prometheus at every scrape"
+    node: collector
+    via: sh
+    wait: 90
+    cmd: prom 'count_over_time(gnmic_out_octets{source="srl2",interface_name="ethernet-1/1"}[2m])'
+    regex: '\s([7-9]|1[0-9])$'
+    hint: "Watch gnmic's page for srl2 for two minutes: curl -s 127.0.0.1:9804/metrics | grep srl2. When is the series there, and when not? Line those times up with every interval in /etc/gnmic/noc.yaml and with the Prometheus output's documented defaults."
+  - name: "Ticket 2: srl1's uplink counters reach Prometheus"
+    node: collector
+    via: sh
+    wait: 60
+    cmd: prom 'gnmic_in_octets{source="srl1",interface_name="ethernet-1/2"}'
+    regex: 'interface_name=ethernet-1/2.*\s[0-9]+$'
+    hint: "Ask srl1 yourself, once, with the subscription's own paths from noc.yaml: gnmic -a 172.16.1.1:57400 -u admin -p NokiaSrl1! --skip-verify -e json_ietf subscribe --mode once --path '...'. What comes back, and how is that different from an error? Then compare every part of those paths with what srl1 says it has (get --path /interface/name)."
+  - name: "Ticket 3: the series from gnmic stay few"
+    node: collector
+    via: sh
+    wait: 90
+    cmd: prom 'scrape_samples_scraped{job="gnmic"}'
+    regex: 'job=gnmic\s+([1-3][0-9])$'
+    hint: "Count srl1's series by name: prom 'count by (__name__) ({job=\"gnmic\", source=\"srl1\"})', then look at several series of the busiest name in full on gnmic's page. What changes from one to the next? Follow that back, stage by stage, to the router's own answer."

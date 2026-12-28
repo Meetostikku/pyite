@@ -1,0 +1,220 @@
+# Two clouds and a data center: VPN between clouds, packet size and the AWS side as code: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: cloud-multicloud-net
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.250.0.10 ctl ctl-eth1
+        10.250.0.5 api api-eth1
+        10.250.0.21 vrouter vrouter-eth3
+        10.255.1.0 vrouter-eth2
+        10.20.1.10 app1 app1-eth1
+        10.250.0.23 hub hub-eth3
+        10.255.1.1 hub-eth1
+        203.0.113.1 inet inet-eth1
+        198.51.100.0 inet-eth2
+        192.0.2.0 inet-eth3
+        198.51.100.10 onprem1 onprem1-lo
+        198.51.100.1 onprem1-eth1
+        192.168.10.1 onprem1-eth2
+        192.168.10.10 lan1 lan1-eth1
+        192.0.2.10 azgw azgw-lo
+        192.0.2.1 azgw-eth1
+        10.30.1.1 azgw-eth2
+        10.30.2.1 azgw-eth3
+        10.30.3.1 azgw-eth3
+        10.30.1.10 azvm azvm-eth1
+        168.63.129.16 azdns azdns-lo
+        10.30.2.4 azdns-eth1
+  groups:
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    ctl:
+      group: host
+      image: pyite/auto:latest
+      labels:
+        graph-level: 1
+        pyite-label: you · OpenTofu
+      binds:
+      - configs/ctl.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    api:
+      group: host
+      image: pyite/auto:latest
+      labels:
+        graph-level: 1
+        pyite-label: AWS side's API · moto + cloudsync
+      binds:
+      - configs/api.sh:/pyite-init.sh:ro
+      exec:
+      - pyite-init
+    ctrl:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: AWS side's control network
+      binds:
+      - configs/ctrl.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    vrouter:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: VPC router · vpc-app 10.20.0.0/16
+      binds:
+      - configs/vrouter.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    app1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: VM in AWS · 10.20.1.10
+      binds:
+      - configs/app1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    hub:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: transit gateway · AS 64512
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/hub.conf:/etc/pyite/start.conf:ro
+      - configs/hub-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    inet:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: the Internet
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/inet.conf:/etc/pyite/start.conf:ro
+      - configs/inet-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    onprem1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: data center VPN router · AS 65010
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/onprem1.conf:/etc/pyite/start.conf:ro
+      - configs/onprem1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    lan1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: server · data center LAN
+      binds:
+      - configs/lan1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    azgw:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Azure VPN gateway (by hand) · AS 65515
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/azgw.conf:/etc/pyite/start.conf:ro
+      - configs/azgw-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    azvm:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: VM in Azure · 10.30.1.10
+      binds:
+      - configs/azvm.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    azdns:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: Azure DNS 168.63.129.16 + private resolver (by hand)
+      binds:
+      - configs/azdns.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - ctl:eth1
+    - ctrl:eth1
+  - endpoints:
+    - api:eth1
+    - ctrl:eth2
+  - endpoints:
+    - vrouter:eth3
+    - ctrl:eth3
+  - endpoints:
+    - hub:eth3
+    - ctrl:eth4
+  - endpoints:
+    - vrouter:eth1
+    - app1:eth1
+  - endpoints:
+    - vrouter:eth2
+    - hub:eth1
+  - endpoints:
+    - hub:eth2
+    - inet:eth1
+  - endpoints:
+    - inet:eth2
+    - onprem1:eth1
+  - endpoints:
+    - inet:eth3
+    - azgw:eth1
+  - endpoints:
+    - onprem1:eth2
+    - lan1:eth1
+  - endpoints:
+    - azgw:eth2
+    - azvm:eth1
+  - endpoints:
+    - azgw:eth3
+    - azdns:eth1

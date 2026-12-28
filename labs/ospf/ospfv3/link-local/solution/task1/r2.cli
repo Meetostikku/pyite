@@ -1,0 +1,9 @@
+set / network-instance default protocols ospf instance v3 admin-state enable
+set / network-instance default protocols ospf instance v3 version ospf-v3
+set / network-instance default protocols ospf instance v3 address-family ipv6-unicast
+set / network-instance default protocols ospf instance v3 router-id 10.255.0.2
+set / network-instance default protocols ospf instance v3 area 0.0.0.0 interface system0.0 passive true
+set / network-instance default protocols ospf instance v3 area 0.0.0.0 interface ethernet-1/2.0 interface-type point-to-point
+set / network-instance default protocols ospf instance v3 area 0.0.0.0 interface ethernet-1/2.0 metric 10
+set / network-instance default protocols ospf instance v3 area 0.0.0.1 interface ethernet-1/1.0 interface-type point-to-point
+set / network-instance default protocols ospf instance v3 area 0.0.0.1 interface ethernet-1/1.0 metric 10

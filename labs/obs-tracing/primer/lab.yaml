@@ -1,0 +1,13 @@
+type: reading
+title: "Traces: one request, followed through every service"
+uid: 01MAKG6X7Y7XV639944CW3J46W
+level: intermediate
+duration: 30
+tags: [tracing, opentelemetry, spans, traces, span-kind, context-propagation, w3c-trace-context, traceparent, otlp, collector, jaeger, observability]
+summary: "Why a slow request needs a trace, what a span holds and how spans make a trace, the span kinds and status, how the W3C traceparent header carries a trace from one service to the next (byte by byte, from a capture), the OpenTelemetry data model of resources, scopes and spans in OTLP, and how the SDK, the Collector and Jaeger get a span from the code to the store."
+objectives:
+  - Read a trace span by span, and say which span is whose parent and which service made it
+  - Tell the five span kinds apart, and say what a client span against its server span shows
+  - Decode a traceparent header and say what each field and flag means
+  - Find a span's resource, scope, IDs and times in OTLP's JSON form
+  - Describe a Collector pipeline of receivers, processors and exporters, and why it sits between services and the store

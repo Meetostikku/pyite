@@ -1,0 +1,31 @@
+#!/bin/sh
+# pyite-cert: issue a server certificate signed by the PYITE lab certificate authority (CA) in /opt/pyite/lab-ca.
+# Usage: pyite-cert <dns-name> [--org <organization>]
+# Writes /root/certs/<dns-name>.crt and .key: an EC P-256 key, the name as the common name (CN) and as the
+# subjectAltName (what clients check), valid 90 days. The CA is made when pyite/kube is built and exists only
+# in the labs: it is no secret of anything real.
+set -eu
+name=${1:?usage: pyite-cert <dns-name> [--org <organization>]}
+shift
+org=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --org) org=${2:?--org needs a value}; shift 2 ;;
+    *) echo "pyite-cert: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+ca=/opt/pyite/lab-ca
+out=/root/certs
+mkdir -p "$out"
+subj="/CN=$name"
+[ -z "$org" ] || subj="/O=$org/CN=$name"
+ext=$(mktemp)
+trap 'rm -f "$ext" "$out/$name.csr"' EXIT
+printf 'subjectAltName=DNS:%s\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n' \
+  "$name" >"$ext"
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "$subj" \
+  -keyout "$out/$name.key" -out "$out/$name.csr" 2>/dev/null
+openssl x509 -req -in "$out/$name.csr" -CA "$ca/ca.crt" -CAkey "$ca/ca.key" -set_serial "0x$(openssl rand -hex 16)" -days 90 \
+  -sha256 -extfile "$ext" -out "$out/$name.crt" 2>/dev/null
+chmod 600 "$out/$name.key"
+echo "$out/$name.crt $out/$name.key"

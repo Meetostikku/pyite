@@ -1,0 +1,12 @@
+title: "Kubernetes networking basics"
+uid: 01MAJ9SVTAP11NB6CJGW38AHCF
+track: platform   # Docker and the kubernetes series kept their ids (platform-docker, platform-kubernetes-*) when they moved here from the platform module
+# the home page's Kubernetes group (labs/areas.yaml): a map of the area, one host's container network as
+# kernel objects, then a three-node k3s cluster on an FRR leaf-spine (docs/CURRICULUM.md, Kubernetes)
+after: linux-networking
+requires: [hostnet-linux-namespaces]   # PLAN §2a(2): required before the area (plat-prereqs, #1478; main ignores it until that lands)
+labs:   # course order (ADR-0017)
+  - reading-kubernetes
+  - docker
+  - kubernetes
+  - kubernetes-troubleshooting

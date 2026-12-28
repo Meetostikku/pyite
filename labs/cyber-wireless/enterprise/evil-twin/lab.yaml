@@ -1,0 +1,40 @@
+title: "The evil twin"
+uid: 01MA4KXHYVQWPHGF3G7WQHXZGE
+duration: 25
+summary: A look-alike access point with the same SSID and its own authentication server, put on the air by a one-click defense test. A laptop that does not check the server's certificate sends it a login attempt. See that happen, then turn on the certificate check and shut the twin out.
+objectives:
+  - Explain why a laptop that skips the server-certificate check can be lured onto an evil twin
+  - Say what a twin's own EAP server receives from a laptop that trusts it, and why the real servers never see it
+  - Configure ca_cert and domain_suffix_match on the supplicant so it refuses an unverified server
+  - Say why PEAP's safety depends entirely on the client, not the server or the network
+
+checks:
+  - name: "Task 1: alice refuses the evil twin"
+    node: laptop1
+    defense_test: "Defense test: a look-alike pyite-ent appears"
+    pause: 3
+    cmd: "sh /opt/try-twin.sh"
+    contains: "RESULT refused-twin"
+    hint: Does alice's network block have ca_cert and domain_suffix_match? Run /opt/try-twin.sh on laptop1.
+  - name: "Task 1: alice rejects the twin's certificate"
+    node: laptop1
+    defense_test: "Defense test: a look-alike pyite-ent appears"
+    pause: 3
+    cmd: "sh /opt/try-twin.sh"
+    contains: "CERTCHECK rejected"
+    hint: With ca_cert set, wpa_supplicant logs a certificate error when the server is not signed by the lab CA.
+
+tests:
+  - name: "Defense test: a look-alike pyite-ent appears"
+    node: attacker
+    defense_test: true
+    cmd: "/opt/defense-tests/defense-test evil-twin"
+    description: For alice's laptop to refuse. A look-alike pyite-ent on the air (channel 1) with its own EAP server.
+  - name: "fake AP: did it collect a login attempt?"
+    node: attacker
+    cmd: "if grep -qi 'NT-Response' /var/log/twin.log 2>/dev/null; then grep -qi alice /var/log/twin.log && echo 'the fake AP collected a login attempt from alice' || echo 'the fake AP collected a login attempt'; else echo 'the fake AP collected no login attempt'; fi"
+    description: Whether a laptop sent the fake AP a login attempt. The values themselves are not shown.
+  - name: "alice tries the twin"
+    node: laptop1
+    cmd: "sh /opt/try-twin.sh"
+    description: Have alice attempt pyite-ent on the twin's channel and report whether she joined and whether she rejected the certificate.

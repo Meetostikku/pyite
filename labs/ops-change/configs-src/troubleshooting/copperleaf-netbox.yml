@@ -1,0 +1,297 @@
+# Copperleaf Outfitters in NetBox: the one source of the IT operations area's documentation.
+#
+# nb-seed loads this file into NetBox (ops-docs and ops-change, where NetBox runs live); docs-generate reads it
+# straight from the file (--fixture) for the modules without NetBox (ops-runbooks, ops-oncall, ops-incident,
+# ops-postmortem), so every module's published docs come from the same data. Invented data, written for PYITE.
+#
+# Format (PYITE's own, kept close to NetBox's objects and field names):
+#   sites, manufacturers, device_types, device_roles, platforms, contact_roles, contacts: NetBox's objects as they are
+#   devices[].interfaces[]: name, type, description, mgmt_only, enabled (default true), addresses (CIDR list)
+#   devices[].contacts / services[].contacts: [contact, role] pairs (NetBox contact assignments)
+#   cables[]: a and b are [device, interface]; status connected (default) or planned
+#   services[]: on one device; depends_on is the custom field of that name (devices the service's traffic needs)
+#   journal[]: journal entries on a device: kind (info, success, warning, danger) and comments
+#
+# This copy (ops-change, configs/copperleaf-netbox.yml) is the fixture as docs-asbuilt left it: the three
+# differences that module seeds are fixed (core1-core2 on eth3, edge2 eth4's description, the shop services'
+# dependencies and owner), and the spare edge2 eth5 - core2 eth5 patch for CHG-1001 is recorded.
+
+sites:
+  - {name: Harbor Street, slug: harbor-street, status: active, description: "head office and the first server room: edge1, core1, web1, ctl, git, NetBox"}
+  - {name: Millbrook, slug: millbrook, status: active, description: "the second server room, 12 km away: edge2, core2, web2"}
+  - {name: isp1 (provider), slug: isp1, status: active, description: "isp1's network, AS 64511: not Copperleaf's, recorded for the circuit"}
+  - {name: isp2 (provider), slug: isp2, status: active, description: "isp2's network, AS 64512: not Copperleaf's, recorded for the circuit"}
+
+manufacturers:
+  - {name: FRRouting, slug: frrouting}
+  - {name: Generic, slug: generic}
+
+device_types:
+  - {model: FRR router, slug: frr-router, manufacturer: FRRouting}
+  - {model: Linux server, slug: linux-server, manufacturer: Generic}
+  - {model: Linux bridge, slug: linux-bridge, manufacturer: Generic}
+
+device_roles:
+  - {name: Edge router, slug: edge-router, color: ff9800}
+  - {name: Core router, slug: core-router, color: 3f51b5}
+  - {name: Provider router, slug: provider-router, color: 9e9e9e}
+  - {name: Access switch, slug: access-switch, color: 607d8b}
+  - {name: Server, slug: server, color: 4caf50}
+
+platforms:
+  - {name: FRR 10.4, slug: frr, manufacturer: FRRouting}
+  - {name: Debian 13, slug: debian, manufacturer: Generic}
+  - {name: Alpine Linux, slug: alpine, manufacturer: Generic}
+
+contact_roles:
+  - {name: Owner, slug: owner, description: "decides what the service or device is for, and approves changes to it"}
+  - {name: Operator, slug: operator, description: "runs it day to day: the first person to ask"}
+  - {name: Provider NOC, slug: provider-noc, description: "the provider's network operations center, for circuit faults"}
+
+contacts:
+  - {name: sam, title: Network engineer, email: sam@copperleaf.test, phone: "+1 555 0101"}
+  - {name: priya, title: Shop service owner, email: priya@copperleaf.test, phone: "+1 555 0102"}
+  - {name: jo, title: Network engineer (on-call partner), email: jo@copperleaf.test, phone: "+1 555 0103"}
+  - {name: lee, title: IT operations manager, email: lee@copperleaf.test, phone: "+1 555 0104"}
+  - {name: isp1 NOC, title: isp1 network operations, email: noc@isp1.example, phone: "+1 555 0191"}
+  - {name: isp2 NOC, title: isp2 network operations, email: noc@isp2.example, phone: "+1 555 0192"}
+
+devices:
+  - name: edge1
+    site: Harbor Street
+    role: Edge router
+    device_type: FRR router
+    platform: FRR 10.4
+    description: "Internet edge 1: eBGP to isp1, iBGP to edge2, OSPF area 0"
+    primary_ip4: 192.168.0.1/24
+    contacts: [[sam, Operator]]
+    interfaces:
+      - {name: lo, type: virtual, addresses: [10.255.0.1/32], description: ""}
+      - {name: eth1, type: 1000base-t, mgmt_only: true, addresses: [192.168.0.1/24], description: ops LAN (sw1)}
+      - {name: eth2, type: 1000base-t, addresses: [100.64.1.1/31], description: isp1 (AS64511)}
+      - {name: eth3, type: 1000base-t, addresses: [10.0.0.0/31], description: core1}
+      - {name: eth4, type: 1000base-t, addresses: [10.0.0.6/31], description: edge2}
+  - name: edge2
+    site: Millbrook
+    role: Edge router
+    device_type: FRR router
+    platform: FRR 10.4
+    description: "Internet edge 2: eBGP to isp2, iBGP to edge1, OSPF area 0"
+    primary_ip4: 192.168.0.2/24
+    contacts: [[sam, Operator]]
+    interfaces:
+      - {name: lo, type: virtual, addresses: [10.255.0.2/32], description: ""}
+      - {name: eth1, type: 1000base-t, mgmt_only: true, addresses: [192.168.0.2/24], description: ops LAN (sw1)}
+      - {name: eth2, type: 1000base-t, addresses: [100.64.2.1/31], description: isp2 (AS64512)}
+      - {name: eth3, type: 1000base-t, addresses: [10.0.0.2/31], description: core2}
+      - {name: eth4, type: 1000base-t, addresses: [10.0.0.7/31], description: edge1}
+      - {name: eth5, type: 1000base-t, description: "spare: second port to core2 (patched for CHG-1001)"}
+  - name: core1
+    site: Harbor Street
+    role: Core router
+    device_type: FRR router
+    platform: FRR 10.4
+    description: "Harbor Street core: OSPF area 0, the gateway of web1's shop LAN"
+    primary_ip4: 192.168.0.3/24
+    contacts: [[sam, Operator]]
+    interfaces:
+      - {name: lo, type: virtual, addresses: [10.255.0.3/32], description: ""}
+      - {name: eth1, type: 1000base-t, mgmt_only: true, addresses: [192.168.0.3/24], description: ops LAN (sw1)}
+      - {name: eth2, type: 1000base-t, addresses: [10.0.0.1/31], description: edge1}
+      - {name: eth3, type: 1000base-t, addresses: [10.0.0.4/31], description: core2}
+      - {name: eth4, type: 1000base-t, addresses: [198.51.100.1/26], description: shop LAN (web1)}
+  - name: core2
+    site: Millbrook
+    role: Core router
+    device_type: FRR router
+    platform: FRR 10.4
+    description: "Millbrook core: OSPF area 0, the gateway of web2's shop LAN"
+    primary_ip4: 192.168.0.4/24
+    contacts: [[sam, Operator]]
+    interfaces:
+      - {name: lo, type: virtual, addresses: [10.255.0.4/32], description: ""}
+      - {name: eth1, type: 1000base-t, mgmt_only: true, addresses: [192.168.0.4/24], description: ops LAN (sw1)}
+      - {name: eth2, type: 1000base-t, addresses: [10.0.0.3/31], description: edge2}
+      - {name: eth3, type: 1000base-t, addresses: [10.0.0.5/31], description: core1}
+      - {name: eth4, type: 1000base-t, addresses: [198.51.100.65/26], description: shop LAN (web2)}
+      - {name: eth5, type: 1000base-t, description: "spare: second port to edge2 (patched for CHG-1001)"}
+  - name: isp1
+    site: isp1 (provider)
+    role: Provider router
+    device_type: FRR router
+    description: "isp1's router on the edge1 circuit (AS 64511); not managed by Copperleaf"
+    contacts: [[isp1 NOC, Provider NOC]]
+    interfaces:
+      - {name: eth1, type: 1000base-t, addresses: [100.64.1.0/31], description: Copperleaf edge1 (AS64500)}
+  - name: isp2
+    site: isp2 (provider)
+    role: Provider router
+    device_type: FRR router
+    description: "isp2's router on the edge2 circuit (AS 64512); not managed by Copperleaf"
+    contacts: [[isp2 NOC, Provider NOC]]
+    interfaces:
+      - {name: eth1, type: 1000base-t, addresses: [100.64.2.0/31], description: Copperleaf edge2 (AS64500)}
+  - name: sw1
+    site: Harbor Street
+    role: Access switch
+    device_type: Linux bridge
+    platform: Alpine Linux
+    description: "the ops LAN switch (192.168.0.0/24): management only, not routed"
+    contacts: [[sam, Operator]]
+    interfaces:
+      - {name: eth1, type: 1000base-t, description: ctl}
+      - {name: eth2, type: 1000base-t, description: git}
+      - {name: eth3, type: 1000base-t, description: edge1}
+      - {name: eth4, type: 1000base-t, description: edge2}
+      - {name: eth5, type: 1000base-t, description: core1}
+      - {name: eth6, type: 1000base-t, description: core2}
+      - {name: eth7, type: 1000base-t, description: web1}
+      - {name: eth8, type: 1000base-t, description: web2}
+      - {name: eth9, type: 1000base-t, description: netbox}
+      - {name: eth10, type: 1000base-t, description: pg}
+      - {name: eth11, type: 1000base-t, description: valkey}
+  - name: web1
+    site: Harbor Street
+    role: Server
+    device_type: Linux server
+    platform: Debian 13
+    description: "the shop, Harbor Street: nginx on 198.51.100.10"
+    primary_ip4: 192.168.0.31/24
+    contacts: [[sam, Operator]]
+    interfaces:
+      - {name: eth1, type: 1000base-t, mgmt_only: true, addresses: [192.168.0.31/24], description: ops LAN (sw1)}
+      - {name: eth2, type: 1000base-t, addresses: [198.51.100.10/26], description: shop LAN (core1)}
+  - name: web2
+    site: Millbrook
+    role: Server
+    device_type: Linux server
+    platform: Debian 13
+    description: "the shop, Millbrook: nginx on 198.51.100.74"
+    primary_ip4: 192.168.0.32/24
+    contacts: [[sam, Operator]]
+    interfaces:
+      - {name: eth1, type: 1000base-t, mgmt_only: true, addresses: [192.168.0.32/24], description: ops LAN (sw1)}
+      - {name: eth2, type: 1000base-t, addresses: [198.51.100.74/26], description: shop LAN (core2)}
+  - name: ctl
+    site: Harbor Street
+    role: Server
+    device_type: Linux server
+    platform: Debian 13
+    description: "the network team's workstation: SSH to the routers, the docs tools"
+    primary_ip4: 192.168.0.10/24
+    contacts: [[sam, Operator]]
+    interfaces:
+      - {name: eth1, type: 1000base-t, addresses: [192.168.0.10/24], description: ops LAN (sw1)}
+  - name: git
+    site: Harbor Street
+    role: Server
+    device_type: Linux server
+    platform: Debian 13
+    description: "Gitea (netops/network, netops/docs, ops/tracker) and its Actions runner"
+    primary_ip4: 192.168.0.11/24
+    contacts: [[sam, Operator]]
+    interfaces:
+      - {name: eth1, type: 1000base-t, addresses: [192.168.0.11/24], description: ops LAN (sw1)}
+  - name: netbox
+    site: Harbor Street
+    role: Server
+    device_type: Linux server
+    platform: Debian 13
+    description: "NetBox 4.7: the source of truth these documents come from"
+    primary_ip4: 192.168.0.20/24
+    contacts: [[sam, Operator]]
+    interfaces:
+      - {name: eth1, type: 1000base-t, addresses: [192.168.0.20/24], description: ops LAN (sw1)}
+  - name: pg
+    site: Harbor Street
+    role: Server
+    device_type: Linux server
+    platform: Alpine Linux
+    description: "PostgreSQL 18: NetBox's database"
+    primary_ip4: 192.168.0.21/24
+    contacts: [[sam, Operator]]
+    interfaces:
+      - {name: eth1, type: 1000base-t, addresses: [192.168.0.21/24], description: ops LAN (sw1)}
+  - name: valkey
+    site: Harbor Street
+    role: Server
+    device_type: Linux server
+    platform: Alpine Linux
+    description: "Valkey: NetBox's cache and task queue"
+    primary_ip4: 192.168.0.22/24
+    contacts: [[sam, Operator]]
+    interfaces:
+      - {name: eth1, type: 1000base-t, addresses: [192.168.0.22/24], description: ops LAN (sw1)}
+
+cables:
+  # the routers' and the providers' links
+  - {a: [edge1, eth2], b: [isp1, eth1], label: edge1-isp1 circuit}
+  - {a: [edge2, eth2], b: [isp2, eth1], label: edge2-isp2 circuit}
+  - {a: [edge1, eth3], b: [core1, eth2], label: edge1-core1}
+  - {a: [edge2, eth3], b: [core2, eth2], label: edge2-core2}
+  - {a: [edge1, eth4], b: [edge2, eth4], label: edge1-edge2}
+  - {a: [core1, eth3], b: [core2, eth3], label: core1-core2}
+  - {a: [edge2, eth5], b: [core2, eth5], label: edge2-core2 spare (CHG-1001)}
+  - {a: [core1, eth4], b: [web1, eth2], label: core1-web1}
+  - {a: [core2, eth4], b: [web2, eth2], label: core2-web2}
+  # the ops LAN
+  - {a: [ctl, eth1], b: [sw1, eth1], label: ctl-sw1}
+  - {a: [git, eth1], b: [sw1, eth2], label: git-sw1}
+  - {a: [edge1, eth1], b: [sw1, eth3], label: edge1-sw1}
+  - {a: [edge2, eth1], b: [sw1, eth4], label: edge2-sw1}
+  - {a: [core1, eth1], b: [sw1, eth5], label: core1-sw1}
+  - {a: [core2, eth1], b: [sw1, eth6], label: core2-sw1}
+  - {a: [web1, eth1], b: [sw1, eth7], label: web1-sw1}
+  - {a: [web2, eth1], b: [sw1, eth8], label: web2-sw1}
+  - {a: [netbox, eth1], b: [sw1, eth9], label: netbox-sw1}
+  - {a: [pg, eth1], b: [sw1, eth10], label: pg-sw1}
+  - {a: [valkey, eth1], b: [sw1, eth11], label: valkey-sw1}
+
+prefixes:
+  - {prefix: 192.168.0.0/24, status: active, description: "ops LAN: management only, not routed, not in OSPF"}
+  - {prefix: 198.51.100.0/24, status: active, description: "Copperleaf's public block, announced to isp1 and isp2"}
+  - {prefix: 198.51.100.0/26, status: active, description: "shop LAN Harbor Street (core1, web1)"}
+  - {prefix: 198.51.100.64/26, status: active, description: "shop LAN Millbrook (core2, web2)"}
+  - {prefix: 10.0.0.0/24, status: container, description: "router links, one /31 each"}
+  - {prefix: 10.0.0.0/31, status: active, description: edge1-core1}
+  - {prefix: 10.0.0.2/31, status: active, description: edge2-core2}
+  - {prefix: 10.0.0.4/31, status: active, description: core1-core2}
+  - {prefix: 10.0.0.6/31, status: active, description: edge1-edge2}
+  - {prefix: 10.255.0.0/24, status: container, description: "router loopbacks, one /32 each"}
+  - {prefix: 100.64.1.0/31, status: active, description: "edge1-isp1 circuit (isp1's addresses)"}
+  - {prefix: 100.64.2.0/31, status: active, description: "edge2-isp2 circuit (isp2's addresses)"}
+
+services:
+  - name: shop
+    device: web1
+    protocol: tcp
+    ports: [80]
+    description: "Copperleaf's online shop: / and /healthz, on web1 (the shop is up when web1 or web2 answers)"
+    depends_on: [core1, core2, edge1, edge2]
+    contacts: [[priya, Owner], [sam, Operator]]
+  - name: shop
+    device: web2
+    protocol: tcp
+    ports: [80]
+    description: "Copperleaf's online shop: / and /healthz, on web2 (the shop is up when web1 or web2 answers)"
+    depends_on: [core1, core2, edge1, edge2]
+    contacts: [[priya, Owner], [sam, Operator]]
+  - name: netbox
+    device: netbox
+    protocol: tcp
+    ports: [80]
+    description: "NetBox's web interface and REST API"
+    depends_on: [pg, valkey, sw1]
+    contacts: [[sam, Owner]]
+  - name: gitea
+    device: git
+    protocol: tcp
+    ports: [3000]
+    description: "Gitea: the team's repositories, the ops tracker and the Actions runner"
+    depends_on: [sw1]
+    contacts: [[lee, Owner], [sam, Operator]]
+
+journal:
+  - {device: core1, kind: warning, comments: "eth5's optic logs errors (CRC). CHG-0931 moves the core1-core2 link to eth3 at both ends. — sam"}
+  - {device: core1, kind: success, comments: "CHG-0931 done: the core1-core2 link runs on eth3 at both ends, OSPF up. — sam"}
+  - {device: edge1, kind: info, comments: "isp1 circuit id CL-ISP1-0042; their NOC is in the contacts. — lee"}

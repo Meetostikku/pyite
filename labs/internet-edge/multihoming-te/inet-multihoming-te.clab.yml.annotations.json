@@ -1,0 +1,94 @@
+{
+  "nodeAnnotations": [
+    {
+      "id": "client",
+      "position": {
+        "x": 60,
+        "y": 200
+      }
+    },
+    {
+      "id": "edge",
+      "position": {
+        "x": 230,
+        "y": 200
+      }
+    },
+    {
+      "id": "up1",
+      "position": {
+        "x": 420,
+        "y": 90
+      }
+    },
+    {
+      "id": "t1",
+      "position": {
+        "x": 610,
+        "y": 90
+      }
+    },
+    {
+      "id": "up2",
+      "position": {
+        "x": 420,
+        "y": 310
+      }
+    },
+    {
+      "id": "inet",
+      "position": {
+        "x": 790,
+        "y": 200
+      }
+    },
+    {
+      "id": "far",
+      "position": {
+        "x": 960,
+        "y": 200
+      }
+    }
+  ],
+  "scriptButtonAnnotations": [
+    {
+      "id": "pyite-check",
+      "label": "Check",
+      "position": {
+        "x": 1140,
+        "y": 90
+      },
+      "script": "sudo labctl check inet-multihoming-te",
+      "output": "dialog",
+      "icon": "check",
+      "color": "#2e7d32",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-solve",
+      "label": "Start solved",
+      "position": {
+        "x": 1140,
+        "y": 150
+      },
+      "script": "sudo labctl solve inet-multihoming-te",
+      "output": "terminal",
+      "icon": "play",
+      "color": "#6a1b9a",
+      "timeoutSeconds": 600
+    },
+    {
+      "id": "pyite-reset",
+      "label": "Reset",
+      "position": {
+        "x": 1140,
+        "y": 210
+      },
+      "script": "sudo labctl reset inet-multihoming-te",
+      "output": "terminal",
+      "icon": "refresh",
+      "color": "#c62828",
+      "timeoutSeconds": 600
+    }
+  ]
+}

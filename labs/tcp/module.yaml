@@ -1,0 +1,16 @@
+title: "TCP in depth"
+uid: 01MA3N5Z22GRG97Q17DXYC16BJ
+track: tcp
+labs:   # course order (ADR-0017)
+  - primer
+  - connections
+  - reliability
+  - flow-control
+  - reading-congestion
+  - congestion-control
+  - queues-ecn
+  - segments-latency
+  - reading-performance
+  - network-conditions
+  - troubleshooting
+aliases: [05-tcp]   # the module's key before ADR-0017 (check-ins, links, test-labs)

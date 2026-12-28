@@ -1,0 +1,28 @@
+title: "pre-commit hooks: yamllint and a render check stop a broken file"
+uid: 01MA60X4V1WJ5QDMRNNZTA70KM
+duration: 40
+summary: Add pre-commit to the router repository with two local hooks, yamllint on the data files and a render check that refuses a data change whose rendered FRR file wasn't updated, see each one refuse a bad commit and pass a good one, and bring the hooks to main through a pull request.
+objectives:
+  - Explain what a Git pre-commit hook is, where it lives and why a clone doesn't bring it along
+  - Write a .pre-commit-config.yaml with repo local hooks that run tools already on the machine, and install it
+  - Make yamllint refuse a YAML file that doesn't parse, with a .yamllint configuration the team agrees on
+  - Add a hook that runs tools/render.py --check, so data and rendered configuration can't drift apart in a commit
+checks:
+  - name: "Task 1: the yamllint hook refuses a commit with broken YAML in hosts/ and lets a good one through"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/routers 2>/dev/null || { echo "not yet"; exit 0; }; grep -q pre-commit .git/hooks/pre-commit 2>/dev/null && git show HEAD:.pre-commit-config.yaml 2>/dev/null | grep -q "entry: yamllint" || { echo "not yet: no yamllint hook installed and committed"; exit 0; }; w=$(mktemp -d)/w; git worktree add -q --detach "$w" HEAD >/dev/null 2>&1 || { echo "not yet"; exit 0; }; cd "$w"; c="git -c user.name=check -c user.email=check@netops.test commit -q -am"; printf "# a comment the check added\n" >> hosts/r1.yaml; $c "check: good YAML" >/dev/null 2>&1; good=$?; printf "hostname: r1\n  asn: [65001\n" > hosts/r1.yaml; $c "check: broken YAML" >/dev/null 2>&1; bad=$?; cd /root/routers; git worktree remove --force "$w"; [ $good = 0 ] && [ $bad != 0 ] && echo correct || echo "not yet: good commit exit $good, broken commit exit $bad"'
+    contains: correct
+    hint: "In /root/routers: pre-commit run --all-files runs every hook on every file; git show HEAD:.pre-commit-config.yaml shows what the last commit holds."
+  - name: "Task 2: the render hook refuses a change to hosts/ whose rendered frr.conf wasn't updated, and lets the rendered one through"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/routers 2>/dev/null || { echo "not yet"; exit 0; }; git show HEAD:.pre-commit-config.yaml 2>/dev/null | grep -q "tools/render.py --check" || { echo "not yet: no render hook committed"; exit 0; }; w=$(mktemp -d)/w; git worktree add -q --detach "$w" HEAD >/dev/null 2>&1 || { echo "not yet"; exit 0; }; cd "$w"; c="git -c user.name=check -c user.email=check@netops.test commit -q -am"; sed -i "s|^originate:.*|originate:\n  - 10.2.9.0/24|" hosts/r2.yaml; $c "check: data only" >/dev/null 2>&1; bad=$?; python3 tools/render.py >/dev/null; $c "check: data and render" >/dev/null 2>&1; good=$?; cd /root/routers; git worktree remove --force "$w"; [ $good = 0 ] && [ $bad != 0 ] && echo correct || echo "not yet: unrendered commit exit $bad, rendered commit exit $good"'
+    contains: correct
+    hint: "Change hosts/r2.yaml without rendering, then run pre-commit run --all-files: which hook should fail, and does it?"
+  - name: "Task 3: main on Gitea has both hooks in .pre-commit-config.yaml"
+    node: git
+    via: sh
+    cmd: 'c=$(runuser -u git -- git -C /var/lib/gitea/data/gitea-repositories/netops/routers.git show main:.pre-commit-config.yaml 2>/dev/null); echo "$c" | grep -q "entry: yamllint" && echo "$c" | grep -q "tools/render.py --check" && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Is your pull request from hooks merged? On ctl: curl the pull request and read merged; alex approves once the render check passes on it."

@@ -1,0 +1,238 @@
+title: "SSE troubleshooting: five tickets at the point of presence"
+uid: 01MAKE1R9486N65A3A5K4V4M92
+level: advanced
+duration: 75
+tags:
+- troubleshooting
+- sse
+- squid
+- tls-inspection
+- icap
+- openziti
+- wireguard
+summary: Work five tickets on the company's security service edge, from "one website shows an error about a
+  certificate" to "the virus test file downloads at branch 1", using the proxy's access log, the scanner's log,
+  the overlay controller's view and each hop's own measurements as evidence.
+objectives:
+- Read a web gateway's access log to find which PoP handled a request, and how (bump, splice, deny)
+- Tell a certificate problem between the PoP and the site from one between the laptop and the PoP
+- Follow a category rule end to end, from the request to the files it reads
+- Find where added delay sits on a path through a PoP, and remove it
+- Read an overlay controller's view of a service: who may host it, who may dial it, and who does
+- Follow a download from the proxy to the scanner, and read both logs for it
+ipam:
+- prefix: 10.1.0.0/24
+  use: lan
+  description: branch 1's LAN
+  hosts:
+  - ip: 10.1.0.1
+    node: br1
+    iface: eth1
+  - ip: 10.1.0.10
+    node: pc1
+    iface: eth1
+- prefix: 10.2.0.0/24
+  use: lan
+  description: branch 2's LAN
+  hosts:
+  - ip: 10.2.0.1
+    node: br2
+    iface: eth1
+  - ip: 10.2.0.10
+    node: pc2
+    iface: eth1
+- prefix: 10.0.1.0/24
+  use: lan
+  description: 'head office: the HR application'
+  hosts:
+  - ip: 10.0.1.1
+    node: hq
+    iface: eth1
+  - ip: 10.0.1.10
+    node: app
+    iface: eth1
+- prefix: 10.0.2.0/24
+  use: lan
+  description: 'head office: the payroll server'
+  hosts:
+  - ip: 10.0.2.1
+    node: hq
+    iface: eth2
+  - ip: 10.0.2.10
+    node: nbr
+    iface: eth1
+- prefix: 10.0.3.0/24
+  use: lan
+  description: 'head office: the ZTNA connector'
+  hosts:
+  - ip: 10.0.3.1
+    node: hq
+    iface: eth3
+  - ip: 10.0.3.10
+    node: zconn
+    iface: eth1
+- prefix: 203.0.113.0/30
+  use: p2p
+  description: br1's broadband
+  hosts:
+  - ip: 203.0.113.1
+    node: inet
+    iface: eth1
+  - ip: 203.0.113.2
+    node: br1
+    iface: eth2
+- prefix: 203.0.113.4/30
+  use: p2p
+  description: br2's broadband
+  hosts:
+  - ip: 203.0.113.5
+    node: inet
+    iface: eth2
+  - ip: 203.0.113.6
+    node: br2
+    iface: eth2
+- prefix: 203.0.113.8/30
+  use: p2p
+  description: alice's home broadband
+  hosts:
+  - ip: 203.0.113.9
+    node: inet
+    iface: eth8
+  - ip: 203.0.113.10
+    node: home
+    iface: eth1
+- prefix: 198.51.100.0/30
+  use: p2p
+  description: pop1's hosting
+  hosts:
+  - ip: 198.51.100.1
+    node: inet
+    iface: eth3
+  - ip: 198.51.100.2
+    node: pop1
+    iface: eth1
+- prefix: 198.51.100.4/30
+  use: p2p
+  description: pop2's hosting, far away
+  hosts:
+  - ip: 198.51.100.5
+    node: inet
+    iface: eth4
+  - ip: 198.51.100.6
+    node: pop2
+    iface: eth1
+- prefix: 198.51.100.8/30
+  use: p2p
+  description: hq's broadband
+  hosts:
+  - ip: 198.51.100.9
+    node: inet
+    iface: eth6
+  - ip: 198.51.100.10
+    node: hq
+    iface: eth4
+- prefix: 198.51.100.12/30
+  use: p2p
+  description: the ZTNA controller's hosting
+  hosts:
+  - ip: 198.51.100.13
+    node: inet
+    iface: eth7
+  - ip: 198.51.100.14
+    node: zctl
+    iface: eth1
+- prefix: 192.0.2.0/24
+  use: lan
+  description: the web sites' hosting (www.*.example .11–.14, files .15, saas .16, DNS .53)
+  hosts:
+  - ip: 192.0.2.1
+    node: inet
+    iface: eth5
+  - ip: 192.0.2.10
+    node: web
+    iface: eth1
+- prefix: 10.250.0.2/31
+  use: p2p
+  description: tunnel br1–pop1
+  hosts:
+  - ip: 10.250.0.2
+    node: pop1
+    iface: wg-br1
+  - ip: 10.250.0.3
+    node: br1
+    iface: wg-pop1
+- prefix: 10.250.0.4/31
+  use: p2p
+  description: tunnel br2–pop1
+  hosts:
+  - ip: 10.250.0.4
+    node: pop1
+    iface: wg-br2
+  - ip: 10.250.0.5
+    node: br2
+    iface: wg-pop1
+- prefix: 10.250.1.2/31
+  use: p2p
+  description: tunnel br1–pop2
+  hosts:
+  - ip: 10.250.1.2
+    node: pop2
+    iface: wg-br1
+  - ip: 10.250.1.3
+    node: br1
+    iface: wg-pop2
+checks:
+- name: 'Ticket 1: pc1 opens https://files.example/report.txt without an error'
+  node: pc1
+  via: sh
+  wait: 60
+  cmd: curl -s -m10 https://files.example/report.txt
+  contains: Quarterly report
+  hint: Follow the request through each log, one hop at a time. Which PoP answered, what does its access log
+    say about the request, and what does each end of each connection see?
+- name: 'Ticket 2: the gambling category is blocked again at branch 1'
+  node: pc1
+  via: sh
+  wait: 60
+  cmd: curl -s -m10 -o /dev/null -w 'casino=%{http_code}' http://www.casino.example/
+  contains: casino=403
+  hint: Follow the request through the PoP that handles branch 1. What does its access log say it decided, and
+    which rule, and which of its inputs, should have decided it?
+- name: 'Ticket 3: a page from branch 1 loads in under half a second again'
+  node: pc1
+  via: sh
+  wait: 60
+  cmd: curl -s -m10 -o /dev/null -w 'total=%{time_total}' https://www.news.example/
+  regex: 'total=0\.[0-4]'
+  hint: Ping each hop on the way and find where the time is added; then look at the queues (tc qdisc show) on
+    every interface of the node where it jumps.
+- name: 'Ticket 4: alice at home reaches the HR app again'
+  node: home
+  via: sh
+  wait: 90
+  cmd: curl -s -m5 http://127.0.0.1:8080/
+  contains: 'Harbor HR'
+  hint: Follow the connection from home to the app, one side at a time. On zctl, list what the controller
+    knows about the service; on each end, read the tunneler's log.
+- name: 'Ticket 5: the EICAR test file is blocked at branch 1 and the clean report passes'
+  node: pc1
+  via: sh
+  wait: 60
+  cmd: curl -s -m10 -o /dev/null -w 'eicar=%{http_code} ' http://files.example/eicar.com; curl -s -m10 -o /dev/null -w 'report=%{http_code}' http://files.example/report.txt
+  contains: eicar=403 report=200
+  hint: Follow the download through each log on the PoP that handles branch 1, Squid's and then the
+    scanner's. Where does the trail stop, and what does Squid's configuration say should come next?
+tests:
+- name: pc1 fetches a page
+  node: pc1
+  cmd: curl -s -m10 -o /dev/null -w '%{http_code} %{time_total}s\n' https://www.news.example/
+  description: Branch 1's web traffic, through its PoP.
+- name: Traceroute pc1 → web
+  node: pc1
+  cmd: traceroute -I -n -w1 -q1 -m4 192.0.2.11
+  trace: true
+  description: Which way branch 1 leaves for the Internet.
+- name: alice reaches the HR app
+  node: home
+  cmd: curl -s -m5 http://127.0.0.1:8080/
+  description: The ZTNA service from home.

@@ -1,0 +1,147 @@
+# Border leaf and external connectivity: containerlab topology. PYITE reads it too; lab.yaml holds the rest.
+# After changing configs or the workbook, write it again: labctl clab <lab> --write
+name: dc-border-leaf-frr
+prefix: nf
+topology:
+  defaults:
+    env:
+      PYITE_NAMES: |-
+        10.255.0.1 spine1 spine1-lo
+        10.0.1.1 spine1-eth1
+        10.0.3.1 spine1-eth2
+        10.255.0.2 spine2 spine2-lo
+        10.0.2.1 spine2-eth1
+        10.0.4.1 spine2-eth2
+        10.255.0.11 leaf1 leaf1-lo
+        10.0.1.0 leaf1-eth1
+        10.0.2.0 leaf1-eth2
+        192.168.10.1 leaf1-br10
+        10.255.0.12 border1 border1-lo
+        10.0.3.0 border1-eth1
+        10.0.4.0 border1-eth2
+        10.0.100.0 border1-eth3
+        10.255.0.20 wan1 wan1-lo
+        10.0.100.1 wan1-eth1
+        198.51.100.1 wan1-lo
+        203.0.113.1 wan1-eth2
+        192.168.10.10 h1 h1-eth1
+        203.0.113.10 ext1 ext1-eth1
+  groups:
+    frr:
+      kind: linux
+      image: pyite/frr:latest
+      labels:
+        nf-kind: frr
+      cmd: sh /usr/lib/frr/pyite-ifindex.sh start
+      exec:
+      - sh /usr/lib/frr/pyite-ifindex.sh
+      - /usr/lib/frr/pyite-links.sh
+      - sh /usr/lib/frr/pyite-rp-nht.sh
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+    host:
+      kind: linux
+      image: pyite/host:latest
+      labels:
+        nf-kind: host
+      exec:
+      - nf-links
+      - sh -c 'while ip route del default dev eth0 2>/dev/null; do :; done; while ip -6 route del default dev eth0 2>/dev/null;
+        do :; done; sysctl -qw net.ipv6.conf.eth0.accept_ra=0 2>/dev/null; true'
+      - sh -c '[ -n "$PYITE_NAMES" ] || exit 0; h=$(cat /etc/hostname); { printf "127.0.0.1 localhost\n::1 localhost ip6-localhost
+        ip6-loopback\n"; printf "%s\n" "$PYITE_NAMES" | grep -qE "[[:space:]]$h([[:space:]]|\$)" || printf "127.0.1.1 %s\n"
+        "$h"; printf "%s\n" "$PYITE_NAMES"; } > /etc/hosts; r=$(grep -v "^nameserver 127[.]0[.]0[.]11" /etc/resolv.conf);
+        printf "%s\n" "$r" > /etc/resolv.conf; true'
+  nodes:
+    spine1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · RR
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/spine1.conf:/etc/pyite/start.conf:ro
+    spine2:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Spine · RR
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/spine2.conf:/etc/pyite/start.conf:ro
+    leaf1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Leaf1 · Tenant A
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/leaf1.conf:/etc/pyite/start.conf:ro
+      - configs/leaf1-init.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
+    border1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: Border1 · AS65102
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/border1.conf:/etc/pyite/start.conf:ro
+    wan1:
+      group: frr
+      labels:
+        graph-level: 1
+        pyite-label: WAN1 · AS65200
+      env:
+        PYITE_FRR_DAEMONS: bgpd staticd
+      binds:
+      - configs/wan1.conf:/etc/pyite/start.conf:ro
+    h1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: 192.168.10.10
+      binds:
+      - configs/h1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+    ext1:
+      group: host
+      labels:
+        graph-level: 1
+        pyite-label: 203.0.113.10
+      binds:
+      - configs/ext1.sh:/pyite-init.sh:ro
+      exec:
+      - bash /pyite-init.sh
+  links:
+  - endpoints:
+    - leaf1:eth1
+    - spine1:eth1
+  - endpoints:
+    - leaf1:eth2
+    - spine2:eth1
+  - endpoints:
+    - border1:eth1
+    - spine1:eth2
+  - endpoints:
+    - border1:eth2
+    - spine2:eth2
+  - endpoints:
+    - leaf1:eth3
+    - h1:eth1
+  - endpoints:
+    - border1:eth3
+    - wan1:eth1
+  - endpoints:
+    - wan1:eth2
+    - ext1:eth1

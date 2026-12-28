@@ -1,0 +1,105 @@
+title: "From the data center to the cloud: an inbound endpoint"
+uid: 01MAKDE6PV2KMY797ANKJVZXCG
+duration: 55
+summary: Let the data center's machines resolve the cloud's private names — create an inbound resolver endpoint with two addresses and a security group that lets the data center's server in, add a conditional forwarder for cloud.corp.example on that server, and see why the forwarder and the cloud's own rules must not point at each other; then build Google Cloud's case by hand, whose forwarded queries come from 35.199.192.0/19 and need a route back and a firewall opening in the data center.
+objectives:
+  - Explain why a data center forwards to an inbound endpoint and not to the VPC's base + 2 address
+  - Create an inbound endpoint and the security group it needs with OpenTofu
+  - Configure a conditional forwarder on the data center's server, and follow a query both ways
+  - Predict what happens if the cloud's rules and the data center's forwarders send a name to each other, and why Google Cloud's forwarded queries need a route back to 35.199.192.0/19
+  - Give a forwarded query from Google Cloud's 35.199.192.0/19 a route back and an access-control entry, and tell the two failures apart on the wire
+checks:
+  - name: "Task 1: an inbound endpoint in-app on 10.20.2.10 and 10.20.3.10 in vpc-app"
+    node: ctl
+    via: sh
+    cmd: 'cloud-show dns'
+    regex: 'endpoint in-app \S+ inbound in vpc-app: 10\.20\.2\.10, 10\.20\.3\.10'
+    timeout: 30
+    hint: "An aws_route53_resolver_endpoint with direction INBOUND, one ip_address block in res-a and one in res-b, and a security group of its own."
+  - name: "Task 1: dcdns gets 10.20.1.10 from the inbound endpoint for api.cloud.corp.example"
+    node: dcdns
+    via: sh
+    cmd: 'for s in 10.20.2.10 10.20.3.10; do dig +short +time=3 +tries=2 @$s api.cloud.corp.example A; done | tr "\n" " "'
+    contains: "10.20.1.10 10.20.1.10"
+    wait: 40
+    timeout: 60
+    hint: "No answer at all? The endpoint's security group must let DNS in from the data center's server, over UDP and TCP port 53. REFUSED or NXDOMAIN? The endpoint answers with what its VPC's resolver knows."
+  - name: "Task 2: lan1 gets 10.20.1.10 for api.cloud.corp.example from dcdns"
+    node: lan1
+    via: sh
+    cmd: 'dig +short +time=3 +tries=2 api.cloud.corp.example A'
+    regex: '^10\.20\.1\.10$'
+    wait: 40
+    timeout: 60
+    hint: "lan1 asks dcdns, which so far sends every name outside corp.example to the Internet. A forward-zone for cloud.corp.example, in a file under /etc/unbound/conf.d/, sends that one zone to the endpoint's two addresses."
+  - name: "Task 3: a query from Google Cloud's forwarding range (35.199.192.5, on rsa) gets dcdns's answer for db.corp.example"
+    node: rsa
+    via: sh
+    cmd: 'dig +short +time=2 +tries=3 -b 35.199.192.5 @192.168.20.53 db.corp.example A'
+    regex: '^192\.168\.10\.20$'
+    wait: 40
+    timeout: 60
+    hint: "No answer at all? Watch dcdns's eth1 with tcpdump: if the query arrives and the reply leaves, ask onprem1 where it sends 35.199.192.5. REFUSED? dcdns's access-control doesn't cover the range yet."
+
+
+# the viewer's Experiments tab: every DNS lookup as a ladder, and a run (PLAN §8: cache and a delay on the
+# data center's link; labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+views:
+  - timeline: dns
+  - runs:
+      workload: probes
+      seconds: 6
+      measured_on: "lan1 asking dcdns (192.168.20.53) for api.cloud.corp.example, five times, one second apart"
+      note: "Nothing is set for you: the run measures the lab as it is now. Before Task 2 every lookup is NXDOMAIN. Pin a run, change a lever, run again."
+      levers:
+        - id: cache
+          label: "dcdns's cache"
+          node: dcdns
+          default: keep
+          tip: "Emptied first runs unbound-control flush_zone cloud.corp.example on dcdns: its cached cloud names are dropped"
+          choices:
+            - {value: keep, label: "Kept"}
+            - value: empty
+              label: "Emptied first"
+              cmd: "unbound-control -c /etc/unbound/unbound.conf flush_zone cloud.corp.example; unbound-control -c /etc/unbound/unbound.conf flush_requestlist"
+        - id: delay
+          label: "Delay on dcdns's link"
+          node: dcdns
+          range: [0, 200]
+          step: 10
+          unit: ms
+          default: 0
+          tip: "netem on dcdns's eth1: every packet dcdns sends waits this long, its question to the inbound endpoint and its answer to lan1 alike"
+          cmd: "tc qdisc replace dev eth1 root netem delay {v}ms"
+      probes:
+        - id: ask
+          label: "lan1 asks for api.cloud.corp.example"
+          node: lan1
+          cmd: "dig +tries=1 +time=3 api.cloud.corp.example"
+          every: 1
+          count: 5
+          ok: {match: "status: NOERROR"}
+          metrics:
+            query_ms: {regex: "Query time: (\\d+) msec"}
+            ttl: {regex: "^api\\.cloud\\.corp\\.example\\.\\s+(\\d+)"}
+      tiles:
+        - {id: first, label: "First answer", probe: ask, metric: query_ms, value: first, unit: ms, better: lower,
+           tip: "dig's Query time for the first of the five lookups"}
+        - {id: cached, label: "The four after it", probe: ask, metric: query_ms, value: avg, skip: 1, unit: ms, better: lower,
+           tip: "The average Query time of lookups two to five"}
+        - {id: ttl0, label: "TTL of the first answer", probe: ask, metric: ttl, value: first, unit: s,
+           tip: "How long dcdns may keep the answer. The private zone's record sets 300 s: less means it came from dcdns's cache"}
+        - {id: answered, label: "Answered", probe: ask, value: ok_count,
+           tip: "Lookups that came back with status NOERROR"}
+      chart: {kind: series, title: "Each lookup's Query time", probe: ask, metrics: [query_ms], unit: ms, labels: ["Query time"]}
+      verdict:
+        - if: "answered < 5"
+          say: "Only {answered} of 5 lookups got an answer."
+          why: ["Open the probe below to read dig's last output: NXDOMAIN before Task 2 means dcdns still asks NSD for the name."]
+        - if: "ttl0 < 300"
+          say: "Every answer came from dcdns's cache, the first one too: {first}."
+          why: ["Empty the cache first to see the trip to the inbound endpoint."]
+        - if: "first > 2 * cached"
+          say: "The first answer crossed the VPN to the inbound endpoint and took {first}; the four after it came from dcdns's cache in {cached}."
+        - say: "The first answer took {first}, the four after it {cached} on average."
+

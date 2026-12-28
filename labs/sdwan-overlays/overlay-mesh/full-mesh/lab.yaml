@@ -1,0 +1,106 @@
+title: "Full mesh: branches talk to each other directly"
+uid: 01MAJ9P8409SAFW9GNPKZ6CAV1
+duration: 35
+summary: Add direct tunnels between branches, watch BGP prefer the shorter AS path so the hub drops out of the traceroute, count how fast the number of tunnels grows, and find out which pairs of sites can't have a direct tunnel when NAT is in the way.
+objectives:
+  - Add branch-to-branch tunnels and show that BGP's shorter AS path takes traffic off the hub
+  - Count the tunnels a full mesh needs and compare it with hub and spoke
+  - Explain which end of a tunnel must start it when one side is behind NAT, and why two NATed sites need a relay
+checks:
+  - name: "Task 1: br1 sends traffic for br2's LAN straight into a tunnel to br2"
+    node: br1
+    via: sh
+    cmd: ip route get 10.2.0.10
+    regex: 'dev wg[mi]-br2 '
+    wait: 20
+    hint: "show ip bgp 10.2.0.0/24 on br1: is there a path with AS path 65102 alone? show bgp summary: are the sessions over wgm-br2 and wgi-br2 Established?"
+  - name: "Task 1: pc1's traffic to pc2 no longer passes hq"
+    node: pc1
+    via: sh
+    cmd: traceroute -n -w1 -q1 10.2.0.10
+    regex: '\n 2  10\.20[12]\.1\.5 '
+    wait: 20
+    hint: "traceroute -n 10.2.0.10 on pc1: what is the second hop, and whose tunnel address is it?"
+  - name: "Task 2: br1 has learned br3's address behind NAT"
+    node: br1
+    via: sh
+    cmd: wg show wgi-br3 endpoints 2>&1
+    contains: "203.0.113.10:"
+    hint: "wg show wgi-br1 on br3: does br3 know br1's endpoint and send keepalives? br1 can't open this tunnel by itself."
+  - name: "Task 2: br1 sends traffic for br3's LAN straight to br3"
+    node: br1
+    via: sh
+    cmd: ip route get 10.3.0.10
+    regex: 'dev wgi-br3 '
+    wait: 20
+    hint: "show ip bgp 10.3.0.0/24 on br1: is there a path with AS path 65103 alone?"
+views:
+  - runs:   # Explore: what the hub detour costs (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 15
+      measured_on: "pc1 pinging pc2 at branch 2 and srv at head office, ten pings each, and one traceroute to pc2"
+      note: "Use after Task 1. The path lever shuts br1's two sessions to br2 (BGP then uses the routes through hq) or opens them again; the delay lever delays everything hq sends to both providers. Reset puts both back: direct, no delay."
+      levers:
+        - id: path
+          label: "br1 to br2"
+          node: br1
+          default: direct
+          tip: "Direct: br1's sessions over wgm-br2 and wgi-br2 are open. Via hq: neighbor shutdown on both, so br1 and br2 use the routes through the hub"
+          choices:
+            - value: direct
+              label: "Direct tunnels"
+              cmd: "vtysh -c 'configure terminal' -c 'router bgp 65101' -c 'no neighbor 10.201.1.5 shutdown' -c 'no neighbor 10.202.1.5 shutdown'; for i in $(seq 30); do ip route show 10.2.0.0/24 | grep -q 'wg[mi]-br2' && break; sleep 1; done; true"
+            - value: hub
+              label: "Via hq"
+              cmd: "vtysh -c 'configure terminal' -c 'router bgp 65101' -c 'neighbor 10.201.1.5 shutdown' -c 'neighbor 10.202.1.5 shutdown'; sleep 2; true"
+        - id: delay
+          label: "Delay at hq"
+          node: hq
+          range: [0, 100]
+          step: 10
+          unit: ms
+          default: 0
+          tip: "netem on hq's eth2 and eth3: everything hq sends to the private WAN and the Internet waits this long, as if head office were far away"
+          cmd: "tc qdisc replace dev eth2 root netem delay {v}ms; tc qdisc replace dev eth3 root netem delay {v}ms"
+      probes:
+        - id: pc2
+          label: "pc1 pings pc2"
+          node: pc1
+          at: 1
+          cmd: "ping -c10 -i0.2 -W1 10.2.0.10"
+          metrics:
+            rtt: {regex: "= [0-9.]+/([0-9.]+)/"}
+        - id: srv
+          label: "pc1 pings srv"
+          node: pc1
+          at: 1
+          cmd: "ping -c10 -i0.2 -W1 10.0.0.10"
+          metrics:
+            rtt: {regex: "= [0-9.]+/([0-9.]+)/"}
+        - id: trace
+          label: "traceroute pc1 → pc2"
+          node: pc1
+          at: 5
+          cmd: "traceroute -n -w1 -q1 10.2.0.10"
+          metrics:
+            hops: {count: "^ ?[0-9]+  [0-9]"}
+            via_hq: {count: " 10\\.20[12]\\.0\\.2 "}
+      tiles:
+        - {id: rtt_pc2, label: "Round trip to pc2", probe: pc2, metric: rtt, value: first, unit: ms, better: lower,
+           tip: "Average of ten pings from pc1 to pc2 at branch 2"}
+        - {id: rtt_srv, label: "Round trip to srv", probe: srv, metric: rtt, value: first, unit: ms, better: lower,
+           tip: "Average of ten pings from pc1 to srv at head office: these always cross hq"}
+        - {id: hops, label: "Hops to pc2", probe: trace, metric: hops, value: first, better: lower,
+           tip: "Lines of traceroute pc1 → pc2: 3 direct (br1, br2, pc2), 4 through hq"}
+        - {id: via_hq, label: "Through hq", probe: trace, metric: via_hq, value: first, show: false}
+        - {id: delay, label: "Delay at hq", value: lever, lever: delay, unit: ms, show: false}
+      chart: {kind: bars, title: "Average round trip from pc1", tiles: [rtt_pc2, rtt_srv]}
+      verdict:
+        - if: "via_hq > 0 and delay > 0"
+          say: "Through the hub, pc1's round trip to pc2 took {rtt_pc2}, and to srv {rtt_srv}."
+          why: ["The request to pc2 leaves hq once and the reply leaves hq once, so the round trip pays {lever.delay} twice. srv is at head office, so only the reply leaves hq towards a provider: once."]
+        - if: "via_hq == 0 and delay > 0"
+          say: "Over the direct tunnel, pc1's round trip to pc2 took {rtt_pc2}; to srv it took {rtt_srv}."
+          why: ["pc1 and pc2 no longer cross hq, so hq's {lever.delay} doesn't touch them. Pin this run and try Via hq."]
+        - say: "With no delay at hq: {rtt_pc2} to pc2 in {hops} hops, {rtt_srv} to srv."
+          why: ["In the lab every link is short, so the detour costs little time. Give hq some delay to see what a hub far away costs."]

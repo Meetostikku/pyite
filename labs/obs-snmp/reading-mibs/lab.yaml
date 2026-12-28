@@ -1,0 +1,12 @@
+type: reading
+title: "Reading a MIB: objects, tables and indexes"
+uid: 01MAJDHGMAVMWYS5YCDTV4Y86Z
+level: intermediate
+duration: 25
+tags: [snmp, mib, smi, smiv2, oid, if-mib, ifxtable, counter64, snmptranslate, index, augments]
+summary: "How a MIB module describes what an agent can answer, in SMIv2: the OID tree, object types and their syntax, MAX-ACCESS, tables with their INDEX and AUGMENTS, how IF-MIB's ifTable and ifXTable fit together, and how to read a definition with snmptranslate."
+objectives:
+  - Read an object's definition and say its type, access and meaning
+  - Build the OID of one value in a table from its column and its index
+  - Explain how ifXTable extends ifTable, and why 64-bit columns were added
+  - Look up an object, or a number you don't recognize, with snmptranslate

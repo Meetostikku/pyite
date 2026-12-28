@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""pyite-cloudsync-agent: make this lab node hold what cloudsync says it must (Cloud networking modules).
+
+    pyite-cloudsync-agent [--server http://api:5001] [--node NAME] [--once]
+
+Every 2 seconds it fetches <server>/state/<node>.json, a list of items (id, apply commands, undo commands, why),
+and compares it with the list it applied last time (/var/lib/cloudsync/applied.json): it undoes items that went away
+or changed (newest first), then applies new and changed ones in order. Each step goes to /var/log/cloudsync.log with
+the AWS object it comes from, so `tail /var/log/cloudsync.log` on a node shows what the cloud just did to it.
+Standard-library Python only: the same file runs on pyite/frr, pyite/host and pyite/auto (images/auto/cloudsync is
+the original; the copies in images/frr and images/host must stay identical, a unit test checks)."""
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+
+STATE_DIR = "/var/lib/cloudsync"
+APPLIED = os.path.join(STATE_DIR, "applied.json")
+LOG = "/var/log/cloudsync.log"
+
+
+def log(msg):
+    # "2026-12-25 12:00:01.234 apply ...": local time to the millisecond (the lab's nodes run in UTC). The fraction is
+    # glued to the seconds, so the date and time are still the first two words of a line, as before.
+    now = time.time()
+    line = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)) + f".{int(now % 1 * 1000):03d} " + msg
+    with open(LOG, "a") as f:
+        f.write(line + "\n")
+
+
+def sh(cmd):
+    r = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def run_all(cmds, label, item):
+    ok = True
+    for c in cmds:
+        code, out = sh(c)
+        if code:
+            ok = False
+            log(f"  FAILED ({code}) {c.splitlines()[0]}{' …' if chr(10) in c else ''}: {out}")
+    log(f"{label} {item['id']}  ({item.get('why', '')})" + ("" if ok else "  [failed, will retry]"))
+    return ok
+
+
+def load_applied():
+    try:
+        with open(APPLIED) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {"generation": 0, "items": [], "failed": []}
+
+
+def step(server, node, applied):
+    with urllib.request.urlopen(f"{server}/state/{node}.json", timeout=5) as r:
+        doc = json.load(r)
+    if doc["generation"] == applied["generation"] and not applied["failed"]:
+        return applied
+    old = {i["id"]: i for i in applied["items"]}
+    new = {i["id"]: i for i in doc["items"]}
+    same = lambda a, b: a["apply"] == b["apply"] and a["undo"] == b["undo"]
+    if doc["generation"] != applied["generation"]:
+        log(f"generation {doc['generation']}: {len(doc['items'])} items")
+    for i in reversed(applied["items"]):
+        if i["id"] not in new or not same(i, new[i["id"]]):
+            run_all(i["undo"], "undo ", i)
+    failed = []
+    for i in doc["items"]:
+        o = old.get(i["id"])
+        if o is None or not same(o, i) or i["id"] in applied["failed"]:
+            if not run_all(i["apply"], "apply", i):
+                failed.append(i["id"])
+    out = {"generation": doc["generation"], "items": doc["items"], "failed": failed}
+    tmp = APPLIED + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(out, f)
+    os.replace(tmp, APPLIED)
+    return out
+
+
+def main(argv):
+    server = os.environ.get("CLOUDSYNC_SERVER", "http://api:5001")
+    node = os.environ.get("CLOUDSYNC_NODE") or socket.gethostname()
+    once = False
+    args = iter(argv)
+    for a in args:
+        if a == "--server":
+            server = next(args)
+        elif a == "--node":
+            node = next(args)
+        elif a == "--once":
+            once = True
+        else:
+            print(__doc__)
+            return 2
+    os.makedirs(STATE_DIR, exist_ok=True)
+    applied, last_err = load_applied(), ""
+    log(f"agent for node {node}, state from {server}")
+    while True:
+        try:
+            applied, last_err = step(server.rstrip("/"), node, applied), ""
+        except Exception as e:        # the API node not up yet: say so once, keep trying
+            msg = f"{type(e).__name__}: {e}"
+            if msg != last_err:
+                log(f"waiting for {server}: {msg}")
+            last_err = msg
+        if once:
+            return 0
+        time.sleep(2)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

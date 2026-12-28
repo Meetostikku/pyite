@@ -1,0 +1,48 @@
+title: "ufw: Ubuntu's and Debian's simple firewall front end"
+uid: 01MAQE9RBE0KKTD3KEBAE929D2
+duration: 50
+summary: Hand srv1's firewall from the hand-written nftables ruleset over to ufw, the uncomplicated firewall of Ubuntu and Debian - default policies, a port and an app profile, SSH from the office LAN only, rules deleted by number, rate limiting and logging - and read the iptables chains ufw writes underneath.
+objectives:
+  - Explain why one host must have one firewall manager, and hand srv1 from nftables.service over to ufw
+  - Set ufw's default policies and allow a service by port and by application profile
+  - Allow a service from one subnet only, read ufw status verbose and numbered, and delete a rule by its number
+  - Rate-limit SSH with ufw limit, say what it counts, and set the logging level
+  - Read the ufw-* chains ufw writes through iptables-nft, with iptables -S and nft list ruleset
+
+checks:
+  - name: "Task 1: ufw is active on srv1 with deny incoming and allow outgoing, starts at boot, and nftables.service is off"
+    node: srv1
+    via: sh
+    cmd: 'ufw status verbose | grep -q "^Status: active" && ufw status verbose | grep -q "deny (incoming), allow (outgoing)" && ufw status | grep -qE "^80/tcp +ALLOW" && systemctl is-enabled -q ufw && ! systemctl is-enabled -q nftables && ! nft list table inet filter >/dev/null 2>&1 && echo UFW-ON'
+    contains: UFW-ON
+    hint: "ufw status verbose shows the status and the default policies. Is the old ruleset still loaded? nft list tables."
+  - name: "Task 1: gw1 reaches srv1's web and SSH ports, and port 2222 gets no answer"
+    node: gw1
+    via: sh
+    cmd: 'curl -s -m3 http://192.168.10.10/ | grep -q "^srv1" && nc -z -w2 192.168.10.10 22 && nc -zv -w2 192.168.10.10 2222 2>&1 | grep -q "timed out" && echo OPEN-AND-DROPPED'
+    contains: OPEN-AND-DROPPED
+    hint: "In Tests, gw1 tries srv1's ports. Which rules does ufw status list, and does anything older still filter? nft list tables on srv1."
+  - name: "Task 2: SSH is allowed by the OpenSSH profile from 192.168.10.0/24, and the open 22/tcp rules are gone"
+    node: srv1
+    via: sh
+    cmd: 'ufw status | grep -qE "^OpenSSH +(ALLOW|LIMIT) +192\.168\.10\.0/24" && ! ufw status | grep -qE "^22/tcp" && echo LAN-ONLY'
+    contains: LAN-ONLY
+    hint: "ufw status numbered lists every rule with its number, the (v6) copies too."
+  - name: "Task 2: el1, on the office LAN, reaches srv1's SSH port"
+    node: el1
+    via: sh
+    cmd: 'nc -z -w2 192.168.10.10 22 && echo SSH-OK'
+    contains: SSH-OK
+    hint: "Which address is el1, and which rule in ufw status numbered on srv1 should its SYN meet?"
+  - name: "Task 3: SSH from the LAN is rate-limited and logging is medium"
+    node: srv1
+    via: sh
+    cmd: 'ufw status | grep -qE "^OpenSSH +LIMIT +192\.168\.10\.0/24" && ! ufw status | grep -qE "^OpenSSH +ALLOW" && ufw status verbose | grep -q "^Logging: on (medium)" && echo LIMITED'
+    contains: LIMITED
+    hint: "ufw status verbose shows the logging level and each rule's action. Rules are read top to bottom: which one does an SSH SYN from the LAN meet first?"
+  - name: "Task 3: ws1's eight quick SSH connections are not all let in"
+    node: ws1
+    via: sh
+    cmd: 'n=0; for i in 1 2 3 4 5 6 7 8; do nc -z -w2 192.168.10.10 22 2>/dev/null && n=$((n+1)); done; echo "accepted $n of 8"'
+    regex: 'accepted [0-5] of 8'
+    hint: "Run the eight connections from ws1 and read what nc says for each. On srv1, iptables -L ufw-user-limit -v -n counts what the limit turned away."

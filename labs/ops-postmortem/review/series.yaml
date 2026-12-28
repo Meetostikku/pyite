@@ -1,0 +1,110 @@
+title: "Review an outage: timeline, postmortem, actions, problems"
+uid: 01MAKE0AM2V3HA6WGXSM9ESSSK
+level: intermediate
+tags: [itops, operations, postmortem, blameless, incident-review, timeline, utc, contributing-factors, action-items, problem-management, known-error, runbook, gitea, prometheus, alertmanager, loki, frr, bgp]
+summary: The morning after CHG-1014 took the shop down for isp1's customers, assemble the incident's timeline from five records (the incident issue, Alertmanager's log, the pager's log, the routers' logs in Loki and the Git history) in UTC, write a blameless postmortem from the template and turn sam's blaming draft into contributing factors, open the actions as tracked issues and prove one of them would have caught the change, then find the problem three earlier incidents share and record its known error and workaround.
+# Memory, measured in the PYITE VM with docker stats, Dec 23 2026: about 0.95 GiB in all after the replay (mon about 430 MiB,
+# git about 180 MiB, every other node 15-40 MiB; 14 nodes: six FRR, git and ctl on pyite/auto, mon with
+# Prometheus, Alertmanager, Loki, Promtail, the pager and ntfy, web1 and web2, cust1 and cust2, sw1). No NetBox,
+# Grafana or Gatus: the postmortem reads the records, not the dashboards.
+
+web:
+  - {node: git, port: 3000, label: Gitea}
+  - {node: mon, port: 9090, label: Prometheus}
+  - {node: mon, port: 9093, label: Alertmanager}
+  - {node: mon, port: 2586, label: ntfy (pages)}
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: "Copperleaf's ops LAN through sw1, management only, never routed"
+    hosts:
+      - {ip: 192.168.0.1, node: edge1, iface: eth1, name: true}
+      - {ip: 192.168.0.2, node: edge2, iface: eth1, name: true}
+      - {ip: 192.168.0.3, node: core1, iface: eth1, name: true}
+      - {ip: 192.168.0.4, node: core2, iface: eth1, name: true}
+      - {ip: 192.168.0.10, node: ctl, iface: eth1}
+      - {ip: 192.168.0.11, node: git, iface: eth1}
+      - {ip: 192.168.0.12, node: mon, iface: eth1}
+      - {ip: 192.168.0.31, node: web1, iface: eth1, name: true}
+      - {ip: 192.168.0.32, node: web2, iface: eth1, name: true}
+      - {ip: 192.168.0.41, node: cust1, iface: eth1, name: true}
+      - {ip: 192.168.0.42, node: cust2, iface: eth1, name: true}
+  - prefix: 198.51.100.0/24
+    use: lan
+    description: "Copperleaf's address block (documentation range, RFC 5737), announced to both ISPs; two shop LANs"
+    hosts:
+      - {ip: 198.51.100.1, node: core1, iface: eth4}
+      - {ip: 198.51.100.10, node: web1, iface: eth2}
+      - {ip: 198.51.100.65, node: core2, iface: eth4}
+      - {ip: 198.51.100.74, node: web2, iface: eth2}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: "isp1's customer LAN (cust1); CHG-1014's route covers all of it"
+    hosts:
+      - {ip: 203.0.113.1, node: isp1, iface: eth3}
+      - {ip: 203.0.113.10, node: cust1, iface: eth2}
+  - prefix: 192.0.2.0/24
+    use: lan
+    description: "isp2's customer LAN (cust2)"
+    hosts:
+      - {ip: 192.0.2.1, node: isp2, iface: eth3}
+      - {ip: 192.0.2.10, node: cust2, iface: eth2}
+  - prefix: 100.64.0.0/22
+    use: p2p
+    description: "the ISP links (edge1–isp1 100.64.1.0/31, edge2–isp2 100.64.2.0/31, isp1–isp2 100.64.0.0/31)"
+    hosts:
+      - {ip: 100.64.1.1, node: edge1, iface: eth2}
+      - {ip: 100.64.1.0, node: isp1, iface: eth1}
+      - {ip: 100.64.2.1, node: edge2, iface: eth2}
+      - {ip: 100.64.2.0, node: isp2, iface: eth1}
+      - {ip: 100.64.0.0, node: isp1, iface: eth2}
+      - {ip: 100.64.0.1, node: isp2, iface: eth2}
+  - prefix: 10.0.0.0/29
+    use: p2p
+    description: "Copperleaf's internal links, OSPF area 0 (edge1–core1 .0/31, edge2–core2 .2/31, core1–core2 .4/31, edge1–edge2 .6/31)"
+    hosts:
+      - {ip: 10.0.0.0, node: edge1, iface: eth3}
+      - {ip: 10.0.0.1, node: core1, iface: eth2}
+      - {ip: 10.0.0.2, node: edge2, iface: eth3}
+      - {ip: 10.0.0.3, node: core2, iface: eth2}
+      - {ip: 10.0.0.4, node: core1, iface: eth3}
+      - {ip: 10.0.0.5, node: core2, iface: eth3}
+      - {ip: 10.0.0.6, node: edge1, iface: eth4}
+      - {ip: 10.0.0.7, node: edge2, iface: eth4}
+  - prefix: 10.255.0.0/23
+    use: loopback
+    description: "loopbacks and router IDs (Copperleaf 10.255.0.x, the ISPs 10.255.1.x)"
+    hosts:
+      - {ip: 10.255.0.1, node: edge1, iface: lo}
+      - {ip: 10.255.0.2, node: edge2, iface: lo}
+      - {ip: 10.255.0.3, node: core1, iface: lo}
+      - {ip: 10.255.0.4, node: core2, iface: lo}
+      - {ip: 10.255.1.1, node: isp1, iface: lo}
+      - {ip: 10.255.1.2, node: isp2, iface: lo}
+
+tests:
+  - name: "The replay: how far it got"
+    node: git
+    cmd: pm-replay status; tail -n 6 /var/log/pm-replay.log
+    description: "pm-replay runs CHG-1014's deploy and the incident once, at start (about four minutes); this shows where it is."
+  - name: "What each customer sees now"
+    node: mon
+    cmd: "wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=ops_probe_success' | jq -r '.data.result[] | \"\\(.metric.customer) \\(.metric.target) \\(.value[1])\"' | sort"
+    description: "The last probe result from cust1 and cust2 for web1, web2 and the shop (1 = answered)."
+  - name: "The pages"
+    node: mon
+    cmd: pyite-pager pages
+    description: "Every page the pager has sent, who got it and who acknowledged it."
+  - name: "edge1's last deploys"
+    node: mon
+    cmd: tail -n 8 /var/log/routers/edge1.log
+    description: "edge1's deploy API's syslog lines, as mon received them (edge1's local time)."
+# Next lab redeploys and applies the earlier labs' solutions: they push to Gitea and open issues, and on top of a
+# learner's own they would shift the issue numbers the workbooks name (as cicd-pipe, Gitea #1052)
+next: redeploy
+steps:   # course order (ADR-0017)
+  - timeline
+  - write
+  - actions
+  - problem

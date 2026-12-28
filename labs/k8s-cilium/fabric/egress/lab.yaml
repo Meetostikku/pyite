@@ -1,0 +1,52 @@
+title: "Leaving the cluster: masquerading and an egress gateway"
+uid: 01MAQFSVTTAQK8AD1483DYCDEF
+duration: 40
+summary: Find the source address a pod's traffic has when it leaves the cluster for the fabric (its node's, by eBPF masquerading, for every destination outside ipv4NativeRoutingCIDR), see a partner's firewall refuse it, then turn on Cilium's egress gateway, put a fixed egress IP on one node and give namespace billing that address with a CiliumEgressGatewayPolicy - captured on the fabric before and after, with every other pod still leaving as its node.
+objectives:
+  - Explain which traffic Cilium masquerades to the node's address and which keeps the pod's own, and read it in cilium-dbg status and the NAT table
+  - Show from a capture on the fabric that the outside world sees only the node's address, whichever pod sent it
+  - Turn the egress gateway on with Helm, and say what it needs (kube-proxy replacement, eBPF masquerading) and why the operator restarts too
+  - Write a CiliumEgressGatewayPolicy for one namespace and one destination, give the gateway its egress IP, and read the policy in cilium-dbg bpf egress list
+  - Prove from a second capture and the partner's log that billing's traffic leaves as the egress IP and other pods' traffic doesn't
+
+checks:
+  - name: "Baseline: the BGP sessions from all three nodes are up"
+    node: spine1
+    via: sh
+    cmd: vtysh -c 'show ip route 10.42.0.0/16 longer-prefixes json' | jq 'keys | length'
+    regex: '^3$'
+    baseline: true
+    hint: This step starts from encryption solved, natively routed; read cilium bgp peers on cp.
+  - name: "Task 1: leaf2's capture has pay's attempts to the partner, from w1's address and no pod address"
+    node: leaf2
+    via: sh
+    cmd: tcpdump -nr /root/egress-before.pcap 'tcp dst port 8080' 2>/dev/null | grep -c ' 192\.168\.1\.11\.[0-9]* > 192\.168\.20\.100\.8080:'; tcpdump -nr /root/egress-before.pcap 2>/dev/null | grep -c ' 10\.42\.' || true
+    regex: '^[1-9]\d*\n0$'
+    hint: kubectl apply -f /root/k8s/billing.yaml on cp; on leaf2, tcpdump -ni eth3 -w /root/egress-before.pcap 'tcp port 8080' while pay runs wget -T 2 http://192.168.20.100:8080/ a few times.
+  - name: "Task 2: the egress gateway is on, and w1's agent has an egress map"
+    node: cp
+    via: sh
+    cmd: kubectl -n kube-system get cm cilium-config -o jsonpath='{.data.enable-egress-gateway}{"\n"}'; p=$(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=w1 -o name); o=$(kubectl -n kube-system exec $p -c cilium-agent -- cilium-dbg bpf egress list 2>&1); case "$o" in *'Cannot find'*|*'rror'*) ;; *) echo map-ok ;; esac
+    regex: '^true\nmap-ok$'
+    hint: helm upgrade with every state file so far plus /root/k8s/egress-values.yaml, restart the cilium-operator Deployment, and wait for both; cilium-dbg bpf egress list on w1 says 'Cannot find egress gateway bpf maps' until its agent has restarted.
+  - name: "Task 3: w2 has the egress IP 192.168.2.50 on eth1"
+    node: w2
+    via: sh
+    cmd: ip -4 -o addr show dev eth1 | grep -c ' 192\.168\.2\.50/'
+    regex: '^1$'
+    hint: On w2, ip addr add 192.168.2.50/24 dev eth1.
+  - name: "Task 4: pay reaches the partner, and pod a (namespace default) still doesn't"
+    node: cp
+    via: sh
+    cmd: >-
+      kubectl -n billing exec pay -- wget -qO- -T 3 http://192.168.20.100:8080/;
+      o=$(kubectl exec a -- wget -qO- -T 3 http://192.168.20.100:8080/ 2>&1) && echo a-allowed ||
+      { echo "$o" | grep -qE 'timed out|refused' && echo a-refused || echo "a-err:$(echo "$o" | head -n 1)"; }
+    regex: '^ledger ok\na-refused$'
+    hint: kubectl apply -f /root/k8s/egress-policy.yaml on cp, then read cilium-dbg bpf egress list on w1 and w2. The partner's firewall stays as it is.
+  - name: "Task 5: leaf2's second capture has billing's traffic from 192.168.2.50, and no pod address"
+    node: leaf2
+    via: sh
+    cmd: tcpdump -nr /root/egress-after.pcap 'tcp dst port 8080' 2>/dev/null | grep -c ' 192\.168\.2\.50\.[0-9]* > 192\.168\.20\.100\.8080:'; tcpdump -nr /root/egress-after.pcap 2>/dev/null | grep -c ' 10\.42\.' || true
+    regex: '^[1-9]\d*\n0$'
+    hint: On leaf2, tcpdump -ni eth3 -w /root/egress-after.pcap 'tcp port 8080' while pay and a each run wget -T 2 http://192.168.20.100:8080/ a few times.

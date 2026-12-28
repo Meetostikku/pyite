@@ -1,0 +1,98 @@
+title: "Hysteresis: a path that flaps, and a controller that waits"
+uid: 01MAKDWNXN0P7QD4S11GA4CZ74
+duration: 35
+summary: Make the private WAN lose packets in bursts, watch the controller move voice back and forth with every burst, then give voice stricter limits to come back and a time to hold them, and watch it stay put until the path has been clean for half a minute.
+objectives:
+  - Recognize flapping in a controller's log and explain why it hurts more than staying on the backup path
+  - Write return limits and a hold time for a class, and explain the difference from its leave limits
+  - Predict how long a recovered path waits before traffic returns to it
+checks:
+  - name: "Task 1: the controller has moved br1's voice back to the private WAN at least twice without waiting"
+    node: ctl
+    via: sh
+    # the log between the last two publishes: Task 1 ends with Task 2's publish
+    cmd: |
+      n=$(sdwan-ctl log | awk '/published version/ { prev = cur; cur = ""; next } { cur = cur $0 "\n" } END { printf "%s", prev }' | grep -c 'br1 voice: inet -> mpls (mpls meets the limits again)$')
+      echo "quick returns: $n"
+    regex: 'quick returns: ([2-9]|\d\d)'
+    wait: 90
+    hint: "Is flaky running on mpls (tc qdisc show dev eth1 shows loss in its loss phases)? sdwan-ctl log on ctl: give it a minute."
+  - name: "Task 2: the published intent has return limits and a hold time for voice"
+    node: ctl
+    via: sh
+    cmd: cat /var/lib/sdwan/published.yaml
+    regex: 'return:\s*\{?\s*loss: 0[\s\S]*hold: 30'
+    hint: "Under voice in /etc/sdwan/intent.yaml: return: {loss: 0} and hold: 30, then sdwan-ctl publish."
+  - name: "Task 3: voice came back to the private WAN after holding for 30 s"
+    node: ctl
+    via: sh
+    cmd: sdwan-ctl log
+    contains: "br1 voice: inet -> mpls (mpls meets the limits again for 30 s)"
+    wait: 90
+    hint: "flaky stop on mpls, then wait: the path has to lose nothing for 30 s, and the 10 s window has to forget the last burst first."
+views:
+  - runs:   # Explore: how the hold time trades moves for slow returns (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 80
+      measured_on: "ctl's view of br1 (sdwan-ctl paths br1) every 2 s, and br1's voice counters per tunnel once a second, while pc1 streams 64 kbit/s of voice-class UDP to srv"
+      note: "Use after Task 3: the levers publish the intent with a new hold, and run flaky on mpls. Reset puts back hold: 30 and stops flaky."
+      levers:
+        - id: hold
+          label: "Voice's hold time"
+          node: ctl
+          range: [0, 60]
+          step: 10
+          unit: s
+          default: 30
+          tip: "hold: under voice in /etc/sdwan/intent.yaml, then sdwan-ctl publish"
+          cmd: "sed -i -E 's/^(    hold: )[0-9]+/\\1{v}/' /etc/sdwan/intent.yaml && sdwan-ctl publish >/dev/null"
+        - id: loss
+          label: "flaky's loss on mpls toward hq"
+          node: mpls
+          range: [0, 10]
+          step: 1
+          unit: "%"
+          default: 0
+          tip: "flaky eth1 LOSS 10: this loss for 10 s, then none for 10 s, over and over (0: flaky stop)"
+          cmd: "flaky stop >/dev/null; if [ {v} -gt 0 ]; then flaky eth1 {v} 10 >/dev/null; fi; true"
+      steps:
+        - {id: stream, at: 0, node: pc1, cmd: "iperf3 -c 10.0.0.10 -p 4100 -u -b 64k -l 160 -t 78 >/dev/null 2>&1 &", label: "pc1 starts a voice-class stream"}
+      probes:
+        - id: view
+          label: "ctl's view of br1"
+          node: ctl
+          cmd: "sdwan-ctl paths br1"
+          every: 2
+          metrics:
+            moves: {regex: "class voice: via \\S+, (\\d+) moves in the last 60 s"}
+            on_mpls: {count: "class voice: via mpls,"}
+        - id: nft
+          label: "br1's voice counters"
+          node: br1
+          cmd: "nft -j list counters table ip sdwan"
+          every: 1
+          metrics:
+            wgm: {json: "nftables[*].counter[name=voice_wgm_hq].bytes", reduce: sum}
+            wgi: {json: "nftables[*].counter[name=voice_wgi_hq].bytes", reduce: sum}
+      tiles:
+        - {id: moves, label: "Voice's moves in the last 60 s", probe: view, metric: moves, value: last, better: lower,
+           tip: "From sdwan-ctl paths br1 at the end of the run"}
+        - {id: home, label: "Rounds with voice on the private WAN", probe: view, metric: on_mpls, value: sum,
+           tip: "Of the run's 40 looks at ctl, every 2 s"}
+        - {id: wgm_d, label: "Voice into wgm-hq", probe: nft, metric: wgm, value: delta, show: false}
+        - {id: wgi_d, label: "Voice into wgi-hq", probe: nft, metric: wgi, value: delta, show: false}
+        - {id: on_m, label: "Voice on the private WAN", probe: nft, metric: wgm, value: delta, share_of: [wgm_d, wgi_d], unit: "%"}
+        - {id: holdv, label: "Hold", value: lever, lever: hold, show: false}
+        - {id: lossv, label: "Loss", value: lever, lever: loss, show: false}
+      chart: {kind: lanes, title: "Which tunnel voice took, second by second", probe: nft, metrics: [wgm, wgi], labels: ["wgm-hq (private WAN)", "wgi-hq (Internet)"]}
+      verdict:
+        - if: "lossv == 0"
+          say: "With no loss on the private WAN, voice stayed where it was: {moves} moves in the last 60 s."
+          why: ["Set the loss lever to 3% so flaky has something to do, then compare hold times."]
+        - if: "holdv == 0 and moves >= 3"
+          say: "With no hold, voice moved {moves} times in the last minute: every burst sent it away and every quiet spell brought it back."
+          why: ["flaky's quiet spells last 10 s, long enough for the window to forget a burst and the return limit to be met again."]
+        - if: "holdv >= 20 and moves <= 2"
+          say: "With a hold of {lever.hold}, voice moved {moves} times in the last minute, and spent {on_m} of its bytes on the private WAN."
+          why: ["flaky's quiet spells last 10 s: never long enough to meet return for {lever.hold}, so voice waited on the Internet. Compare with a pinned run at hold 0."]
+        - say: "Voice moved {moves} times in the last minute with a hold of {lever.hold}, and spent {on_m} of its bytes on the private WAN."

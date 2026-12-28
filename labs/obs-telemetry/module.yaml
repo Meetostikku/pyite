@@ -1,0 +1,14 @@
+title: "Streaming telemetry pipelines"
+uid: 01MAJKYRHARRH4C0RDEZ730F09
+track: tel
+# the Observability area's telemetry module (labs/areas.yaml): a gnmic collector for several SR Linux
+# targets with processors and a Prometheus output, the same counter from SNMP, an FRR exporter and gNMI
+# side by side, on-change events to alerts, and FRR scraped by frr_exporter and node_exporter to show
+# streaming push against scraped pull (decision 10). Assumes auto-telemetry and auto-observability-stack
+# (docs/CURRICULUM.md, Observability)
+after: obs-flows   # area chain: ... obs-logs, obs-flows, obs-telemetry
+requires: [auto-telemetry, auto-observability-stack]   # its primer starts where auto-telemetry's file output stops (#1478)
+labs:   # course order (ADR-0017)
+  - primer
+  - lab
+  - troubleshooting

@@ -1,0 +1,120 @@
+title: "Standard and emergency changes: the edge drain, an incident, a collision"
+uid: 01MAKFVR4AFC352VYWAYPAR7VQ
+duration: 75
+tags: [change-management, standard-change, emergency-change, pre-approved, issue-form, gitea-actions, workflow-dispatch, drain, bgp, graceful-shutdown, incident, post-incident-review, git-revert, change-calendar, change-collision]
+summary: Make the edge drain a standard change through a normal change of its own (a second issue form and an approval step that accepts chg:standard), drain and restore edge1 for isp1's maintenance with the edge-drain workflow, then merge an approved "description only" change that breaks web2, open an incident, and revert it as an emergency change that sam reviews afterward. Last, schedule two changes on edge2 in overlapping windows, see the change gate refuse the second, and move its window.
+objectives:
+  - Explain what a standard change pre-approves, and why defining the kind is itself a reviewed change
+  - Add an issue form to Gitea and change a workflow's approval step through the pipeline
+  - Run a pre-approved drain with a dry run first, then the real run, verify it and restore it
+  - Tell a service-level probe from per-server checks, and find a change that broke one server
+  - Make an emergency change during an incident, through the pipeline, and close it so it is reviewed afterward
+  - Read a change collision from the gate's refusal, two open changes on one router in overlapping windows, and resolve it by moving a window
+checks:
+  - name: "Task 1: CHG-1005 (the edge drain as a standard change) is approved"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); U=http://git:3000/api/v1/repos/ops/tracker
+      curl -sS -m 10 -H "Authorization: token $T" "$U/issues?state=all&type=issues&limit=50" | jq -e '[.[] | select(.title | startswith("CHG-1005"))][0]
+        | [.labels[].name] | index("change") != null and index("chg:approved") != null' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    wait: 60
+    hint: "chg list all on ctl: is there a CHG-1005? chg show on it: did priya answer your /ready (its Rollback trigger needs a number)?"
+  - name: "Task 2: ops/tracker has the standard form, main's ticket-approved.py accepts chg:standard, and CHG-1005 is closed as done"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); A=http://git:3000/api/v1/repos
+      curl -sS -m 10 -H "Authorization: token $T" "$A/ops/tracker/contents/.gitea/ISSUE_TEMPLATE/standard.yaml?ref=main" | jq -r '.content // empty' | base64 -d 2>/dev/null | grep -q 'chg:standard' &&
+      curl -sS -m 10 -H "Authorization: token $T" "$A/netops/network/contents/tools/ticket-approved.py?ref=main" | jq -r '.content // empty' | base64 -d 2>/dev/null | grep -q 'chg:standard' &&
+      curl -sS -m 10 -H "Authorization: token $T" "$A/ops/tracker/issues?state=closed&type=issues&limit=50" | jq -e '[.[] | select(.title | startswith("CHG-1005"))][0] | [.labels[].name] | index("chg:done") != null' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    wait: 60
+    hint: "In /root/tracker: git log -1 origin/main, is the form pushed? pr list and pr runs 2: is the ticket-approved.py pull request merged and deployed? Then chg:done and close CHG-1005."
+  - name: "Task 3: CHG-1006 is a standard change, and the edge-drain workflow drained edge1"
+    node: git
+    via: sh
+    cmd: |
+      A="Authorization: token $(cat /root/.gitea-admin-token)"
+      curl -sS -m 10 -H "$A" "http://127.0.0.1:3000/api/v1/repos/ops/tracker/issues?state=all&type=issues&limit=50" | jq -e '[.[] | select(.title | startswith("CHG-1006"))][0] | [.labels[].name] | index("chg:standard") != null' >/dev/null &&
+      jq -se 'any(.[]; .rc == 0 and (.cmd | test("^ssh (-n )?edge1 configure terminal\nrouter bgp 64500\n bgp graceful-shutdown$")))' /var/log/pyite/workflow-commands.jsonl >/dev/null 2>&1 && echo correct || echo "not yet"
+    contains: correct
+    wait: 90
+    hint: "chg show on CHG-1006: does it carry chg:standard, and did ci comment a plan? pr runs 3: did the real edge-drain run's approval and run jobs succeed? pr log <job> shows why not."
+  - name: "Task 4: the workflow restored edge1, and CHG-1006 is closed as done"
+    node: git
+    via: sh
+    cmd: |
+      A="Authorization: token $(cat /root/.gitea-admin-token)"
+      jq -se 'any(.[]; .rc == 0 and (.cmd | test("^ssh (-n )?edge1 configure terminal\nrouter bgp 64500\n no bgp graceful-shutdown$")))' /var/log/pyite/workflow-commands.jsonl >/dev/null 2>&1 &&
+      curl -sS -m 10 -H "$A" "http://127.0.0.1:3000/api/v1/repos/ops/tracker/issues?state=closed&type=issues&limit=50" | jq -e '[.[] | select(.title | startswith("CHG-1006"))][0] | [.labels[].name] | index("chg:done") != null' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    wait: 90
+    hint: "pr runs 3: did the restore run succeed? Then chg:done and close CHG-1006."
+  - name: "Task 4: edge1 runs neither graceful shutdown nor max-metric"
+    node: ctl
+    via: sh
+    cmd: |
+      c=$(ssh edge1 'show running-config') && [ -n "$c" ] && ! echo "$c" | grep -q -e '^ bgp graceful-shutdown$' -e '^ max-metric router-lsa administrative$' &&
+      T=$(cat /root/.config/gitea/token 2>/dev/null) &&
+      curl -sS -m 10 -H "Authorization: token $T" "http://git:3000/api/v1/repos/ops/tracker/issues?state=closed&type=issues&limit=50" | jq -e '[.[] | select(.title | startswith("CHG-1006"))][0] | [.labels[].name] | index("chg:done") != null' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    wait: 60
+    hint: "ssh edge1 'show running-config': is bgp graceful-shutdown or max-metric still there? The restore run (action restore, dry_run false) removes both."
+  - name: "Task 5: jo's pull request (jo/core2-shop-lan) is merged, and an incident is open or closed in ops/tracker"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); A=http://git:3000/api/v1/repos
+      curl -sS -m 10 -H "Authorization: token $T" "$A/netops/network/pulls?state=closed&limit=50" | jq -e 'any(.[]; .head.label == "jo/core2-shop-lan" and .merged)' >/dev/null &&
+      curl -sS -m 10 -H "Authorization: token $T" "$A/ops/tracker/issues?state=all&type=issues&labels=incident&limit=10" | jq -e 'length > 0' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    wait: 60
+    hint: "pr checks 2 and pr merge 2; then chg-check show; then an issue with the label incident (chg open TITLE FILE incident)."
+  - name: "Task 6: jo's merge is reverted on main, core2 eth4 is 198.51.100.65/26 again, web2 answers both customers, and a closed emergency change carries chg:reviewed"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); A=http://git:3000/api/v1/repos
+      m=$(curl -sS -m 10 -H "Authorization: token $T" "$A/netops/network/pulls?state=closed&limit=50" | jq -r '[.[] | select(.head.label == "jo/core2-shop-lan" and .merged)][0].merge_commit_sha // empty')
+      [ -n "$m" ] || { echo "not yet"; exit 0; }
+      curl -sS -m 10 -H "Authorization: token $T" "$A/netops/network/commits?sha=main&limit=30&stat=false&verification=false&files=false" | jq -e --arg m "$m" 'any(.[]; .commit.message | contains("This reverts commit " + $m))' >/dev/null &&
+      ssh core2 'show running-config' | grep -A3 '^interface eth4' | grep -q '^ ip address 198.51.100.65/26$' &&
+      curl -sS -m 10 -H "Authorization: token $T" "$A/ops/tracker/issues?state=closed&type=issues&labels=chg:emergency&limit=10" | jq -e 'any(.[]; [.labels[].name] | index("chg:reviewed") != null)' >/dev/null &&
+      [ "$(chg-check show 2>/dev/null | grep -E '^- cust[12] probe loss' | grep -c 'web2 0.0%')" = 2 ] && echo correct || echo "not yet"
+    contains: correct
+    wait: 90
+    hint: "git log --oneline -5 origin/main in /root/network: is the revert there? pr runs 2: did its deploy succeed? Is CHG-1007 labeled chg:emergency and closed? sam adds chg:reviewed a few seconds after it closes. chg-check show: does web2 answer cust1 and cust2 again (its loss over the last 60 s at 0.0 %)?"
+  - name: "Task 7: CHG-1008 is an open standard change for edge2, CHG-1009 is approved, and the pipeline refused CHG-1009's pull request"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); A=http://git:3000/api/v1/repos
+      is=$(curl -sS -m 10 -H "Authorization: token $T" "$A/ops/tracker/issues?state=all&type=issues&limit=50")
+      echo "$is" | jq -e '[.[] | select(.title | startswith("CHG-1008"))][0] | .state == "open" and ([.labels[].name] | index("chg:standard") != null) and ((.body // "") | test("### Edge\\s+edge2"))' >/dev/null || { echo "not yet"; exit 0; }
+      n=$(echo "$is" | jq -r '[.[] | select(.title | startswith("CHG-1009"))][0] | select([.labels[].name] | index("chg:approved") != null) | .number // empty')
+      [ -n "$n" ] || { echo "not yet"; exit 0; }
+      p=$(curl -sS -m 10 -H "Authorization: token $T" "$A/netops/network/pulls?state=all&limit=50" | jq -r --arg c "Change: ops/tracker#$n" '[.[] | select((.body // "") | contains($c))][0].number // empty')
+      [ -n "$p" ] || { echo "not yet"; exit 0; }
+      for c in $(curl -sS -m 10 -H "Authorization: token $T" "$A/netops/network/pulls/$p/commits?limit=20" | jq -r '.[].sha'); do
+        curl -sS -m 10 -H "Authorization: token $T" "$A/netops/network/commits/$c/statuses?limit=50" | jq -e 'any(.[]; .context == "pipeline / check (pull_request)" and .status == "failure")' >/dev/null && { echo correct; exit 0; }
+      done; echo "not yet"
+    contains: correct
+    wait: 90
+    hint: "chg list on ctl: CHG-1008 (chg:standard, Edge edge2) and CHG-1009 (chg:approved after /ready)? pr list: a pull request whose description names CHG-1009? pr checks on it: did the check fail? pr log JOB shows the gate's REFUSED line."
+  - name: "Task 8: CHG-1009's window no longer overlaps CHG-1008's, both still name edge2, and the check on its pull request now passes"
+    node: ctl
+    via: sh
+    cmd: |
+      T=$(cat /root/.config/gitea/token 2>/dev/null); A=http://git:3000/api/v1/repos
+      is=$(curl -sS -m 10 -H "Authorization: token $T" "$A/ops/tracker/issues?state=all&type=issues&limit=50")
+      echo "$is" | jq -e '[.[] | select(.title | startswith("CHG-1008"))][0] | .state == "open" and ((.body // "") | test("### Edge\\s+edge2"))' >/dev/null || { echo "not yet"; exit 0; }
+      n=$(echo "$is" | jq -r '[.[] | select(.title | startswith("CHG-1009"))][0] | select(.state == "open" and ((.body // "") | split("### What changes")[1] // "" | split("###")[0] | test("edge2"))) | .number // empty')
+      [ -n "$n" ] || { echo "not yet"; exit 0; }
+      h=$(curl -sS -m 10 -H "Authorization: token $T" "$A/netops/network/pulls?state=open&limit=50" | jq -r --arg c "Change: ops/tracker#$n" '[.[] | select((.body // "") | contains($c))][0].head.sha // empty')
+      [ -n "$h" ] || { echo "not yet"; exit 0; }
+      curl -sS -m 10 -H "Authorization: token $T" "$A/netops/network/commits/$h/statuses?limit=50" | jq -e '[.[] | select(.context == "pipeline / check (pull_request)")] | sort_by(-.id) | .[0].status == "success"' >/dev/null && echo correct || echo "not yet"
+    contains: correct
+    wait: 90
+    hint: "chg show on CHG-1009: is its Window moved clear of CHG-1008's (02:00-04:00 UTC), with edge2 still in What changes? Then push to the branch again (an empty commit) so the gate runs again: pr checks on the pull request."

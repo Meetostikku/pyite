@@ -1,0 +1,46 @@
+title: "Protecting the directory: TLS and access rules"
+uid: 01MAJ9XZE35PEZEAW9BK6GESJ8
+duration: 90
+summary: Capture a password crossing the LAN in a simple bind, turn on TLS (StartTLS on 389 and LDAPS on 636) with the lab's certificate authority, refuse simple binds that aren't encrypted, close the directory to anonymous readers, give the servers a read-only account of their own, then narrow the rules so only that account reads people's entries and the helpdesk may reset passwords it can't read.
+objectives:
+  - Show with a capture that a simple bind without TLS carries the password as it is
+  - Give slapd its certificate and key in cn=config, and tell StartTLS on port 389 from LDAPS on port 636
+  - Make clients check the server's certificate against the lab's CA, and read the error when the name doesn't match
+  - Refuse unencrypted simple binds with a security strength factor, and read result code 13
+  - Write access rules that stop anonymous reads and keep userPassword unreadable, and add a read-only service account
+  - Scope rules to a branch, let only the service account read people's entries, and delegate password resets to the helpdesk without letting it read a hash
+
+checks:
+  - name: "Task 1: slapd has its certificate and listens for LDAPS on port 636"
+    node: ws1
+    via: sh
+    cmd: 'echo | openssl s_client -connect ldap1.harbor.test:636 2>/dev/null | grep -q "subject=O=PYITE lab, CN=ldap1.harbor.test" && echo correct || echo "not yet: no TLS answer on ldap1 port 636"'
+    contains: correct
+    hint: "ldapsearch -Y EXTERNAL -H ldapi:/// -b cn=config -s base on ldap1 shows its TLS settings; ss -ltn shows which ports slapd listens on."
+  - name: "Task 2: ws1 trusts the lab CA, so StartTLS to ldap1 checks out"
+    node: ws1
+    via: sh
+    cmd: 'grep -qiE "^[[:space:]]*TLS_REQCERT[[:space:]]+(never|allow|try)" /etc/ldap/ldap.conf ~/.ldaprc /root/ldaprc 2>/dev/null && { echo "not yet: certificate checks are turned off"; exit 0; }; ldapwhoami -ZZ -x -H ldap://ldap1.harbor.test >/dev/null 2>&1 && echo correct || echo "not yet: StartTLS fails"'
+    contains: correct
+    hint: "ldapwhoami -ZZ -x -d1 shows the TLS error. The CA's certificate is on http://ldap1.harbor.test/ca.crt."
+  - name: "Task 3: ldap1 refuses a simple bind without TLS, and accepts it with TLS"
+    node: ws1
+    via: sh
+    cmd: 'o=$(ldapwhoami -x -H ldap://ldap1.harbor.test -D uid=alice,ou=people,dc=harbor,dc=test -w Alice-2026 2>&1); case "$o" in *"Confidentiality required (13)"*) ;; *) echo "not yet: the cleartext bind was not refused"; exit 0;; esac; ldapwhoami -ZZ -x -H ldap://ldap1.harbor.test -D uid=alice,ou=people,dc=harbor,dc=test -w Alice-2026 >/dev/null 2>&1 && echo correct || echo "not yet: the bind with StartTLS fails"'
+    contains: correct
+    hint: "olcSecurity in cn=config sets the strength a connection needs; simple_bind= is the strength a simple bind needs."
+  - name: "Task 4: anonymous sees nothing; the sssd account reads people but not passwords, and changes nothing"
+    node: ws1
+    via: sh
+    cmd: 'S="-x -ZZ -H ldap://ldap1.harbor.test"; a=$(ldapsearch -LLL $S -b dc=harbor,dc=test "(uid=bob)" dn 2>/dev/null | grep -c "^dn:"); [ "$a" = 0 ] || { echo "not yet: anonymous can read"; exit 0; }; U="-D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026"; r=$(ldapsearch -LLL $S $U -b dc=harbor,dc=test "(uid=bob)" uidNumber userPassword 2>/dev/null); echo "$r" | grep -q "uidNumber: 10002" || { echo "not yet: the sssd account cannot read bob"; exit 0; }; echo "$r" | grep -qi userPassword && { echo "not yet: the sssd account reads passwords"; exit 0; }; printf "dn: uid=bob,ou=people,dc=harbor,dc=test\nchangetype: modify\nreplace: loginShell\nloginShell: /bin/sh\n" | ldapmodify $S $U >/dev/null 2>&1 && echo "not yet: the sssd account can write" || echo correct'
+    contains: correct
+    hint: "Access rules are read top to bottom, and the first rule whose 'to' matches decides. users means anyone who has signed in; anonymous means nobody has."
+  - name: "Task 5: only cn=sssd reads other people, and carol (helpdesk) reset dave's password without reading it"
+    node: ws1
+    via: sh
+    cmd: 'S="-x -ZZ -H ldap://ldap1.harbor.test"; m=$(ldapsearch -LLL $S -D cn=admin,dc=harbor,dc=test -w Admin-2026 -b uid=dave,ou=people,dc=harbor,dc=test -s base modifiersName pwdHistory 2>/dev/null); echo "$m" | grep -q "modifiersName: uid=carol,ou=people,dc=harbor,dc=test" || echo "$m" | grep -q "^pwdHistory:" || { echo "not yet: the helpdesk has not reset a password of dave"; exit 0; }; ldapsearch -LLL $S -D uid=alice,ou=people,dc=harbor,dc=test -w Alice-2026 -b dc=harbor,dc=test "(uid=bob)" dn 2>/dev/null | grep -q "^dn:" && { echo "not yet: alice can read bob"; exit 0; }; C="-D uid=carol,ou=people,dc=harbor,dc=test -w Carol-2026"; ldapsearch -LLL $S $C -b uid=dave,ou=people,dc=harbor,dc=test -s base userPassword 2>/dev/null | grep -qi "^userPassword" && { echo "not yet: the helpdesk reads password hashes"; exit 0; }; ldappasswd $S $C -s Sssd-2026 cn=sssd,ou=services,dc=harbor,dc=test >/dev/null 2>&1 && { echo "not yet: the helpdesk can reset a service account"; exit 0; }; ldapsearch -LLL $S -D cn=sssd,ou=services,dc=harbor,dc=test -w Sssd-2026 -b dc=harbor,dc=test "(uid=bob)" uidNumber 2>/dev/null | grep -q "uidNumber: 10002" && echo correct || echo "not yet: the sssd account cannot read bob"'
+    contains: correct
+    hint: "For each attribute the first rule whose to matches decides, so the rule for people's userPassword goes before the one for every userPassword. A set compares the group's memberUid values with the bound user's uid."
+
+views:
+  - timeline: ldap

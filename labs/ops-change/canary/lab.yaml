@@ -1,0 +1,537 @@
+title: "A change in stages: canary, bake, then the rest"
+uid: 01MAQEC3YC8Z8KPB9NE85HP79K
+level: intermediate
+duration: 60
+tags: [operations, itops, change-management, canary, progressive-rollout, bake-time, rollback-trigger, rollback, pre-check, post-check, bgp, community, local-preference, route-map, git-revert, pipeline, gitea, frr]
+summary: Run two staged changes on Copperleaf Outfitters' edge routers the way the Site Reliability Engineering (SRE) book's first change practice says, a progressive rollout. Put a route-policy change on edge1 only, bake it with chg-watch against the rollback trigger, promote it to edge2 and close it with a post-check. Then watch a second change's canary trip the trigger, roll back edge1 through the pipeline, leave edge2 untouched and close the request with its evidence.
+objectives:
+  - Explain a progressive rollout, a canary and a bake time, and what a staged plan in a change request must say before the window
+  - Put one stage of a change on one router through the pipeline, and show that the pull request changes that router's file only
+  - Bake a canary against the rollback trigger and against the change's own intended effect, and promote only when both pass
+  - Act on a trigger that fires on the canary, roll back that stage alone through the pipeline, and keep the next stage from starting
+  - Explain why a canary on one BGP router still reaches the other through internal BGP, and what that means for its blast radius
+  - Close each change with its honest outcome and its evidence, after a post-check against the pre-check
+daemons: [bgpd, ospfd, staticd]
+# Memory: as chg-window (the same nodes and images). A standalone lab on the series' topology: configs-src/canary
+# (build.sh canary) is the series' sources with the network clean and this lab's two change requests.
+
+web:
+  - {node: git, port: 3000, label: Gitea}
+  - {node: netbox, port: 80, label: NetBox}
+
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: ops LAN through sw1 (ctl, git, the NetBox nodes, the routers' SSH and deploy API, the web servers, the customers' probe metrics); management only, not routed
+    hosts:
+      - {ip: 192.168.0.10, node: ctl, iface: eth1}
+      - {ip: 192.168.0.11, node: git, iface: eth1}
+      - {ip: 192.168.0.20, node: netbox, iface: eth1}
+      - {ip: 192.168.0.21, node: pg, iface: eth1}
+      - {ip: 192.168.0.22, node: valkey, iface: eth1}
+      - {ip: 192.168.0.1, node: edge1, iface: eth1, name: true}
+      - {ip: 192.168.0.2, node: edge2, iface: eth1, name: true}
+      - {ip: 192.168.0.3, node: core1, iface: eth1, name: true}
+      - {ip: 192.168.0.4, node: core2, iface: eth1, name: true}
+      - {ip: 192.168.0.31, node: web1, iface: eth1, name: true}
+      - {ip: 192.168.0.32, node: web2, iface: eth1, name: true}
+      - {ip: 192.168.0.41, node: cust1, iface: eth1, name: true}
+      - {ip: 192.168.0.42, node: cust2, iface: eth1, name: true}
+  - prefix: 198.51.100.0/26
+    use: lan
+    description: shop LAN Harbor Street (core1, web1)
+    hosts:
+      - {ip: 198.51.100.1, node: core1, iface: eth4}
+      - {ip: 198.51.100.10, node: web1, iface: eth2}
+  - prefix: 198.51.100.64/26
+    use: lan
+    description: shop LAN Millbrook (core2, web2)
+    hosts:
+      - {ip: 198.51.100.65, node: core2, iface: eth4}
+      - {ip: 198.51.100.74, node: web2, iface: eth2}
+  - prefix: 10.0.0.0/31
+    use: p2p
+    description: edge1–core1, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.0, node: edge1, iface: eth3}
+      - {ip: 10.0.0.1, node: core1, iface: eth2}
+  - prefix: 10.0.0.2/31
+    use: p2p
+    description: edge2–core2, OSPF area 0 (a spare pair, edge2 eth5 – core2 eth5, is cabled and has no address)
+    hosts:
+      - {ip: 10.0.0.2, node: edge2, iface: eth3}
+      - {ip: 10.0.0.3, node: core2, iface: eth2}
+  - prefix: 10.0.0.4/31
+    use: p2p
+    description: core1–core2, OSPF area 0
+    hosts:
+      - {ip: 10.0.0.4, node: core1, iface: eth3}
+      - {ip: 10.0.0.5, node: core2, iface: eth3}
+  - prefix: 10.0.0.6/31
+    use: p2p
+    description: edge1–edge2, OSPF area 0 (cost 100) and the path of their iBGP session
+    hosts:
+      - {ip: 10.0.0.6, node: edge1, iface: eth4}
+      - {ip: 10.0.0.7, node: edge2, iface: eth4}
+  - prefix: 10.255.0.0/24
+    use: loopback
+    description: Copperleaf's router loopbacks and router IDs (edge1 .1, edge2 .2, core1 .3, core2 .4), in OSPF
+    hosts:
+      - {ip: 10.255.0.1, node: edge1, iface: lo}
+      - {ip: 10.255.0.2, node: edge2, iface: lo}
+      - {ip: 10.255.0.3, node: core1, iface: lo}
+      - {ip: 10.255.0.4, node: core2, iface: lo}
+  - prefix: 100.64.1.0/31
+    use: p2p
+    description: edge1–isp1 circuit, eBGP AS 64500–AS 64511
+    hosts:
+      - {ip: 100.64.1.0, node: isp1, iface: eth1}
+      - {ip: 100.64.1.1, node: edge1, iface: eth2}
+  - prefix: 100.64.2.0/31
+    use: p2p
+    description: edge2–isp2 circuit, eBGP AS 64500–AS 64512
+    hosts:
+      - {ip: 100.64.2.0, node: isp2, iface: eth1}
+      - {ip: 100.64.2.1, node: edge2, iface: eth2}
+  - prefix: 100.64.0.0/31
+    use: p2p
+    description: isp1–isp2 peering (the providers', not Copperleaf's)
+    hosts:
+      - {ip: 100.64.0.0, node: isp1, iface: eth2}
+      - {ip: 100.64.0.1, node: isp2, iface: eth2}
+  - prefix: 10.255.1.0/24
+    use: loopback
+    description: the providers' loopbacks (isp1 .1, isp2 .2)
+    hosts:
+      - {ip: 10.255.1.1, node: isp1, iface: lo}
+      - {ip: 10.255.1.2, node: isp2, iface: lo}
+  - prefix: 203.0.113.0/24
+    use: lan
+    description: isp1's customers (cust1)
+    hosts:
+      - {ip: 203.0.113.1, node: isp1, iface: eth3}
+      - {ip: 203.0.113.10, node: cust1, iface: eth2}
+  - prefix: 192.0.2.0/24
+    use: lan
+    description: isp2's customers (cust2)
+    hosts:
+      - {ip: 192.0.2.1, node: isp2, iface: eth3}
+      - {ip: 192.0.2.10, node: cust2, iface: eth2}
+
+
+tests:
+  - name: "What the customers see"
+    node: ctl
+    cmd: chg-watch --once
+    description: Each customer's loss of the shop over the last 30 seconds, from probe-history's record.
+  - name: "Change requests"
+    node: ctl
+    cmd: chg list all
+    description: The change requests in ops/tracker, open and closed, with their labels.
+  - name: "Pipeline runs"
+    node: ctl
+    cmd: pr runs 4
+    description: The last four pipeline runs on netops/network, each with its jobs and their state.
+  - name: "Snapshot of the network now"
+    node: ctl
+    cmd: chg-check show
+    description: OSPF adjacencies, BGP sessions, routes and drains on the four routers, and the probes' loss, as the pre-check sees them.
+  - name: "edge1's paths to isp1's customers"
+    node: edge1
+    cmd: vtysh -c "show bgp ipv4 unicast 203.0.113.0/24"
+    description: Every path edge1 has to 203.0.113.0/24 (cust1's network), with each path's communities and local preference, and which one is best.
+  - name: "edge2's paths to isp2's customers"
+    node: edge2
+    cmd: vtysh -c "show bgp ipv4 unicast 192.0.2.0/24"
+    description: Every path edge2 has to 192.0.2.0/24 (cust2's network), with each path's communities and local preference, and which one is best.
+  - name: "main's history"
+    node: ctl
+    cmd: 'cd /root/network && git fetch -q && git log --graph --format="%h %an %s" -10 origin/main'
+    description: The last ten commits on main, with author and subject, drawn as a graph.
+
+checks:
+  - name: "Task 1: CHG-1020 has its pre-check (pre.json) and your /go, and its window is open"
+    node: ctl
+    via: sh
+    cmd: |
+      /opt/pyite/venv/bin/python3 - <<'PY'
+      import json, os, subprocess, urllib.request, datetime as d
+      T = open("/root/.config/gitea/token").read().strip() if os.path.exists("/root/.config/gitea/token") else ""
+      def get(p):
+          try:
+              r = urllib.request.Request("http://git:3000/api/v1/repos/" + p, headers={"Authorization": "token " + T})
+              return json.loads(urllib.request.urlopen(r, timeout=10).read())
+          except Exception:
+              return None
+      def t(s):
+          return d.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+      def run(router):
+          r = subprocess.run(["ssh", router, "show running-config"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+          return r.stdout
+      def merged(chg, path):
+          """the merged pull requests whose description names ops/tracker#chg and whose only changed file is path"""
+          out = []
+          for p in get("netops/network/pulls?state=closed&limit=50") or []:
+              if p.get("merged") and f"Change: ops/tracker#{chg}" in (p.get("body") or "").replace("\r", ""):
+                  fs = [f["filename"] for f in get(f"netops/network/pulls/{p['number']}/files") or []]
+                  if fs == [path]:
+                      out.append(p)
+          return sorted(out, key=lambda p: t(p["merged_at"]))   # the stage first; a later one with its file is its revert
+      def mine(chg):
+          return [c for c in get(f"ops/tracker/issues/{chg}/comments?limit=100") or [] if c["user"]["login"] == "you"]
+      def pre(chg, kind="pre"):
+          try:
+              return json.load(open(f"/root/changes/{chg}/{kind}.json"))
+          except Exception:
+              return None
+      ok = False
+      i = get("ops/tracker/issues/2") or {}
+      ok = bool(pre("CHG-1020")) and any(c["body"].startswith("/go") for c in mine(2)) and ("chg:in-progress" in [l["name"] for l in i.get("labels", [])] or i.get("state") == "closed")
+      print("correct" if ok else "not yet")
+      PY
+    contains: correct
+    hint: "ls ~/changes/CHG-1020 on ctl: is pre.json there (chg-check pre CHG-1020)? chg show 2: is there a comment of yours starting /go, and the label chg:in-progress?"
+  - name: "Task 2: stage 1 is out: a merged pull request for CHG-1020 changes only routers/edge1.conf, and edge1 marks isp1's routes"
+    node: ctl
+    via: sh
+    cmd: |
+      /opt/pyite/venv/bin/python3 - <<'PY'
+      import json, os, subprocess, urllib.request, datetime as d
+      T = open("/root/.config/gitea/token").read().strip() if os.path.exists("/root/.config/gitea/token") else ""
+      def get(p):
+          try:
+              r = urllib.request.Request("http://git:3000/api/v1/repos/" + p, headers={"Authorization": "token " + T})
+              return json.loads(urllib.request.urlopen(r, timeout=10).read())
+          except Exception:
+              return None
+      def t(s):
+          return d.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+      def run(router):
+          r = subprocess.run(["ssh", router, "show running-config"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+          return r.stdout
+      def merged(chg, path):
+          """the merged pull requests whose description names ops/tracker#chg and whose only changed file is path"""
+          out = []
+          for p in get("netops/network/pulls?state=closed&limit=50") or []:
+              if p.get("merged") and f"Change: ops/tracker#{chg}" in (p.get("body") or "").replace("\r", ""):
+                  fs = [f["filename"] for f in get(f"netops/network/pulls/{p['number']}/files") or []]
+                  if fs == [path]:
+                      out.append(p)
+          return sorted(out, key=lambda p: t(p["merged_at"]))   # the stage first; a later one with its file is its revert
+      def mine(chg):
+          return [c for c in get(f"ops/tracker/issues/{chg}/comments?limit=100") or [] if c["user"]["login"] == "you"]
+      def pre(chg, kind="pre"):
+          try:
+              return json.load(open(f"/root/changes/{chg}/{kind}.json"))
+          except Exception:
+              return None
+      ok = False
+      c = run("edge1")
+      ok = bool(merged(2, "routers/edge1.conf")) and " set community 64500:1001 additive" in c and " neighbor 100.64.1.0 route-map FROM-ISP1 in" in c
+      print("correct" if ok else "not yet")
+      PY
+    contains: correct
+    wait: 90
+    hint: "pr list and pr checks N: is your pull request approved and green, and merged? git show --stat on it: one file only? ssh edge1 'show running-config' shows what edge1 runs."
+  - name: "Task 3: CHG-1020's canary baked a full minute after its merge, and the clean chg-watch line is on the request"
+    node: ctl
+    via: sh
+    cmd: |
+      /opt/pyite/venv/bin/python3 - <<'PY'
+      import json, os, subprocess, urllib.request, datetime as d
+      T = open("/root/.config/gitea/token").read().strip() if os.path.exists("/root/.config/gitea/token") else ""
+      def get(p):
+          try:
+              r = urllib.request.Request("http://git:3000/api/v1/repos/" + p, headers={"Authorization": "token " + T})
+              return json.loads(urllib.request.urlopen(r, timeout=10).read())
+          except Exception:
+              return None
+      def t(s):
+          return d.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+      def run(router):
+          r = subprocess.run(["ssh", router, "show running-config"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+          return r.stdout
+      def merged(chg, path):
+          """the merged pull requests whose description names ops/tracker#chg and whose only changed file is path"""
+          out = []
+          for p in get("netops/network/pulls?state=closed&limit=50") or []:
+              if p.get("merged") and f"Change: ops/tracker#{chg}" in (p.get("body") or "").replace("\r", ""):
+                  fs = [f["filename"] for f in get(f"netops/network/pulls/{p['number']}/files") or []]
+                  if fs == [path]:
+                      out.append(p)
+          return sorted(out, key=lambda p: t(p["merged_at"]))   # the stage first; a later one with its file is its revert
+      def mine(chg):
+          return [c for c in get(f"ops/tracker/issues/{chg}/comments?limit=100") or [] if c["user"]["login"] == "you"]
+      def pre(chg, kind="pre"):
+          try:
+              return json.load(open(f"/root/changes/{chg}/{kind}.json"))
+          except Exception:
+              return None
+      ok = False
+      st = merged(2, "routers/edge1.conf")
+      if st:
+          m = t(st[0]["merged_at"])
+          ok = any("shop loss over the last 60s" in c["body"] and "TRIGGER" not in c["body"] and (t(c["created_at"]) - m).total_seconds() >= 60 for c in mine(2))
+      print("correct" if ok else "not yet")
+      PY
+    contains: correct
+    hint: "The bake starts when stage 1 is deployed. Wait it out, then chg-watch --once --for 60: does it exit 0? chg show 2: is that line in a comment of yours?"
+  - name: "Task 4: stage 2 went out after the bake: a merged pull request for CHG-1020 changes only routers/edge2.conf, and edge2 marks isp2's routes"
+    node: ctl
+    via: sh
+    cmd: |
+      /opt/pyite/venv/bin/python3 - <<'PY'
+      import json, os, subprocess, urllib.request, datetime as d
+      T = open("/root/.config/gitea/token").read().strip() if os.path.exists("/root/.config/gitea/token") else ""
+      def get(p):
+          try:
+              r = urllib.request.Request("http://git:3000/api/v1/repos/" + p, headers={"Authorization": "token " + T})
+              return json.loads(urllib.request.urlopen(r, timeout=10).read())
+          except Exception:
+              return None
+      def t(s):
+          return d.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+      def run(router):
+          r = subprocess.run(["ssh", router, "show running-config"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+          return r.stdout
+      def merged(chg, path):
+          """the merged pull requests whose description names ops/tracker#chg and whose only changed file is path"""
+          out = []
+          for p in get("netops/network/pulls?state=closed&limit=50") or []:
+              if p.get("merged") and f"Change: ops/tracker#{chg}" in (p.get("body") or "").replace("\r", ""):
+                  fs = [f["filename"] for f in get(f"netops/network/pulls/{p['number']}/files") or []]
+                  if fs == [path]:
+                      out.append(p)
+          return sorted(out, key=lambda p: t(p["merged_at"]))   # the stage first; a later one with its file is its revert
+      def mine(chg):
+          return [c for c in get(f"ops/tracker/issues/{chg}/comments?limit=100") or [] if c["user"]["login"] == "you"]
+      def pre(chg, kind="pre"):
+          try:
+              return json.load(open(f"/root/changes/{chg}/{kind}.json"))
+          except Exception:
+              return None
+      ok = False
+      bakes = [t(c["created_at"]) for c in mine(2) if "shop loss over the last 60s" in c["body"] and "TRIGGER" not in c["body"]]
+      s2 = merged(2, "routers/edge2.conf")
+      c = run("edge2")
+      ok = bool(bakes and s2) and t(s2[0]["merged_at"]) > min(bakes) and " set community 64500:1002 additive" in c and " neighbor 100.64.2.0 route-map FROM-ISP2 in" in c
+      print("correct" if ok else "not yet")
+      PY
+    contains: correct
+    wait: 90
+    hint: "Was stage 2 merged after the bake's comment on CHG-1020 (chg show 2, pr list)? ssh edge2 'show running-config' shows what edge2 runs."
+  - name: "Task 5: CHG-1020 is closed as done, with its post-check (post.json)"
+    node: ctl
+    via: sh
+    cmd: |
+      /opt/pyite/venv/bin/python3 - <<'PY'
+      import json, os, subprocess, urllib.request, datetime as d
+      T = open("/root/.config/gitea/token").read().strip() if os.path.exists("/root/.config/gitea/token") else ""
+      def get(p):
+          try:
+              r = urllib.request.Request("http://git:3000/api/v1/repos/" + p, headers={"Authorization": "token " + T})
+              return json.loads(urllib.request.urlopen(r, timeout=10).read())
+          except Exception:
+              return None
+      def t(s):
+          return d.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+      def run(router):
+          r = subprocess.run(["ssh", router, "show running-config"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+          return r.stdout
+      def merged(chg, path):
+          """the merged pull requests whose description names ops/tracker#chg and whose only changed file is path"""
+          out = []
+          for p in get("netops/network/pulls?state=closed&limit=50") or []:
+              if p.get("merged") and f"Change: ops/tracker#{chg}" in (p.get("body") or "").replace("\r", ""):
+                  fs = [f["filename"] for f in get(f"netops/network/pulls/{p['number']}/files") or []]
+                  if fs == [path]:
+                      out.append(p)
+          return sorted(out, key=lambda p: t(p["merged_at"]))   # the stage first; a later one with its file is its revert
+      def mine(chg):
+          return [c for c in get(f"ops/tracker/issues/{chg}/comments?limit=100") or [] if c["user"]["login"] == "you"]
+      def pre(chg, kind="pre"):
+          try:
+              return json.load(open(f"/root/changes/{chg}/{kind}.json"))
+          except Exception:
+              return None
+      ok = False
+      i = get("ops/tracker/issues/2") or {}
+      ls = [l["name"] for l in i.get("labels", [])]
+      ok = bool(pre("CHG-1020", "post")) and i.get("state") == "closed" and "chg:done" in ls and "chg:in-progress" not in ls
+      print("correct" if ok else "not yet")
+      PY
+    contains: correct
+    hint: "chg show 2: its state and labels (chg:done, no chg:in-progress). ls ~/changes/CHG-1020: is post.json there (chg-check post CHG-1020)?"
+  - name: "Task 6: CHG-1021's canary is out: pre-check taken before it, your /go, and a merged pull request that changes only routers/edge1.conf"
+    node: ctl
+    via: sh
+    cmd: |
+      /opt/pyite/venv/bin/python3 - <<'PY'
+      import json, os, subprocess, urllib.request, datetime as d
+      T = open("/root/.config/gitea/token").read().strip() if os.path.exists("/root/.config/gitea/token") else ""
+      def get(p):
+          try:
+              r = urllib.request.Request("http://git:3000/api/v1/repos/" + p, headers={"Authorization": "token " + T})
+              return json.loads(urllib.request.urlopen(r, timeout=10).read())
+          except Exception:
+              return None
+      def t(s):
+          return d.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+      def run(router):
+          r = subprocess.run(["ssh", router, "show running-config"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+          return r.stdout
+      def merged(chg, path):
+          """the merged pull requests whose description names ops/tracker#chg and whose only changed file is path"""
+          out = []
+          for p in get("netops/network/pulls?state=closed&limit=50") or []:
+              if p.get("merged") and f"Change: ops/tracker#{chg}" in (p.get("body") or "").replace("\r", ""):
+                  fs = [f["filename"] for f in get(f"netops/network/pulls/{p['number']}/files") or []]
+                  if fs == [path]:
+                      out.append(p)
+          return sorted(out, key=lambda p: t(p["merged_at"]))   # the stage first; a later one with its file is its revert
+      def mine(chg):
+          return [c for c in get(f"ops/tracker/issues/{chg}/comments?limit=100") or [] if c["user"]["login"] == "you"]
+      def pre(chg, kind="pre"):
+          try:
+              return json.load(open(f"/root/changes/{chg}/{kind}.json"))
+          except Exception:
+              return None
+      ok = False
+      p = pre("CHG-1021")
+      st = merged(3, "routers/edge1.conf")
+      ok = bool(p and st) and t(p["taken"]) < t(st[0]["merged_at"]) and any(c["body"].startswith("/go") for c in mine(3))
+      print("correct" if ok else "not yet")
+      PY
+    contains: correct
+    hint: "ls ~/changes/CHG-1021: was pre.json taken before the merge? chg show 3: your /go? pr list: is stage 1's pull request merged?"
+  - name: "Task 7: the trigger fired on the canary, and its TRIGGER line is on CHG-1021"
+    node: ctl
+    via: sh
+    cmd: |
+      /opt/pyite/venv/bin/python3 - <<'PY'
+      import json, os, subprocess, urllib.request, datetime as d
+      T = open("/root/.config/gitea/token").read().strip() if os.path.exists("/root/.config/gitea/token") else ""
+      def get(p):
+          try:
+              r = urllib.request.Request("http://git:3000/api/v1/repos/" + p, headers={"Authorization": "token " + T})
+              return json.loads(urllib.request.urlopen(r, timeout=10).read())
+          except Exception:
+              return None
+      def t(s):
+          return d.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+      def run(router):
+          r = subprocess.run(["ssh", router, "show running-config"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+          return r.stdout
+      def merged(chg, path):
+          """the merged pull requests whose description names ops/tracker#chg and whose only changed file is path"""
+          out = []
+          for p in get("netops/network/pulls?state=closed&limit=50") or []:
+              if p.get("merged") and f"Change: ops/tracker#{chg}" in (p.get("body") or "").replace("\r", ""):
+                  fs = [f["filename"] for f in get(f"netops/network/pulls/{p['number']}/files") or []]
+                  if fs == [path]:
+                      out.append(p)
+          return sorted(out, key=lambda p: t(p["merged_at"]))   # the stage first; a later one with its file is its revert
+      def mine(chg):
+          return [c for c in get(f"ops/tracker/issues/{chg}/comments?limit=100") or [] if c["user"]["login"] == "you"]
+      def pre(chg, kind="pre"):
+          try:
+              return json.load(open(f"/root/changes/{chg}/{kind}.json"))
+          except Exception:
+              return None
+      ok = False
+      st = merged(3, "routers/edge1.conf")
+      ok = bool(st) and any("TRIGGER" in c["body"] and t(c["created_at"]) > t(st[0]["merged_at"]) for c in mine(3))
+      print("correct" if ok else "not yet")
+      PY
+    contains: correct
+    hint: "chg-watch after stage 1's deploy: what does it print for cust2? chg show 3: is a TRIGGER line in a comment of yours?"
+  - name: "Task 8: stage 1 is reverted through the pipeline, edge1 keeps CHG-1020's mark, and edge2 was never touched by CHG-1021"
+    node: ctl
+    via: sh
+    cmd: |
+      /opt/pyite/venv/bin/python3 - <<'PY'
+      import json, os, subprocess, urllib.request, datetime as d
+      T = open("/root/.config/gitea/token").read().strip() if os.path.exists("/root/.config/gitea/token") else ""
+      def get(p):
+          try:
+              r = urllib.request.Request("http://git:3000/api/v1/repos/" + p, headers={"Authorization": "token " + T})
+              return json.loads(urllib.request.urlopen(r, timeout=10).read())
+          except Exception:
+              return None
+      def t(s):
+          return d.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+      def run(router):
+          r = subprocess.run(["ssh", router, "show running-config"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+          return r.stdout
+      def merged(chg, path):
+          """the merged pull requests whose description names ops/tracker#chg and whose only changed file is path"""
+          out = []
+          for p in get("netops/network/pulls?state=closed&limit=50") or []:
+              if p.get("merged") and f"Change: ops/tracker#{chg}" in (p.get("body") or "").replace("\r", ""):
+                  fs = [f["filename"] for f in get(f"netops/network/pulls/{p['number']}/files") or []]
+                  if fs == [path]:
+                      out.append(p)
+          return sorted(out, key=lambda p: t(p["merged_at"]))   # the stage first; a later one with its file is its revert
+      def mine(chg):
+          return [c for c in get(f"ops/tracker/issues/{chg}/comments?limit=100") or [] if c["user"]["login"] == "you"]
+      def pre(chg, kind="pre"):
+          try:
+              return json.load(open(f"/root/changes/{chg}/{kind}.json"))
+          except Exception:
+              return None
+      ok = False
+      st = merged(3, "routers/edge1.conf")
+      if st:
+          m = st[0]["merge_commit_sha"]
+          log = get("netops/network/commits?sha=main&limit=30&stat=false&verification=false&files=false") or []
+          reverted = any(("This reverts commit " + m) in x["commit"]["message"] for x in log)
+          e1, e2 = run("edge1"), run("edge2")
+          ok = (reverted and e1 and "local-preference 200" not in e1 and " set community 64500:1001 additive" in e1
+                and e2 and "as-path prepend" not in e2 and not merged(3, "routers/edge2.conf"))
+      print("correct" if ok else "not yet")
+      PY
+    contains: correct
+    wait: 90
+    hint: "git log --oneline -5 origin/main in /root/network: is the revert of stage 1's merge there? pr runs 2: did its deploy succeed? ssh edge1 and ssh edge2 'show running-config' show what each runs."
+  - name: "Task 9: CHG-1021 is closed as rolled back, with its post-check (post.json)"
+    node: ctl
+    via: sh
+    cmd: |
+      /opt/pyite/venv/bin/python3 - <<'PY'
+      import json, os, subprocess, urllib.request, datetime as d
+      T = open("/root/.config/gitea/token").read().strip() if os.path.exists("/root/.config/gitea/token") else ""
+      def get(p):
+          try:
+              r = urllib.request.Request("http://git:3000/api/v1/repos/" + p, headers={"Authorization": "token " + T})
+              return json.loads(urllib.request.urlopen(r, timeout=10).read())
+          except Exception:
+              return None
+      def t(s):
+          return d.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+      def run(router):
+          r = subprocess.run(["ssh", router, "show running-config"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+          return r.stdout
+      def merged(chg, path):
+          """the merged pull requests whose description names ops/tracker#chg and whose only changed file is path"""
+          out = []
+          for p in get("netops/network/pulls?state=closed&limit=50") or []:
+              if p.get("merged") and f"Change: ops/tracker#{chg}" in (p.get("body") or "").replace("\r", ""):
+                  fs = [f["filename"] for f in get(f"netops/network/pulls/{p['number']}/files") or []]
+                  if fs == [path]:
+                      out.append(p)
+          return sorted(out, key=lambda p: t(p["merged_at"]))   # the stage first; a later one with its file is its revert
+      def mine(chg):
+          return [c for c in get(f"ops/tracker/issues/{chg}/comments?limit=100") or [] if c["user"]["login"] == "you"]
+      def pre(chg, kind="pre"):
+          try:
+              return json.load(open(f"/root/changes/{chg}/{kind}.json"))
+          except Exception:
+              return None
+      ok = False
+      i = get("ops/tracker/issues/3") or {}
+      ls = [l["name"] for l in i.get("labels", [])]
+      ok = bool(pre("CHG-1021", "post")) and i.get("state") == "closed" and "chg:rolled-back" in ls and "chg:in-progress" not in ls
+      print("correct" if ok else "not yet")
+      PY
+    contains: correct
+    hint: "chg show 3: its state and labels (chg:rolled-back, no chg:in-progress). ls ~/changes/CHG-1021: is post.json there (chg-check post CHG-1021)?"

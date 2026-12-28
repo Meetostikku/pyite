@@ -1,0 +1,12 @@
+title: "How networks move data (FRR)"
+uid: 01MA3N5YX85E11RQDAB7BEA8NS
+track: basics
+id_suffix: frr
+labs:   # course order (ADR-0017)
+  - packets
+  - ipv4-addressing
+  - ethernet-arp
+  - ping-traceroute
+  - dhcp
+  - troubleshooting
+aliases: [01-basics-frr]   # the module's key before ADR-0017 (check-ins, links, test-labs)

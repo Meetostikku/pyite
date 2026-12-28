@@ -1,0 +1,154 @@
+title: "Two regions: peering transit gateways with static routes"
+uid: 01MAKD70BBVE848GXJKQPJ5014
+duration: 60
+summary: Open Pellmoor Freight's second Region, us-west-2, with its own transit gateway and VPC, then peer the two transit gateways. A peering attachment propagates nothing, so you write a static route on each side, choose which route table the peering lands in, and watch prod reach west while dev does not. Last, put a delay of your own on the link between the hubs and see it in every round trip.
+objectives:
+  - Build a second Region's transit gateway and VPC with a second, aliased AWS provider in OpenTofu
+  - Peer two transit gateways with a peering attachment and its accepter, and associate the attachment on each side
+  - Route over a peering with static routes only, one per direction, and explain why one missing return route is enough to break a flow
+  - Measure what a delay on the inter-Region link does to round trips, with a delay the lab sets, not a cloud figure
+
+checks:
+  - name: "Task 1: hub2's tgw-west-rt has vpc-west's range on its attachment"
+    node: hub2
+    via: sh
+    cmd: 'ip route show vrf tgw-west-rt 10.5.0.0/16 2>&1 | head -1'
+    regex: '^10\.5\.0\.0/16 via 10\.255\.5\.0 dev eth1'
+    wait: 30
+    timeout: 60
+    hint: "In /root/cloud/west.tf, every resource needs provider = aws.west. The transit gateway's Name tag must be tgw-west, its route table's tgw-west-rt and the VPC's vpc-west (the lab's map uses them); the attachment needs an association with tgw-west-rt and a propagation into it."
+  - name: "Task 1: vpc-west's subnet sends 10.0.0.0/8 to tgw-west"
+    node: r-west
+    via: sh
+    cmd: 'ip route show table rt-west 10.0.0.0/8 2>&1 | head -1'
+    regex: '^10\.0\.0\.0/8 via 10\.255\.5\.1 dev eth2'
+    wait: 30
+    timeout: 60
+    hint: "An aws_route_table rt-west in vpc-west with 10.0.0.0/8 to aws_ec2_transit_gateway.west, associated with subnet west."
+  - name: "Task 2: the peering lands in tgw-rt on hub, and rt-spokes sends 10.5.0.0/16 across it"
+    node: hub
+    via: sh
+    cmd: 'ip -o link show dev eth7 2>&1 | grep -oE "master [^ ]+" || echo "eth7 in no route table"; ip route show vrf rt-spokes 10.5.0.0/16 2>&1 | head -1'
+    regex: '^master tgw-rt\n10\.5\.0\.0/16 via 10\.255\.100\.1 dev eth7'
+    wait: 30
+    timeout: 60
+    hint: "The peering attachment must be accepted (aws_ec2_transit_gateway_peering_attachment_accepter, in us-west-2) before it carries anything. Then an association with tgw-rt, and a static aws_ec2_transit_gateway_route for 10.5.0.0/16 in rt-spokes to the peering attachment."
+  - name: "Task 2: hub2 sends 10.1.0.0/16 back across the peering"
+    node: hub2
+    via: sh
+    cmd: 'ip -o link show dev eth2 2>&1 | grep -oE "master [^ ]+" || echo "eth2 in no route table"; ip route show vrf tgw-west-rt 10.1.0.0/16 2>&1 | head -1'
+    regex: '^master tgw-west-rt\n10\.1\.0\.0/16 via 10\.255\.100\.0 dev eth2'
+    wait: 30
+    timeout: 60
+    hint: "The west side needs its own association of the peering attachment (with tgw-west-rt) and its own static route: nothing propagates over a peering."
+  - name: "Task 2: prod1 fetches west1's page"
+    node: prod1
+    via: sh
+    cmd: 'curl -s -m 5 http://10.5.1.10/ || echo "no answer from west1"'
+    contains: "hello from west1"
+    wait: 30
+    timeout: 60
+    hint: "Both directions: rt-prod sends 10.0.0.0/8 to tgw; rt-spokes needs 10.5.0.0/16 to the peering; tgw-west-rt needs 10.1.0.0/16 back to it."
+  - name: "Task 2: west1 fetches prod1's page, and dev1 stays out of reach"
+    node: west1
+    via: sh
+    cmd: 'curl -s -m 5 http://10.1.1.10/ || echo "no answer from prod1"; ping -c 2 -W 1 10.2.1.10 >/dev/null 2>&1 && echo "dev1 answers" || echo "dev1 unreachable"'
+    contains: "hello from prod1\ndev1 unreachable"
+    wait: 30
+    timeout: 60
+    hint: "tgw-west-rt's static route covers prod's range only. If dev1 answers, the route on the west side is wider than 10.1.0.0/16."
+  - name: "Task 3: hub's end of the peering link (eth7) delays what it sends"
+    node: hub
+    via: sh
+    cmd: 'tc qdisc show dev eth7 2>&1 | grep -oE "netem .*delay [0-9.]+ms" | head -1 || echo "no netem on eth7"'
+    regex: '^netem .*delay [0-9.]+ms'
+    wait: 10
+    timeout: 30
+    hint: "tc qdisc replace dev eth7 root netem delay 40ms on hub."
+  - name: "Task 3: hub2's end of the peering link (eth2) delays what it sends"
+    node: hub2
+    via: sh
+    cmd: 'tc qdisc show dev eth2 2>&1 | grep -oE "netem .*delay [0-9.]+ms" | head -1 || echo "no netem on eth2"'
+    regex: '^netem .*delay [0-9.]+ms'
+    wait: 10
+    timeout: 30
+    hint: "The same on hub2: tc qdisc replace dev eth2 root netem delay 40ms. A qdisc delays only what its own port sends."
+  - name: "Task 3: prod1's round trip to west1 is 70 ms or more"
+    node: prod1
+    via: sh
+    cmd: 'ping -c 4 -i 0.3 -W 3 10.5.1.10 2>&1 | awk -F/ "/^(rtt|round-trip)/ {print (\$5 >= 70 ? \"delay seen: \" : \"too short: \") \$5 \" ms\"; f=1} END {if (!f) print \"no replies\"}"'
+    contains: "delay seen"
+    wait: 20
+    timeout: 60
+    hint: "A delay on one end only adds to one direction. 40 ms on hub's eth7 and 40 ms on hub2's eth2 make a round trip of a little over 80 ms."
+
+tests:
+  - name: "prod1 pings west1 ten times"
+    node: prod1
+    cmd: ping -c 10 -i 0.3 -W 3 10.5.1.10
+    description: Ten round trips across the peering, with their times.
+  - name: "prod1 traces to west1"
+    node: prod1
+    cmd: traceroute -n -q1 -w3 10.5.1.10
+    trace: true
+    description: The hops from us-east-1 to us-west-2, the two hubs among them.
+  - name: "Both hubs' route tables"
+    node: hub
+    cmd: for v in tgw-rt rt-spokes; do echo "== $v"; ip route show vrf $v; done; ip -br link show dev eth7
+    description: Every route in hub's two VRFs, and which VRF the peering link belongs to.
+  - name: "hub2's route table"
+    node: hub2
+    cmd: ip route show vrf tgw-west-rt; ip -br link show dev eth2; tc qdisc show dev eth2
+    description: tgw-west-rt's routes, the peering link's VRF, and any delay on it.
+  - name: "The peering attachment, as each Region's API sees it (ctl)"
+    node: ctl
+    cmd: 'for r in us-east-1 us-west-2; do echo "== $r"; AWS_ACCESS_KEY_ID=pyite AWS_SECRET_ACCESS_KEY=pyite /opt/pyite/venv/bin/python3 -c "import boto3,sys; e=boto3.client(\"ec2\",endpoint_url=\"http://api:5000\",region_name=sys.argv[1]); [print(a[\"TransitGatewayAttachmentId\"], a[\"ResourceType\"], a[\"State\"], a[\"TransitGatewayId\"], \"->\", a[\"ResourceId\"]) for a in e.describe_transit_gateway_attachments(Filters=[{\"Name\": \"resource-type\", \"Values\": [\"peering\"]}])[\"TransitGatewayAttachments\"]]" $r; done'
+    description: The peering attachment's state (pendingAcceptance until the other side accepts, then available) and the two transit gateways it joins.
+  - name: "Remove the delay on both ends"
+    node: hub
+    cmd: tc qdisc del dev eth7 root 2>/dev/null; echo "hub eth7 delay removed (hub2 eth2 keeps its own until you remove it there)"
+    description: Takes hub's netem off its end of the peering link.
+
+views:
+  - runs:   # Part 3, "Measure it": the delay between the Regions, paid per exchange (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 40
+      note: "The lever replaces the netem delay on both ends of the peering link (hub eth7, hub2 eth2), as Task 3 does by hand. Pin a run, change the delay, run again."
+      measured_on: "prod1 pinging west1 three times, then fetching west1's page 20 times, one request after the other"
+      levers:
+        - {id: delay, kind: netem, param: delay_ms, label: "Delay on each end of the peering link", links: ["hub:eth7", "hub2:eth2"], range: [0, 150], default: 40}
+      probes:
+        - id: ping
+          label: "prod1 pings west1"
+          node: prod1
+          cmd: "ping -c 3 -i 0.3 -W 3 10.5.1.10"
+          metrics:
+            rtt_ms: {regex: "= [0-9.]+/([0-9.]+)/"}
+        - id: fetch
+          label: "prod1 fetches west1's page 20 times, one after the other"
+          node: prod1
+          timeout: 35
+          cmd: "s=$(date +%s%N); ok=0; for i in $(seq 20); do curl -s -m 3 -o /dev/null http://10.5.1.10/ && ok=$((ok+1)); done; e=$(date +%s%N); echo \"answered=$ok total_ms=$(( (e - s) / 1000000 ))\""
+          ok: {match: "answered=20 "}
+          metrics:
+            total_ms: {regex: "total_ms=(\\d+)"}
+            answered: {regex: "answered=(\\d+)"}
+      tiles:
+        - {id: rtt, label: "Round trip", probe: ping, metric: rtt_ms, value: first, unit: ms, better: lower,
+           tip: "The average of three pings from prod1 to west1 (ping's avg)"}
+        - {id: total, label: "20 requests, one after the other", probe: fetch, metric: total_ms, value: first, scale: 0.001, unit: s, better: lower,
+           tip: "From the first curl's start to the last one's end; each request opens a new TCP connection"}
+        - {id: each, label: "One request", probe: fetch, metric: total_ms, value: first, scale: 0.05, unit: ms, better: lower,
+           tip: "The 20 requests' total divided by 20"}
+        - {id: answered, label: "Requests answered", probe: fetch, metric: answered, value: first,
+           tip: "Of the 20 curl requests, how many got west1's page within 3 s"}
+      chart: {kind: bars, title: "One request against one round trip", tiles: [rtt, each]}
+      verdict:
+        - if: "answered < 20"
+          say: "Only {answered} of the 20 requests were answered."
+          why: ["Does prod1 reach west1 at all (Task 2's checks)? A request that takes over 3 s counts as lost."]
+        - if: "each > 1.5 * rtt"
+          say: "20 requests one after the other took {total}: {each} each, against a round trip of {rtt}."
+          why: ["With {lever.delay} on each end, every request waited for TCP's handshake and then for its answer: about two round trips each, paid 20 times over."]
+        - say: "20 requests took {total}, {each} each; the round trip was {rtt}."
+

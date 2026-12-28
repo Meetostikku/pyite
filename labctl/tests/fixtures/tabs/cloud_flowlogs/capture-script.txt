@@ -1,0 +1,30 @@
+# V4 Flow logs tab: the exact commands labctl/pyite/tabs/cloud_flowlogs.py runs (api node: listing, records,
+# records with the rule the reader recorded, export; the ENI's VPC router: the reader's config and the nftables table the deciding rule is derived from).
+## cloud-inspection-path-flow-logs part 2
+inet (shell): for i in 1 2 3; do curl -s -m 3 -o /dev/null http://198.51.100.10/; done; nc -z -w 2 198.51.100.10 22; echo "nc $?"; sleep 14
+api (shell): cloudsync flowlogs
+api (shell): cloudsync flowlogs flow-web1 | tail -n 2000
+api (shell): cloudsync flowlogs-rules flow-web1 | tail -n 2000
+api (shell): cloudsync export
+wrouter (shell): cat /etc/pyite/flowlog.json 2>/dev/null; echo '=== nft'; nft list table inet vpc
+## cloud-inspection-path-flow-logs part 3
+inet (shell): ping -c 3 -W 1 198.51.100.10; nc -z -w 2 198.51.100.10 22; echo "nc $?"; sleep 14
+api (shell): cloudsync flowlogs
+api (shell): cloudsync flowlogs flow-web1 | tail -n 2000
+api (shell): cloudsync flowlogs-rules flow-web1 | tail -n 2000
+api (shell): cloudsync export
+wrouter (shell): cat /etc/pyite/flowlog.json 2>/dev/null; echo '=== nft'; nft list table inet vpc
+## cloud-inspection-path-flow-logs solved
+inet (shell): ping -c 3 -W 1 198.51.100.10; curl -s -m 3 -o /dev/null http://198.51.100.10/; sleep 14
+api (shell): cloudsync flowlogs
+api (shell): cloudsync flowlogs flow-web1 | tail -n 2000
+api (shell): cloudsync flowlogs-rules flow-web1 | tail -n 2000
+api (shell): cloudsync export
+wrouter (shell): cat /etc/pyite/flowlog.json 2>/dev/null; echo '=== nft'; nft list table inet vpc
+## cloud-inspection-path-inspection-hub solved
+inet (shell): curl -s -m 3 -o /dev/null http://198.51.100.10/; sleep 14
+api (shell): cloudsync flowlogs
+api (shell): cloudsync flowlogs flow-web1 | tail -n 2000
+api (shell): cloudsync flowlogs-rules flow-web1 | tail -n 2000
+api (shell): cloudsync export
+wrouter (shell): cat /etc/pyite/flowlog.json 2>/dev/null; echo '=== nft'; nft list table inet vpc

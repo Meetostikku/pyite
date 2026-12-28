@@ -1,0 +1,29 @@
+title: "A bond and a bridge"
+uid: 01MA3N5YZX1J46Z4Z0H99529ND
+duration: 55
+summary: Join srv1's two ports to sw1 into one active-backup bond, put a bridge on top of it with srv1's address, then plug a stand-in virtual machine into the bridge and watch it reach the network through srv1.
+objectives:
+  - Build an active-backup bond in netplan and read its state in /proc/net/bonding
+  - Explain why an active-backup bond needs nothing from the switch, and what 802.3ad needs
+  - Move an address from a bond onto a bridge, and say why the address belongs on the bridge
+  - Attach a virtual machine's interface to the bridge and follow its frames
+
+checks:
+  - name: "Task 1: bond0 runs active-backup over eth3 and eth4, both up"
+    node: srv1
+    via: sh
+    cmd: 'b=/proc/net/bonding/bond0; grep -q "Bonding Mode: fault-tolerance (active-backup)" $b && [ "$(grep -A1 -E "^Slave Interface: eth[34]$" $b | grep -c "MII Status: up")" = 2 ] && grep -q "bond0" /etc/netplan/*.yaml && echo BONDED'
+    contains: BONDED
+    hint: "cat /proc/net/bonding/bond0 shows the mode and each port. No such file? networkctl status bond0 says why."
+  - name: "Task 2: br0 has bond0 as its port and 192.168.4.10/24, and srv1 reaches r1 at 192.168.4.1"
+    node: srv1
+    via: sh
+    cmd: 'ip -br addr show br0 | grep -q "192.168.4.10/24" && [ "$(cat /sys/class/net/bond0/master/ifindex 2>/dev/null)" = "$(cat /sys/class/net/br0/ifindex)" ] && ! ip -br addr show bond0 | grep -q 192.168.4 && ping -c2 -W1 -I br0 192.168.4.1'
+    contains: " 0% packet loss"
+    hint: "bridge link shows each bridge port and its bridge; ip -br addr shows which interface holds 192.168.4.10."
+  - name: "Task 3: the stand-in virtual machine vm1 (192.168.4.20) reaches r1 through br0"
+    node: srv1
+    via: sh
+    cmd: 'bridge link show | grep -q "vm1-port.*master br0" && ip netns exec vm1 ping -c2 -W1 192.168.4.1'
+    contains: " 0% packet loss"
+    hint: "bridge link lists br0's ports. Inside vm1, ip netns exec vm1 ip -br addr and ip netns exec vm1 ip route show what the machine has."

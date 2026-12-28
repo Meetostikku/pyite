@@ -1,0 +1,94 @@
+title: "Segmentation: prod and dev reach shared, but not each other"
+uid: 01MAKD7089TX0JH0H04EPQT6EW
+duration: 60
+summary: Split Pellmoor Freight's one transit gateway route table in two, so prod and dev reach the shared services VPC and the data center but not each other, with association and propagation alone; then add the spokes' default route to the egress VPC, see how it would undo the split, close the gap with a blackhole route, and finally guard every internal range from one managed prefix list.
+objectives:
+  - Separate spokes on a transit gateway with a second route table, using association and propagation only
+  - Explain why the reply from shared to prod is looked up in a different table from prod's request
+  - Predict how a static default route in a spokes' table can carry traffic between spokes, and stop it with a blackhole route
+  - Read a transit gateway route table's origin of each route (propagated, static, blackhole) in the API and on the hub
+  - Keep the internal ranges in one managed prefix list and guard rt-spokes with a blackhole per range, and say how a transit gateway prefix list reference does the same in AWS
+
+checks:
+  - name: "Task 1: rt-spokes holds shared's range and the data center's, and no spoke's"
+    node: hub
+    via: sh
+    cmd: 'ip route show vrf rt-spokes 2>&1 | grep -oE "^(10\.[1-4]\.0\.0/16|192\.168\.10\.0/24) " | sort | tr -d "\n"'
+    regex: '^10\.3\.0\.0/16 192\.168\.10\.0/24 $'
+    wait: 30
+    timeout: 60
+    hint: "A new aws_ec2_transit_gateway_route_table (Name tag rt-spokes), prod's and dev's associations moved to it, and propagations into it from shared's attachment and the VPN's. Nothing propagates prod or dev there."
+  - name: "Task 1: prod1 reaches shared1 but not dev1"
+    node: prod1
+    via: sh
+    cmd: 'curl -s -m 3 http://10.3.1.10/; ping -c 2 -W 1 10.2.1.10 >/dev/null 2>&1 && echo "dev1 answers" || echo "dev1 unreachable"'
+    contains: "hello from shared1\ndev1 unreachable"
+    wait: 20
+    timeout: 60
+    hint: "prod's packets are looked up in the table its attachment is associated with: is that rt-spokes now (cloud-show tgw)? shared's replies are looked up in tgw-rt, which must still have prod's range."
+  - name: "Task 1: dev1 reaches shared1 but not prod1"
+    node: dev1
+    via: sh
+    cmd: 'curl -s -m 3 http://10.3.1.10/; ping -c 2 -W 1 10.1.1.10 >/dev/null 2>&1 && echo "prod1 answers" || echo "prod1 unreachable"'
+    contains: "hello from shared1\nprod1 unreachable"
+    wait: 20
+    timeout: 60
+    hint: "The same table serves dev: its attachment's association, and what rt-spokes holds."
+  - name: "Task 2: rt-spokes has a default route to vpc-egress's attachment and a blackhole for 10.0.0.0/8"
+    node: hub
+    via: sh
+    cmd: 'ip route show vrf rt-spokes 0.0.0.0/0 2>&1 | head -1; ip route show vrf rt-spokes 10.0.0.0/8 2>&1 | head -1'
+    regex: '^default via 10\.255\.4\.0 dev eth4[^\n]*\nblackhole 10\.0\.0\.0/8'
+    wait: 20
+    timeout: 60
+    hint: "Two aws_ec2_transit_gateway_route resources in rt-spokes: 0.0.0.0/0 to vpc-egress's attachment, and 10.0.0.0/8 with blackhole = true and no attachment."
+  - name: "Task 2: prod1 still reaches shared1 and the data center, and still not dev1"
+    node: prod1
+    via: sh
+    cmd: 'curl -s -m 3 http://10.3.1.10/; ping -c 2 -W 1 192.168.10.1 >/dev/null 2>&1 && echo "data center answers" || echo "data center unreachable"; ping -c 2 -W 1 10.2.1.10 >/dev/null 2>&1 && echo "dev1 answers" || echo "dev1 unreachable"'
+    contains: "hello from shared1\ndata center answers\ndev1 unreachable"
+    wait: 20
+    timeout: 60
+    hint: "Longest prefix first: 10.3.0.0/16 beats 10.0.0.0/8, which beats 0.0.0.0/0. 192.168.10.0/24 is outside 10.0.0.0/8."
+  - name: "Task 3: the API holds the prefix list internal-ranges with the three internal ranges"
+    node: ctl
+    via: sh
+    cmd: 'AWS_ACCESS_KEY_ID=pyite AWS_SECRET_ACCESS_KEY=pyite /opt/pyite/venv/bin/python3 -c "import boto3; e=boto3.client(\"ec2\",endpoint_url=\"http://api:5000\",region_name=\"us-east-1\"); p=[x for x in e.describe_managed_prefix_lists()[\"PrefixLists\"] if x[\"PrefixListName\"]==\"internal-ranges\"]; print(\" \".join(sorted(x[\"Cidr\"] for x in e.get_managed_prefix_list_entries(PrefixListId=p[0][\"PrefixListId\"])[\"Entries\"])) if p else \"no prefix list internal-ranges\")"'
+    contains: "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
+    wait: 20
+    timeout: 60
+    hint: "An aws_ec2_managed_prefix_list named internal-ranges, with one entry per range (a dynamic \"entry\" block over the same local list as the routes)."
+  - name: "Task 3: rt-spokes drops every internal range"
+    node: hub
+    via: sh
+    cmd: 'ip route show vrf rt-spokes type blackhole 2>&1 | awk "{print \$2}" | sort | tr "\n" " "'
+    contains: "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 "
+    wait: 30
+    timeout: 60
+    hint: "One aws_ec2_transit_gateway_route per range, blackhole = true, in rt-spokes: for_each = toset(local.internal_ranges). Task 2's spokes_no_10 must go (a moved block keeps its route)."
+  - name: "Task 3: prod1 still reaches the data center and shared1, and not dev1"
+    node: prod1
+    via: sh
+    cmd: 'curl -s -m 3 http://10.3.1.10/; ping -c 2 -W 1 192.168.10.1 >/dev/null 2>&1 && echo "data center answers" || echo "data center unreachable"; ping -c 2 -W 1 10.2.1.10 >/dev/null 2>&1 && echo "dev1 answers" || echo "dev1 unreachable"'
+    contains: "hello from shared1\ndata center answers\ndev1 unreachable"
+    wait: 20
+    timeout: 60
+    hint: "Longest prefix first: the VPN's 192.168.10.0/24 beats the 192.168.0.0/16 blackhole."
+
+tests:
+  - name: "The hub's two tables"
+    node: hub
+    cmd: for v in tgw-rt rt-spokes; do echo "== $v"; ip route show vrf $v; done
+    description: Every route in tgw-rt and rt-spokes, with its next hop.
+  - name: "Associations and propagations (ctl)"
+    node: ctl
+    cmd: cloud-show tgw; cloud-show routes
+    description: Each attachment's associated table and the tables it propagates to, then each table's routes as the API lists them.
+  - name: "Where a packet from prod to dev goes"
+    node: hub
+    cmd: ip route get 10.2.1.10 vrf rt-spokes 2>&1; ip route get 10.3.1.10 vrf rt-spokes 2>&1; ip route get 10.1.1.10 vrf tgw-rt 2>&1
+    description: The route rt-spokes picks for dev1 and for shared1, and the one tgw-rt picks for shared1's reply to prod1.
+  - name: "prod1 to everyone"
+    node: prod1
+    cmd: for d in 10.3.1.10 10.2.1.10 192.168.10.1; do printf "%s " $d; ping -c 1 -W 1 $d >/dev/null && echo answers || echo "no answer"; done
+    description: One ping from prod1 to shared1, dev1 and the data center.

@@ -1,0 +1,71 @@
+title: "Write a runbook: drain edge2 before isp2's maintenance, and have sam follow it"
+uid: 01MAKDY6TBZHRJQ3DQZTQ8WD7F
+duration: 60
+summary: Drain edge2 by hand with BGP graceful shutdown and OSPF max-metric and watch the shop's traffic move to edge1 and isp1 before anything goes down, write the drain and the restore down as runbooks/edge-drain.md in a pull request, have sam's bot follow it literally from a clean account on ctl, fix what gets it stuck, and merge it once it reaches Verify.
+objectives:
+  - Explain why an edge router is drained before its circuit's maintenance, and what BGP graceful shutdown (RFC 8326) and OSPF max-metric (RFC 6987) each move
+  - Tell when a drain has settled by the best paths, the default route and the customers' loss counters
+  - Write a runbook whose steps run anywhere, wait for what they need and expect only the lines that matter
+  - Read a literal follower's ok and stuck report, and fix the step it names
+checks:
+  - name: "Task 1: you drained edge2 by hand from ctl (graceful shutdown and max-metric) and restored it (both undone)"
+    node: ctl
+    via: sh
+    cmd: |
+      jq -rs '[.[] | select(.by == "you" and .rc == 0 and (.cmd | test("ssh +edge2"))) | .cmd]
+        | if any(test("(^|\n) *bgp graceful-shutdown")) and any(test("no bgp graceful-shutdown"))
+             and any(test("(^|\n) *max-metric router-lsa administrative")) and any(test("no max-metric router-lsa administrative"))
+          then "correct" else "not yet" end' /var/log/pyite/commands.jsonl 2>/dev/null || echo "not yet"
+    contains: correct
+    hint: "tail /var/log/pyite/commands.jsonl on ctl shows what was logged. Type the commands in ctl's terminal (the paste button does), each ssh edge2 '...' with its configuration lines inside the quotes, and check that each ended with exit code 0."
+  - name: "Task 2: a pull request in netops/network adds runbooks/edge-drain.md, and runbook-lint passed on its head"
+    node: git
+    via: sh
+    cmd: |
+      A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/network
+      pr=""; for n in $(curl -sS --max-time 20 --retry 3 -H "$A" "$U/pulls?state=all&limit=50" | jq -r '[.[].number] | sort | reverse | .[]'); do
+        curl -sS --max-time 20 --retry 3 -H "$A" "$U/pulls/$n/files" | jq -e 'any(.[]; .filename == "runbooks/edge-drain.md")' >/dev/null 2>&1 && pr=$n && break
+      done
+      [ -n "$pr" ] || { echo "not yet: no pull request changes runbooks/edge-drain.md"; exit 0; }
+      sha=$(curl -sS --max-time 20 --retry 3 -H "$A" "$U/pulls/$pr" | jq -r .head.sha)
+      curl -sS --max-time 20 --retry 3 -H "$A" "$U/commits/$sha/statuses?limit=50" \
+        | jq -r 'if any(.[]; (.context | startswith("runbook-lint")) and .status == "success") then "correct" else "not yet: runbook-lint has not passed on #'"$pr"'" end'
+    contains: correct
+    wait: 60
+    hint: "pr list and pr checks <number> on ctl. rb-lint runbooks/edge-drain.md in /root/network shows what the lint check says, before you push."
+  - name: "Task 3: sam's newest follow report on that pull request reached Verify at its head commit, and edge2 is back in service"
+    node: git
+    via: sh
+    cmd: |
+      A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/network
+      pr=""; for n in $(curl -sS --max-time 20 --retry 3 -H "$A" "$U/pulls?state=all&limit=50" | jq -r '[.[].number] | sort | reverse | .[]'); do
+        curl -sS --max-time 20 --retry 3 -H "$A" "$U/pulls/$n/files" | jq -e 'any(.[]; .filename == "runbooks/edge-drain.md")' >/dev/null 2>&1 && pr=$n && break
+      done
+      [ -n "$pr" ] || { echo "not yet: no pull request changes runbooks/edge-drain.md"; exit 0; }
+      head=$(curl -sS --max-time 20 --retry 3 -H "$A" "$U/pulls/$pr" | jq -r .head.sha | cut -c1-10)
+      last=$(curl -sS --max-time 20 --retry 3 -H "$A" "$U/issues/$pr/comments" | jq -r '[.[] | select(.user.login == "sam" and (.body | test("REACHED VERIFY:")))] | last | .body // ""')
+      echo "$last" | grep -q "REACHED VERIFY: yes" || { echo "not yet: sam's newest report on #$pr doesn't say REACHED VERIFY: yes"; exit 0; }
+      echo "$last" | grep -q " at $head," || { echo "not yet: sam's newest report is for an older commit than #$pr's head $head"; exit 0; }
+      conf=$(runuser -u ci -- ssh -o BatchMode=yes -o ConnectTimeout=5 edge2 'show running-config') || { echo "not yet: edge2 didn't answer"; exit 0; }
+      if echo "$conf" | grep -qE '^ (bgp graceful-shutdown|max-metric router-lsa)'; then echo "not yet: edge2 is still drained"; else echo correct; fi
+    contains: correct
+    wait: 60
+    hint: "pr comments <number> on ctl shows sam's reports. A report that stops at a step leaves edge2 as that step left it: the runbook's Rollback brings it back. Push the fix, then comment /follow again."
+  - name: "Task 4: that pull request is merged, and runbooks/edge-drain.md on main passes rb-lint"
+    node: git
+    via: sh
+    cmd: |
+      A="Authorization: token $(cat /root/.gitea-admin-token)"; U=http://127.0.0.1:3000/api/v1/repos/netops/network
+      pr=""; for n in $(curl -sS --max-time 20 --retry 3 -H "$A" "$U/pulls?state=all&limit=50" | jq -r '[.[].number] | sort | reverse | .[]'); do
+        curl -sS --max-time 20 --retry 3 -H "$A" "$U/pulls/$n/files" | jq -e 'any(.[]; .filename == "runbooks/edge-drain.md")' >/dev/null 2>&1 && pr=$n && break
+      done
+      [ -n "$pr" ] || { echo "not yet: no pull request changes runbooks/edge-drain.md"; exit 0; }
+      curl -sS --max-time 20 --retry 3 -H "$A" "$U/pulls/$pr" | jq -e .merged >/dev/null || { echo "not yet: #$pr is not merged"; exit 0; }
+      d=$(mktemp -d); mkdir -p "$d/runbooks"
+      curl -sSf --max-time 20 --retry 3 -H "$A" "$U/raw/runbooks/edge-drain.md?ref=main" -o "$d/runbooks/edge-drain.md" || { echo "not yet: main has no runbooks/edge-drain.md"; rm -rf "$d"; exit 0; }
+      curl -sSf --max-time 20 --retry 3 -H "$A" "$U/raw/tools/rb-lint.py?ref=main" -o "$d/rb-lint.py"
+      (cd "$d" && python3 rb-lint.py runbooks/edge-drain.md) && echo correct || echo "not yet"
+      rm -rf "$d"
+    contains: correct
+    wait: 30
+    hint: "pr checks <number> shows sam's review on the head commit; pr merge <number> waits for it."

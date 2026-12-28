@@ -1,0 +1,57 @@
+title: "Troubleshooting Ansible: variables, runs that report ok, and collection versions"
+uid: 01MA61J9MBDMT305YZ7NRAWYP1
+level: intermediate
+duration: 60
+tags: [automation, ansible, troubleshooting, variables, precedence, handlers, nginx, collections, ansible-galaxy, vault]
+summary: Work three tickets on the web team's Ansible project, a server that ignores a variable change, a change that a green run never applied, and a playbook that broke when the project's collection copy didn't match the pin, using Ansible's own tools to find where each value and each piece of code came from.
+objectives:
+  - Find which value a host really gets for a variable, and from which file, with ansible-inventory and debug
+  - Tell what a run reports from what a server actually runs, and close the gap
+  - Find which copy and version of a collection a playbook uses, and make the project match its requirements file
+  - Work a ticket from the symptom to the cause with read-only commands before changing anything
+ipam:
+  - prefix: 192.168.0.0/24
+    use: lan
+    description: management LAN through sw1 (ctl and both servers); not routed
+    hosts:
+      - {ip: 192.168.0.10, node: ctl, iface: eth1, name: true}
+      - {ip: 192.168.0.21, node: srv1, iface: eth1, name: true}
+      - {ip: 192.168.0.22, node: srv2, iface: eth1, name: true}
+tests:
+  - name: "Run site.yml"
+    node: ctl
+    cmd: cd /root/ans && ansible-playbook site.yml
+    description: The web play on both servers, as the team runs it.
+  - name: "The page on port 8081, from ctl"
+    node: ctl
+    cmd: for s in srv1 srv2; do echo "== $s"; curl -s -m 3 http://$s:8081/ || echo "nothing answers on $s:8081"; done
+    description: What each server's nginx serves on the site's port.
+  - name: "Run motd.yml"
+    node: ctl
+    cmd: cd /root/ans && ansible-playbook motd.yml
+    description: The login message play from the team's lab.ops collection.
+checks:
+  - name: "Ticket 1: srv2 serves the site's current title on port 8081"
+    node: srv2
+    via: sh
+    cmd: 'curl -s -m 3 http://192.168.0.22:8081/'
+    contains: "<h1>Team web</h1>"
+    hint: "Compare what srv1 and srv2 serve. Then ask Ansible what it thinks srv2's variables are."
+  - name: "Ticket 2: srv1 answers on port 8081"
+    node: srv1
+    via: sh
+    cmd: 'curl -s -m 3 http://192.168.0.21:8081/'
+    contains: "Served by srv1"
+    hint: "What does the file on srv1 say, and what is the running nginx actually listening on (ss -ltnp)?"
+  - name: "Ticket 3: the project uses the lab.ops release its requirements file pins"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ans 2>/dev/null && ansible-galaxy collection list lab.ops --format json 2>/dev/null | jq -r "to_entries[0] | .key + \" \" + .value[\"lab.ops\"].version"'
+    contains: "/root/ans/collections/ansible_collections 1.1.0"
+    hint: "ansible-galaxy collection list lab.ops shows every copy Ansible can see, in the order it looks."
+  - name: "Ticket 3: /etc/motd on srv1 and srv2 names the contact"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/ans 2>/dev/null && timeout 60 ansible servers -m ansible.builtin.command -a "cat /etc/motd" 2>/dev/null | grep -c "^Contact: Lab operations" | grep -qx 2 && echo correct || echo "not yet"'
+    contains: correct
+    hint: "Run ansible-playbook motd.yml and read the first error. Which file path does it name?"

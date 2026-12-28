@@ -1,0 +1,179 @@
+title: SD-WAN path selection troubleshooting
+uid: 01MAKDWNY08CYZZGYQFMGZ5XFG
+level: advanced
+duration: 60
+tags: [troubleshooting, sd-wan, stamp, path-selection, sla, nftables, policy-routing, wireguard]
+summary: Work three tickets on two sites whose controller steers traffic by measurement, from "branch 1's calls
+  never left the bad private WAN" to "the controller says voice moved, and the calls still break up", using the
+  probes' own numbers, the controller's view and log, and the edges' counters as evidence.
+objectives:
+- Read a path's probe results, and say what they show about the path
+- Read the controller's view and log next to what each edge measures
+- Prove where a class's packets go with counters, not with the controller's decision
+- Confirm each fix from the user's point of view
+ipam:
+- prefix: 10.0.0.0/24
+  use: lan
+  description: hq's LAN
+  hosts:
+  - ip: 10.0.0.1
+    node: hq
+    iface: eth1
+  - ip: 10.0.0.10
+    node: srv
+    iface: eth1
+- prefix: 10.1.0.0/24
+  use: lan
+  description: br1's LAN
+  hosts:
+  - ip: 10.1.0.1
+    node: br1
+    iface: eth1
+  - ip: 10.1.0.10
+    node: pc1
+    iface: eth1
+- prefix: 172.16.0.0/30
+  use: p2p
+  description: hq's private line
+  hosts:
+  - ip: 172.16.0.1
+    node: mpls
+    iface: eth1
+  - ip: 172.16.0.2
+    node: hq
+    iface: eth2
+- prefix: 172.16.1.0/30
+  use: p2p
+  description: br1's private line
+  hosts:
+  - ip: 172.16.1.1
+    node: mpls
+    iface: eth2
+  - ip: 172.16.1.2
+    node: br1
+    iface: eth2
+- prefix: 198.51.100.0/30
+  use: p2p
+  description: hq's broadband
+  hosts:
+  - ip: 198.51.100.1
+    node: inet
+    iface: eth1
+  - ip: 198.51.100.2
+    node: hq
+    iface: eth3
+- prefix: 203.0.113.0/30
+  use: p2p
+  description: br1's broadband
+  hosts:
+  - ip: 203.0.113.1
+    node: inet
+    iface: eth2
+  - ip: 203.0.113.2
+    node: br1
+    iface: eth3
+- prefix: 198.51.100.8/30
+  use: p2p
+  description: the controller's hosting provider
+  hosts:
+  - ip: 198.51.100.9
+    node: inet
+    iface: eth3
+  - ip: 198.51.100.10
+    node: ctl
+    iface: eth1
+- prefix: 192.0.2.0/30
+  use: p2p
+  description: br1's LTE link
+  hosts:
+  - ip: 192.0.2.1
+    node: lte
+    iface: eth1
+  - ip: 192.0.2.2
+    node: br1
+    iface: eth4
+- prefix: 192.0.2.4/30
+  use: p2p
+  description: the LTE provider's link to the Internet
+  hosts:
+  - ip: 192.0.2.5
+    node: inet
+    iface: eth4
+  - ip: 192.0.2.6
+    node: lte
+    iface: eth2
+- prefix: 10.201.0.2/31
+  use: p2p
+  description: tunnel hq–br1 over the private WAN
+  hosts:
+  - ip: 10.201.0.2
+    node: hq
+    iface: wgm-br1
+  - ip: 10.201.0.3
+    node: br1
+    iface: wgm-hq
+- prefix: 10.202.0.2/31
+  use: p2p
+  description: tunnel hq–br1 over the Internet
+  hosts:
+  - ip: 10.202.0.2
+    node: hq
+    iface: wgi-br1
+  - ip: 10.202.0.3
+    node: br1
+    iface: wgi-hq
+- prefix: 10.203.0.2/31
+  use: p2p
+  description: tunnel hq–br1 over LTE
+  hosts:
+  - ip: 10.203.0.2
+    node: hq
+    iface: wgl-br1
+  - ip: 10.203.0.3
+    node: br1
+    iface: wgl-hq
+checks:
+- name: 'Ticket 1: br1 measures both its tunnels, and has moved voice off the lossy private WAN'
+  node: br1
+  via: sh
+  wait: 90
+  cmd: ip route show table 201; sdwan-agent paths
+  regex: '(?s)dev wgi-hq.*wgi-hq\s+46\s+\d+\s+0\s'
+  hint: Look at br1's probe results per tunnel, and at which way the lost ones were lost. Then follow a test packet
+    to the far end. What could stop it there, once it has arrived?
+- name: 'Ticket 2: hq sends voice to branch 1 through the Internet tunnel, on the controller''s choice'
+  node: hq
+  via: sh
+  wait: 90
+  cmd: sdwan-agent status | head -1; ip route show table 201
+  regex: '(?s)agent: running.*dev wgi-br1'
+  hint: How long ago did each edge last report to the controller? An edge that doesn't report gets no new choices.
+- name: 'Ticket 2: the controller has fresh numbers from hq, and chose the Internet for its voice'
+  node: ctl
+  via: sh
+  wait: 90
+  cmd: sdwan-ctl paths hq
+  regex: 'hq: report \d s ago[\s\S]*class voice: via inet'
+  hint: sdwan-ctl status on ctl. A report more than a few seconds old means the edge isn't calling in.
+- name: 'Ticket 3: a call''s media follows voice''s choice'
+  node: br1
+  via: sh
+  wait: 90
+  # voice-class UDP counted into the Internet tunnel: run the test stream from pc1 (or a call) while it looks
+  cmd: nft list counter ip sdwan voice_wgi_hq
+  regex: 'packets [1-9]\d+ '
+  hint: Run the voice-like stream from pc1 and watch br1's counters while it runs. Which ones grow? Compare what
+    the voice class matches with what a call sends.
+tests:
+- name: pc1 pings srv
+  node: pc1
+  cmd: ping -c3 -W1 10.0.0.10
+  description: Branch 1 to head office over the overlay.
+- name: STAMP br1 → hq over the private WAN
+  node: br1
+  cmd: nf-stamp send 10.201.0.2 -c 5 -i 0.2
+  description: Five STAMP test packets through br1's private-WAN tunnel, with the delay each way.
+- name: STAMP br1 → hq over the Internet
+  node: br1
+  cmd: nf-stamp send 10.202.0.2 -c 5 -i 0.2
+  description: The same through br1's Internet tunnel.

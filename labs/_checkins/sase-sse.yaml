@@ -1,0 +1,110 @@
+# Check-in for sase-sse (docs/CHECKIN_DESIGN.md). The first option is the right one; the UI shuffles.
+module: sase-sse
+ask: 8
+pass: 6
+questions:
+  - q: What does SSE add to SD-WAN to make SASE?
+    options:
+      - The security half, delivered from points of presence (a web gateway, ZTNA, a firewall as a service, CASB)
+      - A second Internet link at every branch
+      - A routing protocol that replaces BGP between sites
+    lab: sse-primer
+    why: SASE is the network half (SD-WAN) and the security half (SSE) sold and run together.
+  - q: A laptop is set to use an explicit proxy. How does it ask the proxy for an HTTPS site?
+    options:
+      - With a CONNECT request naming the site and port, then TLS inside the tunnel the proxy opens
+      - With a GET request for the full https URL, which the proxy decrypts
+      - It doesn't; explicit proxies carry plain HTTP only
+    lab: sse-reading-web-gateway
+    why: CONNECT (RFC 9110) asks the proxy for a tunnel; whether the proxy then inspects TLS is a separate decision.
+  - q: Branch 2's tills can't be given a proxy setting. How does sse-pop-web-gateway still send their web traffic through Squid?
+    options:
+      - pop1 redirects TCP port 80 arriving in branch 2's tunnel to Squid's intercept port
+      - A PAC file the tills download at boot
+      - pc2 runs its own copy of Squid
+    lab: sse-pop-web-gateway
+    why: Interception happens where the branch's tunnel ends, so devices need no setting at all.
+  - q: In peek and splice, what can Squid read at step 1 without decrypting anything?
+    options:
+      - The server name the client sends in its TLS hello (SNI)
+      - The URL path and the cookies
+      - The page's content type
+    lab: sse-reading-web-gateway
+    why: The SNI travels in the clear in the client hello, so the decision to splice or bump can be made on it.
+  - q: In sse-pop-categories-tls, pc1 opens www.bank.example, which is on the never-decrypt list. Who issued the certificate pc1 sees?
+    options:
+      - The site's own CA (Example Web Root CA), because Squid spliced the connection
+      - The Harbor PoP Inspection CA, because every site is bumped
+      - Nobody; Squid blocks sites it won't decrypt
+    lab: sse-pop-categories-tls
+    why: A spliced connection passes the server's own handshake through; only bumped sites get a certificate minted by the PoP's CA.
+  - q: Why do banking and health sites usually go on the never-decrypt list?
+    options:
+      - Decrypting them reads employees' private financial and medical traffic, which carries privacy and legal risk
+      - Their certificates can't be imitated by any proxy
+      - They are too slow to decrypt
+    lab: sse-pop-categories-tls
+    why: The list is a policy choice about whose privacy the company protects, not a technical limit.
+  - q: Squid sends a download to c-icap with RESPMOD and the scan finds the EICAR file. What does pc1 get?
+    options:
+      - A 403 page from c-icap naming the signature
+      - The file, with a warning header added
+      - A broken connection with no answer
+    lab: sse-pop-malware-scan
+    why: The ICAP server answers with a replacement response, which Squid passes on in place of the file.
+  - q: In sse-pop-protective-dns, the PoP's resolver answers NXDOMAIN for dl.badware.example. How can a till at branch 2 still reach the site, before Task 3?
+    options:
+      - By asking another DNS server directly, or by connecting to the site's address without DNS
+      - It can't; a name the resolver blocks can't be reached at all
+      - Only by switching off the WireGuard tunnel
+    lab: sse-pop-protective-dns
+    why: DNS filtering acts only on questions that reach the resolver; Task 3's firewall rule closes the first way, and the second needs a control that sees the connection.
+  - q: The EICAR file is downloaded over HTTPS from a site on the never-decrypt list. Is it scanned?
+    options:
+      - No; the PoP never sees the file's bytes in the clear, so it arrives unscanned
+      - Yes; ICAP scans encrypted files too
+      - Yes; ClamAV reads the file name from the SNI
+    lab: sse-pop-malware-scan
+    why: Scanning needs decryption, so every never-decrypt entry is also a scanning gap.
+  - q: In sse-pop-fwaas, how does pop1 apply a different policy to each branch?
+    options:
+      - By the tunnel interface the packet arrives in (wg-br1 or wg-br2), each jumping to its own chain
+      - By the packet's TTL
+      - By a VLAN tag the branch adds
+    lab: sse-pop-fwaas
+    why: Each branch has its own tunnel, so the interface names the site, whatever addresses its LAN uses.
+  - q: Branch 1 moves from the nearby pop1 to pop2, 20 ms further away each way. What happens to an HTTPS page fetch?
+    options:
+      - It slows by several round trips, because DNS, the TCP handshake, TLS and the request each cross the longer path
+      - It slows by exactly 20 ms
+      - Nothing changes; the PoP is only in the path for DNS
+    lab: sse-pop-two-pops
+    why: Every exchange that needs an answer pays the extra round trip, so the cost adds up per page.
+  - q: What does "fail closed" mean for a branch whose PoP is gone?
+    options:
+      - The traffic stops until the PoP is back; nothing leaves uninspected
+      - The traffic leaves by the branch's own broadband without inspection
+      - The branch switches to a second PoP automatically
+    lab: sse-pop-pop-outage
+    why: Failing closed is what a default route into the tunnel gives you for free; failing open must be built per class.
+  - q: In sse-pop-pop-outage, why must the DNS server be in the fail-open class along with the SaaS application?
+    options:
+      - Without it the laptop can't look up saas.example, so the route to its address never gets used
+      - DNS traffic is always exempt from inspection
+      - The SaaS application only accepts DNS over the broadband
+    lab: sse-pop-pop-outage
+    why: An application that fails open still needs every service it depends on to fail open with it.
+  - q: In OpenZiti, which identities may host the service hr-app?
+    options:
+      - Those whose attributes match the identity roles of a Bind service policy for it (#connectors)
+      - Any identity enrolled with the controller
+      - Only the edge router at the PoP
+    lab: sse-pop-ztna
+    why: Bind policies say who may host a service and Dial policies who may use it; both match on attributes.
+  - q: Why does head office's firewall count drops but no accepted inbound connections in sse-pop-ztna?
+    options:
+      - The connector dials out to the edge router and controller; nothing has to be reached from outside
+      - OpenZiti opens a hidden port on the firewall
+      - The HR app is published on a public address
+    lab: sse-pop-ztna
+    why: A dark service has no listening port on any network the attacker can reach.

@@ -1,0 +1,127 @@
+title: "SLO troubleshooting: the green dashboard, the silent page and the budget that's always spent"
+uid: 01MAKH3MHAPS1F96MKNRNNQMS4
+level: advanced
+duration: 60
+tags: [slo, sli, troubleshooting, blackbox-exporter, prometheus, alertmanager, silences, grafana, sloth, netem, frr]
+summary: "Work three tickets on web1's SLO alerting: users at one site wait seconds for every page while the SLO stays green, a link went down in a maintenance window and nobody was paged, and a dashboard that says the whole error budget is spent while no alert fired. Find for each where the measurement or the alert path parts from what users feel, and fix it there."
+objectives:
+  - Decide whether an SLI can be trusted
+  - Trace why an alert did or didn't reach a person
+  - Check a dashboard against its source
+web:
+  - {node: monitor, port: 3000, label: Grafana}
+  - {node: monitor, port: 9090, label: Prometheus}
+  - {node: monitor, port: 9093, label: Alertmanager}
+  - {node: monitor, port: 8080, label: Runbooks}
+ipam:
+  - prefix: 10.0.13.0/31
+    use: p2p
+    description: path A, r1 ↔ r3 (eBGP AS65001 ↔ AS65003)
+    hosts:
+      - {ip: 10.0.13.0, node: r1, iface: eth1}
+      - {ip: 10.0.13.1, node: r3, iface: eth1}
+  - prefix: 10.0.23.0/31
+    use: p2p
+    description: path B, r2 ↔ r3 (eBGP AS65002 ↔ AS65003)
+    hosts:
+      - {ip: 10.0.23.0, node: r2, iface: eth1}
+      - {ip: 10.0.23.1, node: r3, iface: eth2}
+  - prefix: 192.168.1.0/24
+    use: lan
+    description: site A, probe1's LAN
+    hosts:
+      - {ip: 192.168.1.1, node: r1, iface: eth2}
+      - {ip: 192.168.1.10, node: probe1, iface: eth1}
+  - prefix: 192.168.2.0/24
+    use: lan
+    description: site B, probe2's LAN
+    hosts:
+      - {ip: 192.168.2.1, node: r2, iface: eth2}
+      - {ip: 192.168.2.10, node: probe2, iface: eth1}
+  - prefix: 192.168.3.0/24
+    use: lan
+    description: web1's LAN, the service
+    hosts:
+      - {ip: 192.168.3.1, node: r3, iface: eth3}
+      - {ip: 192.168.3.10, node: web1, iface: eth1}
+  - prefix: 192.168.30.0/24
+    use: lan
+    description: the monitoring LAN; monitor scrapes the routers' exporters across it
+    hosts:
+      - {ip: 192.168.30.1, node: r3, iface: eth4}
+      - {ip: 192.168.30.10, node: monitor, iface: eth3}
+  - prefix: 172.31.1.0/30
+    use: p2p
+    description: out of band, monitor ↔ probe1 (scrapes of the site A probe)
+    hosts:
+      - {ip: 172.31.1.1, node: monitor, iface: eth1}
+      - {ip: 172.31.1.2, node: probe1, iface: eth2}
+  - prefix: 172.31.2.0/30
+    use: p2p
+    description: out of band, monitor ↔ probe2 (scrapes of the site B probe)
+    hosts:
+      - {ip: 172.31.2.1, node: monitor, iface: eth2}
+      - {ip: 172.31.2.2, node: probe2, iface: eth2}
+  - {prefix: 10.255.0.1/32, use: loopback, description: r1 loopback, exporters listen here, hosts: [{ip: 10.255.0.1, node: r1, iface: lo}]}
+  - {prefix: 10.255.0.2/32, use: loopback, description: r2 loopback, exporters listen here, hosts: [{ip: 10.255.0.2, node: r2, iface: lo}]}
+  - {prefix: 10.255.0.3/32, use: loopback, description: r3 loopback, exporters listen here, hosts: [{ip: 10.255.0.3, node: r3, iface: lo}]}
+checks:
+  - name: "Ticket 1: site B's SLI sees what site B's users get, the SLO paged, and site B's probes succeed"
+    node: monitor
+    via: sh
+    wait: 90
+    cmd: |
+      curl -s http://127.0.0.1:9090/api/v1/targets | jq -r '.data.activeTargets[] | select(.labels.job=="blackbox-http" and .labels.site=="b") | .scrapeUrl' | cut -d/ -f3
+      prom 'max_over_time(ALERTS{alertname="Web1Availability", severity="page", alertstate="firing"}[30m])' | awk '{print "paged", $NF}'
+      prom 'min_over_time(probe_success{job="blackbox-http", site="b"}[30s])' | awk '{print "site b", $NF}'
+    regex: '^172\.31\.2\.2:9115\npaged 1\nsite b 1$'
+    hint: "Start from the SLI and walk back: which exporter does Prometheus scrape for each site and each probe (Status → Targets, or the scrape URL in /api/v1/targets)? Compare site B's HTTP and ICMP probes, and what probe2 itself returns when you ask it for one probe. Then follow site B's path hop by hop: where does the time go between probe2 and web1?"
+  - name: "Ticket 2: r3's LinkDown pages, and r2's own alerts stay quiet for its maintenance"
+    node: monitor
+    via: sh
+    cmd: |
+      curl -s http://127.0.0.1:9093/api/v2/silences | python3 -c '
+      import json, re, sys
+      def hit(m, l):
+          v = l.get(m["name"], ""); ok = re.fullmatch(m["value"], v) if m["isRegex"] else v == m["value"]
+          return bool(ok) == m.get("isEqual", True)
+      act = [s for s in json.load(sys.stdin) if s["status"]["state"] == "active"]
+      r3 = dict(alertname="LinkDown", router="r3", device="eth2", job="node", instance="10.255.0.3:9100", service="web1", severity="page")
+      r2 = dict(r3, router="r2", device="eth1", instance="10.255.0.2:9100")
+      print("r3 muted" if any(all(hit(m, r3) for m in s["matchers"]) for s in act) else "r3 pages")
+      print("r2 muted" if any(all(hit(m, r2) for m in s["matchers"]) for s in act) else "r2 pages")'
+    regex: '^r3 pages\nr2 muted$'
+    hint: "Ask Alertmanager what is active and what is muted (amtool silence query, amtool alert query --silenced, or the Silences page). For each silence, compare the alerts its matchers select, label by label, with what its comment says it is for."
+  - name: "Ticket 3: the dashboard's \"Error budget spent\" shows the budget spent"
+    node: monitor
+    via: sh
+    wait: 30
+    cmd: |
+      e=$(curl -s -u admin:pyite-lab http://127.0.0.1:3000/api/dashboards/uid/web1-slo | jq -r '.dashboard.panels[] | select(.title=="Error budget spent") | .targets[0].expr')
+      [ -n "$e" ] || { echo "no panel"; exit 1; }
+      p=$(prom "sum($e)" | awk '{print $NF}')
+      t=$(prom 'sum(1 - slo:period_error_budget_remaining:ratio{sloth_service="web1"})' | awk '{print $NF}')
+      awk -v p="$p" -v t="$t" 'BEGIN { d = p - t; if (d < 0) d = -d; print "panel", p, "spent", t; print "agrees", (p != "" && t != "" && d < 0.02) ? 1 : 0 }'
+    regex: 'agrees 1$'
+    hint: "Read each stat's query (Edit, or the dashboard's file in /var/lib/grafana/dashboards) and run it yourself with prom. Compare what each returns with what its title promises, and with the stat beside it."
+tests:
+  - name: "monitor: what Prometheus scrapes"
+    node: monitor
+    cmd: curl -s http://127.0.0.1:9090/api/v1/targets | jq -r '.data.activeTargets[] | "\(.labels.job)  \(.labels.site // .labels.router // "-")  \(.health)  \(.lastError)"'
+    description: Every scrape target and whether its last scrape worked.
+  - name: "monitor: the probes now, per site"
+    node: monitor
+    cmd: prom 'probe_success' ; prom 'probe_duration_seconds'
+    description: Each site's last probe of web1, HTTP and ICMP, and how long it took.
+  - name: "monitor: alerts in Prometheus"
+    node: monitor
+    cmd: prom 'ALERTS'
+    description: Every alert that is pending or firing, with its labels.
+  - name: "monitor: the last 20 messages pager received"
+    node: monitor
+    cmd: pages 20
+    description: What Alertmanager sent to the on-call phone (page) and the ticket queue (ticket).
+  - name: "probe2: fetch web1's page once"
+    node: probe2
+    cmd: curl -s -o /dev/null -w 'HTTP %{http_code} in %{time_total} s\n' http://web1/
+    description: One request across site B's path, timed.

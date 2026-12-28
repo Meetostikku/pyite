@@ -1,0 +1,14 @@
+type: reading
+title: "Pipelines for network changes: CI, CD and the runner"
+uid: 01MA686GFG5DPH4KC6CCYEYDNS
+level: intermediate
+duration: 40
+tags: [automation, cicd, ci, cd, pipeline, gitea, gitea-actions, runner, secrets, staging, approval, rollback]
+summary: What continuous integration and continuous deployment add to a reviewed change; a pipeline as code, made of jobs, steps and the gates between them; what a runner is, how its labels decide which jobs it takes, and why a runner in host mode has no isolation; why the production password lives in Gitea's secrets and never in the repository; staging before production with a person's approval, and what Gitea Actions does and doesn't offer for it; and a rollback done by reverting the commit and letting the pipeline apply it.
+objectives:
+  - Say what continuous integration checks on every push and what continuous deployment adds, and why a protected branch makes the check binding
+  - Read a pipeline as workflow, jobs and steps, and predict which jobs run, wait or are skipped when one fails
+  - Match a job's runs-on to a runner's labels, and say what happens to a job no runner matches
+  - Explain what a host-mode runner shares between jobs and with the machine it runs on, and why these labs keep it in its own container
+  - Keep a production password out of the repository with an Actions secret, and say what masking in the log does and doesn't protect
+  - Lay out staging, post-checks, a person's approval and production as gates, and roll a bad change back with git revert through the same pipeline

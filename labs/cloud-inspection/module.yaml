@@ -1,0 +1,13 @@
+title: "Inspection and visibility"
+uid: 01MAJMN3NVZS0S8873WJS66XQD
+track: cloud-inspection
+# the home page's Cloud networking group (labs/areas.yaml): putting firewalls and sensors into a cloud's path
+# with route tables, keeping both directions on one appliance, and seeing traffic with flow logs and mirrors,
+# in OpenTofu against a mock of the AWS API (moto) that the cloudsync reconciler turns into Linux
+# (docs/CURRICULUM.md, Cloud networking)
+after: cloud-foundations
+# helps first, in another area: the cyber-firewalls primer (optional)
+labs:   # course order (ADR-0017)
+  - primer
+  - path
+  - troubleshooting

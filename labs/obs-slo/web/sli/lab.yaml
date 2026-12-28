@@ -1,0 +1,78 @@
+title: "Probes from two sites, and the SLIs they give"
+uid: 01MAKF50SG2HVRNYVBBXVGC0YP
+duration: 40
+summary: "Have Prometheus ask a blackbox_exporter at each of two sites to probe web1 over HTTP and ICMP once a second, write availability and latency SLIs as recording rules from probe_success and probe_duration_seconds, then slow one site's path down and watch the two sites' SLIs part ways."
+objectives:
+  - Say why a service level indicator is measured where the users are, and what a probe can and cannot see
+  - Scrape blackbox_exporter with the multi-target pattern, and read probe_success and probe_duration_seconds
+  - Write an availability SLI and a latency SLI as good probes over valid probes, per site, in PromQL
+  - Explain why one site's users can be suffering while the service's average still looks fine
+checks:
+  - name: "Task 1: Prometheus scrapes HTTP and ICMP probes of web1 from both sites"
+    node: monitor
+    via: sh
+    wait: 20
+    cmd: prom 'count(probe_success{job=~"blackbox-http|blackbox-icmp", site=~"a|b"})'
+    regex: '^ 4$'
+    hint: "ls /etc/prometheus/scrape.d/ and prom-reload (it says if the file is wrong). Then the test \"monitor: what Prometheus scrapes\": each blackbox job needs two targets, health up."
+  - name: "Task 2: the availability and latency SLIs are recorded for each site"
+    node: monitor
+    via: sh
+    wait: 20
+    cmd: prom 'count(sli:availability:ratio_rate1m{site=~"a|b"}) + count(sli:latency:ratio_rate1m{site=~"a|b"})'
+    regex: '^ 4$'
+    hint: "promtool check rules /etc/prometheus/rules/sli.yml, then prom-reload. Each rule needs avg by (site), so it keeps one series per site."
+  - name: "Task 3: in the last 15 minutes, site B's latency SLI fell below 50 % while site A's stayed above 90 %"
+    node: monitor
+    via: sh
+    wait: 60
+    cmd: prom 'min_over_time(sli:latency:ratio_rate1m{site="b"}[15m]) < 0.5 and on() min_over_time(sli:latency:ratio_rate1m{site="a"}[15m]) > 0.9'
+    regex: 'site=b 0(\.[0-9e-]+)?$'
+    hint: "On r2: tc qdisc show dev eth1 (a netem delay of 60 ms or more?). The latency SLI is over the last minute: keep the delay on for a full minute, or use the Runs tab."
+views:
+  - runs:   # Part 3: delay on path B, both sites' SLIs (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 80
+      measured_on: "monitor's Prometheus, once every 5 s: each site's SLIs over the last minute"
+      note: "Each run adds the delay on r2's link to r3 (path B) 5 s in and takes it off at 70 s. Path A is never touched."
+      levers:
+        - {id: delay, label: "Delay on path B (r2 to r3)", range: [0, 300], step: 10, unit: ms, default: 60,
+           tip: "netem delay on r2 eth1: every packet site B's probes send towards web1 waits this long"}
+      steps:
+        - {id: slow, at: 5, node: r2, label: "path B slowed", cmd: "tc qdisc replace dev eth1 root netem delay {delay}ms"}
+        - {id: back, at: 70, node: r2, label: "path B back to normal", cmd: "tc qdisc del dev eth1 root 2>/dev/null; true"}
+      probes:
+        - id: sli
+          label: "each site's SLIs"
+          node: monitor
+          every: 5
+          cmd: "prom 'label_replace(sli:latency:ratio_rate1m, \"k\", \"lat\", \"\", \"\") or label_replace(sli:availability:ratio_rate1m, \"k\", \"avail\", \"\", \"\")'"
+          metrics:
+            lat_a: {regex: "k=lat site=a ([0-9.e-]+)", scale: 100}
+            lat_b: {regex: "k=lat site=b ([0-9.e-]+)", scale: 100}
+            avail_a: {regex: "k=avail site=a ([0-9.e-]+)", scale: 100}
+            avail_b: {regex: "k=avail site=b ([0-9.e-]+)", scale: 100}
+        - id: dur
+          label: "site B's last probe"
+          node: monitor
+          every: 5
+          cmd: "prom 'probe_duration_seconds{job=\"blackbox-http\", site=\"b\"}'"
+          metrics:
+            dur_b: {regex: "site=b ([0-9.e-]+)", scale: 1000}
+      tiles:
+        - {id: lat_b_min, label: "Site B latency SLI, lowest", probe: sli, metric: lat_b, value: min, unit: "%", better: higher}
+        - {id: lat_a_min, label: "Site A latency SLI, lowest", probe: sli, metric: lat_a, value: min, unit: "%", better: higher}
+        - {id: avail_b_min, label: "Site B availability, lowest", probe: sli, metric: avail_b, value: min, unit: "%", better: higher}
+        - {id: dur_b_max, label: "Site B's slowest probe", probe: dur, metric: dur_b, value: max, unit: ms, better: lower}
+        - {id: delay, label: "Delay", value: lever, lever: delay, unit: ms, show: false}
+      chart: {kind: series, title: "Latency SLI per site, over the last minute", probe: sli, metrics: [lat_a, lat_b], unit: "%", labels: ["site A", "site B"]}
+      verdict:
+        - if: "lat_b_min < 50 and lat_a_min > 90 and avail_b_min > 99"
+          say: "Site B's users waited: its latency SLI fell to {lat_b_min} while site A's stayed at {lat_a_min}."
+          why: ["Every site B probe still succeeded (availability {avail_b_min} at its lowest), but the slowest took {dur_b_max}: over the 100 ms line. Only the latency SLI sees that.",
+                "Averaged over both sites, web1 would look half fine. A per-site SLI says where the users who suffer are."]
+        - if: "avail_b_min < 99"
+          say: "Site B's probes started failing, not just slowing: availability fell to {avail_b_min}."
+          why: ["The slowest probe took {dur_b_max}. A probe that takes longer than the module's 800 ms timeout fails, so a delay this large shows up in the availability SLI too."]
+        - say: "Both sites stayed fast: site B's latency SLI was {lat_b_min} at its lowest, site A's {lat_a_min}."
+          why: ["With {lever.delay} of delay, site B's slowest probe took {dur_b_max}, still under the 100 ms line. Try 60 ms or more."]

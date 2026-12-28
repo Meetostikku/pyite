@@ -1,0 +1,59 @@
+title: A forged answer meets a validator
+uid: 01MA4MQ5CR8WJFW0YW70CC7BQ3
+duration: 25
+summary: Run a one-click defense test in which the provider's router answers the resolver's questions for pyite.lab from a forged zone, see a resolver in permissive mode hand the forged address to client, then make it refuse bogus answers and log why, and read the forged data that checking disabled still shows.
+objectives:
+  - Explain why a resolver can't tell from addresses that an on-path router answered for another server
+  - Tell secure, insecure and bogus answers apart, and say what a validating resolver returns for each
+  - Explain what permissive mode is for and why it protects nobody
+  - Read Unbound's validation failure log line and find the reason and the server in it
+  - Explain what the CD bit does and who should be allowed to use it
+
+checks:
+  - name: "Baseline: with checking disabled (+cd), the forged address is what arrives during the attack"
+    baseline: true
+    defense_test: "Defense test: forged answers for pyite.lab (30 s)"
+    pause: 12
+    node: client
+    via: sh
+    cmd: dig +cd +short www.pyite.lab @192.168.1.53
+    contains: 10.0.1.1
+    hint: Run the defense test from Tests first, then router - questions the defense test took. Is its counter above zero?
+  - name: "Task 1: during the attack, client gets SERVFAIL and never reaches the attacker's page"
+    defense_test: "Defense test: forged answers for pyite.lab (30 s)"
+    pause: 12
+    node: client
+    via: sh
+    cmd: "dig www.pyite.lab @192.168.1.53 | grep -o 'status: [A-Z]*'; curl -s -m 5 http://www.pyite.lab/ || echo 'curl: no page'"
+    regex: 'status: SERVFAIL'
+    not_contains: hello from attacker
+    hint: Which setting in /etc/unbound/local.d/validation.conf on resolver lets a bogus answer through?
+  - name: "Task 2: Unbound logs the validation failure for www.pyite.lab, with its reason"
+    defense_test: "Defense test: forged answers for pyite.lab (30 s)"
+    pause: 12
+    node: resolver
+    via: sh
+    cmd: "dig www.pyite.lab @127.0.0.1 >/dev/null; grep 'validation failure <www.pyite.lab. A IN>' /var/log/unbound.log | tail -1"
+    contains: "validation failure <www.pyite.lab. A IN>"
+    hint: What is val-log-level now (unbound-control -c /etc/unbound/unbound.conf get_option val-log-level)?
+  - name: "Task 2: val-log-level is 1 or 2"
+    node: resolver
+    via: sh
+    cmd: unbound-control -c /etc/unbound/unbound.conf get_option val-log-level
+    regex: '^[12]\s*$'
+    hint: Put val-log-level in its own file under /etc/unbound/local.d/ and reload Unbound.
+
+tests:
+  - name: "Defense test: forged answers for pyite.lab (30 s)"
+    node: attacker
+    defense_test: true
+    cmd: /opt/defense-tests/defense-test forged-dns 30
+    description: For the resolver to catch. For 30 seconds, every DNS question resolver sends to ns1 (10.0.0.4) is answered by the router from a forged, unsigned pyite.lab where www is 10.0.1.1.
+  - name: "router: questions the defense test took"
+    node: attacker
+    cmd: nft list table ip hijack 2>&1 || echo "no hijack running"
+    description: How many of resolver's questions the defense test answered, over UDP and TCP.
+  - name: "client: www.pyite.lab with and without checking"
+    node: client
+    cmd: "dig www.pyite.lab @192.168.1.53 | grep -E 'status|flags|^www'; dig +cd www.pyite.lab @192.168.1.53 | grep -E 'status|flags|^www'"
+    description: The normal answer, then the one with the CD (checking disabled) bit set.

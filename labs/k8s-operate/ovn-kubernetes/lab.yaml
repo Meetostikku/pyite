@@ -1,0 +1,54 @@
+title: "OVN-Kubernetes: logical switches, routers and Geneve"
+uid: 01MAN0VNKS8ZQ4T1R7PXW3YB2C
+level: expert
+duration: 75
+tags: [kubernetes, k3s, ovn, ovn-kubernetes, open-vswitch, ovs, geneve, encapsulation, mtu, ovn-trace, load-balancer, interconnect]
+summary: Run OVN-Kubernetes, OpenShift's network plugin, on a two-node k3s cluster and read it from the inside - the logical switches and routers in each node's northbound database, the chassis and tunnels in the southbound one, a Service as an OVN load balancer, a packet followed with ovn-trace, and the same packet in Geneve on the wire, with the MTU it costs compared with flannel's VXLAN.
+objectives:
+  - Read OVN-Kubernetes's logical topology per zone with ovn-nbctl show, and find where each pod's port lives
+  - Explain the northbound and southbound databases, ovn-northd and ovn-controller, and see the chassis and Geneve tunnels with ovn-sbctl and ovs-vsctl
+  - Find a ClusterIP Service as an OVN load balancer with ovn-nbctl, with no kube-proxy on the nodes
+  - Follow a pod-to-pod packet through the logical pipeline with ovn-trace, and name the port and next hop where it leaves its zone
+  - Capture Geneve on the node link, read its VNI and OVN option, and work out the MTU the tunnel costs against flannel's VXLAN
+
+checks:
+  - name: "Baseline: both nodes are Ready on OVN-Kubernetes"
+    node: cp
+    via: sh
+    cmd: "kubectl get nodes --no-headers | awk '$2==\"Ready\"' | wc -l"
+    regex: "^2$"
+    baseline: true
+    wait: 90
+    hint: "cp installs OVN-Kubernetes in the background; read /var/log/pyite-setup.log on cp."
+  - name: "Task 1: pod a's port is in cp's northbound database, pod b's in w1's"
+    node: cp
+    via: sh
+    timeout: 45
+    cmd: "echo \"$(ovn-exec cp nb-ovsdb ovn-nbctl lsp-list cp 2>/dev/null | grep -c '(default_a)') $(ovn-exec w1 nb-ovsdb ovn-nbctl lsp-list w1 2>/dev/null | grep -c '(default_b)')\""
+    regex: "^1 1$"
+    hint: "Start pod a on cp and pod b on w1 (spec.nodeName), then list the ports of each node's own switch."
+  - name: "Task 2: the Service web is an OVN load balancer with two backends"
+    node: cp
+    via: sh
+    timeout: 45
+    cmd: "ip=$(kubectl get svc web -o jsonpath='{.spec.clusterIP}' 2>/dev/null); [ -n \"$ip\" ] || exit 1; ovn-exec cp nb-ovsdb ovn-nbctl --bare --columns=vips find Load_Balancer 2>/dev/null | tr ' ' '\\n' | grep -F \"$ip:80=\" | head -1 | cut -d= -f2 | tr ',' '\\n' | grep -c ':8080'"
+    regex: "^2$"
+    hint: "A Service named web on port 80, selecting two pods (one per node) that serve on port 8080."
+  - name: "Task 3: the port and next hop where a's packet to b leaves cp's zone"
+    node: cp
+    via: sh
+    cmd: "grep -cxE 'router_out=rtots-cp|next_hop=100\\.88\\.0\\.3' /root/answers/ovn 2>/dev/null"
+    regex: "^2$"
+    hint: "Read the ovn_cluster_router stage of the trace: the outport it sets, and the route that matched (ovn-nbctl lr-route-list ovn_cluster_router)."
+  - name: "Task 4: /root/geneve.pcap holds pod a's ping in Geneve"
+    node: cp
+    via: sh
+    cmd: "a=$(kubectl get pod a -o jsonpath='{.status.podIP}' 2>/dev/null); [ -n \"$a\" ] || exit 1; tcpdump -nr /root/geneve.pcap 2>/dev/null | grep -c \"\\.6081: Geneve.*$a > .*ICMP echo request\""
+    regex: "^[1-9][0-9]*$"
+    hint: "Capture on cp's eth1 with the filter udp port 6081 and -w /root/geneve.pcap while a pings b."
+  - name: "Task 5: the pod MTU, the largest payload with DF set, and Geneve's bytes"
+    node: cp
+    via: sh
+    cmd: "grep -cxE 'pod_mtu=1400|max_df_payload=1372|geneve_bytes=58' /root/answers/ovn 2>/dev/null"
+    regex: "^3$"
+    hint: "Read pod a's eth0 MTU, take away the ping's IP and ICMP headers, and add up the headers between the outer IP header and pod a's own IP header."

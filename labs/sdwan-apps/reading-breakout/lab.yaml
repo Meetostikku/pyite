@@ -1,0 +1,13 @@
+type: reading
+title: "Leaving at the branch: backhaul, local breakout and a security point of presence"
+uid: 01MAJ9PG3KBXNJ3YNQX0RVGS2V
+level: advanced
+duration: 25
+tags: [sd-wan, local-breakout, backhaul, saas, nat, firewall, dns, logging, address-lists, point-of-presence, sase, zero-trust]
+summary: Three ways for a branch's Internet and SaaS traffic to leave (backhaul through head office, local breakout, breakout to a security point of presence) and what each costs; what moves to the branch when traffic leaves there (NAT, a firewall, DNS, logging, a fallback); how SaaS providers publish their address and name lists, how often they change, and how an edge keeps up; and how this connects to zero trust.
+objectives:
+  - Compare backhaul, local breakout and breakout to a security point of presence by path, inspection and what fails
+  - List what a branch must take over when it breaks out locally (NAT, inbound default deny, egress policy, DNS, logging, a fallback) and why each is needed
+  - Read a SaaS provider's published endpoint feed (versions, categories, advance notice) and explain why the lists change
+  - Explain why breakout keeps the replies of a flow on the branch's broadband, and what happens when that link fails
+  - Connect local breakout to the zero trust idea that location earns no trust

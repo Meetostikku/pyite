@@ -1,0 +1,2 @@
+# Task 2: carol moves from contractors to staff
+printf 'dn: cn=contractors,ou=groups,dc=harbor,dc=test\nchangetype: modify\ndelete: member\nmember: uid=carol,ou=people,dc=harbor,dc=test\n\ndn: cn=staff,ou=groups,dc=harbor,dc=test\nchangetype: modify\nadd: member\nmember: uid=carol,ou=people,dc=harbor,dc=test\n' | ldapmodify -c -x -H ldapi:/// -D cn=admin,dc=harbor,dc=test -w Admin-2026 >/dev/null 2>&1; true

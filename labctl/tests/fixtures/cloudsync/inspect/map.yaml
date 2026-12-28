@@ -1,0 +1,43 @@
+# the lab map of labctl/tests/test_cloudsync_inspect.py (sync2:inspect): load balancers, a gateway load balancer and
+# its endpoint, ingress routing, flow logs, traffic mirroring, and central inspection behind a transit gateway
+vpcs:
+  vpc-a: {router: vra}
+  vpc-insp: {router: vri}
+  vpc-c: {router: vrc}
+  vpc-hub: {router: vrh}
+nodes:
+  web1: {router_port: eth1}
+  web2: {router_port: eth2}
+  client1: {router_port: eth3}
+  fw1: {router_port: eth4}
+  sensor1: {router_port: eth5, mirror_decap: mirror0}
+  fwa: {router_port: eth1}
+  fwb: {router_port: eth2}
+  c1: {router_port: eth1}
+  fwza: {router_port: eth1}
+  fwzb: {router_port: eth2}
+internet_gateways:
+  igw-a: {node: igw, router_port: eth9, router_addr: 10.20.255.0, addr: 10.20.255.1, outside: eth2}
+load_balancers:
+  web-alb:
+    nodes:
+      lb-a: {router_port: eth6, addr: 10.20.1.50}
+      lb-b: {router_port: eth7, addr: 10.20.2.50}
+  app-nlb: {node: nlb, router_port: eth8, addr: 10.20.2.60}
+  insp-gwlb: {node: gwlb, router_port: eth3, addr: 10.40.1.10}
+gwlb_endpoints:
+  gwlbe-a: {node: gwlb, router_port: eth10, addr: 10.20.9.10, port: eth2}
+transit_gateways:
+  tgw: {node: hub}
+attachments:
+  vpc-a: {router_port: eth11, router_addr: 10.255.1.0, hub_port: eth1, hub_addr: 10.255.1.1, zone: a}
+  vpc-c: {router_port: eth2, router_addr: 10.255.3.0, hub_port: eth3, hub_addr: 10.255.3.1, zone: b}
+  vpc-hub:
+    router_port: eth3
+    router_addr: 10.255.5.0
+    hub_port: eth5
+    hub_addr: 10.255.5.1
+    zone: a
+    subnet: tgw-a
+    zones:
+      b: {router_port: eth4, router_addr: 10.255.6.0, hub_port: eth6, hub_addr: 10.255.6.1, subnet: tgw-b}

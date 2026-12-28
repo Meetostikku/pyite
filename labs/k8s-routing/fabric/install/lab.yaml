@@ -1,0 +1,30 @@
+title: "Install Calico from a lab registry"
+uid: 01MAJWRAWPRTY54W2KW1ZHN78P
+duration: 30
+summary: Install Calico on a k3s cluster that has no network plugin, pulling its images from the lab's own registry node, and read what it built - one /26 block of pod addresses per node, a blackhole route for each block, a route per pod to its veth, and the other nodes' blocks through an IP-in-IP tunnel.
+objectives:
+  - Explain why the nodes are NotReady before a network plugin is installed, and what Calico's three images are for
+  - Set the IP pool and the node address detection in Calico's manifest, and say why the defaults would break this fabric
+  - Read Calico's IP address management (IPAM) - the IP pool, each node's /26 block and the blackhole route for it
+  - Follow a pod packet from w1 to w2 through the IP-in-IP tunnel, and find the tunnel's MTU
+
+checks:
+  - name: "Baseline: the three nodes have registered"
+    node: cp
+    via: sh
+    cmd: kubectl get nodes --no-headers | wc -l
+    regex: "^3$"
+    baseline: true
+    hint: k3s takes under a minute to start; read /var/log/k3s.log on cp, w1 and w2.
+  - name: "Task 1: calico-node runs on all three nodes, which are Ready, with pods in 10.42.0.0/16"
+    node: cp
+    via: sh
+    cmd: kubectl -n kube-system get ds calico-node -o jsonpath='{.status.numberReady}'; echo; kubectl get nodes --no-headers | awk '$2=="Ready"' | wc -l; kubectl get ippools.crd.projectcalico.org -o jsonpath='{.items[*].spec.cidr}'
+    regex: "^3\\n3\\n10\\.42\\.0\\.0/16$"
+    hint: Copy /opt/pyite/calico.yaml, set CALICO_IPV4POOL_CIDR to 10.42.0.0/16 and IP_AUTODETECTION_METHOD to interface=eth1 in calico-node's environment, then kubectl apply --server-side -f it.
+  - name: "Task 2: pod a on w1 reaches pod b on w2"
+    node: cp
+    via: sh
+    cmd: b=$(kubectl get pod b -o jsonpath='{.spec.nodeName} {.status.podIP}'); echo "$b"; kubectl exec a -- ping -c 2 -W 2 ${b#* } | grep -c "bytes from"
+    regex: "^w2 10\\.42\\.\\d+\\.\\d+\\n2$"
+    hint: Start pod a on w1 and pod b on w2 (busybox:1.36.1 with nodeName set), then ping b's address from a.

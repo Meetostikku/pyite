@@ -1,0 +1,165 @@
+title: "Two edges at one site: VRRP, overlay tracking and the way back"
+uid: 01MAQFBKDA0DZKMZ34W8M8YA6S
+level: advanced
+duration: 60
+tags: [sd-wan, vrrp, first-hop-redundancy, tracking, wireguard, bgp, bfd, stateful-firewall, asymmetric-routing, frr, rfc9568]
+summary: A branch with two SD-WAN edges, one on the private line and one on broadband, gives its LAN one gateway with VRRP, makes the edge whose overlay is down give the gateway up, and brings the replies back through the edge that sent the request, so that its stateful firewall lets them in.
+objectives:
+  - Give a site's LAN one gateway address shared by two edges with VRRP, and choose which edge leads
+  - Explain why VRRP alone keeps an edge with no working tunnel as the gateway, and tie its priority to the overlay with a tracking script
+  - Show why the hub's replies must come back through the edge that sent the request when the edges' firewalls are stateful, and make them do so with BGP
+  - Measure a failover from a LAN host, and say which timers it is made of
+ipam:
+  - prefix: 10.5.0.0/24
+    use: lan
+    description: branch 5's LAN on sw; .1 is the gateway the edges share (VRRP group 5)
+    hosts:
+      - {ip: 10.5.0.1, node: e1, iface: vrrp4-5}
+      - {ip: 10.5.0.2, node: e1, iface: eth1}
+      - {ip: 10.5.0.3, node: e2, iface: eth1}
+      - {ip: 10.5.0.10, node: pc, iface: eth1}
+  - prefix: 10.0.0.0/24
+    use: lan
+    description: head office LAN
+    hosts:
+      - {ip: 10.0.0.1, node: hq, iface: eth1}
+      - {ip: 10.0.0.10, node: srv, iface: eth1}
+  - prefix: 172.16.5.0/30
+    use: p2p
+    description: e1's private line
+    hosts:
+      - {ip: 172.16.5.1, node: mpls, iface: eth1}
+      - {ip: 172.16.5.2, node: e1, iface: eth2}
+  - prefix: 172.16.0.0/30
+    use: p2p
+    description: hq's private line
+    hosts:
+      - {ip: 172.16.0.1, node: mpls, iface: eth2}
+      - {ip: 172.16.0.2, node: hq, iface: eth2}
+  - prefix: 203.0.113.16/30
+    use: p2p
+    description: e2's broadband
+    hosts:
+      - {ip: 203.0.113.17, node: inet, iface: eth1}
+      - {ip: 203.0.113.18, node: e2, iface: eth2}
+  - prefix: 198.51.100.0/30
+    use: p2p
+    description: hq's broadband
+    hosts:
+      - {ip: 198.51.100.1, node: inet, iface: eth2}
+      - {ip: 198.51.100.2, node: hq, iface: eth3}
+  - prefix: 10.201.0.10/31
+    use: p2p
+    description: tunnel hq–e1 over the private WAN
+    hosts:
+      - {ip: 10.201.0.10, node: hq, iface: wgm-e1}
+      - {ip: 10.201.0.11, node: e1, iface: wgm-hq}
+  - prefix: 10.202.0.10/31
+    use: p2p
+    description: tunnel hq–e2 over the Internet
+    hosts:
+      - {ip: 10.202.0.10, node: hq, iface: wgi-e2}
+      - {ip: 10.202.0.11, node: e2, iface: wgi-hq}
+checks:
+  - name: "Baseline: both tunnels carry a BGP session to hq"
+    node: hq
+    cmd: show bgp summary json
+    jq: '[.ipv4Unicast.peers[] | select(.state == "Established")] | length == 2'
+    baseline: true
+    wait: 60
+    hint: Run show bgp summary on hq, then wg show on e1 and e2. Is each tunnel's latest handshake recent?
+  - name: "Task 1: e1 is VRRP group 5's master for 10.5.0.1, with priority 200"
+    node: e1
+    cmd: show vrrp 5 json
+    jq: '.[0].v4.addresses == ["10.5.0.1"] and .[0].priority == 200 and .[0].v4.status == "Master"'
+    wait: 20
+    hint: Run show vrrp on e1. Is there a group 5 on eth1, with which address, priority and state?
+  - name: "Task 1: e2 is the backup in group 5, at priority 100"
+    node: e2
+    cmd: show vrrp 5 json
+    jq: '.[0].v4.addresses == ["10.5.0.1"] and .[0].priority == 100 and .[0].v4.status == "Backup"'
+    wait: 20
+    hint: Run show vrrp on e2. Same group number, same address?
+  - name: "Task 1: pc's gateway 10.5.0.1 answers, from the virtual MAC"
+    node: pc
+    via: sh
+    wait: 20
+    cmd: ping -c2 -W1 10.5.0.1 >/dev/null && ip neigh show 10.5.0.1
+    contains: "00:00:5e:00:01:05"
+    hint: Check ip neigh on pc. Which MAC answered for 10.5.0.1, and does anything answer at all?
+  - name: "Task 2: e1 tracks its overlay, and a dead tunnel takes its priority below e2's 100"
+    node: e1
+    via: sh
+    cmd: overlay-track
+    regex: 'tracking BGP to 10\.201\.0\.10 for VRRP group 5 on eth1: priority 200 while established, ([1-9]|[1-9][0-9]) while not'
+    hint: Run overlay-track in e1's shell. Is it tracking the session to hq, and where does it leave e1's priority?
+  - name: "Task 3: hq sends branch 5's traffic to e1, the master, and only to e1"
+    node: hq
+    cmd: show ip route 10.5.0.0/24 json
+    jq: '[.["10.5.0.0/24"][] | select(.selected) | .nexthops[] | select(.fib) | .ip] == ["10.201.0.11"]'
+    wait: 30
+    hint: Run show ip bgp 10.5.0.0/24 on hq. Which attribute decides between the two paths, and who set it?
+  - name: "Task 3: pc reaches srv, and e2's firewall still lets only replies in from the overlay"
+    node: pc
+    via: sh
+    wait: 30
+    cmd: ping -c3 -W1 10.0.0.10 >/dev/null && curl -s -m3 http://10.0.0.10/
+    contains: hello from srv
+    hint: Ping srv from pc, then read the drop counter in e2's table inet edge_fw. Which edge sends the request, and which one gets the reply?
+  - name: "Task 3: e2's firewall is as it was"
+    node: e2
+    baseline: true   # a guard: holds before and after; the fix is in routing
+    via: sh
+    cmd: nft list chain inet edge_fw forward
+    regex: '(?s)ct state established,related accept.*drop comment "from the overlay into the LAN: replies only"'
+    hint: The fix is in routing, not in the firewall. Load configs' firewall again if you changed it.
+tests:
+  - name: "Steady ping pc → srv (30 s)"
+    node: pc
+    cmd: ping -i0.2 -c150 -W1 10.0.0.10 | tail -3
+    description: Keep it running while you pull a line.
+  - name: "VRRP state on e1"
+    node: e1
+    cmd: vtysh -c 'show vrrp summary'
+  - name: "VRRP state on e2"
+    node: e2
+    cmd: vtysh -c 'show vrrp summary'
+  - name: "Overlay tracking on e1"
+    node: e1
+    cmd: overlay-track
+    description: What e1 tracks, and the last priority changes it made.
+views:
+  - runs:
+      workload: convergence
+      protocol: vrrp
+      note: "After the tasks (e1 tracks its overlay, Task 2; replies come back through the master, Task 3): each run breaks one of e1's sides while pc pings srv through the shared gateway. Reset turns BFD off again."
+      measured_on: "pc's probe to srv (100 pings a second) and the recorder's captures of every VRRP advertisement on branch 5's LAN"
+      probe: {node: pc, dst: 10.0.0.10}
+      seconds: 45
+      settle: 6
+      after_repair: 30
+      levers:
+        - id: fault
+          kind: fault
+          label: Failure
+          default: uplink
+          tip: "e1's private line going silent leaves e1 and its LAN port up: only the overlay is gone. Pulling e1's LAN cable takes e1 off the LAN, which VRRP notices by itself."
+          choices:
+            - {value: uplink, label: "e1's private line goes silent", fault: silent, link: "e1:eth2"}
+            - {value: lan, label: "Pull e1's LAN cable", fault: cut, link: "e1:eth1"}
+        - id: bfd
+          label: BFD on e1's session to hq
+          role: bfd
+          default: "off"
+          tip: "Off: BGP notices the dead tunnel when its 9-second hold time runs out, and overlay-track a second later at most. On: BFD's hellos every 300 ms notice it after three are missed."
+          choices:
+            - value: "off"
+              label: "Off (BGP's hold time, 9 s)"
+              cmd:
+                e1: ["configure terminal", "router bgp 65105", " no neighbor 10.201.0.10 bfd", "end"]
+                hq: ["configure terminal", "router bgp 65100", " no neighbor 10.201.0.11 bfd", "end"]
+            - value: "on"
+              label: "On (300 ms x 3)"
+              cmd:
+                e1: ["configure terminal", "router bgp 65105", " neighbor 10.201.0.10 bfd", "end"]
+                hq: ["configure terminal", "router bgp 65100", " neighbor 10.201.0.11 bfd", "end"]

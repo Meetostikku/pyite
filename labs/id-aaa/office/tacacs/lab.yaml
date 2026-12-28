@@ -1,0 +1,56 @@
+title: "TACACS+ for dev1: roles from the directory, every command recorded"
+uid: 01MAKDC3GD9B19XEYGRD3KRR4A
+duration: 60
+tags: [identity, aaa, tacacs, tac-plus-ng, ldap, srlinux, priv-lvl, accounting]
+summary: 'Run a TACACS+ server, tac_plus-ng, that checks passwords and groups in the directory; send dev1''s (SR Linux) logins to it so a directory group becomes a role on the device; see a viewer refused a configuration change; and read the accounting record of every command anyone types.'
+objectives:
+  - 'Configure tac_plus-ng with its LDAP back end (ldapmavis-mt) over LDAPS and a profile per directory group'
+  - 'Send an SR Linux device''s logins to TACACS+ and map the priv-lvl in the authorization reply to a role'
+  - 'Tell per-session (role) authorization from per-command authorization, and say which one SR Linux uses'
+  - 'Read TACACS+ command accounting: who typed what, on which device, from where, when it started and stopped'
+  - 'Write a per-command authorization rule in tac_plus-ng and test it with a scripted TACACS+ client'
+
+checks:
+  - name: "Task 1: tacacs1 runs tac_plus-ng with the directory as its back end"
+    node: tacacs1
+    via: sh
+    cmd: 'c=/etc/tac_plus-ng/tac_plus-ng.cfg; [ -f $c ] || { echo "not yet: no $c"; exit 0; }; /usr/local/sbin/tac_plus-ng -P $c >/dev/null 2>&1 || { echo "not yet: tac_plus-ng -P finds errors in $c"; exit 0; }; ss -ltn | grep -q ":49 " || { echo "not yet: nothing listens on TCP 49"; exit 0; }; grep -q "ldaps://ldap1" $c && grep -q ldapmavis-mt $c && echo correct || echo "not yet: the back end isn''t ldapmavis-mt on ldaps://ldap1"'
+    contains: correct
+    hint: 'A mavis module = external-mt block with exec = /usr/local/sbin/ldapmavis-mt and its setenv lines (LDAP_HOSTS, LDAP_BASE, LDAP_USER, LDAP_PASSWD, LDAP_OPT_X_TLS_CACERTFILE); login, user and pap backend = mavis; a device block for dev1 with its key; tac_plus-ng -P checks the file.'
+  - name: "Task 2: on dev1, alice may change the configuration, bob may only look, carol may not log in"
+    timeout: 90
+    node: noc1
+    via: sh
+    cmd: 'a=$(printf "enter candidate\nset / interface ethernet-1/1 description \"server room (sw2)\"\ncommit now\n" | try-login alice Alice-2026 dev1 -); b1=$(try-login bob Bob-2026 dev1 "show version"); b2=$(printf "enter candidate\nset / interface ethernet-1/1 description \"bob was here\"\ncommit now\n" | try-login bob Bob-2026 dev1 -); c=$(try-login carol Carol-2026 dev1 "show version"); ok=1; echo "$a" | grep -q "All changes have been committed" || ok=0; echo "$b1" | grep -q "Hostname" || ok=0; echo "$b2" | grep -q "No authorization" || ok=0; echo "$c" | grep -q "Permission denied" || ok=0; [ $ok = 1 ] && echo correct || echo "not yet: alice: $(echo $a | tail -c 60) | bob show: $(echo $b1 | head -c 40) | bob set: $(echo $b2 | tail -c 60) | carol: $(echo $c | head -c 50)"'
+    contains: correct
+    hint: 'On dev1: a server-group of type tacacs with tacacs1 (network-instance default, the key), priv-lvl-authorization true, authentication-method [ that group, local ]; roles netadmin (tacacs priv-lvl 15) and netviewer (priv-lvl 1), each with services [ cli ], and their rules under system configuration role (write for netadmin, read for netviewer).'
+  - name: "Task 3: tacacs1's accounting log has bob's show command from dev1"
+    node: tacacs1
+    via: sh
+    cmd: 'grep -F "10.60.0.30" /var/log/tac_plus-ng/acct.log 2>/dev/null | grep -P "\tbob\t" | grep -qP "\tstop\tshell\tshow version" && echo correct || echo "not yet: no stop record of bob''s show version from dev1 in /var/log/tac_plus-ng/acct.log"'
+    contains: correct
+    hint: 'On dev1: accounting-method [ the tacacs group ] and event command with record start-stop. Then log in as bob and type show version.'
+  - name: "Task 4: tacacs1 answers noc1 per command: bob may run show version but not configure terminal"
+    node: noc1
+    via: sh
+    cmd: 'a=$(tacacs-probe 10.60.0.13 noc1-tacacs-secret bob show version 2>&1); b=$(tacacs-probe 10.60.0.13 noc1-tacacs-secret bob configure terminal 2>&1); c=$(tacacs-probe 10.60.0.13 noc1-tacacs-secret alice configure terminal 2>&1); echo "$a" | grep -q PASS_ADD && echo "$b" | grep -q FAIL && echo "$c" | grep -q PASS_ADD && echo correct || echo "not yet: bob show version: $a; bob configure terminal: $b; alice configure terminal: $c"'
+    contains: correct
+    hint: 'tac_plus-ng.cfg: a device block for noc1 (10.60.0.20) with the key noc1-tacacs-secret; in the netviewer profile, permit the login when cmd is empty, permit cmd matching /^show /, deny the rest. tac_plus-ng -P, then restart it.'
+
+views:
+  - runs:
+      note: "After Task 2. Each run logs bob in to dev1 and tries one configuration change. Pin a run with bob in netviewers, move him with the lever, run again and compare."
+      measured_on: "an SSH login from noc1 to dev1; dev1 asks tacacs1, which asks ldap1"
+      levers:
+        - id: group
+          label: bob's network group (ldap1)
+          node: ldap1
+          default: netviewers
+          tip: "tacacs1's ruleset gives netadmins priv-lvl 15 and netviewers priv-lvl 1; dev1 turns that number into its role."
+          choices:
+            - {value: netviewers, label: "netviewers (priv-lvl 1)", cmd: "printf 'dn: cn=netadmins,ou=groups,dc=harbor,dc=test\\nchangetype: modify\\ndelete: member\\nmember: uid=bob,ou=people,dc=harbor,dc=test\\n\\ndn: cn=netviewers,ou=groups,dc=harbor,dc=test\\nchangetype: modify\\nadd: member\\nmember: uid=bob,ou=people,dc=harbor,dc=test\\n' | ldapmodify -c -x -H ldapi:/// -D cn=admin,dc=harbor,dc=test -w Admin-2026 >/dev/null 2>&1; true"}
+            - {value: netadmins, label: "netadmins (priv-lvl 15)", cmd: "printf 'dn: cn=netviewers,ou=groups,dc=harbor,dc=test\\nchangetype: modify\\ndelete: member\\nmember: uid=bob,ou=people,dc=harbor,dc=test\\n\\ndn: cn=netadmins,ou=groups,dc=harbor,dc=test\\nchangetype: modify\\nadd: member\\nmember: uid=bob,ou=people,dc=harbor,dc=test\\n' | ldapmodify -c -x -H ldapi:/// -D cn=admin,dc=harbor,dc=test -w Admin-2026 >/dev/null 2>&1; true"}
+      run:
+        node: noc1
+        label: "bob changes dev1's port description"
+        cmd: 'o=$(printf "enter candidate\nset / interface ethernet-1/1 description \"changed by bob\"\ncommit now\n" | try-login bob Bob-2026 dev1 -); if echo "$o" | grep -q "All changes have been committed"; then echo "bob: change committed"; elif echo "$o" | grep -q "No authorization"; then echo "bob: refused by his role ($(echo "$o" | grep -o "No authorization[^:]*"))"; else echo "bob: $(echo $o | head -c 100)"; fi; printf "enter candidate\nset / interface ethernet-1/1 description \"server room (sw2)\"\ncommit now\n" | try-login alice Alice-2026 dev1 - >/dev/null'

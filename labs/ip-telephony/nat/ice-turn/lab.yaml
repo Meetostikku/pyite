@@ -1,0 +1,55 @@
+title: "ICE, STUN and TURN: audio through a relay"
+uid: 01MAQE0XS1YEXENMFW5Y4KMX2Q
+duration: 30
+summary: The head office firewall now lets in only SIP and STUN/TURN, and alice's calls go silent. Turn on ICE, learn her outside address with STUN and see why that isn't enough behind nat1, then send her audio through a TURN relay and prove where it flows.
+objectives:
+  - Explain why a symmetric NAT and a firewall that lets in no media leave a call silent
+  - Read a STUN Binding response and the XOR-MAPPED-ADDRESS it carries
+  - Read host, server-reflexive and relayed ICE candidates in an SDP offer
+  - Send a phone's audio through a TURN relay and prove from the PBX and nat1 where the media flows
+
+checks:
+  - name: "Task 1: r1 lets in only SIP to the PBX and STUN/TURN to the edge server"
+    node: r1
+    via: sh
+    cmd: nft list chain ip office forward 2>/dev/null
+    regex: 'ip daddr 10\.0\.10\.10 udp dport 5060 accept(.|\n)*ip daddr 10\.0\.20\.10 udp dport 3478 accept(.|\n)*iifname "eth1" counter packets \d+ bytes \d+ drop'
+    hint: Load the ip office table on r1 from the workbook, then list it with `nft list table ip office`.
+  - name: "Task 2: the PBX does ICE with alice"
+    node: pbx
+    via: sh
+    cmd: asterisk -rx "pjsip show endpoint 1001" 2>/dev/null | grep -E "^ ice_support "
+    regex: 'ice_support\s+:\s+true'
+    hint: Add ice_support=yes under [1001](phone) in /etc/asterisk/pjsip.conf, then run `asterisk -rx "module reload res_pjsip.so"`.
+  - name: "Task 2: alice's offer carries a server-reflexive candidate from STUN"
+    node: alice
+    via: sh
+    timeout: 40
+    cmd: 'n=$(wc -l < /var/log/phone.log); phone call 1002 >/dev/null; sleep 4; phone hangup >/dev/null; tail -n +"$((n + 1))" /var/log/phone.log | grep -m 1 -E "^a=candidate:.* typ srflx "'
+    regex: 'typ srflx raddr 192\.168\.1\.10'
+    hint: Add --bound-addr, --stun-srv and --use-ice to /etc/pyite/phone.cfg, remove --disable-stun, and run `phone restart`.
+  - name: "Task 3: alice hears bob through the TURN relay"
+    node: alice
+    via: sh
+    timeout: 60
+    cmd: 'n=$(wc -l < /var/log/phone.log); phone quality 6 1002 | sed -n "/^ RX/,/total/p"; tail -n +"$((n + 1))" /var/log/phone.log | grep -m 1 -E "^a=candidate:.* typ relay "'
+    regex: 'total [1-9][0-9]{2,}pkt(.|\n)*typ relay raddr 203\.0\.113\.2'
+    hint: Add --use-turn, --turn-srv, --turn-user and --turn-passwd to /etc/pyite/phone.cfg and run `phone restart`. Then run **alice calls bob, then counts the RTP**.
+
+tests:
+  - name: "alice calls bob, then counts the RTP"
+    node: alice
+    cmd: phone quality 6 1002
+    description: alice calls bob for 6 seconds, then prints the RTP her phone received (RX) and sent (TX).
+  - name: "alice's ICE candidates"
+    node: alice
+    cmd: sh -c 'grep -E "^a=candidate:" /var/log/phone.log | tail -n 6'
+    description: The ICE candidates in the SDP of alice's latest calls, hers and the PBX's.
+  - name: "turn: the server's log"
+    node: turn
+    cmd: tail -n 20 /var/log/turnserver.log
+    description: The last lines of coturn's log, with each allocation, permission and session.
+  - name: "The PBX's RTP during a call"
+    node: pbx
+    cmd: sh -c 'asterisk -rx "channel originate PJSIP/1001 application Wait 6" >/dev/null 2>&1 & sleep 3; timeout 3 tcpdump -lni eth1 -c 6 udp portrange 10000-10099 2>/dev/null; wait'
+    description: The PBX rings alice and captures six of its RTP packets on eth1 while the call is up.

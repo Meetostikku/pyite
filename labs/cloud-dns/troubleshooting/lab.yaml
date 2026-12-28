@@ -1,0 +1,202 @@
+title: "Hybrid DNS troubleshooting: three names that stopped answering"
+uid: 01MAKFPVKN4NET1ZHVBE75ZAHC
+level: advanced
+duration: 60
+tags: [cloud, dns, aws, azure, google-cloud, route-53, troubleshooting, private-hosted-zone, resolver-endpoint, forwarding-rule, transit-gateway, bgp, opentofu, moto]
+summary: Work three tickets from Kestrel Water's hybrid DNS, two VPCs and a data center that resolve each other's names through resolver endpoints and rules, by following each query and its answer hop by hop, reading what the cloud's API and code say about each name, and fixing each cause where it lives.
+names: off   # the lab teaches DNS: names come from its own servers (#865)
+daemons: [bgpd]   # hub's BGP to the VPN is written by cloudsync at run time, not by any lab file, so auto-detect can't see it
+# Memory: as cloud-dns-resolve, 16 small containers, no guest VMs. Size S.
+# The network is the series cloud-dns-resolve's end state with a few more names; solution/ holds each fix.
+objectives:
+  - Follow a DNS query and its answer from a VM or a data center server through every resolver, endpoint and router they cross, and say at which hop they stop
+  - Tell from dig, tcpdump and the resolvers' logs a query that never arrives, one that is refused, and one that is answered but whose answer never comes back
+  - Read which rule or zone each VPC's resolver uses for a name, in the API and in the OpenTofu code, and fix each cause where it lives
+
+ipam:
+  - prefix: 10.250.0.0/24
+    use: lan
+    description: the provider's control network through ctrl (OpenTofu to the API, the API to the cloud routers, the cloud's resolvers to the Internet's DNS); no customer traffic
+    hosts:
+      - {ip: 10.250.0.5, node: api, iface: eth1}
+      - {ip: 10.250.0.10, node: ctl, iface: eth1}
+      - {ip: 10.250.0.21, node: vra, iface: eth3}
+      - {ip: 10.250.0.22, node: vrb, iface: eth2}
+      - {ip: 10.250.0.23, node: hub, iface: eth3}
+      - {ip: 10.250.0.31, node: rsa, iface: eth2}
+      - {ip: 10.250.0.32, node: rsb, iface: eth2}
+      - {ip: 10.250.0.40, node: svc, iface: eth3}
+      - {ip: 10.250.0.53, node: pubdns, iface: eth1}
+  - prefix: 10.20.1.0/24
+    use: lan
+    description: vpc-app's subnet app (the VPC is 10.20.0.0/16; its resolver, 10.20.0.2 and 169.254.169.253, is rsa, behind vra eth6)
+    hosts:
+      - {ip: 10.20.1.10, node: app1, iface: eth1}
+  - prefix: 10.20.2.0/24
+    use: lan
+    description: vpc-app's subnet res-a (zone a), the resolver endpoints' first addresses (inbound 10.20.2.10, outbound 10.20.2.20, made by you)
+    note: true
+  - prefix: 10.20.3.0/24
+    use: lan
+    description: vpc-app's subnet res-b (zone b), the resolver endpoints' second addresses (inbound 10.20.3.10, outbound 10.20.3.20, made by you)
+    note: true
+  - prefix: 10.20.4.0/24
+    use: lan
+    description: vpc-app's subnet endpoints, where the monitoring service's interface endpoint gets its address (on svc eth1, made by you)
+    note: true
+  - prefix: 10.30.1.0/24
+    use: lan
+    description: vpc-data's subnet data (the VPC is 10.30.0.0/16; its resolver, 10.30.0.2, is rsb, behind vrb eth3)
+    hosts:
+      - {ip: 10.30.1.10, node: db1, iface: eth1}
+  - prefix: 10.255.1.0/31
+    use: p2p
+    description: vpc-app's transit gateway attachment (no addresses in a real cloud)
+    hosts:
+      - {ip: 10.255.1.0, node: vra, iface: eth2}
+      - {ip: 10.255.1.1, node: hub, iface: eth1}
+  - prefix: 10.255.9.0/31
+    use: p2p
+    description: the provider's own network from vpc-app's router to the object store (S3), where a gateway endpoint's route leads
+    hosts:
+      - {ip: 10.255.9.0, node: vra, iface: eth5}
+      - {ip: 10.255.9.1, node: svc, iface: eth2}
+  - prefix: 198.18.10.0/24
+    use: lan
+    description: the object store's (S3's) public range in this lab, the lab's S3 prefix list
+    hosts:
+      - {ip: 198.18.10.10, node: svc, iface: lo}
+  - prefix: 198.18.20.0/24
+    use: lan
+    description: the monitoring service's public range in this lab
+    hosts:
+      - {ip: 198.18.20.10, node: svc, iface: lo}
+  - prefix: 203.0.113.8/29
+    use: lan
+    description: the Internet to the VPN's two tunnel endpoints (203.0.113.11 and 203.0.113.13, placed by cloudsync)
+    hosts:
+      - {ip: 203.0.113.9, node: inet, iface: eth1}
+  - prefix: 203.0.113.52/31
+    use: p2p
+    description: the Internet to its DNS
+    hosts:
+      - {ip: 203.0.113.52, node: inet, iface: eth3}
+      - {ip: 203.0.113.53, node: pubdns, iface: eth2}
+  - prefix: 198.51.100.0/31
+    use: p2p
+    description: the data center's Internet uplink
+    hosts:
+      - {ip: 198.51.100.0, node: inet, iface: eth2}
+      - {ip: 198.51.100.1, node: onprem1, iface: eth1}
+  - prefix: 198.51.100.10/32
+    use: loopback
+    description: the customer gateway's public address
+    hosts:
+      - {ip: 198.51.100.10, node: onprem1, iface: lo}
+  - prefix: 192.168.10.0/24
+    use: lan
+    description: the data center LAN
+    hosts:
+      - {ip: 192.168.10.1, node: onprem1, iface: eth2}
+      - {ip: 192.168.10.10, node: lan1, iface: eth1}
+  - prefix: 192.168.20.0/24
+    use: lan
+    description: the data center's DNS servers
+    hosts:
+      - {ip: 192.168.20.1, node: onprem1, iface: eth3}
+      - {ip: 192.168.20.53, node: dcdns, iface: eth1}
+  - prefix: 169.254.10.0/29
+    use: p2p
+    description: the VPN tunnels' inside addresses (/30 each), from the lab's map
+    note: true
+
+checks:
+  - name: "Ticket 1: app1 gets 192.168.10.20 for db.corp.example"
+    node: app1
+    via: sh
+    cmd: 'dig +short +time=3 +tries=2 db.corp.example A'
+    regex: '^192\.168\.10\.20$'
+    wait: 40
+    timeout: 60
+    hint: "Follow the query, then its answer. tcpdump -ni eth1 udp port 53 on dcdns shows whether the query arrives, from which address, and whether an answer leaves. If one leaves, follow it hop by hop toward the address it is sent to: ip route get <address> on each router on the way."
+  - name: "Ticket 1: lan1 gets 10.20.1.10 for status.cloud.corp.example"
+    node: lan1
+    via: sh
+    cmd: 'dig +short +time=3 +tries=2 status.cloud.corp.example A'
+    regex: '^10\.20\.1\.10$'
+    wait: 40
+    timeout: 60
+    hint: "lan1 asks dcdns, which forwards cloud names to the inbound endpoint's two addresses. Does the forwarded query reach rsa (/var/log/unbound-*.log on rsa), and which way does each router send a packet for those addresses?"
+  - name: "Ticket 2: lan1 gets 10.20.1.10 for api.cloud.corp.example"
+    node: lan1
+    via: sh
+    cmd: 'dig +short +time=3 +tries=2 api.cloud.corp.example A'
+    regex: '^10\.20\.1\.10$'
+    wait: 40
+    timeout: 60
+    hint: "Compare a cloud name that works with one that doesn't. Watch which addresses send queries for each name to dcdns (tcpdump on dcdns) and which arrive at rsa (its log), then read what wins for each name: cloud-show dns on ctl, and dns.txt on api."
+  - name: "Ticket 2: app1 gets 10.20.1.10 for api.cloud.corp.example"
+    node: app1
+    via: sh
+    cmd: 'dig +short +time=3 +tries=2 api.cloud.corp.example A'
+    regex: '^10\.20\.1\.10$'
+    wait: 40
+    timeout: 60
+    hint: "app1's resolver is rsa. curl -s http://127.0.0.1:5001/files/dns.txt on api prints, per name, what vpc-app's resolver does with it; the code behind each rule is in /root/cloud on ctl."
+  - name: "Ticket 3: db1 gets 10.20.1.10 for api.cloud.corp.example"
+    node: db1
+    via: sh
+    cmd: 'dig +short +time=3 +tries=2 api.cloud.corp.example A'
+    regex: '^10\.20\.1\.10$'
+    wait: 40
+    timeout: 60
+    hint: "NXDOMAIN is an answer: rsb looked somewhere and didn't find the name. dns.txt on api lists the zones vpc-data's resolver serves; cloud-show dns lists every zone with the VPCs it is associated with."
+  - name: "Ticket 3: db1 gets the Internet's 203.0.113.80 for portal.example.com"
+    node: db1
+    via: sh
+    cmd: 'dig +short +time=3 +tries=2 portal.example.com A'
+    regex: '^203\.0\.113\.80$'
+    wait: 40
+    timeout: 60
+    hint: "Ask lan1, which uses the Internet's answer, and db1 for the same name. Which zone gives db1 its answer?"
+  - name: "Baseline: the OpenTofu code and the API agree (tofu plan shows no changes)"
+    node: ctl
+    via: sh
+    cmd: 'cd /root/cloud && timeout -k 30 100 tofu plan -detailed-exitcode -input=false -no-color >/dev/null 2>&1; echo "plan exit $?"'
+    regex: 'plan exit 0'
+    timeout: 120
+    hint: "tofu plan on ctl lists every difference between /root/cloud and what the API holds. Change the cloud in the code, then apply."
+
+tests:
+  - name: "app1 asks its resolver for a name in each place"
+    node: app1
+    cmd: 'for n in api.cloud.corp.example portal.example.com db.corp.example monitoring.us-east-1.amazonaws.com; do printf ''%s: '' $n; dig +short +time=2 +tries=1 $n A | tr ''\n'' '' ''; echo; done'
+    description: What vpc-app's resolver (10.20.0.2) answers for a private-zone name, a split-horizon name, a data center name and a cloud service's name.
+  - name: "db1 asks its resolver"
+    node: db1
+    cmd: 'for n in api.cloud.corp.example portal.example.com; do printf ''%s: '' $n; dig +short +time=2 +tries=1 $n A | tr ''\n'' '' ''; echo; done'
+    description: The same names from vpc-data, whose resolver is 10.30.0.2.
+  - name: "lan1 asks the data center's DNS server"
+    node: lan1
+    cmd: 'for n in db.corp.example api.cloud.corp.example portal.example.com; do printf ''%s: '' $n; dig +short +time=2 +tries=1 $n A | tr ''\n'' '' ''; echo; done'
+    description: What dcdns (192.168.20.53) answers the data center's machines.
+  - name: "What the API holds for DNS (ctl)"
+    node: ctl
+    cmd: cloud-show dns
+    description: Private zones and their VPCs and records, resolver endpoints, rules and the VPCs they're associated with, VPC endpoints.
+  - name: "The transit gateway's route table tgw-rt"
+    node: hub
+    cmd: ip route show vrf tgw-rt
+    description: Every route in tgw-rt, with each next hop; the data center's DNS subnet must be here for the cloud to reach it.
+  - name: "What cloudsync did on vra"
+    node: vra
+    cmd: tail -n 25 /var/log/cloudsync.log
+    description: The node agent's last commands on vpc-app's router, each with the API object it comes from.
+  - name: "What cloudsync did on rsa"
+    node: rsa
+    cmd: tail -n 25 /var/log/cloudsync.log
+    description: The node agent's last commands on vpc-app's resolver (zones, endpoints, rules), each with the API object it comes from.
+  - name: "dcdns's last queries"
+    node: dcdns
+    cmd: tail -n 15 /var/log/unbound.log
+    description: The queries the data center's server received, with the address each came from.

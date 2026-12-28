@@ -1,0 +1,97 @@
+title: "A gnmic pipeline for two routers, and the series it makes"
+uid: 01MAKGKETHB2RY8474WFV36B8Q
+duration: 45
+summary: "Run gnmic as one collector for srl1 and srl2 with a Prometheus output, have Prometheus scrape it and count the series it makes, cut them with processors that drop an interface, delete leaves and shorten names, draw a Grafana panel from what is left, then scrape the FRR router r1's exporters beside it and compare push with pull."
+objectives:
+  - Write a gnmic configuration with two targets, one subscription and a Prometheus output, and run it as a long-running collector
+  - Count the series a subscription makes in Prometheus, and say what multiplies them
+  - Shape the stream with event-drop, event-delete and event-strings processors, and see the count fall and rise again
+  - Build a Grafana panel of link rates from the processed metrics
+  - Scrape an FRR router's node_exporter and frr_exporter, and compare who starts, what is sent and whose timestamp each sample carries
+checks:
+  - name: "Task 1: gnmic's Prometheus output holds metrics from srl1 and srl2"
+    node: collector
+    via: sh
+    wait: 30
+    cmd: |
+      a=$(curl -s 127.0.0.1:9804/metrics | grep -v '^#' | grep -c 'source="srl1"'); b=$(curl -s 127.0.0.1:9804/metrics | grep -v '^#' | grep -c 'source="srl2"'); echo "srl1=$a srl2=$b"
+    regex: 'srl1=[1-9][0-9]* srl2=[1-9][0-9]*'
+    hint: "gnmic-ctl start pipeline prints the first errors from /var/log/gnmic-pipeline.log. Are both targets in /etc/gnmic/pipeline.yaml, with port 57400? Is the output on 127.0.0.1:9804? The first sample comes 10 s after the subscription starts."
+  - name: "Task 2: Prometheus scrapes gnmic"
+    node: collector
+    via: sh
+    wait: 40
+    cmd: prom 'scrape_samples_scraped{job="gnmic"}'
+    regex: 'job=gnmic\s+[1-9][0-9]*$'
+    hint: "Is /etc/prometheus/scrape.d/gnmic.yml a list under scrape_configs:, with job_name: gnmic and the target 127.0.0.1:9804? Run prom-reload after each change, then prom up."
+  - name: "Task 3: processors cut the stream to octets and errors on three interfaces"
+    node: collector
+    via: sh
+    wait: 45
+    cmd: |
+      n=$(prom 'scrape_samples_scraped{job="gnmic"}' | awk '{print $NF}'); o=$(prom 'count(gnmic_out_octets{job="gnmic"})' | awk '{print $NF}'); echo "samples=$n out_octets=$o"
+    regex: 'samples=[1-3][0-9] out_octets=6$'
+    hint: "Is event-processors: under the output prom, naming all three processors? Does gnmic-ctl restart pipeline print an error? curl -s 127.0.0.1:9804/metrics | grep -v '^#' shows what is left; Prometheus needs one scrape (10 s) to see it."
+  - name: "Task 4: Grafana has the dashboard Links from gNMI, drawn from gnmic_out_octets"
+    node: collector
+    via: sh
+    wait: 30
+    cmd: |
+      curl -s -u admin:pyite-lab 127.0.0.1:3000/api/dashboards/uid/tel-links | jq -r '.dashboard.panels[0].targets[].expr'
+    regex: 'gnmic_out_octets'
+    hint: "Is /var/lib/grafana/dashboards/links.json valid JSON (python3 -m json.tool < it), with uid tel-links? Grafana looks for new files every 10 s: tail /var/log/grafana/grafana.log."
+  - name: "Task 5: Prometheus scrapes r1's node_exporter and frr_exporter"
+    node: collector
+    via: sh
+    wait: 40
+    cmd: prom 'count(up{job=~"r1-node|r1-frr"} == 1)'
+    regex: '\s2$'
+    hint: "prom up: are r1-node (172.16.3.1:9100) and r1-frr (172.16.3.1:9342) there? From the collector, curl -s 172.16.3.1:9100/metrics | head shows whether r1 answers."
+views:
+  - runs:   # Part 3: processors on or off, and the series count (labctl/pyite/probes.py, WORKBOOK_ICD §8.11)
+      workload: probes
+      seconds: 30
+      measured_on: "Prometheus's scrape of gnmic's output on collector (scrape_samples_scraped), after gnmic restarts"
+      note: "Each run restarts the pipeline collector with its processors on or off, then waits for two scrapes. Task 3's file must be in place."
+      levers:
+        - id: proc
+          label: "Processors on the output"
+          node: collector
+          default: "on"
+          tip: "Off comments out the event-processors line of /etc/gnmic/pipeline.yaml; on puts it back"
+          choices:
+            - value: "on"
+              label: "On"
+              cmd: "sed -i 's/^ *#event-processors:/    event-processors:/' /etc/gnmic/pipeline.yaml; gnmic-ctl restart pipeline"
+            - value: "off"
+              label: "Off"
+              cmd: "sed -i 's/^ *event-processors:/    #event-processors:/' /etc/gnmic/pipeline.yaml; gnmic-ctl restart pipeline"
+      probes:
+        - id: series
+          label: "samples in gnmic's last scrape"
+          node: collector
+          cmd: "prom 'scrape_samples_scraped{job=\"gnmic\"}'"
+          at: 24
+          metrics:
+            samples: {regex: "\\s([0-9]+)$"}
+        - id: names
+          label: "metric names from srl1"
+          node: collector
+          cmd: "curl -s 127.0.0.1:9804/metrics | grep -v '^#' | grep 'source=\"srl1\"' | sed 's/{.*//' | sort -u"
+          at: 24
+          metrics:
+            names: {count: "^gnmic_"}
+      tiles:
+        - {id: samples, label: "Series from both routers", probe: series, metric: samples, value: last, better: lower,
+           tip: "Samples in Prometheus's last scrape of gnmic's output: one per series"}
+        - {id: names, label: "Metric names", probe: names, metric: names, value: last,
+           tip: "Distinct metric names from srl1 on gnmic's page"}
+      verdict:
+        - if: "samples > 100"
+          say: "With the processors off, the two routers make {samples} series under {names} metric names."
+          why: ["Every interface (four on each router, mgmt0 included) times every statistics leaf (18) is one series: the path's wildcard and the leaves multiply.",
+                "Pin this run, set the processors on and run again to see what dropping one interface and most leaves saves."]
+        - if: "pinned.samples > 0"
+          say: "The processors cut the scrape from {pinned.samples} series to {samples}."
+          why: ["drop-mgmt removes a whole interface, keep-octets-and-errors removes 14 of 18 leaves, and short-names renames without changing the count. Nothing changed on the routers: they still send everything, and gnmic throws it away."]
+        - say: "The processors leave {samples} series under {names} metric names."
