@@ -67,7 +67,8 @@ for (const LAB of LABS) {
           const box = e => { if (!e || !e.getBoundingClientRect) return null; const r = e.getBoundingClientRect(); return r.width ? [r.x, r.y, r.width, r.height].map(Math.round) : null; };
           const card = show.sim.card, out = { card: box(card), caption: box(card.querySelector(".simcap")), stage: box(card.querySelector("svg.stage")) };
           card.querySelectorAll(".simtab table").forEach((t, j) => { out[`table ${j + 1}`] = box(t); });
-          if (cy && !card.querySelector("svg.stage")) out.topology = [Math.round(cy.zoom() * 1000), Math.round(cy.pan().x), Math.round(cy.pan().y), 0];
+          const v = window.pyite.topo.view();
+          if (v && !card.querySelector("svg.stage")) out.topology = [Math.round(v.k * 1000), Math.round(v.x), Math.round(v.y), 0];
           return out;
         });
         if (!first) { first = boxes; continue; }

@@ -5,8 +5,14 @@
 Finish these three labs first:
 
 - `inet-rpki-rov`: what a Resource Public Key Infrastructure (RPKI) cache is, and how a router validates a route's origin.
+<!-- only: srl -->
 - `inet-route-leaks`: Border Gateway Protocol (BGP) roles, prefix limits, and what a route leak looks like.
 - `inet-session-hardening`: how an edge router protects its own BGP sessions.
+<!-- /only -->
+<!-- only: frr -->
+- `inet-route-leaks-frr`: Border Gateway Protocol (BGP) roles, prefix limits, and what a route leak looks like.
+- `inet-session-hardening-frr`: how an edge router protects its own BGP sessions.
+<!-- /only -->
 
 You should also be able to read a BGP summary and one prefix's list of paths. This lab uses no new
 features. It uses only ones you've already configured, now misbehaving.
@@ -30,7 +36,12 @@ the next.
 | Node | Role | AS | Addresses |
 |---|---|---|---|
 | `edge` | you (FRR) | 65001 | lo `10.255.0.1`; eth1 `10.0.1.0/31` → cust-a; eth2 `10.0.2.0/31` → cust-c; eth3 `10.0.3.0/31` → cdn; eth4 `192.168.1.1/24` → client; eth5 `192.168.9.1/24` → cache |
+<!-- only: srl -->
 | `cust-a` | Customer A (SR Linux) | 65010 | system0 `10.255.0.10`; e1-1 `10.0.1.1/31`; e1-2 `203.0.113.1/24` → office-a |
+<!-- /only -->
+<!-- only: frr -->
+| `cust-a` | Customer A (FRR) | 65010 | lo `10.255.0.10`; eth1 `10.0.1.1/31`; eth2 `203.0.113.1/24` → office-a |
+<!-- /only -->
 | `cust-c` | Customer C, multihomed (FRR) | 65020 | lo `10.255.0.20`; eth1 `10.0.2.1/31`; eth2 `10.0.4.1/31` → isp2; eth3 `198.18.0.1/24` → office-c |
 | `isp2` | Customer C's other provider (FRR) | 65002 | eth1 `10.0.4.0/31`; eth2 `10.0.5.0/31` → cdn |
 | `cdn` | content network, peers with you and isp2 (FRR) | 65003 | eth1 `10.0.3.1/31`; eth2 `10.0.5.1/31`; eth3 `198.51.100.1/24` → web |
@@ -43,9 +54,16 @@ Your standard edge design, from the earlier labs in this module:
 | Protection | Where you met it |
 |---|---|
 | Drop RPKI-invalid routes from everyone | `inet-rpki-rov` |
+<!-- only: srl -->
 | BGP roles on every eBGP session, plus a prefix limit on customers | `inet-route-leaks` |
 | Generalized Time to Live (TTL) Security Mechanism (GTSM) on directly connected customers | `inet-session-hardening` |
 | Customers get local preference 200 and community `65001:100`; peers get 100 | `bgp-policy-communities-communities-localpref` |
+<!-- /only -->
+<!-- only: frr -->
+| BGP roles on every eBGP session, plus a prefix limit on customers | `inet-route-leaks-frr` |
+| Generalized Time to Live (TTL) Security Mechanism (GTSM) on directly connected customers | `inet-session-hardening-frr` |
+| Customers get local preference 200 and community `65001:100`; peers get 100 | `bgp-policy-communities-communities-localpref-frr` |
+<!-- /only -->
 
 You can change any device: in a real NOC you'd ask the customer to make their side of a change, and
 here you play both parts. What you may **not** do is make a ticket go away by removing a protection.
@@ -61,12 +79,25 @@ Every ticket at an edge router lands in one of three layers:
 
 Work them from the bottom up. A router can't judge a prefix while the session is down. And
 best-path selection can't pick a route that inbound policy already threw away. For the full story
+<!-- only: srl -->
 of each protection, see `inet-reading-rpki-and-leaks`, `inet-rpki-rov`, `inet-route-leaks`, and
 `inet-session-hardening`.
+<!-- /only -->
+<!-- only: frr -->
+of each protection, see `inet-reading-rpki-and-leaks`, `inet-rpki-rov`, `inet-route-leaks-frr`, and
+`inet-session-hardening-frr`.
+<!-- /only -->
 
+<!-- only: srl -->
 The order isn't a matter of taste. In this lesson's own reasoning, each layer takes the layer below
 it as its input, so a fault low down produces symptoms in every layer above it. Work from the top
 instead, and you can spend an hour explaining a symptom whose cause you haven't looked at yet.
+<!-- /only -->
+<!-- only: frr -->
+The order isn't a matter of taste. Each layer takes the layer below it as its input, so a fault low
+down produces symptoms in every layer above it. Work from the top instead, and you can spend an hour
+explaining a symptom whose cause you haven't looked at yet.
+<!-- /only -->
 
 ```mermaid
 flowchart TD
@@ -81,26 +112,50 @@ flowchart TD
 
 BGP doesn't deliver its own messages. It hands them to an ordinary Transmission Control Protocol (TCP) connection, then runs a short
 conversation on top of it: who are you, do we agree, are you still there? A session can
+<!-- only: srl -->
 fail in either part, and the two failures need different fixes. The states record how far the
 conversation has got, which makes them your best first clue.
+<!-- /only -->
+<!-- only: frr -->
+fail in either part, and the two failures need different fixes. The states exist so that each router
+knows how far the conversation has got, and that makes them your best first clue.
+<!-- /only -->
 
 A BGP session moves through six states, set out in Request for Comments
 (RFC) 4271 §8: `Idle`, `Connect`, `Active`, `OpenSent`, `OpenConfirm`, and `Established`. The state
 a broken session is stuck in tells you a lot:
 
+<!-- only: srl -->
 - **`Connect` or `Active`:** the router is trying to open a Transmission Control Protocol (TCP)
+<!-- /only -->
+<!-- only: frr -->
+- **`Connect` or `Active`:** the router is trying to open a TCP
+<!-- /only -->
   connection to port 179, and it isn't completing. Packets aren't getting through, or something
   throws them away before BGP can send its `OPEN`.
+<!-- only: srl -->
 - **`OpenSent` or `OpenConfirm`:** TCP worked, so the transport is fine. The two peers then
   disagreed about something in their `OPEN` messages, or one of them stopped answering.
+<!-- /only -->
+<!-- only: frr -->
+- **`OpenSent` or `OpenConfirm`:** TCP worked. Usually the two peers then disagreed about
+  something in their `OPEN` messages. But if one end never receives anything from the other (its
+  `MsgRcvd` stays at `0`), and the two ends report different states, look below BGP instead:
+  packets are being dropped after the handshake.
+<!-- /only -->
 - **`Idle`:** the router isn't even trying TCP. Either someone shut the session down, or the router
   stopped it on purpose.
 
 A session that reaches the last state still has to prove it is alive. BGP doesn't rely on TCP for
 that. Each side sends small keepalive messages, about three in every hold time, and gives up on a
 neighbor that stays silent for the whole hold time
+<!-- only: srl -->
 ([RFC 4271 §4.4](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.4),
 [§6.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-6.5)). That is why "up a second ago" and "up" aren't the same thing.
+<!-- /only -->
+<!-- only: frr -->
+([RFC 4271 §4.4](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.4)). That is why "up a second ago" and "up" aren't the same thing.
+<!-- /only -->
 
 When a router does close a session on purpose, it can say why. The Cease message's reason codes were
 added in 2006 to help operators match up events and diagnose peering problems
@@ -110,21 +165,48 @@ Two of your edge protections act on the session itself:
 
 - **GTSM (RFC 5082).** Every router a packet crosses lowers its TTL by one. Directly connected
   peers send their BGP packets with TTL `255`. Each side also tells its kernel to discard any arriving BGP packet with a lower TTL. A packet from a
+<!-- only: srl -->
   directly connected peer arrives with TTL `255`. An attacker further away can't manage that, so the
+<!-- /only -->
+<!-- only: frr -->
+  directly connected peer arrives with TTL `255`. An attacker further away normally can't manage that (RFC 5082 §5.1), so the
+<!-- /only -->
   attacker's packets are dropped before BGP ever sees them. Those drops are silent: they come with
   no BGP message and no reason.
+<!-- only: srl -->
 - **Maximum-prefix limits (RFC 4486 §3).** You set a cap on how many prefixes a neighbor may send.
   If it sends more, the router protects its memory and forwarding table. It sends a `NOTIFICATION`
+<!-- /only -->
+<!-- only: frr -->
+- **Maximum-prefix limits (RFC 4486 §3, §4).** You set a cap on how many prefixes a neighbor may send.
+  If it sends more, the router ends the session. It sends a `NOTIFICATION`
+<!-- /only -->
   (Cease, subcode `1`: Maximum Number of Prefixes Reached) and leaves the session in `Idle`. The
   `Last reset` line in `show bgp neighbors <ip>` shows whether your router closed the session itself,
   and why.
 
+<!-- only: srl -->
 <details class="deeper"><summary>Going deeper: how the BGP state machine moves between states</summary>
+<!-- /only -->
+<!-- only: frr -->
+<details class="deeper"><summary>Going deeper: state-machine timers and NOTIFICATION codes</summary>
+<!-- /only -->
 
+<!-- only: srl -->
 RFC 4271 §8 drives the six states with events. The common path and the ways back:
+<!-- /only -->
+<!-- only: frr -->
+The states come with timers (RFC 4271 §10), and FRR's defaults (the `traditional` profile) are:
+<!-- /only -->
 
+<!-- only: srl -->
 | From | Event | To |
+<!-- /only -->
+<!-- only: frr -->
+| Timer | Default | What it does |
+<!-- /only -->
 |---|---|---|
+<!-- only: srl -->
 | `Idle` | start (configured, not shut down, no hold-down running) | `Connect` |
 | `Connect` | TCP connection completes | `OpenSent` (sends `OPEN`) |
 | `Connect` | TCP attempt fails | `Active` (waits, retries on the ConnectRetry timer) |
@@ -132,11 +214,41 @@ RFC 4271 §8 drives the six states with events. The common path and the ways bac
 | `OpenSent` | acceptable `OPEN` received | `OpenConfirm` (sends `KEEPALIVE`) |
 | `OpenConfirm` | `KEEPALIVE` received | `Established` |
 | most states | `NOTIFICATION` sent or received, hold timer expires, TCP closes | `Idle` (from `OpenSent`, a closed TCP connection goes back to `Active`) |
+<!-- /only -->
+<!-- only: frr -->
+| ConnectRetry | 30 s (RFC 4271 suggests 120 s) | how long a router waits before trying TCP again after a failed attempt |
+| Hold time | 180 s | how long a session may go without any message before it's declared dead; the two peers use the lower of their two values |
+| Keepalive | 60 s | one-third of the hold time; a KEEPALIVE is a bare 19-byte header |
+<!-- /only -->
 
+<!-- only: srl -->
 Two things follow for reading `show` output. First, `Active` and `Connect` alternate while TCP keeps
 failing. So the exact word matters less than "not past TCP". Second, almost every error path ends
 in `Idle`. A session that stays in `Idle` is one the router isn't trying to bring up yet, and
 `show bgp neighbors` with its `Last reset` line says why.
+<!-- /only -->
+<!-- only: frr -->
+So a session that fails to connect can take up to half a minute to retry on its own, and a peer that
+silently disappears is noticed only after the hold time, unless Bidirectional Forwarding Detection
+(BFD) is watching the link. `Active` and `Connect` alternate while TCP keeps failing; neither means
+"working".
+
+When a router closes a session on purpose, it says why in a `NOTIFICATION` message (RFC 4271
+§4.5), an error code and a subcode. `Last reset` in `show bgp neighbors` prints them in words.
+
+| Code | Name | Common subcodes |
+|---|---|---|
+| 1 | Message Header Error | 1 connection not synchronized, 2 bad message length, 3 bad message type |
+| 2 | `OPEN` Message Error | 2 bad peer AS, 3 bad BGP identifier, 6 unacceptable hold time, 7 unsupported capability, 11 role mismatch (RFC 9234) |
+| 3 | UPDATE Message Error | malformed attributes; RFC 7606 now treats most of these as "withdraw the route" instead of closing the session |
+| 4 | Hold Timer Expired | no message within the hold time |
+| 5 | Finite State Machine Error | a message arrived in a state that doesn't expect it |
+| 6 | Cease | 1 maximum prefixes reached, 2 administrative shutdown, 3 peer de-configured, 4 administrative reset, 5 connection rejected, 6 other configuration change, 7 connection collision resolution, 9 hard reset (RFC 8538) |
+
+A session closed by TCP itself (a reset, a timeout, a dropped handshake) sends no `NOTIFICATION`
+at all, so `Last reset` then shows a TCP-level reason or nothing new. The absence of a code is
+itself a clue that the failure is below BGP.
+<!-- /only -->
 
 </details>
 
@@ -148,8 +260,13 @@ handles each route in two steps:
 1. It stores the route exactly as it arrived. This copy is the **pre-policy Adj-RIB-In** (a
    Routing Information Base, RIB, is a table of routes). You see it with `received-routes`, but only
    when `soft-reconfiguration inbound` is set on that session.
+<!-- only: srl -->
 2. It runs the route through your inbound policy. What survives is the **post-policy Adj-RIB-In**
    (a name from the BGP Monitoring Protocol, [RFC 7854 §2](https://www.rfc-editor.org/rfc/rfc7854.html#section-2)),
+<!-- /only -->
+<!-- only: frr -->
+2. It runs the route through your inbound policy. What survives is the **post-policy Adj-RIB-In**,
+<!-- /only -->
    which you see with `routes`.
 
 Compare the two. A prefix missing from both was never sent. A prefix in the first but not the
@@ -176,14 +293,24 @@ Two of your edge protections act here:
   check that their roles pair up. Routes sent to a customer or a peer get stamped with the OTC
   attribute (path attribute type `35`), and the stamp stays on as the route travels. A router whose
   role on a session is `provider` drops any route from that customer that already carries an OTC
+<!-- only: srl -->
   stamp. That stops route leaks (RFC 7908) without any per-prefix lists.
+<!-- /only -->
+<!-- only: frr -->
+  stamp. That helps prevent and detect route leaks (RFC 7908) without any per-prefix lists (RFC 9234 §5).
+<!-- /only -->
 
 ### Layer 3: best path and forwarding
 
 Several routes for the same prefix can survive layer 2. BGP picks one best path. That path goes
 into the Loc-RIB and the Forwarding Information Base (FIB), the table the router forwards with. The
+<!-- only: srl -->
 first steps of the tie-break order are fixed (RFC 4271 §9.1.1 and §9.1.2.2). FRR also checks its own
 weight first, and prefers locally originated routes before AS_PATH length:
+<!-- /only -->
+<!-- only: frr -->
+first four steps of the tie-break order are (RFC 4271 §9.1; FRR also checks a local weight before them):
+<!-- /only -->
 
 1. highest **local preference**,
 2. then shortest **AS_PATH**,
@@ -251,6 +378,7 @@ flowchart TD
 To know a bad answer, know a good one. Your session with the peer `cdn` is not part of any ticket:
 this is what its three layers look like.
 
+<!-- only: srl -->
 ```show
 title: What normal looks like, layer by layer, on the cdn session
 text: "Simulated. edge and cdn bring their session up, then cdn announces its servers' prefix. Read each layer's evidence in the table."
@@ -283,6 +411,42 @@ simulate:
   - caption: "PEER-IN keeps a route that isn't Invalid and sets local preference 100, as the design gives peers. The route is in edge's table; which path then wins is layer 3, read with the same command."
     tables: {"edge: evidence for neighbor 10.0.3.1": {set: [[3 best path, show bgp ipv4 unicast 198.51.100.0/24, "every path, and why one is best"]]}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: What normal looks like, layer by layer, on the cdn session
+text: "edge and cdn bring their session up, then cdn announces its servers' prefix. Read each layer's evidence in the table. Live shows the real cdn session staying up: a KEEPALIVE each way every 60 seconds."
+live: {link: "edge:eth3", filter: "BGP", color: "#2b8a3e"}
+tables:
+  "edge: evidence for neighbor 10.0.3.1":
+    columns: [layer, where to read it, healthy]
+    rows: []
+simulate:
+  - caption: "Layer 1 starts with Transmission Control Protocol (TCP) to port 179. Either side may open it; here edge does, and cdn answers."
+    send:
+      - {path: [edge, cdn], label: "TCP SYN :179", color: "#1c7ed6", pdu: {proto: TCP SYN, Source address: 10.0.3.0, Destination: 10.0.3.1, Destination port: 179}}
+      - {path: [cdn, edge], label: SYN-ACK, color: "#1c7ed6", at: 1.2}
+    ports: {edge:eth3: {text: Connect, tone: info}}
+  - caption: "Each side sends an OPEN with its AS number, hold time and BGP identifier. Both accept what they receive, so both move to OpenConfirm."
+    send:
+      - {path: [edge, cdn], label: OPEN AS65001, color: "#1c7ed6", pdu: {proto: BGP OPEN, My AS: 65001, Hold time: 180 s, BGP identifier: 10.255.0.1}}
+      - {path: [cdn, edge], label: OPEN AS65003, color: "#1c7ed6", pdu: {proto: BGP OPEN, My AS: 65003, Hold time: 180 s, BGP identifier: 10.255.0.3}}
+    ports: {edge:eth3: {text: OpenConfirm, tone: info}}
+  - caption: "A KEEPALIVE each way confirms the OPENs, and the session is Established. From now on a KEEPALIVE every 60 seconds keeps it so."
+    send:
+      - {path: [edge, cdn], label: KEEPALIVE, color: "#2b8a3e", pdu: {proto: BGP KEEPALIVE, Length: 19, Type: 4}}
+      - {path: [cdn, edge], label: KEEPALIVE, color: "#2b8a3e"}
+    ports: {edge:eth3: {text: Established, tone: ok}}
+    tables: {"edge: evidence for neighbor 10.0.3.1": {set: [[1 session, show bgp neighbors 10.0.3.1, BGP state = Established]]}}
+  - caption: "Layer 2: cdn announces 198.51.100.0/24. edge already holds the cache's Validated ROA Payloads (VRPs) over RTR, and one of them authorizes AS 65003 for this prefix, so the route is Valid."
+    send:
+      - {path: [cache, edge], label: RTR · VRPs, color: "#1c7ed6"}
+      - {path: [cdn, edge], label: UPDATE 198.51.100.0/24, color: "#2b8a3e", at: 1.0, pdu: {proto: BGP UPDATE, NLRI: 198.51.100.0/24, AS_PATH: 65003, NEXT_HOP: 10.0.3.1, ORIGIN: IGP}}
+    tables: {"edge: evidence for neighbor 10.0.3.1": {set: [[2 route, show bgp ipv4 unicast 198.51.100.0/24, "rpki validation-state: valid"]]}}
+  - caption: "PEER-IN keeps a route that isn't Invalid and sets local preference 100, as the design gives peers. The route is in edge's table; which path then wins is layer 3, read with the same command."
+    tables: {"edge: evidence for neighbor 10.0.3.1": {set: [[3 best path, show bgp ipv4 unicast 198.51.100.0/24, "every path, and why one is best"]]}}
+```
+<!-- /only -->
 
 ### The toolbox
 
@@ -295,8 +459,14 @@ simulate:
 | Why does this route win or lose? | `show bgp ipv4 unicast <prefix>` | Every path, `rpki validation-state`, `otc`, local preference, and why one is best |
 | What does the RPKI cache say? | `show rpki prefix <prefix>` | Which origin AS is authorized |
 
+<!-- only: srl -->
 On SR Linux (`cust-a`), the equivalents are `show network-instance default protocols bgp neighbor`
 and `info from state network-instance default protocols bgp neighbor 10.0.1.0`.
+<!-- /only -->
+<!-- only: frr -->
+Every router in this lab runs FRR, so the same commands work on the customers' routers too: on
+any of them, `show bgp neighbors <edge's address on that link>` shows the session from the other end.
+<!-- /only -->
 
 <details class="deeper"><summary>Going deeper: soft and hard resets in FRR</summary>
 
@@ -385,9 +555,17 @@ junos:
   doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
+<!-- only: srl -->
 ```on:cust-a
 show network-instance default protocols bgp neighbor
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:cust-a
+show bgp ipv4 unicast summary
+show bgp neighbors 10.0.1.0
+```
+<!-- /only -->
 
 **Task 1.** Get `client` reaching `http://203.0.113.10/` again, with every edge protection still
 in place.
@@ -435,13 +613,19 @@ show bgp ipv4 unicast summary
 show bgp neighbors 10.0.2.1
 ```
 
+<!-- only: srl -->
 **Predict:** the session state isn't `Active` or `Connect`, which are the states you saw in
 ticket 1. What does the different state tell you about who closed the session?
+<!-- /only -->
+<!-- only: frr -->
+**Predict:** the session state isn't any of the states you saw in ticket 1. What does the different state tell you about who closed the session?
+<!-- /only -->
 
 ```on:cust-c
 show ip bgp
 ```
 
+<!-- only: srl -->
 ```show
 title: When a BGP session ends, one side says why
 text: "Three closings in a throwaway run of bgp-ebgp-fundamentals-fsm-session (r1 and r2, SR Linux), none of them this ticket's. Then read both ends of Customer C's session."
@@ -463,6 +647,41 @@ simulate:
     mark: {r2: {text: "sent: Bad Peer As", tone: bad}}
   - caption: "The sender's reason is the one to read: it is who decided, and why. The other end records the same NOTIFICATION as received. Now read both ends of Customer C's session: which one sent it?"
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: When a BGP session ends, one side says why
+text: "Step through two routers, A and B, closing a session on purpose. Then read both ends of Customer C's session."
+simplifies: "Two routers in a generic session; the NOTIFICATION's code is left abstract, and the TCP teardown is not drawn."
+stage:
+  nodes:
+    A: [80, 120]
+    B: [420, 120]
+  links:
+    - A-B
+tables:
+  "show bgp neighbors, on each end":
+    columns: [router, BGP state, Last reset says]
+    rows:
+      - [A, Established, "—"]
+      - [B, Established, "—"]
+simulate:
+  - caption: "The session is up: A and B exchange KEEPALIVEs, and both report Established."
+    send:
+      - {from: A, to: B, label: KEEPALIVE, color: "#2b8a3e", pdu: {proto: BGP KEEPALIVE, Length: 19, Type: 4}}
+      - {from: B, to: A, label: KEEPALIVE, color: "#2b8a3e"}
+    ports: {A:B: {text: Established, tone: ok}, B:A: {text: Established, tone: ok}}
+  - caption: "A decides to close the session. Before it does, it sends a NOTIFICATION: an error code and a subcode that say why (RFC 4271 §4.5)."
+    send:
+      - {from: A, to: B, label: NOTIFICATION, color: "#c92a2a", pdu: {proto: BGP NOTIFICATION, Error code: "c (why A closed it)", Error subcode: "s (the detail)"}}
+  - caption: "Both ends go to Idle, and both record the same reason, from opposite sides: A that it sent the NOTIFICATION, B that it received one."
+    ports: {A:B: {text: Idle, tone: bad}, B:A: {text: Idle, tone: bad}}
+    tables: {"show bgp neighbors, on each end": {set: [[A, Idle, "NOTIFICATION sent, and why"], [B, Idle, "NOTIFICATION received, and why"]]}}
+  - caption: "B soon tries again, so its state moves on to Connect and Active. A router that closed a session on purpose may stay in Idle: it isn't trying to bring it up yet. So the state and the word sent or received tell you which side to ask."
+    ports: {B:A: {text: Connect, tone: warn}}
+    tables: {"show bgp neighbors, on each end": {set: [[B, Connect / Active, "NOTIFICATION received, and why"]]}}
+```
+<!-- /only -->
 
 **Task 2.** Get Customer C's session established and `client` reaching `http://198.18.0.10/`.
 Size whatever you change for growth: they'll add more offices next quarter.
@@ -529,8 +748,15 @@ or just unprotected?
 
 ## Implementation notes
 
+<!-- only: srl -->
 - `cust-a` runs SR Linux and everything else runs FRR, so you'll see both vendors' reasons for the
   same events in different words.
+<!-- /only -->
+<!-- only: frr -->
+- Every router runs FRR, so both ends of a session report the same events in the same words.
+  Read both: each end only knows what it received, and the two views together usually point at
+  the cause.
+<!-- /only -->
 - FRR keeps routes it filtered out in the Adj-RIB-In because `soft-reconfiguration inbound` is set
   on the customer sessions. That's why `received-routes` shows them.
 - In traceroute, the hop for `cdn` may show `10.0.3.1` even on the detour, because cdn sends its
@@ -564,9 +790,16 @@ or just unprotected?
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check inet-troubleshooting
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check inet-troubleshooting-frr
+```
+<!-- /only -->
 
 ## Further consideration
 
@@ -582,18 +815,37 @@ labctl check inet-troubleshooting
 
 ## Reference
 
+<!-- only: srl -->
 - [RFC 4271 §4.2, §6.2, §8, §9.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-8): hold time 0 or at least 3 seconds; OPEN errors such as Bad Peer AS; the BGP finite state machine and its events; the decision process, AS loops and unreachable next hops (Concepts)
 - [RFC 4271 §3.2, §4.4, §6.5, §9.1.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.4): the routing tables as a conceptual model; keepalives and the hold time; best-path steps (Concepts)
 - [RFC 7854 §2](https://www.rfc-editor.org/rfc/rfc7854.html#section-2): the terms pre-policy and post-policy Adj-RIB-In (Concepts)
 - [FRR BGP best path selection](https://docs.frrouting.org/en/latest/bgp.html): FRR's own order, weight first (Concepts)
+<!-- /only -->
+<!-- only: frr -->
+- [RFC 4271 §4.5, §6.2, §8, §9.1, §10](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.5): NOTIFICATION error codes and OPEN errors such as Bad Peer AS; the BGP finite state machine and its timers; the decision process, AS loops and unreachable next hops (Concepts)
+- [RFC 4271 §3.2, §4.4](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.4): the routing tables as a conceptual model; keepalives and the hold time (Concepts)
+<!-- /only -->
 - [RFC 4486 §1](https://www.rfc-editor.org/rfc/rfc4486.html#section-1): why Cease messages got reason codes (Concepts)
 - [RFC 6811](https://www.rfc-editor.org/rfc/rfc6811.html): RPKI-based route origin validation
 - [RFC 8210](https://www.rfc-editor.org/rfc/rfc8210.html): the RPKI-to-Router protocol
+<!-- only: srl -->
 - [RFC 5082](https://www.rfc-editor.org/rfc/rfc5082.html): the Generalized TTL Security Mechanism
 - [RFC 4486 §3](https://www.rfc-editor.org/rfc/rfc4486.html#section-3): Cease notification subcodes
 - [RFC 9234](https://www.rfc-editor.org/rfc/rfc9234.html): BGP roles, Role Mismatch (§4.2), and the Only to Customer attribute
+<!-- /only -->
+<!-- only: frr -->
+- [RFC 5082](https://www.rfc-editor.org/rfc/rfc5082.html): the Generalized TTL Security Mechanism (§5.1: TTL 255 cannot be engineered from a distance)
+- [RFC 4486 §3, §4](https://www.rfc-editor.org/rfc/rfc4486.html#section-3): Cease notification subcodes, and when the maximum-prefix subcode is sent
+- [RFC 9234](https://www.rfc-editor.org/rfc/rfc9234.html): BGP roles, Role Mismatch (§4.2), and the Only to Customer attribute (§5)
+<!-- /only -->
 - [RFC 2385](https://www.rfc-editor.org/rfc/rfc2385.html): TCP MD5 signatures for BGP sessions (Concepts sign table)
 - [RFC 7908](https://www.rfc-editor.org/rfc/rfc7908.html): route leak types
 - [FRR 10.4 `bgp_route.c`, `bgp_update()`](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_route.c): with soft-reconfiguration inbound, the received copy is stored (`bgp_adj_in_set`) before the AS-loop check, the inbound filter and the OTC filter, so a rejected route still shows in `received-routes` (Concepts sign table)
 - [FRR BGP documentation](https://docs.frrouting.org/en/latest/bgp.html): `show bgp neighbors`, `clear bgp`, RPKI, roles and neighbor options
+<!-- only: srl -->
 - [SR Linux BGP documentation](https://documentation.nokia.com/srlinux/): BGP groups, multihop and transport settings
+<!-- /only -->
+<!-- only: frr -->
+- [FRR 10.4.1 `bgpd.h`](https://github.com/FRRouting/frr/blob/frr-10.4.1/bgpd/bgpd.h) and [`bgp_vty.h`](https://github.com/FRRouting/frr/blob/frr-10.4.1/bgpd/bgp_vty.h): traditional-profile keepalive 60 s, hold 180 s, connect retry 30 s (Concepts)
+- [RFC 4486](https://www.rfc-editor.org/rfc/rfc4486.html), [RFC 8538](https://www.rfc-editor.org/rfc/rfc8538.html), [RFC 7606](https://www.rfc-editor.org/rfc/rfc7606.html), [RFC 9234 §4.2](https://www.rfc-editor.org/rfc/rfc9234.html#section-4.2): Cease subcodes, hard reset, treat-as-withdraw, role mismatch (Concepts)
+<!-- /only -->

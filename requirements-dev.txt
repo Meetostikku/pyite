@@ -11,5 +11,6 @@ Jinja2==3.1.6
 
 # test runner and lints (not needed by learners)
 pytest==8.4.2
+coverage==7.18.1   # Apache-2.0: the unit-test coverage report (scripts/ci/unit-parallel.sh UNIT_COVERAGE=1; report only)
 ruff==0.17.6
 shellcheck-py==0.11.0.1   # the ShellCheck binary (GPL-3.0) in an MIT wheel: no Homebrew needed on the runner

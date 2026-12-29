@@ -60,6 +60,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from . import core
+from .vblocks import workbook_of
 
 PORT = int(os.environ.get("PYITE_WEB_PORT", "8081"))
 # Page ports, for browsers that reach the VM by a name of its own (Windows: pyite.mshome.net, set in
@@ -195,9 +196,9 @@ def validate(lab) -> list[str]:
                 errs.append(f"web: {w['service']}:{w['port']} and {other[0]}:{other[1]} on {w['node']} get the "
                             f"same forward port {lp}; change one's port or name")
             forwards[(w["node"], lp)] = (w["service"], w["port"])
-    readme = lab.path / "README.md"
-    if readme.is_file():
-        for node, port in LINK.findall(readme.read_text()):
+    readme = workbook_of(lab)
+    if readme is not None:
+        for node, port in LINK.findall(readme):
             if (node, int(port)) not in seen:
                 errs.append(f"README: link web:{node}:{port} is not in web: (declare the page first)")
     return errs

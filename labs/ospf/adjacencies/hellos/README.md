@@ -2,12 +2,22 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `routing-static`: Internet Protocol version 4 (IPv4) addresses, subnets and masks, what a loopback interface is, and how to read a routing table on SR Linux and FRR.
+<!-- /only -->
+<!-- only: frr -->
+- `routing-static-frr`: Internet Protocol version 4 (IPv4) addresses, subnets and masks, what a loopback interface is, and how to read a routing table on FRR.
+<!-- /only -->
 - The Open Shortest Path First (OSPF) primer: what an area is (this lab uses only Area 0). An **adjacency** is the relationship between two neighbors that have agreed to keep the same map of the network. This lab shows how one forms.
 
 ## Scenario
 
+<!-- only: srl -->
 Four routers share one Area 0 Ethernet Local Area Network (LAN) (`10.0.10.0/24`) bridged by Layer 2 switch `sw1`. `r2` and `r4` run FRRouting (FRR) and already have Open Shortest Path First version 2 (OSPFv2) enabled on the LAN, yet they have **no neighbor adjacency**. In this lab you find why they refuse to peer and watch the neighbor state machine bring them to `Full`.
+<!-- /only -->
+<!-- only: frr -->
+Four FRRouting (FRR) routers share one Area 0 Ethernet Local Area Network (LAN) (`10.0.10.0/24`) bridged by Layer 2 switch `sw1`. `r2` and `r4` already have Open Shortest Path First version 2 (OSPFv2) enabled on the LAN, yet they have **no neighbor adjacency**. In this lab you find why they refuse to peer and watch the neighbor state machine bring them to `Full`.
+<!-- /only -->
 
 | Node | Platform | Role | Loopback (Router ID) | LAN Interface |
 |------|----------|------|----------------------|---------------|
@@ -15,6 +25,7 @@ Four routers share one Area 0 Ethernet Local Area Network (LAN) (`10.0.10.0/24`)
 | `r4` | FRR | Area 0 router | `10.255.0.4/32` (`lo`) | `eth1` `10.0.10.4/24` → sw1 |
 | `sw1` | Host (bridge) | Layer 2 switch (`br0`) | — | bridges `r1`–`r4` |
 
+<!-- only: srl -->
 `r1` and `r3` (Nokia SR Linux) are connected to `sw1` but do not run OSPF yet; you will add them in the next lab.
 
 ```play
@@ -26,6 +37,10 @@ focus: []
 show: "Hello mismatch vs neighbor bring-up on r2–r4"
 card: 0
 ```
+<!-- /only -->
+<!-- only: frr -->
+`r1` and `r3` (also FRR) are connected to `sw1` but do not run OSPF yet; you will add them in the next lab.
+<!-- /only -->
 
 ## Concepts for this lab
 
@@ -51,6 +66,7 @@ layers:
   - {name: Hello body, bytes: var, note: "settings, then the neighbors heard", group: OSPF}
 ```
 
+<!-- only: srl -->
 ```play
 say: OSPF packets only ever travel one link, from a router to its direct neighbors, so OSPF doesn't use TCP or UDP.
   Its packets ride directly inside IPv4, marked by IP protocol number 89, with a TTL of 1, so no router ever forwards
@@ -60,6 +76,7 @@ zoom: prev
 mark: [[OSPF header, Hello body], IPv4, [IPv4, Ethernet]]
 ```
 
+<!-- /only -->
 OSPF has five packet types, and the show cards in this lab step through all five. Each one starts with the same **24-byte common header** (RFC 2328 Appendix A.3.1). The header carries the Version (`2`), the Type, the Packet Length, the sender's 32-bit **Router ID** and the 32-bit **Area ID**. A Checksum and the Authentication fields follow.
 
 | Type | Packet | Its job |
@@ -70,6 +87,7 @@ OSPF has five packet types, and the show cards in this lab step through all five
 | `4` | Link State Update (LSU) | carries full LSAs |
 | `5` | Link State Acknowledgment (LSAck) | confirms that an LSA arrived |
 
+<!-- only: srl -->
 ```play
 say: There are five packet types. Hello finds neighbors. Database Description lists the LSAs a router holds, the
   pieces of the network map. Link State Request asks for missing ones, Link State Update carries them, and Link
@@ -88,6 +106,7 @@ mark:
   - Link State Acknowledgment (LSAck)
 ```
 
+<!-- /only -->
 ```figure
 type: header
 title: OSPFv2 Hello packet, common header then Hello body
@@ -117,6 +136,7 @@ fields:
   - {name: Backup Designated Router, short: Backup DR, bits: 32, about: "Interface address of the current BDR, or 0.0.0.0"}
   - {name: Neighbor, bits: var, about: "Router IDs heard recently, 32 bits each (zero or more)"}
 ```
+<!-- only: srl -->
 
 ```play
 say: 'Here is a Hello, field by field. Every OSPF packet starts with the same 24-byte header: the version, the type,
@@ -159,6 +179,7 @@ mark:
   - RouterDeadInterval
 wait: 2
 ```
+<!-- /only -->
 
 ### What must match in a Hello packet
 
@@ -196,6 +217,7 @@ FRR 10.4 also supports sub-second Hellos: `ip ospf dead-interval minimal hello-m
 
 </details>
 
+<!-- only: srl -->
 ```play
 say: 'RFC 2328 §10.5 lists what every incoming Hello must agree on: the Area ID, the HelloInterval and the RouterDeadInterval,
   the network mask on a LAN, the stub-area option bits, and the authentication. A router also ignores a Hello that
@@ -230,8 +252,10 @@ show: What must match, and what may differ
 card: 0
 ```
 
+<!-- /only -->
 Step through `r2` checking Hellos field by field, using `r1` and `r3` (not running OSPF yet) as examples:
 
+<!-- only: srl -->
 ```play
 show: next
 focus:
@@ -264,13 +288,41 @@ simulate:
     send: [{path: [r4, sw1, r2], label: "Hello · pri 0", color: "#1c7ed6", pdu: {proto: OSPF Hello, Router ID: 10.255.0.4, Area ID: 0.0.0.0, Mask: 255.255.255.0, Priority: 0}, tag: [Priority]}]
     tables: {"r2's check of incoming Hellos": {set: [[r4, Priority, "0", "50", accepted]]}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: What must match, and what may differ
+text: Each failed check drops the Hello; a different priority is fine.
+simplifies: Imagined settings on r1 and r3, which don't run OSPF in this lab yet; one Hello per check.
+tables:
+  "r2's check of incoming Hellos":
+    columns: [sender, field, sender has, r2 has, result]
+    rows: []
+simulate:
+  - caption: Suppose r1 put its LAN interface in area 0.0.0.1. Its Hello's Area ID doesn't match r2's eth1, so r2 drops it before the state machine starts.
+    send: [{path: [r1, sw1, r2], label: "Hello · area 0.0.0.1", color: "#1c7ed6", pdu: {proto: OSPF Hello, Router ID: 10.255.0.1, Area ID: 0.0.0.1, Mask: 255.255.255.0, Hello/Dead: 10/40 s}, tag: [Area ID], drop: "area mismatch"}]
+    tables: {"r2's check of incoming Hellos": {set: [[r1, Area ID, 0.0.0.1, 0.0.0.0, dropped]]}}
+  - caption: Suppose r3 used a /25 mask on the 10.0.10.0/24 LAN. On a broadcast network the Network Mask must match too, so r2 drops it.
+    send: [{path: [r3, sw1, r2], label: "Hello · mask /25", color: "#1c7ed6", pdu: {proto: OSPF Hello, Router ID: 10.255.0.3, Area ID: 0.0.0.0, Mask: 255.255.255.128, Hello/Dead: 10/40 s}, tag: [Mask], drop: "mask mismatch"}]
+    tables: {"r2's check of incoming Hellos": {set: [[r3, Network Mask, /25, /24, dropped]]}}
+  - caption: Router Priority differs between routers in this series (r1 100, r2 50, r3 and r4 0), and that is fine. Once its other fields match, a Hello from r4 with priority 0 passes, because priority only decides the DR election.
+    send: [{path: [r4, sw1, r2], label: "Hello · pri 0", color: "#1c7ed6", pdu: {proto: OSPF Hello, Router ID: 10.255.0.4, Area ID: 0.0.0.0, Mask: 255.255.255.0, Priority: 0}, tag: [Priority]}]
+    tables: {"r2's check of incoming Hellos": {set: [[r4, Priority, "0", "50", accepted]]}}
+```
+<!-- /only -->
 
 **Why be so strict?** Take the area-type check, the one on the E-bit. It lets an administrator find a wrongly configured router, and traffic goes around that router until it is fixed, "to avoid potential looping situations" ([RFC 1247 Appendix F.1.1](https://www.rfc-editor.org/rfc/rfc1247.html#appendix-F.1.1)). In other words, a refused neighbor is how the mistake gets noticed.
 
 ### The neighbor state machine (Down to Full)
 
+<!-- only: srl -->
 Once the Hellos match, OSPF tracks each neighbor with a state. Each step up the ladder proves one more thing, from "I hear you" to "our maps match". This is the neighbor finite state machine (RFC 2328 §10.1–§10.3). Each box says what the state means in plain words, with the RFC's name for it underneath. The first three states are about hearing each other; the last four sync the maps:
+<!-- /only -->
+<!-- only: frr -->
+Once the Hellos match, OSPF tracks each neighbor with a state. Each step up the ladder proves one more thing, from "I hear you" to "our maps match". This is the neighbor finite state machine (RFC 2328 §10.1–§10.3):
+<!-- /only -->
 
+<!-- only: srl -->
 ```mermaid
 stateDiagram-v2
   direction TB
@@ -317,6 +369,20 @@ mark:
 - Full
 - Two-way
 ```
+<!-- /only -->
+<!-- only: frr -->
+```mermaid
+stateDiagram-v2
+  state "2-Way" as TwoWay
+  [*] --> Down
+  Down --> Init: Hello received
+  Init --> TwoWay: Own RID seen in Hello
+  TwoWay --> ExStart: AdjOK? (DR/BDR or P2P)
+  ExStart --> Exchange: Leader/Follower + MTU OK
+  Exchange --> Loading: LSA header lists swapped
+  Loading --> Full: Missing LSAs fetched
+```
+<!-- /only -->
 
 - **Down → Init:** a valid Hello arrived, so this router hears the neighbor: one-way reachability. Its own Router ID is not yet in the neighbor's list of routers heard.
 - **Init → 2-Way:** this router's own Router ID appears in the neighbor's Hello. Now each side knows the other hears it: two-way communication. On a broadcast LAN, two routers that are neither DR nor BDR stop here on purpose.
@@ -338,6 +404,7 @@ Every column in FRR's neighbor table tells you where a peer sits in the state ma
 | `Interface` | Local interface and local IP address (`eth1:10.0.10.4`) |
 | `RXmtL` / `RqstL` / `DBsmL` | Queue lengths for Retransmission List, Request List, and Database Summary List — all `0` when cleanly converged |
 
+<!-- only: srl -->
 ```play
 say: FRR's neighbor table tells you where each peer sits on that ladder. The State column reads state slash role,
   like Full/DR or 2-Way/DROther. Dead Time counts down from 40 seconds and starts again with every Hello. The last
@@ -397,6 +464,7 @@ simulate:
       hl: {"39.268s": ok}
 ```
 
+<!-- /only -->
 ## Fixing the Hello mismatch on r2–r4
 
 Older protocols such as Routing Information Protocol (RIP) simply broadcast their routes on a timer, so one misconfigured router can silently corrupt the network. OSPF checks first, and keeps checking. Before two routers exchange maps, their Hellos must show the same key settings, and each must repeat the other's Router ID back. Think of a radio check: both on the same channel, and each reads back the other's call sign.
@@ -415,15 +483,23 @@ is set to Internetwork Control (precedence 6), so a router with a priority queue
 
 The Options byte you'll see in a capture from `r2` and `r4` normally has the **E-bit** (0x02, area 0
 carries external routes). RFC 5250 §3.1 says the **O-bit** (0x40, opaque LSAs supported) belongs only in Database
+<!-- only: srl -->
 Description packets and should not be set in Hellos; FRR sets it in DD packets only once opaque
 support is switched on (`capability opaque`). Only the E and N bits take part in the must-match
 check.
+<!-- /only -->
+<!-- only: frr -->
+Description packets and should not be set in Hellos. FRR follows that, and sets it in its DD packets
+only once opaque support is switched on (`capability opaque`); these labs leave it off, so FRR's DD
+packets show `Options [External]` too. Only the E and N bits take part in the must-match check.
+<!-- /only -->
 
 The neighbor list holds Router IDs, but the DR and BDR fields hold *interface addresses*
 (`10.0.10.2`), not Router IDs. That is a classic source of confusion when reading captures.
 
 </details>
 
+<!-- only: srl -->
 ```play
 say: 'Now the live lab. Older protocols such as RIP simply broadcast their routes on a timer, so one misconfigured
   router can quietly corrupt the network. OSPF checks first, and keeps checking. Think of a radio check: both on
@@ -433,8 +509,10 @@ show: "Hello mismatch vs neighbor bring-up on r2–r4"
 card: 0
 ```
 
+<!-- /only -->
 Step through what the capture shows on the LAN today, and the bring-up once Task 1 fixes `r4`'s timers:
 
+<!-- only: srl -->
 ```play
 show: next
 focus:
@@ -600,9 +678,100 @@ simulate:
       - {from: r2, to: r4, label: "LS Acknowledge", time: "+47.558 s"}
       - {from: r4, to: r2, label: "LS Acknowledge", time: "+47.559 s"}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: "Hello mismatch vs neighbor bring-up on r2–r4"
+text: "Live mode captures OSPF Hellos on r2:eth1 right now: r4 sends every 5 s while r2 sends every 10 s. Simulate steps through the mismatch, then the Down → Full exchange after Task 1."
+live: {link: "r2:eth1", filter: "proto 89", match: "Hello", label: "OSPF Hello", color: "#1c7ed6"}
+start:
+  ports:
+    r2:eth1: {text: "r4: Down", tone: muted}
+    r4:eth1: {text: "r2: Down", tone: muted}
+simulate:
+  - caption: "Before Task 1, r4's Hello says Hello/Dead 5/20 s, but r2's eth1 uses 10/40 s. The timers must match exactly, so r2 drops it, and r4 drops r2's Hellos for the same reason. Both stay Down."
+    send:
+      - path: [r4, sw1, r2]
+        label: "Hello 5/20 s"
+        color: "#c92a2a"
+        drop: "timers 5/20 ≠ 10/40"
+        pdu: {proto: OSPF Hello, Router ID: 10.255.0.4, Area: 0.0.0.0, Mask: 255.255.255.0, Hello/Dead: 5/20 s, Priority: 0, Neighbors: none}
+        tag: [Hello/Dead]
+      - path: [r2, sw1, r4]
+        label: "Hello 10/40 s"
+        color: "#c92a2a"
+        at: 0.4
+        drop: "timers 10/40 ≠ 5/20"
+        pdu: {proto: OSPF Hello, Router ID: 10.255.0.2, Area: 0.0.0.0, Mask: 255.255.255.0, Hello/Dead: 10/40 s, Priority: 50, DR: 10.0.10.2, Neighbors: none}
+        tag: [Hello/Dead]
+  - caption: "After Task 1, r4 uses the defaults, 10/40 s. Its Hello now passes r2's checks. It lists no neighbors yet, so r2 knows only that it hears r4 and puts r4 in Init."
+    send:
+      - path: [r4, sw1, r2]
+        label: "Hello (10/40, nbr=[])"
+        color: "#1c7ed6"
+        pdu: {proto: OSPF Hello, Router ID: 10.255.0.4, Area: 0.0.0.0, Mask: 255.255.255.0, Hello/Dead: 10/40 s, Priority: 0, DR: 0.0.0.0, Neighbors: none}
+        new: [Hello/Dead]
+        tag: [Hello/Dead, Neighbors]
+    ports: {r2:eth1: {text: "r4: Init", tone: info}}
+  - caption: "r2's next Hello lists 10.255.0.4. r4 sees its own Router ID in it, so two-way talk is proven: 2-Way. The Hello also names r2 (10.0.10.2) as the DR, and r4 always forms a full adjacency with the DR."
+    send:
+      - path: [r2, sw1, r4]
+        label: "Hello (nbr=[r4]) → 2-Way"
+        color: "#1c7ed6"
+        pdu: {proto: OSPF Hello, Router ID: 10.255.0.2, Area: 0.0.0.0, Mask: 255.255.255.0, Hello/Dead: 10/40 s, Priority: 50, DR: 10.0.10.2, BDR: 0.0.0.0, Neighbors: 10.255.0.4}
+        new: [Neighbors]
+        tag: [Neighbors, DR]
+    ports: {r2:eth1: {text: "r4: 2-Way", tone: info}, r4:eth1: {text: "r2: 2-Way", tone: info}}
+  - caption: "ExStart. Each side sends an empty Database Description (DD) packet with the I (Init), M (More) and MS (I am Leader) bits set, its interface MTU (1500, which matches) and its own DD sequence number. r4 has the higher Router ID, so it is Leader; r2 becomes Follower."
+    send:
+      - path: [r4, sw1, r2]
+        label: "DB Desc (I|M|MS, MTU 1500)"
+        color: "#2b8a3e"
+        pdu: {proto: OSPF DB Description, Router ID: 10.255.0.4, Flags: I|M|MS, MTU: 1500, DD seq: "x (r4 picks)", LSA headers: 0}
+        tag: [Flags, MTU, DD seq]
+      - path: [r2, sw1, r4]
+        label: "DB Desc (I|M|MS, MTU 1500)"
+        color: "#2b8a3e"
+        at: 0.4
+        pdu: {proto: OSPF DB Description, Router ID: 10.255.0.2, Flags: I|M|MS, MTU: 1500, DD seq: "y (r2 picks)", LSA headers: 0}
+        tag: [Flags, MTU, DD seq]
+    ports: {r2:eth1: {text: "r4: ExStart", tone: warn}, r4:eth1: {text: "r2: ExStart", tone: warn}}
+  - caption: "Exchange. r2, the Follower, adopts r4's sequence number and sends the header of every LSA it holds, here its own Router-LSA. Headers only, not the LSA itself."
+    send:
+      - path: [r2, sw1, r4]
+        label: "DB Desc (LSA headers)"
+        color: "#2b8a3e"
+        pdu: {proto: OSPF DB Description, Router ID: 10.255.0.2, Flags: none, MTU: 1500, DD seq: "x (r4's)", LSA headers: 1}
+        new: [DD seq, LSA headers]
+        tag: [Flags, DD seq, LSA headers]
+    ports: {r2:eth1: {text: "r4: Exchange", tone: warn}, r4:eth1: {text: "r2: Exchange", tone: warn}}
+  - caption: "Loading. r4 doesn't have r2's Router-LSA, so it asks for it with a Link State Request, and r2 sends the full LSA in a Link State Update. r4's database now matches r2's: Full."
+    send:
+      - path: [r4, sw1, r2]
+        label: "LS Request"
+        color: "#e8590c"
+        pdu: {proto: OSPF LS Request, Router ID: 10.255.0.4, Wants: Router-LSA 10.255.0.2}
+        tag: [Wants]
+      - path: [r2, sw1, r4]
+        label: "LS Update → Full"
+        color: "#2b8a3e"
+        at: 0.9
+        pdu: {proto: OSPF LS Update, Router ID: 10.255.0.2, LSAs: 1, LSA: Router-LSA 10.255.0.2}
+        tag: [LSA]
+    ports: {r2:eth1: {text: "r4: Full", tone: ok}, r4:eth1: {text: "r2: Full/DR", tone: ok}}
+  - caption: "r4 acknowledges the LSA with a Link State Acknowledgment, so r2 can take it off its retransmission list. From now on only Hellos every 10 s keep the adjacency alive."
+    send:
+      - path: [r4, sw1, r2]
+        label: "LS Ack"
+        color: "#1c7ed6"
+        pdu: {proto: OSPF LS Ack, Router ID: 10.255.0.4, Acks: Router-LSA 10.255.0.2}
+        tag: [Acks]
+```
+<!-- /only -->
 
 Inspect the OSPF interfaces and neighbor tables on `r2` and `r4`, and open **Capture** on `r2:eth1` with the **OSPF** preset (`proto 89`):
 
+<!-- only: srl -->
 ```play
 say: 'Let''s ask the routers. On r2, `show ip ospf interface eth1` reports the timers: Hello 10 s and Dead 40 s.
   Then `show ip ospf neighbor` prints only its header line. r2 has no neighbors at all.'
@@ -615,10 +784,12 @@ highlight:
 - Dead 40s
 ```
 
+<!-- /only -->
 ```on:r2
 show ip ospf interface eth1
 show ip ospf neighbor
 ```
+<!-- only: srl -->
 
 ```play
 say: r4 reports Hello 5 s and Dead 20 s, and State DROther with priority 0, an ordinary router that is never the Designated Router. Its neighbor table is empty too. Neither
@@ -632,6 +803,7 @@ highlight:
 - Dead 20s
 - State DROther, Priority 0
 ```
+<!-- /only -->
 
 ```on:r4
 show ip ospf interface eth1
@@ -644,6 +816,7 @@ One more idea before you predict. A router that could become DR doesn't hold an 
 
 **Predict.** `show ip ospf interface eth1` on `r4` says `State DROther, Priority 0`. Once `r4`'s timers match `r2`'s (`10 s / 40 s`), will `r4` have to sit through a 40-second Wait Timer before reaching `Full`, or will it advance immediately?
 
+<!-- only: srl -->
 ```play
 say: One more idea before the fix. A router that could become the Designated Router doesn't hold an election the
   moment its interface comes up. It first spends one Dead interval, 40 seconds here, in the state the RFC calls Waiting, listening
@@ -655,6 +828,7 @@ think: 4
 wait: 1
 ```
 
+<!-- /only -->
 ```show
 title: Who waits before the DR election on sw1
 text: When its LAN interface comes up, a router that could become DR first listens for one Dead interval.
@@ -683,6 +857,7 @@ exit
 end
 ```
 
+<!-- only: srl -->
 ```play
 say: Task 1. On r4 we remove the Hello and Dead overrides on eth1, so it falls back to the broadcast defaults, 10
   and 40 seconds, the same as r2. The solution is being applied on the live router now.
@@ -693,7 +868,9 @@ solve: 1
 wait: 10
 ```
 
+<!-- /only -->
 Confirm `r4` reaches `Full/DR` with `r2`:
+<!-- only: srl -->
 
 ```play
 say: 'Ask r4 again, and run the checks. r2 is listed: Router ID 10.255.0.2, priority 50, state Full/DR, at address
@@ -715,6 +892,7 @@ mark:
   - 10.0.10.2
 - 15.694s
 ```
+<!-- /only -->
 
 ```on:r4
 show ip ospf neighbor
@@ -732,10 +910,18 @@ sros:
   doc: https://documentation.nokia.com/sr/23-10-2/books/unicast-routing-protocols/ospf-unicast-routing-protocols.html
 ```
 
+<!-- only: srl -->
 ```text
 Neighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL
 10.255.0.2       50 Full/DR         14.210s           35.790s 10.0.10.2       eth1:10.0.10.4                       0     0     0
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+Neighbor ID     Pri State           Up Time         Dead Time Address         Interface                        RXmtL RqstL DBsmL
+10.255.0.2       50 Full/DR         34.991s           30.013s 10.0.10.2       eth1:10.0.10.4                       0     0     0
+```
+<!-- /only -->
 
 ### What happened
 
@@ -747,6 +933,7 @@ Once the timers matched, `r4` saw its own Router ID in `r2`'s Hello (`2-Way`). I
 
 In `ExStart` the higher Router ID (`10.255.0.4`) became Leader. That is why the Follower, `r2`, echoed `r4`'s DD sequence number in the "Hello mismatch vs neighbor bring-up" card above. Leader/Follower is chosen per neighbor pair and has nothing to do with who is DR. Here the DR (`r2`) is the Follower.
 
+<!-- only: srl -->
 ```play
 show: next
 focus:
@@ -763,8 +950,10 @@ card: [0, 1, 2, ~, 3, ~, 4]
 mark: [null, null, 10.255.0.4, 10.0.10.2, null, ~, Full/DR]
 ```
 
+<!-- /only -->
 Step through what happened on the LAN, before and after Task 1:
 
+<!-- only: srl -->
 ```show
 title: From dropped Hellos to Full/DR
 text: r2 (priority 50) and r4 (priority 0) on sw1, before and after r4's timers were reset.
@@ -806,6 +995,38 @@ mark:
   - 10.255.0.2
   - I|M|MS
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: From dropped Hellos to Full/DR
+text: r2 (priority 50) and r4 (priority 0) on sw1, before and after r4's timers were reset.
+simplifies: Hellos every 10 seconds and the database exchange are compressed into single steps.
+tables:
+  "r4's view of r2":
+    columns: [moment, state]
+    rows:
+      - [before Task 1, "-"]
+simulate:
+  - caption: "Before Task 1: r4's Hello says Hello 5, Dead 20; r2's says 10 and 40. Each drops the other's, so neither lists the other at all."
+    send:
+      - {path: [r4, sw1, r2], label: "Hello · 5/20", color: "#1c7ed6", pdu: {proto: OSPF Hello, Router ID: 10.255.0.4, Area ID: 0.0.0.0, Hello/Dead: 5/20 s, Priority: 0}, tag: [Hello/Dead], drop: "timers ≠ 10/40"}
+      - {path: [r2, sw1, r4], label: "Hello · 10/40", color: "#1c7ed6", pdu: {proto: OSPF Hello, Router ID: 10.255.0.2, Area ID: 0.0.0.0, Hello/Dead: 10/40 s, DR: 10.0.10.2}, tag: [Hello/Dead], drop: "timers ≠ 5/20", at: 0.4}
+    tables: {"r4's view of r2": {set: [[before Task 1, no entry]]}}
+  - caption: Task 1 puts r4 back on 10 and 40. r2's next Hello is accepted, lists r4's Router ID and names r2 itself as DR (10.0.10.2). r4 goes to 2-Way.
+    send: [{path: [r2, sw1, r4], label: "Hello · 10/40 · DR .2", color: "#1c7ed6", pdu: {proto: OSPF Hello, Router ID: 10.255.0.2, Hello/Dead: 10/40 s, DR: 10.0.10.2, Neighbors: 10.255.0.4}, new: [Neighbors], tag: [DR, Neighbors]}]
+    tables: {"r4's view of r2": {set: [[after Task 1, 2-Way]]}}
+  - caption: r4 has priority 0, so it went straight to DROther when its interface came up and never runs a Wait Timer. A DROther always forms an adjacency with the DR, so it moves on to ExStart.
+    ports: {r4:eth1: {text: DROther, tone: muted}, r2:eth1: {text: DR, tone: ok}}
+    tables: {"r4's view of r2": {set: [[after Task 1, ExStart]]}}
+  - caption: They swap DD packets, r4 requests what it lacks and r2 sends it. r4 shows r2 as Full/DR.
+    send:
+      - {path: [r4, sw1, r2], label: DB Description, pdu: {proto: OSPF DB Description, Router ID: 10.255.0.4, Flags: I|M|MS, MTU: 1500}, tag: [Flags], color: "#2b8a3e"}
+      - {path: [r2, sw1, r4], label: DB Description, pdu: {proto: OSPF DB Description, Router ID: 10.255.0.2, Flags: M (Follower), MTU: 1500, LSA headers: r2's LSDB}, tag: [Flags, LSA headers], color: "#2b8a3e", at: 0.4}
+      - {path: [r4, sw1, r2], label: LS Request, pdu: {proto: OSPF LS Request, Router ID: 10.255.0.4, Wants: Router-LSA 10.255.0.2}, tag: [Wants], color: "#e8590c", at: 0.8}
+      - {path: [r2, sw1, r4], label: LS Update, pdu: {proto: OSPF LS Update, Router ID: 10.255.0.2, LSA: Router-LSA 10.255.0.2}, tag: [LSA], color: "#2b8a3e", at: 1.2}
+    tables: {"r4's view of r2": {set: [[after Task 1, Full/DR]]}}
+```
+<!-- /only -->
 
 > **Think about it:** Intermediate System to Intermediate System (IS-IS) does not require Hello timers to match because each Hello carries the sender's own holding time. What does OSPF's strict equality check cost during live timer changes? The RFC doesn't say why timers must match, so reason about what each side's inactivity timer would do if they differed.
 
@@ -886,9 +1107,16 @@ choices:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check ospf-adjacencies-hellos
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check ospf-adjacencies-hellos-frr
+```
+<!-- /only -->
 
 ## Security lens
 
@@ -896,6 +1124,7 @@ labctl check ospf-adjacencies-hellos
 - An attacker can also send spoofed Hellos with an empty neighbor list using a real router's IP, forcing peers back to `Init` and flapping the adjacency.
 - Notice it: `show ip ospf neighbor` shows an unexpected Router ID or address on `eth1`. A **Capture** on `r2:eth1` with the **OSPF** preset shows Hellos from a source address that isn't one of the four routers.
 - Stop it: authenticate OSPF with cryptographic keys (RFC 5709, Hashed Message Authentication Code with Secure Hash Algorithm (HMAC-SHA)). Mark host-facing interfaces `passive`, so they never send or accept Hellos.
+<!-- only: srl -->
 
 ```play
 say: 'A security note to finish. Without authentication, any host plugged into this LAN could send Hellos to 224.0.0.5,
@@ -906,6 +1135,7 @@ say: 'A security note to finish. Without authentication, any host plugged into t
 show: next
 card: [0, 2, 3]
 ```
+<!-- /only -->
 
 ```show
 title: An unauthenticated LAN, and the fix

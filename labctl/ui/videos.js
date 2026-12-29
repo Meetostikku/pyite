@@ -74,7 +74,7 @@ async function lessonVideos(el) {
   const bar = document.createElement("div"); bar.className = "vidbar";
   const h1 = $("h1", md); (h1 ? h1.after(bar) : md.prepend(bar));
   vidsBar(bar, d, L);
-  const heads = [...md.children].filter(e => e.tagName === "H2" && !PART_SKIP.test(e.textContent.trim()));
+  const heads = wbHeads(md).filter(e => !PART_SKIP.test(e.textContent.trim()));   // wbfold.js sections
   for (const p of L.parts) {
     const h = heads[p.part - 1]; if (!h) continue;
     const ok = p.local || online;
@@ -85,7 +85,7 @@ async function lessonVideos(el) {
       ${ok ? "" : 'aria-disabled="true"'}><span class="vicon" aria-hidden="true">▶</span><span class="vkind">Video</span>
       <span class="vtitle">Narrated video of this Part${p.local ? ` <span class="vlocal">downloaded</span>` : ""}</span>
       <span class="vdur">${vmmss(p.seconds)}</span></summary>`;
-    h.after(card);
+    const hb = wbBodyOf(h); if (hb) hb.prepend(card); else h.after(card);   // in the section, so it folds with it
     $("summary", card).addEventListener("click", async e => {
       if (card.open) return;   // closing: the toggle handler stops the player
       e.preventDefault();

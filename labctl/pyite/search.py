@@ -31,6 +31,8 @@ import threading
 import unicodedata
 from pathlib import Path
 
+from .vblocks import readme_path_of, workbook_of
+
 FORMAT = 1   # this file's own layout (meta + index); bump when tokens() or the fields change
 # A term: letters and digits, with dots inside kept (10.0.0.1, 802.1q, v2.0); anything else splits.
 TOKEN = r"[a-z0-9]+(?:\.[a-z0-9]+)*"
@@ -212,10 +214,9 @@ def _lab_rows(labs) -> list[dict]:
     """core.Lab objects as documents() wants them."""
     rows = []
     for lab in labs:
-        f = lab.path / "README.md"
         rows.append({"id": lab.id, "title": lab.title, "module_title": lab.data.get("module_title"),
                      "summary": lab.data.get("summary"), "objectives": lab.data.get("objectives"),
-                     "readme": f.read_text() if f.is_file() else ""})
+                     "readme": workbook_of(lab) or ""})
     return rows
 
 
@@ -224,7 +225,7 @@ def stamp(labs, glossary_file: Path) -> str:
     h = hashlib.sha256(f"{FORMAT}".encode())
     for lab in labs:
         h.update(lab.id.encode())
-        for f in (lab.path / "README.md", lab.path / "lab.yaml"):
+        for f in (readme_path_of(lab), lab.path / "lab.yaml"):   # an FRR version's workbook is its base lab's README
             try:
                 s = f.stat()
                 h.update(f"{s.st_size}:{s.st_mtime_ns}".encode())

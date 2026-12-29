@@ -11,7 +11,6 @@ checks it, and fails if a `labctl/ui` page refers to an outside host.
 
 | Folder | npm package | License | Files taken from the tarball |
 |---|---|---|---|
-| `cytoscape-3.30.2` | `cytoscape@3.30.2` | MIT | `dist/cytoscape.min.js` |
 | `marked-12.0.2` | `marked@12.0.2` | MIT | `marked.min.js` |
 | `js-yaml-4.1.0` | `js-yaml@4.1.0` | MIT | `dist/js-yaml.min.js` |
 | `dockview-core-8.8.3` | `dockview-core@8.8.3` | MIT | `dist/dockview-core.min.js` |
@@ -35,7 +34,6 @@ byte-identical to the CDN copies the pages loaded before, whose SRI hashes they 
 
 | Tarball | sha256 |
 |---|---|
-| `cytoscape-3.30.2.tgz` | `8e9bfaaf9f5f461642355b0d17c6cf1d0d58c5cb9e00ac983e2d242fd1cfb928` |
 | `marked-12.0.2.tgz` | `6cfd2d09c6bce2541558a1547e5f3b9895ed743f0d287536ff2280e318e8a074` |
 | `js-yaml-4.1.0.tgz` | `0dae332559cf22b21c26ea70e732afd8303ff99412f9c3d9d209faa8882cf2ca` |
 | `dockview-core-8.8.3.tgz` | `8800cf3eb490e761c7b4bf710645dbe659f406a801b5f06f49be33e9fb73201c` |

@@ -2,7 +2,13 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `basics-linux`: enough Linux to use the terminals: commands, `ip`, `ping`, `tcpdump` and writing an answer into a file. Skip it if you already use a Linux shell.
+<!-- /only -->
+<!-- only: frr -->
+This is the first lab. It assumes only enough Linux to use the terminals: running a command, and
+writing an answer into a file.
+<!-- /only -->
 
 You'll need two things from the interface:
 
@@ -26,7 +32,12 @@ and say what every part of a packet is for.
 | Node | Role | Addresses |
 |---|---|---|
 | `client` | a computer on a local area network (LAN) | `192.168.1.10/24`, gateway `192.168.1.1` |
+<!-- only: srl -->
 | `r1` | router (SR Linux) | e1-1 `192.168.1.1/24` → client; e1-2 `10.0.0.0/31` → r2 |
+<!-- /only -->
+<!-- only: frr -->
+| `r1` | router (FRR) | eth1 `192.168.1.1/24` → client; eth2 `10.0.0.0/31` → r2 |
+<!-- /only -->
 | `r2` | router (FRR) | eth1 `10.0.0.1/31` → r1; eth2 `198.51.100.1/24` → web |
 | `web` | a server on another LAN | `198.51.100.10/24`, gateway `198.51.100.1` |
 
@@ -299,6 +310,7 @@ ping -c3 198.51.100.10
 
 Open one *Echo (ping) request*. Here it is, trimmed (your MAC addresses will differ):
 
+<!-- only: srl -->
 ```text
 Ethernet II, Src: aa:c1:ab:de:55:90, Dst: 1a:5d:01:ff:00:01
     Type: IPv4 (0x0800)
@@ -309,6 +321,19 @@ Internet Protocol Version 4, Src: 192.168.1.10, Dst: 198.51.100.10
 Internet Control Message Protocol
     Type: 8 (Echo (ping) request)
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+Ethernet II, Src: aa:c1:ab:bc:92:4e, Dst: aa:c1:ab:15:7d:05
+    Type: IPv4 (0x0800)
+Internet Protocol Version 4, Src: 192.168.1.10, Dst: 198.51.100.10
+    Total Length: 84
+    Time to Live: 64
+    Protocol: ICMP (1)
+Internet Control Message Protocol
+    Type: 8 (Echo (ping) request)
+```
+<!-- /only -->
 
 Each envelope says what's inside the next one: Ethernet's `Type: IPv4`, then IP's
 `Protocol: ICMP`. That's how a receiver knows how to open the next layer.
@@ -346,6 +371,7 @@ But `client` was only configured with the gateway's *IP* address, `192.168.1.1`.
 Ethernet destination it needs the gateway's *MAC* address. It finds it with **ARP**, by shouting a
 question to everyone on the wire:
 
+<!-- only: srl -->
 ```mermaid
 sequenceDiagram
   participant C as client
@@ -356,6 +382,19 @@ sequenceDiagram
   R->>C: .1.1 is at 1a:5d:…
   C->>R: ping, to r1's MAC
 ```
+<!-- /only -->
+<!-- only: frr -->
+```mermaid
+sequenceDiagram
+  participant C as client
+  participant L as whole LAN
+  participant R as r1
+  C->>L: who has .1.1?
+  Note over C,L: to ff:ff:ff:ff:ff:ff
+  R->>C: .1.1 is at aa:c1:ab:15:7d:05
+  C->>R: ping, to r1's MAC
+```
+<!-- /only -->
 
 `ff:ff:ff:ff:ff:ff` is the **broadcast** MAC address: every device on the wire accepts it. Only the
 owner of `192.168.1.1` answers. `client` stores the answer in its **ARP cache**, which is what
@@ -364,6 +403,7 @@ with the **ARP** filter, then run `ip neigh flush dev eth1` on `client` before p
 
 Step through that exchange as it happened before Task 1's ping:
 
+<!-- only: srl -->
 ```show
 title: How client found r1's MAC address
 text: Step through what happened before Task 1's ping left client, starting from an empty ARP cache.
@@ -384,6 +424,29 @@ simulate:
     send: [{from: client, to: r1, label: "MAC r1 · IP web", color: "#e8590c"}]
     ports: {client:eth1: null}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: How client found r1's MAC address
+text: Step through what happened before Task 1's ping left client, starting from an empty ARP cache.
+simplifies: MAC addresses are shortened. The ARP request is a broadcast; on this two-device wire only r1 hears it.
+tables:
+  "client: ARP cache (ip neigh)":
+    columns: [IP address, MAC address, state]
+    rows: []
+simulate:
+  - caption: "client compares 198.51.100.10 with its own 192.168.1.10/24: the first 24 bits differ, so web is not on its wire. The next hop is the gateway, 192.168.1.1."
+    ports: {client:eth1: {text: "next hop .1.1", tone: info}}
+  - caption: "client knows the gateway's IP but not its MAC, so it broadcasts an ARP request to ff:ff:ff:ff:ff:ff: who has 192.168.1.1?"
+    send: [{from: client, to: r1, label: "ARP: who has .1.1?", color: "#1c7ed6"}]
+  - caption: r1 owns 192.168.1.1 on eth1, so it answers with a unicast ARP reply carrying its MAC. client stores it in its ARP cache.
+    send: [{from: r1, to: client, label: ".1.1 is at aa:c1:ab:15:…", color: "#1c7ed6"}]
+    tables: {"client: ARP cache (ip neigh)": {set: [[192.168.1.1, "aa:c1:ab:15:…", REACHABLE]]}}
+  - caption: Now the ping goes, in a frame whose destination MAC is r1's. The IP destination is still web.
+    send: [{from: client, to: r1, label: "MAC r1 · IP web", color: "#e8590c"}]
+    ports: {client:eth1: null}
+```
+<!-- /only -->
 
 The next lab is about how `client` decided `web` was "not on my wire" in the first place.
 
@@ -415,9 +478,16 @@ order the sending `ping` used. The big-endian value is the one in network order.
 whole frame is 98 bytes (14 + 84). It needs no padding, because it's above Ethernet's 64-byte
 minimum.
 
+<!-- only: srl -->
 The MAC addresses in this lab are not manufacturer-assigned ones: containerlab and SR Linux generate them, and
 their first byte has the "locally administered" bit set (`aa` and `1a` are both `xxxxxx1x` in
 binary), the same kind of address a phone makes up for privacy.
+<!-- /only -->
+<!-- only: frr -->
+The MAC addresses in this lab are not manufacturer-assigned ones: containerlab generates them, and their first
+byte has the "locally administered" bit set (`aa` is `10101010` in binary), the same kind of
+address a phone makes up for privacy.
+<!-- /only -->
 
 </details>
 
@@ -466,6 +536,7 @@ packet round in a circle, the TTL kills it instead of letting it loop forever.
 echo <the TTL> > /root/answers/ttl
 ```
 
+<!-- only: srl -->
 ```show
 title: One ping, three wires
 text: The IP addresses stay the same end to end. The MAC addresses change on every wire, and the TTL drops by one at each router.
@@ -498,6 +569,41 @@ simulate:
         new: [Source MAC, Destination MAC, TTL]
         tag: [Destination MAC, TTL]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: One ping, three wires
+text: The IP addresses stay the same end to end. The MAC addresses change on every wire, and the TTL drops by one at each router.
+live: {link: "client:eth1", filter: "icmp or icmp6", label: "echo", color: "#e8590c"}
+simulate:
+  - caption: "client sends the echo request out of eth1. web, 198.51.100.10, is on another network, so the frame's destination MAC is r1's, its gateway. The TTL starts at 64."
+    send:
+      - from: client
+        to: r1
+        label: "dst MAC r1 · TTL 64"
+        color: "#e8590c"
+        pdu: {proto: ICMP Echo Request, Source MAC: client's MAC, Destination MAC: "r1 eth1", Source IP: 192.168.1.10, Destination IP: 198.51.100.10, TTL: 64}
+        tag: [Destination MAC, TTL]
+  - caption: "r1 strips the Ethernet header, takes 1 off the TTL and builds a new frame for the next wire: source MAC its own eth2, destination MAC r2's eth1. The IP addresses don't change."
+    send:
+      - from: r1
+        to: r2
+        label: "dst MAC r2 · TTL 63"
+        color: "#e8590c"
+        pdu: {proto: ICMP Echo Request, Source MAC: r1 eth2, Destination MAC: r2 eth1, Source IP: 192.168.1.10, Destination IP: 198.51.100.10, TTL: 63}
+        new: [Source MAC, Destination MAC, TTL]
+        tag: [Destination MAC, TTL]
+  - caption: "r2 does the same on its egress interface eth2: a new frame addressed to web's MAC, TTL 62. End to end, only the MAC addresses and the TTL changed."
+    send:
+      - from: r2
+        to: web
+        label: "dst MAC web · TTL 62"
+        color: "#e8590c"
+        pdu: {proto: ICMP Echo Request, Source MAC: r2 eth2, Destination MAC: web eth1, Source IP: 192.168.1.10, Destination IP: 198.51.100.10, TTL: 62}
+        new: [Source MAC, Destination MAC, TTL]
+        tag: [Destination MAC, TTL]
+```
+<!-- /only -->
 
 ### What happened
 
@@ -743,6 +849,7 @@ simulate:
       - {path: [web, r2, r1, client], label: hello from web, color: "#c2255c", at: 2}
 ```
 
+<!-- only: srl -->
 ```show
 title: What curl and ss said about port 8080
 text: The same check on the terminals, before and after Task 3.
@@ -784,6 +891,7 @@ simulate:
         hl: {"hello from web": ok, "exit 0": ok}
 ```
 
+<!-- /only -->
 ```quiz
 question: "Before Task 3, curl to port 8080 failed in well under a second. What does that tell you?"
 choices:
@@ -952,6 +1060,7 @@ This failure is called a **PMTU black hole**, and RFC 2923 describes it.
 It looks like "the website loads, but the download stalls". A later lab, `tshoot-mtu-blackholes`, has you track down stalled transfers like these
 yourself.
 
+<!-- only: srl -->
 ```show
 title: The same path with ICMP blocked
 text: Imagine a firewall on r1 that drops every ICMP message. This lab doesn't have one; the card shows what it would do.
@@ -968,6 +1077,25 @@ simulate:
   - caption: client resends the same big packet, and it's dropped again. Small packets still work, so the handshake succeeds and the transfer hangs. That's a PMTU black hole.
     send: [{path: [client, r1, r2], label: "1500 bytes, DF (again)", color: "#e8590c", drop: MTU 1400}]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: The same path with ICMP blocked
+text: Imagine a firewall on r1 that drops every ICMP message. This lab doesn't have one; the card shows what it would do.
+simplifies: Simulated only. The firewall is drawn on r1; anywhere on the way back would do the same damage.
+start:
+  ports: {r2:eth2: {text: MTU 1400, tone: warn}, r1:eth2: {text: drops ICMP, tone: bad}}
+simulate:
+  - caption: client sends a big packet with DF set. r2 can't fit it on eth2 and drops it, as before.
+    send:
+      - {path: [client, r1, r2], label: "1500 bytes, DF", color: "#e8590c"}
+      - {from: r2, to: web, label: "1500 bytes, DF", color: "#e8590c", drop: MTU 1400, at: 1.4}
+  - caption: r2's frag-needed message heads back, but the firewall on r1 drops it. client never learns the path's limit.
+    send: [{from: r2, to: r1, label: "frag needed, mtu 1400", color: "#c92a2a", drop: ICMP blocked}]
+  - caption: client resends the same big packet, and it's dropped again. Small packets still work, so the handshake succeeds and the transfer hangs. That's a PMTU black hole.
+    send: [{path: [client, r1, r2], label: "1500 bytes, DF (again)", color: "#e8590c", drop: MTU 1400}]
+```
+<!-- /only -->
 
 ```quiz
 question: "The r2–web link has MTU 1400. What is the largest TCP payload that crosses it in one packet, with no options?"
@@ -997,8 +1125,19 @@ choices:
 
 - containerlab normally gives links a 9500-byte MTU. This lab sets them to 1500, except the
   `r2`–`web` link at 1400, so the numbers match ordinary Ethernet.
+<!-- only: srl -->
 - `r1` runs SR Linux and `r2` runs FRR on Linux. Both decrement the TTL and send ICMP errors the
   same way, because that behavior is defined by IP itself (RFC 791, RFC 1812).
+<!-- /only -->
+<!-- only: frr -->
+- Both routers run FRRouting (FRR) on Linux. FRR works out the routes and hands them to the Linux
+  kernel, and the kernel does the forwarding: it decrements the TTL and sends the ICMP errors. Every
+  router does the same, whatever its make, because that behavior is defined by IP itself (RFC 791,
+  RFC 1812).
+- `r1`'s route to everything beyond it is a default route to `r2` (`ip route 0.0.0.0/0 10.0.0.1`).
+  The lab deletes the default route that every node gets on its management interface, `eth0`, so
+  that the kernel uses `r1`'s own one.
+<!-- /only -->
 - `web` answers on TCP 22, 80 and 443 and UDP 53 with simple test listeners, not real SSH or DNS
   servers.
 
@@ -1040,9 +1179,16 @@ choices:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check basics-packets
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check basics-packets-frr
+```
+<!-- /only -->
 
 ## Further consideration
 

@@ -2,9 +2,9 @@
 // transit"). The spot is planned once per hop; it may move mid-hop at most once (a sustained stretch where
 // it would cover something), gliding there. Steps are played one at a time at the authored speed (2x), and
 // every animation frame's label/tag offset is recorded; a "move" is a run of frames in which it changes.
-import { test, expect, openLab } from "./fixtures.mjs";
+import { test, expect, openLab, showInWorkbook } from "./fixtures.mjs";
 
-// records [hop key, part, offset] per animation frame, for stage frames (SVG) and topology frames (cytoscape)
+// records [hop key, part, offset] per animation frame, for stage frames and topology frames
 async function record(page) {
   await page.evaluate(() => {
     window.__mv = [];
@@ -14,12 +14,11 @@ async function record(page) {
         if (l) window.__mv.push([`${id}/${g.dataset.hop}`, `${id}/label`, l.getAttribute("transform")]);
         if (t) window.__mv.push([`${id}/${g.dataset.hop}`, `${id}/tag`, t.getAttribute("transform")]);
       });
-      if (typeof cy !== "undefined" && cy) cy.nodes(".pkt").forEach(n => {
-        const h = n.scratch("_hop"), key = `${n.id()}/${h ? `${h.b.x},${h.b.y}` : "-"}`;
-        const m = e => `${e.pstyle("text-margin-x").pfValue.toFixed(1)},${e.pstyle("text-margin-y").pfValue.toFixed(1)}`;
-        window.__mv.push([key, `${n.id()}/label`, m(n)]);
-        const t = cy.getElementById("pkttag:" + n.id());
-        if (t.nonempty()) window.__mv.push([key, `${n.id()}/tag`, m(t)]);
+      document.querySelectorAll(".topo [data-packet]").forEach(g => {
+        const id = g.dataset.packet, key = `${id}/${g.dataset.hop || "-"}`, l = g.querySelector(":scope > g");
+        if (l) window.__mv.push([key, `${id}/label`, l.getAttribute("transform")]);
+        const t = document.querySelector(`.topo [data-tag="${CSS.escape(id)}"] > g`);
+        if (t) window.__mv.push([key, `${id}/tag`, t.getAttribute("transform")]);
       });
       requestAnimationFrame(tick);
     };
@@ -53,7 +52,7 @@ async function playEachStep(page, card) {
     await expect(card.locator(".simpos")).toHaveText(`step ${k} of ${n}`);
     // the step's frame may start a moment after the counter changes (a slow CI runner): see it appear first,
     // else "no frame on screen" is already true and the next click skips this step's hops
-    const moving = () => !!document.querySelector(".st-pkt") || (typeof cy !== "undefined" && !!cy && cy.nodes(".pkt").nonempty());
+    const moving = () => !!document.querySelector(".st-pkt") || !!document.querySelector(".topo [data-packet]");
     await page.waitForFunction(moving, null, { timeout: 5_000 }).catch(() => {});   // a step may send no frame
     await page.waitForFunction(m => !(new Function(`return (${m})()`))(), moving.toString(), { timeout: 15_000 });
   }
@@ -65,7 +64,7 @@ test.beforeEach(async ({ page }) => { await page.addInitScript(() => localStorag
 test("the DHCP relay stage card: a frame's label keeps one spot per hop", async ({ page }) => {
   await page.goto("/#basics-reading-dhcp-dns");
   const card = page.locator(".panel.md .stagecard").filter({ has: page.locator(".t", { hasText: "DORA through a relay agent" }) });
-  await card.scrollIntoViewIfNeeded();
+  await showInWorkbook(card);
   await record(page);
   await playEachStep(page, card);
   const { worst, hops } = await movesPerHop(page);
@@ -76,7 +75,7 @@ test("the DHCP relay stage card: a frame's label keeps one spot per hop", async 
 test("the relayed DHCP card on the topology: a frame's label and tag move at most once per hop", async ({ page }) => {
   await openLab(page, "basics-dhcp");
   const card = page.locator(".panel.md .show").filter({ has: page.locator(".t", { hasText: "Relayed DHCP across r1" }) }).first();
-  await card.scrollIntoViewIfNeeded();
+  await showInWorkbook(card);
   await record(page);
   await playEachStep(page, card);
   const { worst, hops } = await movesPerHop(page);

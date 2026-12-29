@@ -22,11 +22,11 @@ def main() -> int:
     for lab in review.core.all_labs():
         if not review.TSHOOT.search(lab.id):
             continue
-        readme = lab.path / "README.md"
-        if not readme.exists():
+        readme = review.vblocks.workbook_of(lab)
+        if readme is None:
             continue
         checked += 1
-        for w in review.leak_lint(lab, readme.read_text()):
+        for w in review.leak_lint(lab, readme):
             leaks.append(f"{lab.id}: {w}")
     for line in leaks:
         print(line)

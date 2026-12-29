@@ -2,7 +2,14 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `syslog-pipeline-collect`: the relay, its forwarding rule in `/etc/rsyslog.d/forward/logs.conf`, and the archive on `logs`, one file per router. This step starts where it ended.
+<!-- /only -->
+<!-- only: frr -->
+**This is the FRR version of `syslog-pipeline-transport`.** Every test here runs on the hop from `relay` to `logs`, with `r2`, a FRRouting (FRR) router, as the sender, so this step is the same in both versions, and so are the lessons. What differs is only the fourth router, `r4` here and SR Linux's `srl1` there, which this step doesn't use. The numbers below are from this version's own measured run.
+
+- `syslog-pipeline-collect-frr`: the relay, its forwarding rule in `/etc/rsyslog.d/forward/logs.conf`, and the archive on `logs`, one file per router. This step starts where it ended.
+<!-- /only -->
 - `tcp-primer` (Networking): why the Transmission Control Protocol (TCP) resends what the network loses. Helpful, not required.
 
 ## Scenario
@@ -92,19 +99,41 @@ seqcount udp-test
 
 In this lab's measured run:
 
+<!-- only: srl -->
 ```text
 udp-test: 959 lines, 959 of 1000 numbers, 41 missing, 0 duplicates
 first missing: 59 80 112 120 124 139 152 197 249 284
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+udp-test: 950 lines, 950 of 1000 numbers, 50 missing, 0 duplicates
+first missing: 19 66 78 119 132 138 158 182 282 311
+```
+<!-- /only -->
 
 The netem queue keeps its own count. On `relay`, `tc -s qdisc show dev eth5`:
 
+<!-- only: srl -->
 ```text
 qdisc netem 8070: root refcnt 13 limit 1000 loss 5% seed 4401836092067620642
  Sent 109305 bytes 961 pkt (dropped 41, overlimits 0 requeues 0)
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+qdisc netem 813b: root refcnt 13 limit 1000 loss 5% seed 10638883862957674046
+ Sent 108238 bytes 951 pkt (dropped 50, overlimits 0 requeues 0)
+ backlog 0b 0p requeues 0
+```
+<!-- /only -->
 
+<!-- only: srl -->
 41 datagrams dropped, 41 lines missing: every loss was a dropped packet, and nothing else lost anything. (The 2 packets more than 959 are other routers' lines on the same link.) A second run lost 45; with 5% loss each run loses about 50, give or take.
+<!-- /only -->
+<!-- only: frr -->
+50 datagrams dropped, 50 lines missing: every loss was a dropped packet, and nothing else lost anything. (The one packet more than 950 is another router's line on the same link.) With 5% loss, each run of 1,000 loses about 50, give or take: the SR Linux version's run of the same test lost 41.
+<!-- /only -->
 
 **What happened.** For each line, the relay's `omfwd` built one UDP datagram and sent it. netem threw away about one in twenty on the way out. `logs` never knew those existed: UDP carries no sequence number, and syslog over UDP has no acknowledgement. The relay never knew either.
 
@@ -165,17 +194,32 @@ tcp-test: 1000 lines, 1000 of 1000 numbers, 0 missing, 0 duplicates
 
 The relay's kernel counts what TCP did about it. On `relay`, `nstat -az TcpOutSegs TcpRetransSegs` (totals since the relay started, so every TCP segment it has sent, this test's among them):
 
+<!-- only: srl -->
 ```text
 TcpOutSegs                      279                0.0
 TcpRetransSegs                  14                 0.0
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+#kernel
+TcpOutSegs                      418                0.0
+TcpRetransSegs                  14                 0.0
+```
+<!-- /only -->
 
+<!-- only: srl -->
 **What happened.** The relay wrote 1,000 messages into one TCP connection. TCP packed them into segments, several lines to a segment (279 segments in all since the relay started, far fewer than its lines), each line with its length in front. TCP is a byte stream, so octet counting (RFC 6587 §3.4.1) is what lets the receiving end slice it back into messages.
+<!-- /only -->
+<!-- only: frr -->
+**What happened.** The relay wrote 1,000 messages into one TCP connection. TCP packed them into segments, several lines to a segment (418 segments in all since the relay started, far fewer than its lines), each line with its length in front. TCP is a byte stream, so octet counting (RFC 6587 §3.4.1) is what lets the receiving end slice it back into messages.
+<!-- /only -->
 
 netem dropped some of those segments, as it dropped datagrams in Task 1. Each time, `logs` didn't acknowledge the missing bytes, and the relay's TCP sent the segment again: 14 resends counted since the relay started. rsyslog on `logs` only ever saw a complete, ordered stream.
 
 Notice the cost: the lines arrived a little late when a resend was needed, and the relay had to keep a connection and buffers for it.
 
+<!-- only: srl -->
 ```quiz
 question: "Over TCP, 1,000 lines left the relay in 279 segments. Why not 1,000 segments, one per line?"
 choices:
@@ -187,6 +231,20 @@ choices:
   - text: "netem merged them"
     why: "netem only drops packets here; it doesn't merge or change them."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```quiz
+question: "Over TCP, the relay sent fewer segments than lines. Why not one segment per line?"
+choices:
+  - text: "TCP is a byte stream: it fills each segment with as many queued bytes as fit, across message boundaries"
+    correct: true
+    why: "rsyslog writes the messages into the connection, and TCP decides how to cut the bytes into segments. Octet counting is how logs finds where each message ends inside them."
+  - text: "rsyslog joins lines together into one message"
+    why: "Each line stays its own syslog message, with its own length in front. Only TCP puts several into one segment."
+  - text: "netem merged them"
+    why: "netem only drops packets here; it doesn't merge or change them."
+```
+<!-- /only -->
 
 ## Part 3 — An outage the queue rides out
 
@@ -200,6 +258,7 @@ All 1,000 were waiting in memory, and the restart threw them away. A relay that 
 
 **An outage on purpose.** To cut the link without stopping anything on `logs`, block the relay's own connections to port 514 on `eth5` with nftables, Linux's packet filter. A rule in an `output` chain sees the packets the relay itself sends; `reject with tcp reset` answers each new connection attempt at once, as a closed port would. The table is named `outage`, so you can delete it in one command when the outage is over.
 
+<!-- only: srl -->
 ```show
 title: "The relay's queue, through the outage"
 text: "Step through Task 3 on relay: the spool file after r2's 1,000 lines, the restart that keeps them, and the drain once the link is back."
@@ -227,6 +286,36 @@ simulate:
       out: "outage-test: 1001 lines, 1000 of 1000 numbers, 0 missing, 1 duplicates"
       hl: {"0 missing": ok, "1 duplicates": warn}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: "The relay's queue, through the outage"
+text: "Step through Task 3 on relay: the spool file after r2's 1,000 lines, the restart that keeps them, and the drain once the link is back."
+simplifies: "Lines from this lab's measured run; rsyslog's messages are cut where … stands."
+scene: {type: terminal, host: "root@relay", prompt: "#", from: "syslog-pipeline-transport-frr, Task 3 on relay (rsyslog 8.2504)"}
+simulate:
+  - caption: "With the link cut, r2's 1,000 lines wait in the queue. On restart rsyslog wrote them to the spool: about 494 kilobytes (KB) of data and a small index file (.qi)."
+    run:
+      cmd: "ls -l /var/spool/rsyslog"
+      out: |
+        -rw------- 1 root root 493794 Dec 25 23:05 fwd-logs.00000001
+        -rw------- 1 root root    562 Dec 25 23:05 fwd-logs.qi
+      hl: {fwd-logs.00000001: info, fwd-logs.qi: info}
+  - caption: "After the restart, rsyslog found the files and started again with all 1,000 messages. The link was still cut, so it suspended the action and kept retrying."
+    run:
+      cmd: "journalctl -u rsyslog | tail -n 3"
+      out: |
+        … queue[DA]: queue files exist on disk, re-starting with 1000 messages. …
+        … cannot connect to 192.168.20.10:514 (took 0.0 seconds): Connection refused …
+        … action 'action-2-builtin:omfwd' suspended (module 'builtin:omfwd'), retry 0. …
+      hl: {"re-starting with 1000 messages": ok, "Connection refused": warn}
+  - caption: "Once the outage table was gone, the next retry connected and the queue drained. On logs: every number, and one line twice."
+    run:
+      cmd: "seqcount outage-test   # on logs"
+      out: "outage-test: 1001 lines, 1000 of 1000 numbers, 0 missing, 1 duplicates"
+      hl: {"0 missing": ok, "1 duplicates": warn}
+```
+<!-- /only -->
 
 **Task 3.** On `relay`, take the loss off the link, and give the forward a disk-assisted queue:
 
@@ -289,7 +378,12 @@ outage-test: 1001 lines, 1000 of 1000 numbers, 0 missing, 1 duplicates
 
 The restart stopped rsyslog with 1,000 lines in the queue; `saveOnShutdown` wrote them to `fwd-logs.00000001`, with the queue's bookkeeping in `fwd-logs.qi`. The new rsyslog read both and started again with 1,000 messages.
 
+<!-- only: srl -->
 When you deleted the outage table, the next retry, within 5 seconds, connected, and the queue sent everything it held. In this run the whole backlog had reached `logs` about 14 seconds after the link came back. The one duplicate is at-least-once delivery: the relay sent again a line it couldn't be sure had arrived.
+<!-- /only -->
+<!-- only: frr -->
+When you deleted the outage table, the next retry, within 5 seconds, connected, and the queue sent everything it held. In this run the whole backlog had reached `logs` within 6 seconds of the link coming back (the first count, at 23:05:30, already read 1,001 lines; the table went at 23:05:24). The one duplicate is at-least-once delivery: the relay sent again a line it couldn't be sure had arrived.
+<!-- /only -->
 
 <details class="deeper"><summary>Going deeper: watermarks and retry backoff in rsyslog</summary>
 
@@ -381,7 +475,12 @@ Verification: OK
 Verified peername: logs
 ```
 
+<!-- only: srl -->
 (Two lines are cut: a long list of signature algorithms, and a note that no server name was sent.) Read it from the bottom up.
+<!-- /only -->
+<!-- only: frr -->
+(Five lines are cut, from this lab's measured run: a note that no server name was sent, a long list of signature algorithms, the point formats, the temporary key, `X25519, 253 bits`, and `DONE`.) Read it from the bottom up.
+<!-- /only -->
 
 `Verified peername: logs` and `Verification: OK` are the two checks rsyslog makes in `x509/name` mode: the certificate names `logs`, and the lab CA signed it. `Peer certificate: CN=logs` is the certificate `logs` sent, an elliptic-curve key (`ecdsa_secp256r1`) that `logs` made at the start of the lab.
 
@@ -394,18 +493,35 @@ ss -tn state established '( sport = :6514 )'
 seqcount tls-test
 ```
 
+<!-- only: srl -->
 ```text
 Recv-Q Send-Q Local Address:Port Peer Address:Port
 0      0      192.168.20.10:6514 192.168.20.1:58554
 tls-test: 1000 lines, 1000 of 1000 numbers, 0 missing, 0 duplicates
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+Recv-Q Send-Q Local Address:Port Peer Address:Port
+0      0      192.168.20.10:6514 192.168.20.1:34010
+tls-test: 1000 lines, 1000 of 1000 numbers, 0 missing, 0 duplicates
+```
+<!-- /only -->
 
 One established connection, from the relay (192.168.20.1) to port 6514, and every numbered line in the archive. The relay's journal (`journalctl -u rsyslog | tail -n 5`) shows two warnings when the forward connects:
 
+<!-- only: srl -->
 ```text
 … rsyslogd[466]: warning: certificate file is not set [v8.2504.0 try https://www.rsyslog.com/e/2330 ]
 … rsyslogd[466]: warning: key file is not set [v8.2504.0 try https://www.rsyslog.com/e/2331 ]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+… rsyslogd[867]: warning: certificate file is not set [v8.2504.0 try https://www.rsyslog.com/e/2330 ]
+… rsyslogd[867]: warning: key file is not set [v8.2504.0 try https://www.rsyslog.com/e/2331 ]
+```
+<!-- /only -->
 
 They're expected here: the relay has no certificate of its own, because only the relay checks the other end. Read on for what that leaves open.
 
@@ -457,9 +573,16 @@ choices:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check syslog-pipeline-transport
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check syslog-pipeline-transport-frr
+```
+<!-- /only -->
 
 ## Security lens
 

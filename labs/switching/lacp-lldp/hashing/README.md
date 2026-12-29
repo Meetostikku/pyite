@@ -2,7 +2,12 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `switching-lacp-lldp-lag`: the Link Aggregation Group (LAG), two cables that both switches treat as one
+<!-- /only -->
+<!-- only: frr -->
+- `switching-lacp-lldp-lag-frr`: the Link Aggregation Group (LAG), two cables that both switches treat as one
+<!-- /only -->
   link, and the Link Aggregation Control Protocol (LACP), with which each switch checks its partner on every cable.
 - From the network basics module: Transmission Control Protocol (TCP) and User Datagram Protocol (UDP) port numbers.
 
@@ -14,13 +19,23 @@ you find out why, fix it on `sw2`, and check the other promise: a cable can fail
 
 | Node | LAG side | Members |
 |---|---|---|
+<!-- only: srl -->
 | `sw1` | `lag1`, LACP active | ethernet-1/1, ethernet-1/2 |
+<!-- /only -->
+<!-- only: frr -->
+| `sw1` | `bond0`, LACP, mode 802.3ad | eth1, eth2 |
+<!-- /only -->
 | `sw2` | `bond0`, mode 802.3ad | eth1, eth2 |
 | `pc1`, `pc2` | PCs | `192.168.1.11`, `192.168.1.12` |
 
 ## Concepts for this lab
 
+<!-- only: srl -->
 In `switching-lacp-lldp-lag`, you used LACP to bundle two cables between `sw1` and `sw2` into one logical link. (The
+<!-- /only -->
+<!-- only: frr -->
+In `switching-lacp-lldp-lag-frr`, you used LACP to bundle two cables between `sw1` and `sw2` into one logical link. (The
+<!-- /only -->
 reading lesson `switching-reading-lacp-lldp` has the full background.) This lab answers two
 questions. How does a switch choose *which* cable carries each outgoing frame? And why is failover
 so much faster than classic spanning tree?
@@ -264,22 +279,47 @@ simulate:
 Run **pc2 pings pc1** while you pull one member (right-click the sw1–sw2 link that carries eth2,
 or):
 
+<!-- only: srl -->
 ```console
 labctl link switching-lacp-lldp-hashing sw2:eth2 down
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl link switching-lacp-lldp-hashing-frr sw2:eth2 down
+```
+<!-- /only -->
 
 No ping is lost. Both ends saw the link go down at once and stopped hashing onto that member.
+<!-- only: srl -->
 `show lag lag1 lacp-state` on `sw1` shows ethernet-1/1 down and ethernet-1/2 still `IN_SYNC`. Had
+<!-- /only -->
+<!-- only: frr -->
+`cat /proc/net/bonding/bond0` on `sw1` shows eth1 (the cable to sw2's eth2) `MII Status: down` and
+eth2 still `up`, with `Number of ports: 1`. Had
+<!-- /only -->
 the cable failed without the link going down, LACP's fast timer would have noticed after three
 missed messages, three seconds. Compare the 30 seconds classic spanning tree spends in listening and learning. Bring it back:
 
+<!-- only: srl -->
 ```console
 labctl link switching-lacp-lldp-hashing sw2:eth2 up
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl link switching-lacp-lldp-hashing-frr sw2:eth2 up
+```
+<!-- /only -->
 
 How fast is "at once"? We tested the worst case: with `layer2` hashing, every frame from `pc2` to
 `pc1` leaves `sw2` on eth2, the member being pulled. With `pc2` pinging every 10 ms
+<!-- only: srl -->
 (`ping -i 0.01 -c 500`), pulling eth2 lost none of the 500 pings, in two runs.
+<!-- /only -->
+<!-- only: frr -->
+(`ping -i 0.01 -c 500`), pulling eth2 lost none of the 500 pings.
+<!-- /only -->
 
 The bond doesn't wait
 for its 100 ms `miimon` check: the kernel reports the member down and the bond rebuilds its member
@@ -398,16 +438,28 @@ choices:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check switching-lacp-lldp-hashing
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check switching-lacp-lldp-hashing-frr
+```
+<!-- /only -->
 
 ## Security lens
 
 - Hashing is predictable. Someone who knows the policy can aim many flows at one member, fill it,
   and slow every other flow that hashes there, while the other cable sits idle.
 - Notice it: one member's counters climbing much faster than the other's (the counter test, or
+<!-- only: srl -->
   `show interface ethernet-1/1` on `sw1`).
+<!-- /only -->
+<!-- only: frr -->
+  `ip -s link show eth1` on `sw1`).
+<!-- /only -->
 - Stop it: hash on more fields, rate-limit at the edge, and alarm on member imbalance.
 
 ## Further consideration
@@ -427,4 +479,9 @@ labctl check switching-lacp-lldp-hashing
   (Going deeper: the bond's hash); which policies are 802.3ad compliant; `layer2+3` rationale; miimon; lacp_rate
 - [Linux `include/uapi/linux/if_bonding.h` and `drivers/net/bonding/bond_3ad.c` (v6.8)](https://github.com/torvalds/linux/blob/v6.8/include/uapi/linux/if_bonding.h): `LACP_STATE_*` bits, `AD_FAST_PERIODIC_TIME` 1 s, `AD_SHORT_TIMEOUT_TIME` 3 s
 - [Linux `drivers/net/bonding/bond_main.c` (v6.8)](https://github.com/torvalds/linux/blob/v6.8/drivers/net/bonding/bond_main.c): `bond_slave_netdev_event()` refreshes the usable-member list on `NETDEV_DOWN`/`NETDEV_CHANGE`; `__bond_xmit_hash()`, `bond_eth_hash()` and `bond_ip_hash()`, the hash as the kernel computes it, for the worked examples; `hash % count` picks the member
+<!-- only: srl -->
 - Live output from this lab (kernel 6.8): `/proc/net/bonding/bond0` on `sw2`, the tx counters, `tcpdump -Q out` on `sw2`'s eth1 and eth2, an LACPDU capture, and `ping -i 0.01` through two pulls of eth2
+<!-- /only -->
+<!-- only: frr -->
+- Live output from this lab (kernel 6.8): `/proc/net/bonding/bond0` on `sw2`, the tx counters, `tcpdump -Q out` on `sw2`'s eth1 and eth2, an LACPDU capture, and `ping -i 0.01` through a pull of eth2
+<!-- /only -->

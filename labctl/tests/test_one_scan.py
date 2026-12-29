@@ -53,3 +53,16 @@ def test_a_failed_request_ends_the_block(monkeypatch):
         pass
     core.all_labs(include_off=True)
     assert len(calls) == 2
+
+
+def test_validate_checks_the_lab_files_once(monkeypatch, capsys):
+    # Gitea #2028: cmd_validate ran outside a block, so every lab lookup walked the whole tree again
+    import argparse
+    from pyite import cli
+    calls = []
+    real = core._fingerprint
+    monkeypatch.setattr(core, "_fingerprint", lambda: calls.append(1) or real())
+    lab = core.all_labs(include_off=True)[0]
+    calls.clear()
+    cli.cmd_validate(argparse.Namespace(labs=[lab.id, lab.id, lab.id], strict=False))
+    assert len(calls) == 1

@@ -2,7 +2,12 @@
 
 ## Before you start
 
+<!-- only: srl -->
 Finish the `ospf-adjacencies` through `ospf-convergence` series (`ospf-adjacencies-hellos` through `ospf-convergence-graceful-restart`). This final lab pulls together Open Shortest Path First (OSPF) neighbor formation, Link-State Database (LSDB) inspection, multi-area summaries, and area design across SR Linux and FRR.
+<!-- /only -->
+<!-- only: frr -->
+Finish the `ospf-adjacencies-frr` through `ospf-convergence-frr` series (`ospf-adjacencies-hellos-frr` through `ospf-convergence-graceful-restart-frr`). This final lab pulls together Open Shortest Path First (OSPF) neighbor formation, Link-State Database (LSDB) inspection, multi-area summaries, and area design on FRR.
+<!-- /only -->
 
 You should already know:
 
@@ -21,8 +26,14 @@ All Layer 1 and Layer 2 links are up, and every directly connected pair of route
 | Node | Platform | Role | Loopback | Interfaces |
 |------|----------|------|----------|------------|
 | `h1` | Host | Area 1 client | — | `eth1` `192.168.1.10/24` (gw `192.168.1.1`) |
+<!-- only: srl -->
 | `r1` | SR Linux | Area 1 router | `10.255.0.1/32` (`system0`), `lo0.1–2` `172.16.2–3.1/24` | `e1-1` `192.168.1.1/24` → h1, `e1-2` `10.0.1.0/31` → r2 |
 | `r2` | SR Linux | Area Border Router (ABR), Area 1–Area 0 | `10.255.0.2/32` (`system0`) | `e1-1` `10.0.1.1/31` → r1, `e1-2` `10.0.2.0/31` → r3 |
+<!-- /only -->
+<!-- only: frr -->
+| `r1` | FRR | Area 1 router | `10.255.0.1/32` (`lo`), `lo0` `172.16.2–3.1/24` | `eth1` `192.168.1.1/24` → h1, `eth2` `10.0.1.0/31` → r2 |
+| `r2` | FRR | Area Border Router (ABR), Area 1–Area 0 | `10.255.0.2/32` (`lo`) | `eth1` `10.0.1.1/31` → r1, `eth2` `10.0.2.0/31` → r3 |
+<!-- /only -->
 | `r3` | FRRouting (FRR) | Area 0 core router | `10.255.0.3/32` (`lo`) | `eth1` `10.0.2.1/31` → r2, `eth2` `10.0.3.0/31` → r4, `eth3` `10.0.5.0/31` → r6 |
 | `r4` | FRR | ABR, Area 0–Area 2 | `10.255.0.4/32` (`lo`) | `eth1` `10.0.3.1/31` → r3, `eth2` `10.0.4.0/31` → r5 |
 | `r5` | FRR | Area 2 router | `10.255.0.5/32`, `172.16.1.1/24` (`lo`) | `eth1` `10.0.4.1/31` → r4, `eth2` `192.168.2.1/24` → h2 |
@@ -40,10 +51,20 @@ Think of OSPF as a water pipe from a pump to a tap. If no water leaves the pump 
 
 - **Stage 1 — Link and Hello validation (Request for Comments (RFC) 2328 §8.2, §10.5).** OSPF packets ride directly inside Internet Protocol (IP), as protocol number 89. Hellos go to `224.0.0.5` (AllSPFRouters). A router checks every incoming Hello against a list of rules, in both the common header and the Hello body.
 
+<!-- only: srl -->
   Only a Hello that passes them all creates a neighbor entry (`Down → Init`). A Hello that fails is dropped. So ping works fine across the cable, yet `show ... ospf neighbor` stays empty.
+<!-- /only -->
+<!-- only: frr -->
+  Only a Hello that passes them all creates a neighbor entry (`Down → Init`). A Hello that fails is dropped. So ping works fine across the cable, yet `show ip ospf neighbor` stays empty.
+<!-- /only -->
 - **Stage 2 — Neighbor Finite State Machine (FSM) and database exchange (RFC 2328 §10.6).** Once both routers list each other in their Hellos, they are `2-Way`. Then they walk through the database-sync states. First they agree which of them is the Leader (RFC 2328 calls it the master); the Leader owns the sequence numbers. Next they swap Link-State Advertisement (LSA) headers in Database Description (DD) packets. Last they fetch the LSAs they lack with Link State Request and Link State Update (LSU) packets.
 
+<!-- only: srl -->
   When this stage fails, the neighbor shows in the table but stays stuck before `Full`. You see repeating DD packets on the wire, and rising error counters in `neighbor detail`.
+<!-- /only -->
+<!-- only: frr -->
+  When this stage fails, the neighbor shows in the table but stays stuck before `Full`. You see repeating DD packets on the wire, and the same state in every `neighbor detail` you take.
+<!-- /only -->
 - **Stage 3 — LSDB and Shortest Path First (SPF) consistency (RFC 2328 §12.4, §16.1).** Reaching `Full` only proves that two neighbors hold the same LSAs. It never promises that they install routes across the link.
 
   SPF is Dijkstra's algorithm, run in two phases. Phase 1 walks the graph of routers and transit networks. It adds a link only if it passes a **two-way connectivity check**: each end must describe the link to the other. Phase 2 then attaches host and loopback prefixes. If two routers describe their shared link inconsistently in their LSAs, the adjacency stays `Full` while SPF silently skips the link.
@@ -51,13 +72,29 @@ Think of OSPF as a water pipe from a pump to a tap. If no water leaves the pump 
 
   Then every router forwards by **longest-prefix match** in its FIB: it must use the most specific matching route ([RFC 1812 §2.2.5.2](https://www.rfc-editor.org/rfc/rfc1812.html#section-2.2.5.2)). Compare the ABRs' Type 3 LSAs with each router's routing table, and run a hop-by-hop `traceroute`. Together they pinpoint the exact router where packets turn off course or drop.
 
+<!-- only: srl -->
 ### Correlating three independent views across SR Linux and FRR
+<!-- /only -->
+<!-- only: frr -->
+### Correlating three independent views
+<!-- /only -->
 
+<!-- only: srl -->
 In this multi-vendor network (Nokia SR Linux and FRR), the configuration syntax differs a lot between platforms. Yet both speak exactly the same RFC 2328 wire format. Before you change any configuration, correlate three independent views:
+<!-- /only -->
+<!-- only: frr -->
+Configuration tells you what someone meant to set up. The network only acts on what each router really sends and installs. Every router here speaks the same RFC 2328 wire format. Before you change any configuration, correlate three independent views:
+<!-- /only -->
 
 1. **Live packet captures (`proto 89`):** Capture five seconds of OSPF traffic on a failing link. It shows the exact header and body fields each router really sends on the wire. That can be faster than reading running configurations line by line.
+<!-- only: srl -->
 2. **Interface and neighbor detail:** On SR Linux, `show network-instance default protocols ospf interface detail` shows each interface's settings, and `neighbor detail` shows each neighbor's FSM state. On FRR, `show ip ospf interface` and `show ip ospf neighbor detail` report live timers, interface roles, retransmission queues, and adjacency state.
 3. **LSDB, OSPF routing table, and `traceroute`:** Read the database with `show ip ospf database` on FRR (it decodes the LSA bodies) or `show network-instance default protocols ospf database` on SR Linux. Compare it with `show ip ospf route`, `route-table` and `traceroute`. That cleanly separates faults in what is advertised (control plane) from faults in forwarding (data plane).
+<!-- /only -->
+<!-- only: frr -->
+2. **Interface and neighbor detail:** `show ip ospf interface` and `show ip ospf neighbor detail` report live timers, interface roles and network types, the values each side uses, retransmission queues, and adjacency state. FRR's show commands list no per-reason discard counters. So when a neighbor never appears, compare the two ends' interface output field by field, and confirm with the capture.
+3. **LSDB, OSPF routing table, and `traceroute`:** Read the database with `show ip ospf database` (add `router`, `summary` or `external` to decode the LSA bodies). Compare it with `show ip ospf route`, `show ip route` and `traceroute`. That cleanly separates faults in what is advertised (control plane) from faults in forwarding (data plane).
+<!-- /only -->
 
 ### Why triage order matters during a multi-fault outage
 
@@ -67,6 +104,7 @@ In a multi-area OSPF domain, Area `0.0.0.0` (the backbone) is the hub that conne
 
 Treat OSPF as a four-stage pipeline: **Control-plane reachability → Neighbor state (`Down → Full`) → LSDB consistency → Routing table & FIB**. Never jump straight to editing configuration. Prove which stage stopped first.
 
+<!-- only: srl -->
 ```mermaid
 flowchart TD
   S1["1. Ping direct link"] --> S2["2. Neighbor state?"]
@@ -75,14 +113,39 @@ flowchart TD
   S2 -->|Full, no routes| C3["Inspect Router/Network LSAs & interface config"]
   S2 -->|Routes present, packets drop| C4["Traceroute & inspect ABR summaries / FIB"]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```mermaid
+flowchart TD
+  S1["1. Ping direct link"] --> S2["2. Neighbor state?"]
+  S2 -->|Empty| C1["Inspect Hello fields & captures"]
+  S2 -->|Stuck before Full| C2["Inspect neighbor detail & DD packets"]
+  S2 -->|Full, no routes| C3["Inspect Router/Network LSAs & interface config"]
+  S2 -->|Routes present, packets drop| C4["Traceroute & inspect ABR summaries / FIB"]
+```
+<!-- /only -->
 
+<!-- only: srl -->
 Keep these diagnostic commands handy on both platforms:
+<!-- /only -->
+<!-- only: frr -->
+Keep these diagnostic commands handy on every router:
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r2
 show network-instance default protocols ospf interface detail
 show network-instance default protocols ospf neighbor detail
 show network-instance default protocols ospf database
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r2
+show ip ospf interface
+show ip ospf neighbor detail
+show ip ospf database
+```
+<!-- /only -->
 
 ```on:r3
 show ip ospf interface
@@ -90,6 +153,20 @@ show ip ospf neighbor detail
 show ip ospf database
 show ip ospf route
 ```
+<!-- only: frr -->
+
+```vendors
+ios-xe:
+  cmd: show ip ospf neighbor detail
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_ospf/command/iro-cr-book/ospf-s1.html
+junos:
+  cmd: show ospf neighbor detail
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-ospf-ospf3-neighbor.html
+sros:
+  cmd: show router ospf neighbor detail
+  doc: https://documentation.nokia.com/sr/23-10-2/books/unicast-routing-protocols/ospf-unicast-routing-protocols.html
+```
+<!-- /only -->
 
 You can also open **Capture** on any link with the **OSPF** preset (`proto 89`), or replay past control-plane exchanges in **Flows → History**.
 
@@ -169,6 +246,7 @@ simulate:
       "r2: OSPF neighbors": {set: [[10.255.0.1, Full]]}
 ```
 
+<!-- only: srl -->
 ```show
 title: A healthy point-to-point adjacency, read on both vendors
 text: "A baseline to compare against, taken from another lab: a working SR Linux to FRR point-to-point link (r1–r2 in ospf-adjacencies-mtu-exstart, after its fix). Not this lab's links."
@@ -217,6 +295,7 @@ simulate:
       hl: {": 0": ok}
 ```
 
+<!-- /only -->
 ```show
 title: Live OSPF Hellos on r2–r3
 text: "Watch the Hellos both routers send on r2–r3, one dot per real packet. Each dot's tag shows header fields the capture decoded; open Capture with the OSPF preset to read every field of both directions."
@@ -227,11 +306,21 @@ live: {link: "r3:eth1", filter: "proto 89", match: "Hello", label: Hello, color:
 
 **Task 1.** Ticket 1 (`r1–r2`, Area 1): `h1` cannot reach any destination beyond `r1`, and `r1` and `r2` have no OSPF adjacency across `10.0.1.0/31`. Inspect OSPF interface and area state on `r1` and `r2`, capture packets on `r1–r2`, find the cause, and bring `r1–r2` to `Full`.
 
+<!-- only: srl -->
 **Task 2.** Ticket 2 (`r2–r3`, Area 0): `r2` and `r3` discover each other across `10.0.2.0/31`. Yet the adjacency stalls before `Full`, and no routes cross between `r2` and `r3`. Inspect neighbor detail counters on `r2` and packet captures on `r2–r3`, fix the underlying cause without masking it, and verify `r2–r3` reaches `Full`.
+<!-- /only -->
+<!-- only: frr -->
+**Task 2.** Ticket 2 (`r2–r3`, Area 0): `r2` and `r3` discover each other across `10.0.2.0/31`. Yet the adjacency stalls before `Full`, and no routes cross between `r2` and `r3`. Inspect neighbor detail on `r2` and packet captures on `r2–r3`, fix the underlying cause without masking it, and verify `r2–r3` reaches `Full`.
+<!-- /only -->
 
 **Task 3.** Ticket 3 (`r3–r4`, Area 0): `r3` and `r4` can ping across `10.0.3.0/31`, yet neither router lists the other as an OSPF neighbor. Compare OSPF interface parameters and captured packets on both ends of `r3–r4`, find the cause, and verify `r3–r4` reaches `Full`.
 
+<!-- only: srl -->
 Once Tasks 1–3 are resolved, verify that `r1`, `r2`, `r3`, and `r4` form a continuous `Full` chain across Area 1 and Area 0. Explain to yourself *which* RFC 2328 packet check rejected each of the three links (`Hello` validation in §10.5 vs `Database Description` validation in §10.6) and why each produced a different symptom in `show ... neighbor`.
+<!-- /only -->
+<!-- only: frr -->
+Once Tasks 1–3 are resolved, verify that `r1`, `r2`, `r3`, and `r4` form a continuous `Full` chain across Area 1 and Area 0. Explain to yourself *which* RFC 2328 packet check rejected each of the three links (`Hello` validation in §10.5 vs `Database Description` validation in §10.6) and why each produced a different symptom in `show ip ospf neighbor`.
+<!-- /only -->
 
 ## Part 2 — Topology, identity, and forwarding tickets (Tasks 4–6)
 
@@ -307,13 +396,25 @@ simulate:
 After all six tickets pass, step back and map each failure back to the four-stage pipeline:
 
 - **Hello-stage drops** never create a neighbor entry — look at interface parameters, area configuration, and packet captures.
+<!-- only: srl -->
 - **Database-exchange stalls** leave a neighbor stuck before `Full` — inspect neighbor detail counters and repeating DD packets.
+<!-- /only -->
+<!-- only: frr -->
+- **Database-exchange stalls** leave a neighbor stuck before `Full` — inspect neighbor detail and repeating DD packets.
+<!-- /only -->
 - **Post-Full SPF failures** hide inside the LSDB even when `show ip ospf neighbor` looks healthy.
 - **Forwarding-stage failures** appear when you trace packets against longest-prefix match and ABR routing tables.
 
 ## Implementation notes
 
+<!-- only: srl -->
 - **Diagnostic counters across vendors:** SR Linux `show network-instance default protocols ospf interface detail` and `neighbor detail` show the interface settings and neighbor states side by side. FRR `ospfd` exposes full decoded LSAs directly via `show ip ospf database router` and `summary` alongside `show ip ospf interface` and `neighbor detail`.
+<!-- /only -->
+<!-- only: frr -->
+- **What FRR shows, and what it doesn't:** FRR `ospfd` decodes full LSAs (`show ip ospf database router`, `summary`) and shows every interface parameter (`show ip ospf interface`) and neighbor state (`show ip ospf neighbor detail`), but it shows no per-reason counter of the packets it drops.
+
+  Some vendors keep them (Nokia SR Linux's OSPF model has per-reason counters such as bad-area and bad-mtu, for example). FRR's `neighbor detail` reports state and queues, not drop reasons. On FRR the packet capture is the drop counter: if one side sends and the other never answers, compare the fields in the captured packets.
+<!-- /only -->
 - **When a change doesn't seem to apply on FRR:** some `ospfd` changes only apply when the OSPF process restarts. If a fix you're sure of changes nothing, run `clear ip ospf process` on that router and check again. That command drops every neighbor and clears the LSDB, and they rebuild (FRR documentation), so use it deliberately.
 
 ## Summary
@@ -344,14 +445,26 @@ After all six tickets pass, step back and map each failure back to the four-stag
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check ospf-troubleshooting
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check ospf-troubleshooting-frr
+```
+<!-- /only -->
 
 ## Further consideration
 
 1. **Why "neighbor is Full" is never proof of reachability:** Ticket 4 and Ticket 6 both leave healthy `Full` adjacencies while dropping production traffic. What checks belong in an automated post-change verification suite beyond checking neighbor state?
+<!-- only: srl -->
 2. **Reading captures vs reading show commands:** When two vendors disagree on an OSPF link (like SR Linux ↔ FRR), why can capturing five seconds of `proto 89` packets be faster than comparing running configs line by line?
+<!-- /only -->
+<!-- only: frr -->
+2. **Reading captures vs reading show commands:** When two routers disagree on an OSPF link (and in real networks they can come from different vendors), why can capturing five seconds of `proto 89` packets be faster than comparing running configs line by line?
+<!-- /only -->
 3. **Clean address planning across areas:** How should an enterprise allocate address space per OSPF area so inter-area routing stays simple and predictable as the network grows?
 4. **Incident triage order under pressure:** During a live outage with six simultaneous tickets like this lab, why did fixing Area 0 and ABR adjacencies first make Tickets 4–6 dramatically easier to isolate?
 
@@ -363,7 +476,12 @@ labctl check ospf-troubleshooting
 - [RFC 2328 §10.5–§10.6](https://www.rfc-editor.org/rfc/rfc2328.html#section-10): Receiving Hello packets and Database Description packets (Part 1)
 - [RFC 2328 §12.4.1–§12.4.3](https://www.rfc-editor.org/rfc/rfc2328.html#section-12): Router-LSA link types, Network-LSAs, and ABR Summary-LSA origination (Part 2)
 - [RFC 2328 §16.1–§16.2](https://www.rfc-editor.org/rfc/rfc2328.html#section-16): Intra-area SPF graph matching and inter-area route calculation (Part 2)
+<!-- only: srl -->
 - [Nokia SR Linux 25.10 OSPF Troubleshooting Commands](https://documentation.nokia.com/srlinux/): `show network-instance default protocols ospf interface detail` and `neighbor detail` (Parts 1–2)
 - [Nokia SR Linux 25.10 YANG, srl_nokia-ospf.yang](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): per-reason OSPF packet counters such as bad-area and bad-mtu in the neighbor and interface statistics
 - [Learn SR Linux, "Troubleshooting OSPF"](https://learn.srlinux.dev/cli/show-commands/ospf/): the neighbor and database show commands for OSPF (Parts 1–2)
+<!-- /only -->
+<!-- only: frr -->
+- [Nokia SR Linux 25.10 YANG, srl_nokia-ospf.yang](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): per-reason OSPF packet counters such as bad-area and bad-mtu
+<!-- /only -->
 - [FRRouting 10.4 OSPFv2 Show Commands](https://docs.frrouting.org/en/latest/ospfd.html): `show ip ospf interface`, `neighbor`, `database`, and `route` (Parts 1–2); the clear ip ospf process command (Implementation notes)

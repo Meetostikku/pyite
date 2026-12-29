@@ -27,6 +27,7 @@ import re
 import shlex
 
 from . import clabsrc, core
+from .vblocks import workbook_of
 
 UI = "http://localhost:8080/#{id}"
 FENCE = re.compile(r"^```([^\n]*)\n(.*?)^```[ \t]*$", re.M | re.S)
@@ -153,7 +154,7 @@ def _repeats(body: str) -> str:
 
 
 def _body(lab: core.Lab) -> str:
-    readme = (lab.path / "README.md").read_text()
+    readme = workbook_of(lab) or ""
     body = re.sub(r"\A# [^\n]*\n+", "", readme)               # the guide's title comes from front matter
     body = _repeats(_details(body, core.is_troubleshooting(lab)))
     return FENCE.sub(lambda m: _block(lab, m.group(1).strip(), m.group(2)), body)

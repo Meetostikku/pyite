@@ -2,7 +2,14 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `syslog-pipeline-parse`: the `regexp` parser, `count_over_time` and `sum by`, and the label `kind="session"`. This step turns those queries into rules.
+<!-- /only -->
+<!-- only: frr -->
+**This is the FRR version of `syslog-pipeline-metrics`.** The rules here count the words FRRouting (FRR) uses for Border Gateway Protocol (BGP) sessions (`%ADJCHANGE`), so on four FRR routers one rule covers every router. The SR Linux version, `syslog-pipeline-metrics`, has the same rules, with SR Linux's `srl1` left out of the count because its BGP manager words a session change differently; this version can't show that gap. The numbers below are from this version's own measured run.
+
+- `syslog-pipeline-parse-frr`: the `regexp` parser, `count_over_time` and `sum by`, and the label `kind="session"`. This step turns those queries into rules.
+<!-- /only -->
 - `auto-observability-alerts` (Automation): Prometheus alerting rules, and Alertmanager, which receives the alerts and passes them on. This step writes the same kind of rule, evaluated by Loki over log lines.
 
 ## Scenario
@@ -53,6 +60,7 @@ The Alertmanager documentation says grouping is especially useful during larger 
 
 ## Part 1 — A metric from lines
 
+<!-- only: srl -->
 ```show
 title: Loki's ruler, writing to Prometheus
 text: "Step through one evaluation of the recording rule after Task 1 (bgp:session_changes:count5m), with the numbers from this lab's measured run."
@@ -73,6 +81,29 @@ simulate:
   - caption: "In Prometheus it's a metric like any other: graph it, alert on it, keep it for a year. The peers and reasons stayed in Loki."
     mark: {"the recorded series": {r2: {value: warn}}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Loki's ruler, writing to Prometheus
+text: "Step through one evaluation of the recording rule after Task 1 (bgp:session_changes:count5m), with the numbers from this lab's measured run."
+simplifies: "One evaluation of the rule; the ruler repeats it every 30 seconds."
+scene: {type: table, from: "syslog-pipeline-metrics-frr, Task 1: Loki 2.9 ruler and Prometheus 2.52 on logs"}
+tables:
+  "the recorded series":
+    columns: [host, state, value]
+    rows:
+      - [r1, Down, "1"]
+      - [r1, Up, "1"]
+      - [r2, Down, "1"]
+simulate:
+  - caption: "Every 30 s the ruler runs the rule's LogQL: count the last 5 minutes of FRR's session lines, by host and by the state the regexp pulled out."
+    mark: {"the recorded series": {r1: {value: info}}}
+  - caption: "Each result is one series. The ruler sends them to Prometheus by remote write, under the name the rule records."
+    mark: {"the recorded series": {r1: {state: ok}}}
+  - caption: "In Prometheus it's a metric like any other: graph it, alert on it, keep it for a year. The peers and reasons stayed in Loki."
+    mark: {"the recorded series": {r2: {value: warn}}}
+```
+<!-- /only -->
 
 **Task 1.** On `logs`, write a rule file with one recording rule:
 
@@ -105,11 +136,23 @@ wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=bgp:session_changes:count5m'
 
 In this lab's measured run the answer began:
 
+<!-- only: srl -->
 ```text
 {"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"bgp:session_changes:count5m","host":"r1","state":"Down"},"value":[1798077721.841,"4"]},...
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"bgp:session_changes:count5m","host":"r1","state":"Down"},"value":[1798241230.759,"1"]},...
+```
+<!-- /only -->
 
+<!-- only: srl -->
 Four Downs on `r1` in the last 5 minutes, as one sample of a Prometheus metric. Loki lists its rules at `wget -qO- http://127.0.0.1:3100/loki/api/v1/rules`. [Open Prometheus](web:logs:9090) and graph `bgp:session_changes:count5m` to watch it change every 30 seconds.
+<!-- /only -->
+<!-- only: frr -->
+One Down on `r1` in the last 5 minutes (your `clear bgp 10.0.12.0`), as one sample of a Prometheus metric; the rest of the answer has `r1`'s Up and `r2`'s Down and Up, 1 each. Loki lists its rules at `wget -qO- http://127.0.0.1:3100/loki/api/v1/rules`. [Open Prometheus](web:logs:9090) and graph `bgp:session_changes:count5m` to watch it change every 30 seconds.
+<!-- /only -->
 
 **What happened.** The ruler found `bgp.yaml`, and every 30 seconds ran its query against Loki itself, as a query in the browser would. The result, one number per router and state, went to Prometheus over its remote-write receiver. Prometheus stored it as samples of `bgp:session_changes:count5m`.
 
@@ -131,6 +174,7 @@ choices:
 
 A session that goes down once may be maintenance. One that goes down three times in ten minutes is flapping, and someone should look.
 
+<!-- only: srl -->
 ```show
 title: The ruler's alert, into Alertmanager's queue
 text: "Step through Task 2: the ruler's view of the alert, then Alertmanager's queue, from this lab's measured run."
@@ -153,6 +197,31 @@ simulate:
         BGPSessionFlapping  2026-12-24 02:00:44 UTC  … 10.0.12.1 on r1 went down 3 times …  active
       hl: {BGPSessionFlapping: warn, active: warn}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: The ruler's alert, into Alertmanager's queue
+text: "Step through Task 2: the ruler's view of the alert, then Alertmanager's queue, from this lab's measured run."
+simplifies: "Lines from this lab's measured run, shortened where … stands and the JSON wrapped."
+scene: {type: terminal, host: "root@logs", prompt: "#", from: "syslog-pipeline-metrics-frr, Task 2 on logs (Loki 2.9, Alertmanager)"}
+simulate:
+  - caption: "Loki's ruler shows its alerts at a Prometheus-style address. This one is firing, with the rule's labels and its filled-in summary."
+    run:
+      cmd: "wget -qO- http://127.0.0.1:3100/prometheus/api/v1/alerts"
+      out: |
+        {"status":"success","data":{"alerts":[{"labels":{"alertname":"BGPSessionFlapping",
+          "host":"r1","peer":"10.0.12.1",…},"state":"firing",…
+      hl: {'"state":"firing"': warn}
+  - caption: "Alertmanager holds one alert for each end of the session, each with its own host and peer."
+    run:
+      cmd: "amtool --alertmanager.url=http://127.0.0.1:9093 alert query"
+      out: |
+        Alertname           Starts At                Summary                                 State
+        BGPSessionFlapping  2026-12-25 23:27:44 UTC  … 10.0.12.0 on r2 went down 4 times …  active
+        BGPSessionFlapping  2026-12-25 23:27:44 UTC  … 10.0.12.1 on r1 went down 4 times …  active
+      hl: {BGPSessionFlapping: warn, active: warn}
+```
+<!-- /only -->
 
 **Task 2.** On `logs`, add an alerting rule to the same group:
 
@@ -189,7 +258,12 @@ Wait a few seconds between `shutdown` and `no ... shutdown` each time, so the se
 
 **What happened.** At each evaluation the ruler ran the alert's query. The first two times you shut the session, the count for `r2`'s peer 10.0.12.0 (and `r1`'s 10.0.12.1, the other end) was below 3, so nothing happened. At the first evaluation after the third, it was 3: the ruler made a firing alert for each of those series and sent them to Alertmanager.
 
+<!-- only: srl -->
 The count includes every Down in the window, so earlier resets you did yourself count too: in the measured run, `r1`'s count had reached 4 by the time the ruler was asked. Ten minutes after the third Down, the count drops below 3 and the alerts resolve.
+<!-- /only -->
+<!-- only: frr -->
+The count includes every Down in the window, so earlier resets you did yourself count too: in the measured run, Task 1's `clear bgp 10.0.12.0` was in the window too, so both ends' counts had reached 4 by the time the ruler was asked. Ten minutes after the third Down, the count drops below 3 and the alerts resolve.
+<!-- /only -->
 
 ```quiz
 question: "A session flaps three times, the alert fires, and then the session stays up. When does the alert resolve?"
@@ -207,6 +281,7 @@ choices:
 
 A graph that jumps says "something happened at 02:00". The person on call then wants the lines from 02:00. A dashboard that has both, one above the other on the same time range, saves the trip.
 
+<!-- only: srl -->
 ```show
 title: "One dashboard, two data sources"
 text: "Step through the dashboard Task 3 builds: what each panel asks, and from where."
@@ -224,6 +299,26 @@ simulate:
   - caption: "The panel below shows the lines themselves from Loki, over the same time range: narrow the range on the graph and the lines follow."
     mark: {"dashboard BGP sessions": {logs: {source: ok}}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: "One dashboard, two data sources"
+text: "Step through the dashboard Task 3 builds: what each panel asks, and from where."
+simplifies: "The dashboard's two panels; Grafana draws both over the time range at the top of the page."
+scene: {type: table, from: "syslog-pipeline-metrics-frr, Task 3: Grafana 11.0 on logs"}
+tables:
+  "dashboard BGP sessions":
+    columns: [panel, source, query]
+    rows:
+      - [time series, Prometheus, "bgp:session_changes:count5m"]
+      - [logs, Loki, "{kind=\"session\"} |= …"]
+simulate:
+  - caption: "The top panel graphs the recorded metric from Prometheus: one line per router and state."
+    mark: {"dashboard BGP sessions": {time series: {source: info}}}
+  - caption: "The panel below shows the lines themselves from Loki, over the same time range: narrow the range on the graph and the lines follow."
+    mark: {"dashboard BGP sessions": {logs: {source: ok}}}
+```
+<!-- /only -->
 
 **Task 3.** On `logs`, write the dashboard as a file. Grafana on `logs` loads every JavaScript Object Notation (JSON) file in `/var/lib/grafana/dashboards/`, and looks for new ones every 10 seconds:
 
@@ -307,9 +402,16 @@ choices:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check syslog-pipeline-metrics
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check syslog-pipeline-metrics-frr
+```
+<!-- /only -->
 
 ## Security lens
 
@@ -321,7 +423,12 @@ labctl check syslog-pipeline-metrics
 ## Further consideration
 
 1. The recorded metric counts session changes in a 5-minute window, sampled every 30 seconds. How would you graph "sessions down right now" from logs, and why is that harder than counting changes?
+<!-- only: srl -->
 2. FRR and SR Linux both log session changes, in different words. How would you extend the recording rule to count SR Linux's too, in the same metric?
+<!-- /only -->
+<!-- only: frr -->
+2. Every router here is FRR, so one regular expression counts them all. A second vendor would word a session change differently (SR Linux's BGP manager writes `Peer <address> moved ...` with the new state in capitals, as `syslog-pipeline-parse` shows). How would you count both in the same metric, with the same `state` values?
+<!-- /only -->
 3. Some sites make every alert link to a dashboard or a query. What would you put in this alert's annotations so that whoever reads it lands on the right lines?
 
 ## Reference

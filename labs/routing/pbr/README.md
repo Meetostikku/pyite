@@ -4,8 +4,15 @@
 
 This lab assumes two earlier labs:
 
+<!-- only: srl -->
 - `routing-static`: how a router reads its route table, how longest match picks a row, and what a next hop is.
 - `routing-route-selection`: how a router picks one route for a destination. This lab steps around that choice.
+<!-- /only -->
+<!-- only: frr -->
+- `routing-static-frr`: how a router reads its route table, how longest match picks a row, and what a next hop is.
+- `routing-route-selection-frr`: how a router picks one route for a destination. This lab steps
+  around that choice.
+<!-- /only -->
 
 ## Scenario
 
@@ -25,7 +32,12 @@ why policy routing is hard to troubleshoot.
 | `h3` | customer B | eth1 `192.168.3.10/24`, gateway `.1` |
 | `r1` | building edge, FRRouting (FRR) | eth1 `192.168.1.1/24`, eth2 `192.168.3.1/24`, eth3 `10.0.1.0/31` → r2, eth4 `10.0.2.0/31` → r3, lo `10.255.0.1/32` |
 | `r2` | ISP A, FRR | eth1 `10.0.1.1/31`, eth2 `10.0.3.0/31` → r4, lo `10.255.0.2/32` |
+<!-- only: srl -->
 | `r3` | ISP B, Nokia SR Linux | e1-1 `10.0.2.1/31`, e1-2 `10.0.4.0/31` → r4, system0 `10.255.0.3/32` |
+<!-- /only -->
+<!-- only: frr -->
+| `r3` | ISP B, FRR | eth1 `10.0.2.1/31`, eth2 `10.0.4.0/31` → r4, lo `10.255.0.3/32` |
+<!-- /only -->
 | `r4` | the internet, FRR | eth1 `10.0.3.1/31`, eth2 `10.0.4.1/31`, eth3 `192.168.2.1/24`, lo `10.255.0.4/32` |
 | `h2` | server | eth1 `192.168.2.10/24`, gateway `.1` |
 
@@ -97,7 +109,12 @@ One habit covers all three. `show ip route` never shows PBR overrides, so an ope
 
 ### PBR or VRF-lite?
 
+<!-- only: srl -->
 PBR overrides are invisible in the main routing table, and every local subnet needs a bypass rule by hand. So PBR fits targeted exceptions better than full multi-tenancy. When two tenants need completely separate routing tables, default gateways or overlapping addresses, **VRF-lite** (`routing-vrf-lite`) fits better: each tenant owns its own isolated RIB and FIB, so no policy rule can send one tenant's traffic through another's table.
+<!-- /only -->
+<!-- only: frr -->
+PBR overrides are invisible in the main routing table, and every local subnet needs a bypass rule by hand. So PBR fits targeted exceptions better than full multi-tenancy. When two tenants need completely separate routing tables, default gateways or overlapping addresses, **VRF-lite** (`routing-vrf-lite-frr`) fits better: each tenant owns its own isolated RIB and FIB, so no policy rule can send one tenant's traffic through another's table.
+<!-- /only -->
 
 PBR earns its place when packets arrive on the *same* interface and share the *same* routing table, but must still split on something a FIB can't match. Two examples:
 
@@ -308,6 +325,7 @@ network and sent it out to ISP B and back. This is a **trombone** (or hairpin): 
 like the slide of the instrument. It costs ISP B bandwidth, adds delay, and stops working the
 moment the ISP B link fails.
 
+<!-- only: srl -->
 Step through the trombone, and what Task 2 changes:
 
 ```show
@@ -334,8 +352,21 @@ simulate:
         tag: [Policy]
 ```
 
+<!-- /only -->
 A PBR rule doesn't know about the route table, so it doesn't know `192.168.1.0/24` is right next
 door. You have to tell it.
+<!-- only: frr -->
+
+```show
+title: Out to ISP B and back
+text: h3's packets to h1 match the policy, go to r3, and come straight back to r1.
+simulate:
+  - caption: h3's packet for 192.168.1.10 arrives on r1's eth2. pbr-map customer-b matches on source 192.168.3.0/24 alone, so it egresses eth4 toward ISP B. r3 routes it straight back to r1, which delivers it to h1. Four hops instead of two.
+    send: [{path: [h3, r1, r3, r1, h1], label: "h3 → h1 (trombone)", color: "#e8590c", pdu: {proto: ICMP Echo Request, Source IP: "192.168.3.10", Destination IP: "192.168.1.10", Matched: "seq 10 (source only)"}, tag: [Source IP, Matched]}]
+  - caption: After Task 2, seq 5 matches destination 192.168.1.0/24 first and hands the packet to the normal route table, which knows h1's network is connected on eth1. Two hops.
+    send: [{path: [h3, r1, h1], label: "h3 → h1 (after Task 2)", color: "#2b8a3e", pdu: {proto: ICMP Echo Request, Source IP: "192.168.3.10", Destination IP: "192.168.1.10", Matched: "seq 5 (destination)"}, new: [Matched], tag: [Destination IP, Matched]}]
+```
+<!-- /only -->
 
 **Task 2.** Add a rule **before** the existing one that sends traffic for customer A's network to
 normal routing. `set vrf unchanged` means "look in the route table this interface normally uses":
@@ -382,6 +413,7 @@ simulate:
     send: [{path: [h3, r1, r3, r4, h2], label: "dst 192.168.2.10", color: "#c2255c"}]
 ```
 
+<!-- only: srl -->
 ```show
 title: The rules in the kernel, lowest number first
 text: Step through r1's ip rule list after Task 1 and after Task 2. FRR's pbrd writes each pbr-map sequence as a kernel rule.
@@ -412,13 +444,21 @@ simulate:
     mark: {"r1: ip rule list": {"304": muted, "309": ok}, "r1: table 10000": {default: ok}}
 ```
 
+<!-- /only -->
 ### When the next hop dies
 
 **Predict:** you pull the cable between `r1` and ISP B. Does customer B fall back to ISP A?
 
+<!-- only: srl -->
 ```console
 labctl link routing-pbr r3:e1-1 down
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl link routing-pbr-frr r3:eth1 down
+```
+<!-- /only -->
 
 ```bash on:h3
 traceroute -I -n -q1 -w1 -m4 192.168.2.10
@@ -428,9 +468,16 @@ traceroute -I -n -q1 -w1 -m4 192.168.2.10
 show pbr map customer-b
 ```
 
+<!-- only: srl -->
 ```console
 labctl link routing-pbr r3:e1-1 up
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl link routing-pbr-frr r3:eth1 up
+```
+<!-- /only -->
 
 Half of it does. `show pbr map` now says `Installed: no` for the next hop. `pbrd` tracks it and
 empties table 10000 when it's unreachable, so the packets fall through to the main table and
@@ -643,7 +690,12 @@ choices:
   `r1`, `tcpdump -ni eth4 'src net 192.168.1.0/24 and not udp'` should show nothing: customer A
   only has its UDP on that link.
 - **How you'd stop it:** filter each customer interface so only that customer's prefix can enter
+<!-- only: srl -->
   (source address validation, `inet-anti-spoofing`), and keep the PBR policy attached only to
+<!-- /only -->
+<!-- only: frr -->
+  (source address validation, `inet-anti-spoofing-frr`), and keep the PBR policy attached only to
+<!-- /only -->
   customer interfaces, never to the uplinks.
 
 ## Implementation notes
@@ -653,11 +705,26 @@ choices:
   what FRR intended.
 - **No counters.** FRR shows whether a rule is installed, not how many packets matched it. Where a
   platform counts matches per rule, the counter is the first thing to check. On Cisco, `show route-map` displays the configured route maps.
+<!-- only: srl -->
 - **SR Linux** models the same idea as `network-instance default policy-forwarding` with
   `type pbr-policy`, applied to a subinterface. In this course's container image, a committed
   policy dropped every matching packet, so PBR runs on FRR here and `r3` is SR Linux only as an
   ISP router.
 - **Where the policy sits.** Both FRR and SR Linux apply PBR to traffic **arriving** on an
+<!-- /only -->
+<!-- only: frr -->
+- **Other vendors** build the same thing from their own parts. Cisco attaches a route map
+  with `set ip next-hop` to an interface (`ip policy route-map`). Nokia SR Linux uses a
+  `policy-forwarding` policy of `type pbr-policy` on a subinterface. The match-then-set model is
+  the same everywhere.
+- **What `pbrd` can't install.** FRR 10.4 has three gaps here:
+  - It drops Layer 4 ports from the kernel rule: `match dst-port 80` becomes "any TCP" in `ip rule`.
+  - It doesn't install a rule that matches only a Differentiated Services Code Point (DSCP) value.
+  - It needs a `src-ip` before it installs a protocol-only rule.
+
+  That's why Task 3 matches customer A's source *and* the protocol.
+- **Where the policy sits.** FRR, like Cisco and SR Linux, applies PBR to traffic **arriving** on an
+<!-- /only -->
   interface. Traffic the router sends itself (its own pings, routing protocols) isn't policy-routed.
 
 ## Summary
@@ -685,16 +752,28 @@ choices:
 
 ## Verify
 
+<!-- only: srl -->
 ```console
 labctl check routing-pbr
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check routing-pbr-frr
+```
+<!-- /only -->
 
 ## Further consideration
 
 1. Customer B's failover in Part 2 broke because its replies come back through ISP B. What would
    have to change, at `r1` or at the ISPs, for customer B to survive an ISP B outage?
 2. PBR could be replaced here by two VRF instances, one per
+<!-- only: srl -->
    customer, each with its own default route (`routing-vrf-lite`). Which design is easier to
+<!-- /only -->
+<!-- only: frr -->
+   customer, each with its own default route (`routing-vrf-lite-frr`). Which design is easier to
+<!-- /only -->
    troubleshoot, and which scales to fifty customers?
 3. Your monitoring collects route tables from every router. How would you make it aware of PBR, or
    would you rather avoid PBR so the route table stays the truth?

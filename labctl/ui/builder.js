@@ -29,7 +29,7 @@ const LINK_RE = /^\s*([\w.-]+):([\w./-]+)\s+(?:--\s+)?([\w.-]+):([\w./-]+)\s*$/;
 let model = {id: "", title: "", summary: "", level: "intermediate", module: "90-my-labs",
              topology: {nodes: {}, links: []}};
 let starter = "addressed", existing = null, selection = null;   // selection: {node} | {link: index} | null
-let cy = null, tool = null, linkFrom = null, preview = null;
+let canvas = null, tool = null, linkFrom = null, preview = null;
 const views = new Set();   // panel refresh callbacks, run on every model change
 
 function parseLink(raw) {
@@ -183,25 +183,54 @@ function restoreLayout() {
 // =====================================================================================
 // Canvas
 // =====================================================================================
-function graphStyle() {
-  const s = S();
-  return [
-    {selector: "node", style: {"shape": "round-rectangle", "width": 34 * s, "height": 22 * s, "background-color": css("--frr"),
-      "label": "data(label)", "color": css("--ink"), "text-valign": "bottom", "text-margin-y": 4 * s, "font-size": 10 * s,
-      "font-weight": 600, "text-wrap": "wrap", "text-background-color": css("--graph-bg"), "text-background-opacity": 0.85,
-      "text-background-padding": 1}},
-    {selector: 'node[kind="srl"]', style: {"background-color": css("--srl")}},
-    {selector: 'node[kind="host"]', style: {"background-color": css("--host"), "shape": "ellipse", "width": 20 * s, "height": 20 * s}},
-    {selector: "node:selected, node.sel", style: {"border-width": 3, "border-color": css("--accent")}},
-    {selector: "node.from", style: {"border-width": 3, "border-color": css("--flow"), "border-style": "dashed"}},
-    {selector: "edge", style: {"width": 2.5 * s, "line-color": css("--edge"), "curve-style": "bezier",
-      "source-label": "data(sl)", "target-label": "data(tl)", "source-text-offset": 30 * s, "target-text-offset": 30 * s,
-      "font-size": 9 * s, "color": css("--muted"), "text-background-color": css("--graph-bg"), "text-background-opacity": 1,
-      "text-background-padding": 1}},
-    {selector: "edge:selected, edge.sel", style: {"width": 5 * s, "line-color": css("--accent")}},
-    {selector: "edge.hl, node.hl", style: {"line-color": css("--ok"), "border-width": 3, "border-color": css("--ok")}},
-  ];
-}
+// The canvas is the map's SVG renderer (topo-svg.js) behind a small canvas interface, BuilderCanvas.svg(box, on):
+//   on: {bgTap(pos), bgDbl(pos), nodeTap(id), linkTap(index), dragEnd(id, pos)}   pos in the map's coordinates
+//   kind                        "svg"
+//   show(nodes, links, sel)     draw these: nodes [{id, kind, label, pos: [x, y]}], links [{id, idx, a, b, a_if,
+//                               b_if}]; sel the selected node's or link's id (or null). Clears from() and highlight()
+//   fit(padding, max)           fit the view to the nodes (zoom at most max, when given)
+//   worldPos(clientX, clientY)  a point on the page, in the map's coordinates
+//   arrange()                   lay the nodes out again and fit; returns {id: {x, y}}
+//   from(id)                    mark the node a new link starts at (null: none)
+//   highlight(nodeIds, linkIds) mark these (an IPAM row's hosts and their link)
+//   count(), resize(), restyle(), destroy(), ready()
+//   nodes(), links(), label(id), pos(id), clientPos(id), view(), click(id)   what is drawn (window.pyite.topo)
+window.BuilderCanvas = window.BuilderCanvas || {};
+window.BuilderCanvas.svg = (box, on, {scale, css: cssOf}) => {
+  const R = PyiteTopo.svg.create(box, {nodes: [], links: [], scale, css: cssOf, fit: false, portOffset: 30, select: false});
+  R.on("canvasClick", p => on.bgTap(p)).on("canvasDblClick", p => on.bgDbl(p))
+    .on("nodeClick", id => on.nodeTap(id)).on("linkClick", id => on.linkTap(+id.slice(1)))
+    .on("dragEnd", (id, p) => on.dragEnd(id, p));
+  let fromId = null, hl = {nodes: [], links: []}, drawn = false;
+  R.ready().then(() => { drawn = true; });
+  // the marks a page puts on nodes and links: the link's start (dashed), an IPAM row's hosts (green), which wins
+  const mark = () => {
+    for (const id of R.nodes()) R.node(id).style({outline: hl.nodes.includes(id) ? {color: cssOf("--ok"), width: 3}
+      : id === fromId ? {color: cssOf("--flow"), width: 3, dash: "6 3"} : null});
+    for (const id of R.links()) R.link(id).style({color: hl.links.includes(id) ? cssOf("--ok") : null});
+  };
+  return {
+    kind: "svg", R,
+    show(nodes, links, sel) {
+      fromId = null; hl = {nodes: [], links: []};
+      R.data({nodes: nodes.map(n => ({...n})), links: links.map(l => ({id: l.id, a: l.a, b: l.b, a_if: l.a_if, b_if: l.b_if}))});
+      mark(); R.select(sel);
+    },
+    // the first fit waits for the first frame too, when the panels have their sizes (dockview sets them after)
+    fit(padding, max) { R.fit({padding, max: max || 3}); if (!drawn) R.ready().then(() => R.fit({padding, max: max || 3})); },
+    worldPos: (x, y) => R.worldPos(x, y),
+    arrange() { const p = R.arrange(); R.fit({padding: 60}); return p; },
+    from(id) { fromId = id || null; mark(); },
+    highlight(nodeIds, linkIds) { hl = {nodes: nodeIds, links: linkIds}; mark(); },
+    count: () => R.nodes().length,
+    resize() { R.resize(); },
+    restyle() { R.restyle(); },
+    destroy() { R.destroy(); },
+    ready: () => R.ready(),
+    nodes: () => R.nodes(), links: () => R.links(), label: id => R.label(id), pos: id => R.pos(id),
+    clientPos: id => R.clientPos(id), view: () => R.view(), click: id => R.click(id),
+  };
+};
 
 components.canvas = (el, api) => {
   el.innerHTML = `<div class="panel flush"><div class="topo">
@@ -219,7 +248,7 @@ components.canvas = (el, api) => {
   const box = $(".cy", el), hint = $(".cvhint", el);
   const setTool = t => {
     tool = tool === t ? null : t; linkFrom = null;
-    cy && cy.nodes().removeClass("from");
+    canvas && canvas.from(null);
     $$(".palette button.tool", el).forEach(b => b.classList.toggle("on", (b.dataset.kind || b.dataset.tool) === tool));
     box.style.cursor = tool ? "crosshair" : "";
     setHint();
@@ -235,67 +264,59 @@ components.canvas = (el, api) => {
   box.ondragover = e => e.preventDefault();
   box.ondrop = e => {
     e.preventDefault();
-    const k = e.dataTransfer.getData("text/nf-kind"); if (!KINDS[k] || !cy) return;
-    const r = box.getBoundingClientRect(), pan = cy.pan(), z = cy.zoom();
+    const k = e.dataTransfer.getData("text/nf-kind"); if (!KINDS[k] || !canvas) return;
     lastKind = k;
-    addNode(k, {x: (e.clientX - r.left - pan.x) / z, y: (e.clientY - r.top - pan.y) / z});
+    addNode(k, canvas.worldPos(e.clientX, e.clientY));
   };
   $('[data-act="delete"]', el).onclick = deleteSelection;
-  $('[data-act="fit"]', el).onclick = () => cy && cy.fit(undefined, 60);
+  $('[data-act="fit"]', el).onclick = () => canvas && canvas.fit(60);
   $('[data-act="layout"]', el).onclick = () => {
-    if (!cy || !cy.nodes().length) return;
-    cy.layout({name: "cose", animate: false, padding: 60, nodeRepulsion: 9000, idealEdgeLength: 140}).run();
-    cy.nodes().forEach(n => { const p = n.position(); nodes()[n.id()].pos = [Math.round(p.x), Math.round(p.y)]; });
+    if (!canvas || !canvas.count()) return;
+    for (const [id, p] of Object.entries(canvas.arrange())) if (nodes()[id]) nodes()[id].pos = [Math.round(p.x), Math.round(p.y)];
     changed("canvas");
   };
   let lastKind = "frr";
 
   let first = true;
   const draw = source => {
-    if (!cy || source === "canvas" || source === "preview") return;
+    if (!canvas || source === "canvas" || source === "preview") return;
     const want = Object.entries(nodes()), ls = links();
-    cy.batch(() => {
-      cy.elements().remove();
-      want.forEach(([id, n], i) => cy.add({data: {id, kind: n.kind || "frr", label: n.label ? `${id}\n${n.label}` : id},
-        position: n.pos ? {x: n.pos[0], y: n.pos[1]} : {x: 120 + (i % 5) * 140, y: 100 + Math.floor(i / 5) * 120}}));
-      ls.forEach((l, i) => nodes()[l.a] && nodes()[l.b] &&
-        cy.add({data: {id: "l" + i, idx: i, source: l.a, target: l.b, sl: l.a_if, tl: l.b_if}}));
-    });
-    cy.elements().removeClass("sel");
-    if (selection && selection.node) cy.$id(selection.node).addClass("sel");
-    if (selection && selection.link != null) cy.$id("l" + selection.link).addClass("sel");
-    // positions written by hand in YAML may be missing: keep whatever cytoscape placed
-    want.forEach(([id, n]) => { if (!n.pos) { const p = cy.$id(id).position(); n.pos = [Math.round(p.x), Math.round(p.y)]; } });
+    // positions written by hand in YAML may be missing: a grid, kept in the model
+    want.forEach(([, n], i) => { if (!n.pos) n.pos = [120 + (i % 5) * 140, 100 + Math.floor(i / 5) * 120]; });
+    canvas.show(want.map(([id, n]) => ({id, kind: n.kind || "frr", label: n.label || "", pos: n.pos})),
+      ls.map((l, i) => ({...l, id: "l" + i, idx: i})).filter(l => nodes()[l.a] && nodes()[l.b]),
+      selection && selection.node ? selection.node : selection && selection.link != null ? "l" + selection.link : null);
     // fit once when a saved lab opens; while editing, the view stays put so clicks land where expected
-    if (first) { if (want.length > 1) cy.fit(undefined, 60); if (cy.zoom() > 1.3) cy.zoom(1.3); first = false; }
+    if (first) { if (want.length > 1) canvas.fit(60, 1.3); first = false; }
     setHint();
   };
   const init = () => {
-    cy = cytoscape({container: box, style: graphStyle(), layout: {name: "preset"}, wheelSensitivity: 0.3, minZoom: 0.3, maxZoom: 3, boxSelectionEnabled: false});
-    cy.on("tap", e => {
-      if (e.target !== cy) return;
-      if (tool && KINDS[tool]) { lastKind = tool; addNode(tool, e.position); return; }
-      selection = null; changed("select");
-    });
-    cy.on("dbltap", e => { if (e.target === cy && !tool) addNode(lastKind, e.position); });
-    cy.on("tap", "node", e => {
-      const id = e.target.id();
-      if (tool === "link") {
-        if (!linkFrom) { linkFrom = id; e.target.addClass("from"); setHint(); return; }
-        const a = linkFrom; linkFrom = null; cy.nodes().removeClass("from");
-        addLink(a, id); setHint(); return;
-      }
-      selection = {node: id}; changed("select");
-    });
-    cy.on("tap", "edge", e => { selection = {link: +e.target.data("idx")}; changed("select"); });
-    cy.on("dragfree", "node", e => {
-      const p = e.target.position(), n = nodes()[e.target.id()];
-      if (n) { n.pos = [Math.round(p.x), Math.round(p.y)]; changed("canvas"); }
-    });
+    canvas = BuilderCanvas.svg(box, {
+      bgTap: pos => {
+        if (tool && KINDS[tool]) { lastKind = tool; addNode(tool, pos); return; }
+        selection = null; changed("select");
+      },
+      bgDbl: pos => { if (!tool) addNode(lastKind, pos); },
+      nodeTap: id => {
+        if (tool === "link") {
+          if (!linkFrom) { linkFrom = id; canvas.from(id); setHint(); return; }
+          const a = linkFrom; linkFrom = null; canvas.from(null);
+          addLink(a, id); setHint(); return;
+        }
+        selection = {node: id}; changed("select");
+      },
+      linkTap: idx => { selection = {link: idx}; changed("select"); },
+      dragEnd: (id, p) => {
+        const n = nodes()[id];
+        if (n) { n.pos = [Math.round(p.x), Math.round(p.y)]; changed("canvas"); }
+      },
+    }, {scale: S, css});
     views.add(draw);
     draw();
+    const c = canvas;
+    c.ready().then(() => { if (c === canvas) canvasDrawn(); });
   };
-  // cytoscape needs a sized container: create it the first time the panel has one
+  // the canvas needs a sized container: create it the first time the panel has one
   const keys = e => {
     if (e.target.closest("input, textarea, select")) return;
     if ((e.key === "Delete" || e.key === "Backspace") && selection) { e.preventDefault(); deleteSelection(); }
@@ -303,7 +324,7 @@ components.canvas = (el, api) => {
     if (e.key === "Escape") { tool && setTool(tool); selection = null; changed("select"); }
   };
   addEventListener("keydown", keys);
-  // cytoscape listens on the window it was created in: rebuild it when the panel moves to a pop-out window
+  // the canvas listens on the window it was created in: rebuild it when the panel moves to a pop-out window
   let drawnIn = null, ro = null;
   const watch = () => {
     if (ro) ro.disconnect();
@@ -314,26 +335,43 @@ components.canvas = (el, api) => {
   };
   const sized = () => {
     if (!box.clientWidth || !box.clientHeight) return;
-    if (cy && drawnIn !== box.ownerDocument) { cy.destroy(); cy = null; watch(); }
-    if (!cy) { drawnIn = box.ownerDocument; first = true; init(); } else cy.resize();
+    if (canvas && drawnIn !== box.ownerDocument) { views.delete(draw); canvas.destroy(); canvas = null; watch(); }
+    if (!canvas) { drawnIn = box.ownerDocument; first = true; init(); } else canvas.resize();
   };
   watch();
   const moved = api && api.onDidLocationChange ? api.onDidLocationChange(() => setTimeout(sized, 50)) : null;
   return {
     resize: sized,
-    dispose: () => { if (moved) moved.dispose(); views.delete(draw); removeEventListener("keydown", keys); ro.disconnect(); if (cy) cy.destroy(); cy = null; },
+    dispose: () => { if (moved) moved.dispose(); views.delete(draw); removeEventListener("keydown", keys); ro.disconnect(); if (canvas) canvas.destroy(); canvas = null; },
   };
 };
 function highlight(hosts) {
-  if (!cy) return;
-  cy.elements().removeClass("hl");
+  if (!canvas) return;
   const ifs = new Set((hosts || []).map(h => h.node + ":" + h.iface));
-  (hosts || []).forEach(h => cy.$id(h.node).addClass("hl"));
-  cy.edges().forEach(e => {
-    const d = e.data();
-    if (ifs.has(d.source + ":" + d.sl) && ifs.has(d.target + ":" + d.tl)) e.addClass("hl");
-  });
+  const ls = links().map((l, i) => ({...l, id: "l" + i})).filter(l => nodes()[l.a] && nodes()[l.b]);
+  canvas.highlight((hosts || []).map(h => h.node), ls.filter(l => ifs.has(l.a + ":" + l.a_if) && ifs.has(l.b + ":" + l.b_if)).map(l => l.id));
 }
+
+// The canvas's test surface (scripts/ui-tests), the same for both renderers, like the workspace's map (app.js):
+// ready() resolves once the canvas is drawn, with {renderer, nodes}. The SVG canvas's elements carry data-node
+// and data-link too.
+const CANVAS_WAIT = [];
+function canvasDrawn() { for (const ok of CANVAS_WAIT.splice(0)) ok({renderer: canvas.kind, nodes: canvas.count()}); }
+window.pyite = window.pyite || {};
+window.pyite.topo = {
+  get renderer() { return canvas ? canvas.kind : "svg"; },
+  ready: () => new Promise(ok => {
+    if (canvas && canvas.ready) canvas.ready().then(() => ok({renderer: canvas.kind, nodes: canvas.count()})); else CANVAS_WAIT.push(ok);
+  }),
+  nodes: () => canvas ? canvas.nodes() : [],
+  links: () => canvas ? canvas.links() : [],
+  label: id => canvas ? canvas.label(id) : null,
+  pos: id => canvas ? canvas.pos(id) : null,             // a node's place on the canvas (map units)
+  clientPos: id => canvas ? canvas.clientPos(id) : null, // a node's centre or a link's middle, on the page
+  view: () => canvas ? canvas.view() : null,             // the canvas's zoom and pan: {k, x, y}
+  click: id => { if (canvas) canvas.click(id); },        // what a click on this node or link does
+  selected: () => selection ? {...selection} : null,     // the builder's selection: {node} | {link: index}
+};
 
 // =====================================================================================
 // lab.yaml (code view)
@@ -585,7 +623,7 @@ async function boot() {
 }
 NF_PREFS.onChange(() => {
   dv && dv.updateOptions({theme: NF_PREFS.isDark() ? DV.themeDark : DV.themeLight});
-  if (cy) { cy.style(graphStyle()); cy.resize(); }
+  if (canvas) canvas.restyle();
 });
 // builder.html#<lab> opens that lab; switching the hash reloads into the other lab
 addEventListener("hashchange", () => { if (location.hash.slice(1) !== (existing || "")) location.reload(); });

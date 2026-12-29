@@ -9,7 +9,7 @@ function searchWorker() {
   clearTimeout(SEARCH.idle);
   SEARCH.idle = setTimeout(searchStop, SEARCH_IDLE);
   if (SEARCH.worker) return SEARCH.worker;
-  const w = SEARCH.worker = new Worker("search-worker.js?v=1");
+  const w = SEARCH.worker = new Worker("search-worker.js");
   w.onmessage = ({data}) => { const done = SEARCH.wait.get(data.seq); SEARCH.wait.delete(data.seq); if (done) done(data); };
   w.onerror = e => { e.preventDefault(); for (const done of SEARCH.wait.values()) done({error: "search stopped: " + (e.message || "worker error")}); SEARCH.wait.clear(); searchStop(); };
   return w;
@@ -74,6 +74,7 @@ function searchJump(el) {
   // shift the count), then by position; Part 0 is the top of the workbook
   const head = j.n ? hs.find(h => norm(h.textContent) === norm(j.h)) || hs[j.n - 1] : null;
   const target = head || el.firstElementChild || el;
+  if (head && typeof wbReveal === "function") wbReveal(head);   // wbfold.js: a folded Part opens first
   target.scrollIntoView({block: "start"});
   searchHighlight(el, head, j.words);
   searchSettle(target);
@@ -101,7 +102,9 @@ function searchHighlight(el, head, words) {
   if (!words || !words.length) return;
   const stop = n => n.nodeName === "H2" && n !== head;
   const roots = [];
-  for (let n = head || el.firstElementChild; n && !(n !== head && stop(n)); n = n.nextElementSibling) roots.push(n);
+  const body = head && typeof wbBodyOf === "function" && wbBodyOf(head);   // wbfold.js: the Part's own section
+  if (body) roots.push(head, ...body.children);
+  else for (let n = head || el.firstElementChild; n && !(n !== head && stop(n)); n = n.nextElementSibling) roots.push(n);
   const re = new RegExp(`(?<![\\p{L}\\p{N}])(${[...new Set(words)].sort((a, b) => b.length - a.length).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})[\\p{L}\\p{N}]*`, "giu");
   const marks = [];
   for (const r of roots) {

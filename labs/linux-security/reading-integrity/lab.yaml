@@ -3,7 +3,7 @@ title: "Has anything changed? File integrity, immutable files and secure deletio
 uid: 01MAJ9GYJKWNKCXD46E82SZFPR
 level: intermediate
 duration: 35
-prereqs: [hardening-primer]
+requires: [hardening-primer]
 tags: [linux, security, integrity, hashes, sha256sum, aide, rpm, dpkg, debsums, chattr, lsattr, immutable, shred, sanitization, banners]
 summary: How you prove that a Linux host's files are still the ones you trusted - cryptographic hashes, a package manager's own verify check, and AIDE's baseline database read in depth from its configuration to its report - plus immutable and append-only files, why shred can't promise secure deletion on modern storage, and the login banners compliance asks for.
 objectives:

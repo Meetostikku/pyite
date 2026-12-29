@@ -2,18 +2,35 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `ospf-multi-area-virtual-links`: how Open Shortest Path First (OSPF) splits a network into areas with one database each,
   and how Area Border Routers (ABRs) join them, on SR Linux and FRRouting (FRR).
+<!-- /only -->
+<!-- only: frr -->
+- `ospf-multi-area-virtual-links-frr`: how Open Shortest Path First (OSPF) splits a network into areas with one database each,
+  and how Area Border Routers (ABRs) join them, on FRRouting (FRR).
+<!-- /only -->
 - Internet Protocol version 6 (IPv6) basics: how to read an address and a prefix length.
 
 ## Scenario
 
+<!-- only: srl -->
 Four routers carry pure Internet Protocol version 6 (IPv6) traffic between host `h1` in Area 1 and host `h2` in Area 0. `r1` and `r2` run Nokia SR Linux; `r3` and `r4` run FRR. `r1` (Area 1) and `r3`/`r4` (Area 0) already run Open Shortest Path First version 3 (OSPFv3). `r2` has its IPv6 addresses but no routing protocol yet. In this lab you bring up multi-area OSPFv3 on `r2`. You will see how OSPFv3 runs over link-local addresses (`fe80::`) and keeps topology apart from prefixes.
+<!-- /only -->
+<!-- only: frr -->
+Four routers carry pure Internet Protocol version 6 (IPv6) traffic between host `h1` in Area 1 and host `h2` in Area 0. All four run FRR; `ospf6d` is FRR's OSPFv3 daemon. `r1` (Area 1) and `r3`/`r4` (Area 0) already run Open Shortest Path First version 3 (OSPFv3). `r2` has its IPv6 addresses but no routing protocol yet. In this lab you bring up multi-area OSPFv3 on `r2`. You will see how OSPFv3 runs over link-local addresses (`fe80::`) and keeps topology apart from prefixes.
+<!-- /only -->
 
 | Node | Platform | Role | IPv6 Loopback (Router ID) | Interfaces |
 |------|----------|------|---------------------------|------------|
+<!-- only: srl -->
 | `r1` | SR Linux | Area 1 internal | `2001:db8:ffff::1/128` (`10.255.0.1`) | `e1-1` `2001:db8:1::1/64` → h1, `e1-2` `2001:db8:0:1::0/127` → r2 |
 | `r2` | SR Linux | ABR (Area 1 ↔ Area 0) | `2001:db8:ffff::2/128` (`10.255.0.2`) | `e1-1` `2001:db8:0:1::1/127` → r1, `e1-2` `2001:db8:0:2::0/127` → r3 |
+<!-- /only -->
+<!-- only: frr -->
+| `r1` | FRR | Area 1 internal | `2001:db8:ffff::1/128` (`10.255.0.1`) | `eth1` `2001:db8:1::1/64` → h1, `eth2` `2001:db8:0:1::0/127` → r2 |
+| `r2` | FRR | ABR (Area 1 ↔ Area 0) | `2001:db8:ffff::2/128` (`10.255.0.2`) | `eth1` `2001:db8:0:1::1/127` → r1, `eth2` `2001:db8:0:2::0/127` → r3 |
+<!-- /only -->
 | `r3` | FRR | Area 0 router | `2001:db8:ffff::3/128` (`10.255.0.3`) | `eth1` `2001:db8:0:2::1/127` → r2, `eth2` `2001:db8:0:3::3/64` → r4 |
 | `r4` | FRR | Area 0 router | `2001:db8:ffff::4/128` (`10.255.0.4`) | `eth1` `2001:db8:0:3::4/64` → r3, `eth2` `2001:db8:2::1/64` → h2 |
 
@@ -74,6 +91,7 @@ Because each LSA carries its own scope, OSPFv3 can split LSAs cleanly by job:
 
 Step through how far each kind of LSA travels in this lab once `r2` runs OSPFv3:
 
+<!-- only: srl -->
 ```show
 title: Link, area and inter-area LSAs on this lab's chain
 text: r2 is the ABR between Area 1 (r1) and Area 0 (r3, r4). Watch where each LSA stops.
@@ -89,6 +107,24 @@ simulate:
     send: [{path: [r2, r3], label: "0x2003 · 2001:db8:1::/64", pdu: {proto: OSPFv3 LS Update, LSA: Inter-Area-Prefix (0x2003), Adv Router: 10.255.0.2, Area: 0.0.0.0, Prefix: "2001:db8:1::/64"}, tag: [LSA, Prefix], color: "#2b8a3e"}]
     ports: {r2:e1-1: null}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Link, area and inter-area LSAs on this lab's chain
+text: r2 is the ABR between Area 1 (r1) and Area 0 (r3, r4). Watch where each LSA stops.
+simplifies: "One LSA of each kind; acknowledgments and r1's and r4's own LSAs are left out. r4 is not adjacent to r3 yet (that is the third lab), so Area 0 flooding stops at r3 here."
+simulate:
+  - caption: "r2's Link-LSA (0x0008) for its eth2 interface carries its fe80:: address. Its scope is the link, so it reaches r3 and stops there."
+    send: [{from: r2, to: r3, label: "0x0008 Link-LSA", pdu: {proto: OSPFv3 LS Update, Router ID: 10.255.0.2, LSA: Link-LSA (0x0008), Scope: link-local, Link-local addr: "r2's fe80:: address", Prefix: "2001:db8:0:2::/127"}, tag: [LSA, Scope], color: "#1c7ed6"}]
+    ports: {r3:eth1: {text: link-local only, tone: muted}}
+  - caption: r2's Area 0 Router-LSA (0x2001) lists only its neighbors and Interface IDs, no prefixes. It floods through Area 0, to every router r2 has a path of adjacencies to, but it never enters Area 1.
+    send: [{path: [r2, r3], label: "0x2001 Router-LSA", pdu: {proto: OSPFv3 LS Update, LSA: Router-LSA (0x2001), Adv Router: 10.255.0.2, Area: 0.0.0.0, Links: neighbors + Interface IDs, Prefixes: none}, tag: [LSA, Prefixes], color: "#1c7ed6"}]
+    ports: {r3:eth1: null, r2:eth1: {text: area 0 only, tone: muted}}
+  - caption: Area 1's prefixes, such as h1's 2001:db8:1::/64, enter Area 0 as Inter-Area-Prefix-LSAs (0x2003) that r2 originates as ABR.
+    send: [{path: [r2, r3], label: "0x2003 · 2001:db8:1::/64", pdu: {proto: OSPFv3 LS Update, LSA: Inter-Area-Prefix (0x2003), Adv Router: 10.255.0.2, Area: 0.0.0.0, Prefix: "2001:db8:1::/64"}, tag: [LSA, Prefix], color: "#2b8a3e"}]
+    ports: {r2:eth1: null}
+```
+<!-- /only -->
 
 ### How a router builds an IPv6 route from three layers (RFC 5340 §4.8.2)
 
@@ -116,15 +152,25 @@ A router originates one Link-LSA per attached link that supports two or more rou
 |-------|------|----------------------|
 | Router Priority, Options | 1 + 3 bytes | the interface's priority and the router's option bits |
 | Link-local Interface Address | 16 bytes | `r2`'s `fe80::` address |
+<!-- only: srl -->
 | Number of prefixes | 4 bytes | `1` from SR Linux's `r2`, `2` from FRR (see below) |
+<!-- /only -->
+<!-- only: frr -->
+| Number of prefixes | 4 bytes | 2 from FRR (see below) |
+<!-- /only -->
 | Prefixes | 4 bytes + address words each | `2001:db8:0:2::/127` takes 4 + 16 bytes, a `/64` 4 + 8 |
 
 So a Link-LSA is 44 bytes with no prefixes (20-byte header plus 24). Each prefix adds 4 bytes plus the address rounded up to whole 32-bit words (RFC 5340 A.4.1): 16 bytes for a `/127` or `/128`, 8 for a `/64`.
 
+<!-- only: srl -->
 The two platforms list different prefixes. `show ipv6 ospf6 database link detail` on `r3` shows it:
 
 - **FRR 10.4** lists two prefixes on `r2`–`r3`. One is the `/127`. The other is its own interface address as a `/128` with the local-address bit (`LA` in FRR's output). RFC 5340 A.4.1.1 defines that bit as "this prefix is an interface address of the advertising router". An FRR router's Link-LSA on that link shows `Number of Prefix: 2` and `Length: 84` (20 + 24 + 2 × 20). `r3`'s on its `/64` toward `r4` shows `Length: 56`.
 - **SR Linux's `r2`** lists one, the `/127` without the `/128`. Its Link-LSA shows `Number of Prefix: 1` and `Length: 64` (20 + 24 + 20).
+<!-- /only -->
+<!-- only: frr -->
+FRR 10.4 lists two prefixes on `r2`–`r3`. One is the `/127`. The other is its own interface address as a `/128` with the local-address bit (`LA` in FRR's output). RFC 5340 A.4.1.1 defines that bit as "this prefix is an interface address of the advertising router". `show ipv6 ospf6 database link detail` on `r3` shows `Number of Prefix: 2` and `Length: 84` (20 + 24 + 2 × 20) for an FRR router's Link-LSA on that link. `r3`'s on its `/64` toward `r4` shows `Length: 56`.
+<!-- /only -->
 
 On a Local Area Network (LAN) the prefixes matter: the DR copies them out of every Link-LSA into the LAN's Intra-Area-Prefix-LSA. On a point-to-point link they are informational.
 
@@ -142,8 +188,14 @@ Operationally, three things change:
 
 ### Reading `show ipv6 ospf6 database` and `show ipv6 route ospf6` on FRR
 
+<!-- only: srl -->
 `show ipv6 ospf6 database` groups LSAs by flooding scope: `Area Scoped`, `I/F Scoped` (one section per interface) and `AS Scoped`. Each row shows `LSId`, `AdvRouter`, `Age` and `SeqNum`. FRR abbreviates the types:
+<!-- /only -->
+<!-- only: frr -->
+`show ipv6 ospf6 database` groups LSAs by flooding scope: `Area Scoped`, `I/F Scoped` (one section per interface) and `AS Scoped`. Each row shows `LSId`, `AdvRouter`, `Age`, `SeqNum` and a `Payload` column with the most useful body field. FRR abbreviates the types:
+<!-- /only -->
 
+<!-- only: srl -->
 | FRR shows | LS Type | LSA |
 |-----------|---------|-----|
 | `Rtr` | `0x2001` | Router-LSA |
@@ -151,23 +203,54 @@ Operationally, three things change:
 | `IAP` | `0x2003` | Inter-Area-Prefix-LSA |
 | `Lnk` | `0x0008` | Link-LSA |
 | `INP` | `0x2009` | Intra-Area-Prefix-LSA |
+<!-- /only -->
+<!-- only: frr -->
+| FRR shows | LS Type | LSA | `Payload` shows |
+|-----------|---------|-----|-----------------|
+| `Rtr` | `0x2001` | Router-LSA | the neighbor's `Router ID/Interface ID` |
+| `Net` | `0x2002` | Network-LSA | an attached router |
+| `IAP` | `0x2003` | Inter-Area-Prefix-LSA | the prefix |
+| `Lnk` | `0x0008` | Link-LSA | the `fe80::` address, then any global prefix |
+| `INP` | `0x2009` | Intra-Area-Prefix-LSA | the prefix |
+<!-- /only -->
 
+<!-- only: srl -->
 In `show ipv6 route ospf6`, every learned prefix is marked `O>*`: FRR's routing table does not split intra-area from inter-area routes (`show ipv6 ospf6 route` does). Each points to a `fe80::` next hop, learned from the neighbor's `Lnk` LSA, not to a global `/127` address. On SR Linux, `show network-instance default route-table ipv6-unicast summary` shows the same `fe80::` next hop, with protocol `ospfv3`.
+<!-- /only -->
+<!-- only: frr -->
+In `show ipv6 route ospf6`, every learned prefix is marked `O>*`: FRR's routing table (zebra) does not split intra-area from inter-area routes. `show ipv6 ospf6 route` does, with `N IA` for intra-area and `N IE` for inter-area, which is easy to misread. Each route points to a `fe80::` next hop, learned from the neighbor's `Lnk` LSA, not to a global `/127` address. Lines marked just `O` (no `>*`) are OSPFv3's copy of a directly connected prefix, which loses to the connected route.
+<!-- /only -->
 
 ## Bring up r2 and follow the next hop
 
+<!-- only: srl -->
 <details class="deeper"><summary>Going deeper: SR Linux vs FRR differences</summary>
+<!-- /only -->
+<!-- only: frr -->
+<details class="deeper"><summary>Going deeper: what FRR puts in a Link-LSA</summary>
+<!-- /only -->
 
+<!-- only: srl -->
 **SR Linux vs FRR notes:**
 - **Point-to-point Link-LSA contents:** SR Linux's `Link-LSA` (`0x0008`) carries its `fe80::` link-local address and the link's prefix (`2001:db8:0:2::/127`); FRR's carries its `fe80::` address, the `/127` and also its global interface address as a `/128` with the `LA` bit (`2001:db8:0:2::1/128`). Both interoperate per RFC 5340 §4.4.3.8.
 - **Router-LSA origination with zero neighbors:** On SR Linux 25.10, `r1` does not originate an `ospfv3-router-lsa` until its first transit adjacency comes up.
+<!-- /only -->
+<!-- only: frr -->
+**What FRR puts in a Link-LSA:** RFC 5340 §4.4.3.8 requires the link-local address and lets the router list the link's prefixes too. FRR does both: its `Link-LSA` (`0x0008`) carries the `fe80::` address *and* the interface's global prefix (`2001:db8:0:2::/127`). See it with `show ipv6 ospf6 database link detail`. Neighbors use only the link-local address as the next hop.
+<!-- /only -->
 
 </details>
 
 **Predict.** `r2–r3` has global IPv6 addresses `2001:db8:0:2::0/127` and `::1/127`. After `r2` joins Area 0, `r3` will install a route for `2001:db8:1::/64`. Which next hop will it show, `2001:db8:0:2::0` or a `fe80::` address? Which interface will it name with it, and which of `r2`'s LSAs will have supplied the next hop and which the prefix?
 
+<!-- only: srl -->
 **Task 1.** On `r2`, configure OSPFv3 (`version ospf-v3`, `address-family ipv6-unicast`, `router-id 10.255.0.2`) as an ABR connecting Area `0.0.0.1` (`ethernet-1/1.0`, point-to-point, metric `10`) and Area `0.0.0.0` (`ethernet-1/2.0`, point-to-point, metric `10`, plus passive `system0.0`):
+<!-- /only -->
+<!-- only: frr -->
+**Task 1.** On `r2`, start OSPFv3 (`router ospf6` with `ospf6 router-id 10.255.0.2`, since an IPv6-only router has no IPv4 address to borrow one from) as an ABR connecting Area `0.0.0.1` (`eth1`, point-to-point, cost `10`) and Area `0.0.0.0` (`eth2`, point-to-point, cost `10`, plus passive `lo`):
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r2
 enter candidate
 set / network-instance default protocols ospf instance v3 admin-state enable
@@ -181,13 +264,46 @@ set / network-instance default protocols ospf instance v3 area 0.0.0.1 interface
 set / network-instance default protocols ospf instance v3 area 0.0.0.1 interface ethernet-1/1.0 metric 10
 commit now
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r2
+configure terminal
+router ospf6
+ ospf6 router-id 10.255.0.2
+ log-adjacency-changes
+exit
+interface lo
+ ipv6 ospf6 area 0.0.0.0
+ ipv6 ospf6 passive
+exit
+interface eth1
+ ipv6 ospf6 area 0.0.0.1
+ ipv6 ospf6 network point-to-point
+ ipv6 ospf6 cost 10
+exit
+interface eth2
+ ipv6 ospf6 area 0.0.0.0
+ ipv6 ospf6 network point-to-point
+ ipv6 ospf6 cost 10
+exit
+end
+```
+<!-- /only -->
 
 Inspect the adjacencies, Link-State Database (LSDB), and IPv6 routing table on `r2` and `r3`:
 
+<!-- only: srl -->
 ```on:r2
 show network-instance default protocols ospf neighbor
 show network-instance default route-table ipv6-unicast summary
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r2
+show ipv6 ospf6 neighbor
+show ipv6 route ospf6
+```
+<!-- /only -->
 
 ```on:r3
 show ipv6 ospf6 neighbor
@@ -204,14 +320,37 @@ sros:
   doc: https://documentation.nokia.com/sr/23-10-2/books/unicast-routing-protocols/ospf-unicast-routing-protocols.html
 ```
 
+<!-- only: srl -->
 Open **Capture** on `r2:e1-2` with the **OSPF** preset (`proto 89`). Every OSPFv3 packet rides inside IPv6 (`Next Header: 89`) from a `fe80::` source to `ff02::5`:
+<!-- /only -->
+<!-- only: frr -->
+Open **Capture** on `r2:eth2` with the **OSPF** preset (`proto 89`). Every OSPFv3 packet rides inside IPv6 (`Next Header: 89`) from a `fe80::` source to `ff02::5`:
+<!-- /only -->
 
+<!-- only: srl -->
 ```text
     1 0.000000000 fe80::a8c1:abff:fe87:739e → ff02::5      OSPF 94 Hello Packet
     2 0.230791953 fe80::185e:3ff:feff:2 → ff02::5          OSPF 94 Hello Packet
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+17:59:36.882962 IP6 fe80::a8c1:abff:feec:91f1 > ff02::5: OSPFv3, Hello, length 36
+17:59:44.983220 IP6 fe80::a8c1:abff:fe5c:bc15 > ff02::5: OSPFv3, Hello, length 40
+17:59:44.983307 IP6 fe80::a8c1:abff:feec:91f1 > ff02::5: OSPFv3, Database Description, length 28
+17:59:44.983411 IP6 fe80::a8c1:abff:fe5c:bc15 > ff02::5: OSPFv3, Database Description, length 128
+17:59:44.983521 IP6 fe80::a8c1:abff:feec:91f1 > ff02::5: OSPFv3, LS-Request, length 76
+17:59:44.983528 IP6 fe80::a8c1:abff:feec:91f1 > ff02::5: OSPFv3, Database Description, length 88
+17:59:44.983556 IP6 fe80::a8c1:abff:fe5c:bc15 > ff02::5: OSPFv3, LS-Update, length 308
+```
+<!-- /only -->
 
+<!-- only: srl -->
 Each frame is 94 bytes: a 14-byte Ethernet header, the 40-byte IPv6 header, and a 40-byte OSPFv3 Hello (16-byte common header, 20 bytes of fixed Hello fields, and 4 bytes for the one neighbor it lists).
+<!-- /only -->
+<!-- only: frr -->
+tcpdump's `length` is the OSPFv3 packet alone. The first Hello is 36 bytes (16-byte common header plus 20 bytes of fixed Hello fields, no neighbors yet); the answer is 40 because it lists one neighbor. The Database Description (DD) packets grow by 20 bytes for every LSA header they carry: 28 bytes is an empty one, 128 carries five headers.
+<!-- /only -->
 
 ### What happened
 
@@ -219,6 +358,7 @@ Each frame is 94 bytes: a 14-byte Ethernet header, the 40-byte IPv6 header, and 
 
 Step through the packets on `r2`–`r3` in the order they appeared:
 
+<!-- only: srl -->
 ```show
 title: "OSPFv3 link-local Hello, Link-LSA, and Inter-Area-Prefix exchange on r2–r3"
 text: "Live mode captures real OSPFv3 packets on r2:e1-2 after Task 1. Simulate steps through the link-local Hellos, the Link-LSAs and the first Inter-Area-Prefix LSA."
@@ -238,9 +378,32 @@ simulate:
     send:
       - {from: r2, to: r3, label: "Inter-Area-Prefix (2001:db8:1::/64)", color: "#e8590c", pdu: {proto: OSPFv3 LS Update, Router ID: 10.255.0.2, LSA: Inter-Area-Prefix (0x2003), Adv Router: 10.255.0.2, Prefix: "2001:db8:1::/64"}, tag: [LSA, Prefix]}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: "OSPFv3 link-local Hello, Link-LSA, and Inter-Area-Prefix exchange on r2–r3"
+text: "Live mode captures real OSPFv3 packets on r2:eth2 after Task 1. Simulate steps through the link-local Hellos, the Link-LSAs and the first Inter-Area-Prefix LSA."
+live: {link: "r2:eth2", filter: "proto 89", match: "Hello|LS Update", label: "OSPFv3", color: "#1c7ed6"}
+simulate:
+  - caption: "r2's first Hello on eth2 is an IPv6 packet with r2's fe80:: link-local source address and destination address ff02::5 (AllSPFRouters), Instance ID 0. Nothing in it mentions the global /127 on the link."
+    send:
+      - {from: r2, to: r3, label: "Hello fe80:: → ff02::5 (IID 0)", color: "#1c7ed6", pdu: {proto: OSPFv3 Hello, Src address: "r2's fe80:: address", Dst address: ff02::5, Router ID: 10.255.0.2, Instance ID: 0, Hello/Dead: 10/40 s, Neighbors: none}, tag: [Src address, Instance ID]}
+  - caption: "r3 answers from its own fe80:: address and lists 10.255.0.2, so both see two-way talk. Neighbors are identified by Router ID, never by address, and on this point-to-point link they go on to Full."
+    send:
+      - {from: r3, to: r2, label: "Hello fe80:: → ff02::5 (2-Way)", color: "#1c7ed6", pdu: {proto: OSPFv3 Hello, Src address: "r3's fe80:: address", Dst address: ff02::5, Router ID: 10.255.0.3, Instance ID: 0, Neighbors: 10.255.0.2}, new: [Neighbors], tag: [Neighbors]}
+  - caption: "Each router sends a Link-LSA (0x0008) carrying its fe80:: address on this wire. Its scope is the link, so neither copy goes any further. This is what r3 will use as the next hop."
+    send:
+      - {from: r2, to: r3, label: "Link-LSA (0x0008, fe80::)", color: "#2b8a3e", pdu: {proto: OSPFv3 LS Update, Router ID: 10.255.0.2, LSA: Link-LSA (0x0008), Link-local addr: "r2's fe80:: address"}, tag: [Link-local addr]}
+      - {from: r3, to: r2, label: "Link-LSA (0x0008, fe80::)", color: "#2b8a3e", at: 0.3, pdu: {proto: OSPFv3 LS Update, Router ID: 10.255.0.3, LSA: Link-LSA (0x0008), Link-local addr: "r3's fe80:: address"}, tag: [Link-local addr]}
+  - caption: "r2 touches Area 1 and Area 0, so it is an ABR. It originates an Inter-Area-Prefix-LSA (0x2003) into Area 0 for Area 1's 2001:db8:1::/64, with itself as Advertising Router."
+    send:
+      - {from: r2, to: r3, label: "Inter-Area-Prefix (2001:db8:1::/64)", color: "#e8590c", pdu: {proto: OSPFv3 LS Update, Router ID: 10.255.0.2, LSA: Inter-Area-Prefix (0x2003), Adv Router: 10.255.0.2, Prefix: "2001:db8:1::/64"}, tag: [LSA, Prefix]}
+```
+<!-- /only -->
 
 Step through how `r3` built that route, one LSA layer at a time:
 
+<!-- only: srl -->
 ```show
 title: Topology, then next hop, then prefix
 text: "r3 installs 2001:db8:1::/64 from three different LSAs in its database after Task 1. Follow the arrows from the prefix back to an address r3 can send to."
@@ -273,6 +436,27 @@ simulate:
   - caption: "Put together: show ipv6 route gives 2001:db8:1::/64 at metric 36 (r3's 10 to r2 plus r2's 26), via fe80::18c5:3ff:feff:2 out eth1."
     mark: {"prefixes (0x2003)": {"2001:db8:1::/64": ok}, "topology (0x2001)": {r2: ok}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Topology, then next hop, then prefix
+text: r3 installs 2001:db8:1::/64 from three different LSAs.
+simplifies: Shows r3's lookup only; SPF over Area 0 is shown as its result.
+tables:
+  "r3: route to 2001:db8:1::/64":
+    columns: [step, from LSA, result]
+    rows: []
+simulate:
+  - caption: SPF over the Router-LSAs (0x2001) of Area 0 says r2 is the best neighbor, out eth1. No addresses are involved, only Router IDs and Interface IDs.
+    tables: {"r3: route to 2001:db8:1::/64": {set: [[1 topology, 0x2001 Router-LSAs, "r2, egress eth1"]]}}
+  - caption: "r3 looks up r2's Link-LSA (0x0008) on eth1 to learn r2's address on that wire, its fe80:: link-local address."
+    tables: {"r3: route to 2001:db8:1::/64": {set: [[2 next hop, 0x0008 Link-LSA, "fe80:: of r2"]]}}
+  - caption: Finally r3 hangs the prefix on it, taken from r2's Inter-Area-Prefix-LSA (0x2003). The global /127 on the link is never used.
+    tables: {"r3: route to 2001:db8:1::/64": {set: [[3 prefix, 0x2003 Inter-Area-Prefix, "2001:db8:1::/64 via fe80::"]]}}
+  - caption: Traffic from r3 with destination address in 2001:db8:1::/64 now crosses r2 into Area 1. It would keep working even if the /127 were removed from the r2–r3 link.
+    send: [{path: [r3, r2, r1, h1], label: "dst 2001:db8:1::10", color: "#e8590c"}]
+```
+<!-- /only -->
 
 ```quiz
 question: "Why does `r3` show `2001:db8:1::/64` via a `fe80::` address instead of `2001:db8:0:2::0`?"
@@ -298,6 +482,7 @@ choices:
     why: "Area 1's prefixes reach Area 0 as Inter-Area-Prefix-LSAs (0x2003), not inside the Router-LSA."
 ```
 
+<!-- only: srl -->
 ```quiz
 question: "Does `r1` in Area 1 ever receive `r2`'s Link-LSA for its `e1-2` interface?"
 choices:
@@ -309,6 +494,20 @@ choices:
   - text: "Only if r1 asks for it in an LS Request"
     why: "LS Requests can only ask for LSAs a neighbor is allowed to share on that link; r2's e1-2 Link-LSA never belongs to the r1–r2 link."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```quiz
+question: "Does `r1` in Area 1 ever receive `r2`'s Link-LSA for its `eth2` interface?"
+choices:
+  - text: "Yes, every router in the area gets it"
+    why: "That's area scope (0x20xx). A Link-LSA's type 0x0008 means link-local scope."
+  - text: "No: it stays on the r2–r3 link"
+    correct: true
+    why: "Link-LSAs only describe a router's address on one wire, so they are flooded on that wire alone. r1 gets r2's Link-LSA for eth1 instead."
+  - text: "Only if r1 asks for it in an LS Request"
+    why: "LS Requests can only ask for LSAs a neighbor is allowed to share on that link; r2's eth2 Link-LSA never belongs to the r1–r2 link."
+```
+<!-- /only -->
 
 ## Summary
 
@@ -344,14 +543,26 @@ choices:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check ospf-ospfv3-link-local
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check ospf-ospfv3-link-local-frr
+```
+<!-- /only -->
 
 ## Security lens
 
 - OSPFv3 has no authentication field in its header and runs over link-local addresses (`fe80::`). So any IPv6-capable host on a non-passive link can form an OSPFv3 adjacency, without even a global IPv6 address.
+<!-- only: srl -->
 - Notice it: `show ipv6 ospf6 neighbor` (FRR) or `show network-instance default protocols ospf neighbor` (SR Linux) shows every active OSPFv3 peer and its `fe80::` source.
+<!-- /only -->
+<!-- only: frr -->
+- Notice it: `show ipv6 ospf6 neighbor` shows every active OSPFv3 peer, and `show ipv6 ospf6 neighbor detail` its `fe80::` source.
+<!-- /only -->
 - Stop it: mark all host-facing interfaces `passive` and enable RFC 7166 Authentication Trailer or RFC 4552 IPsec authentication on router-to-router links.
 
 ## Further consideration
@@ -365,11 +576,15 @@ labctl check ospf-ospfv3-link-local
 - [RFC 7166 §1](https://www.rfc-editor.org/rfc/rfc7166.html#section-1): why IPsec for OSPFv3 uses manual keys and lacks replay protection; the Authentication Trailer
 - [RFC 4291 §2.1](https://www.rfc-editor.org/rfc/rfc4291.html#section-2.1): every IPv6 interface has a link-local address (Concepts)
 - [RFC 5340 Appendix A.4.2.1](https://www.rfc-editor.org/rfc/rfc5340.html#appendix-A.4.2.1): 16-bit LS Type encoding (`U`, `S2`, `S1`, Function Code)
+<!-- only: srl -->
 - [Nokia SR Linux 25.10 OSPF Configuration Guide](https://documentation.nokia.com/srlinux/): `version ospf-v3` and `address-family ipv6-unicast`
+<!-- /only -->
 - [FRRouting 10.4 OSPFv3 (`ospf6d`) Documentation](https://docs.frrouting.org/en/latest/ospf6d.html): `show ipv6 ospf6 neighbor` and `show ipv6 ospf6 database`
 - [RFC 5340 §4.4.3.8, §4.8.2, §3.5](https://www.rfc-editor.org/rfc/rfc5340.html#section-4.8.2): Link-LSA contents, next-hop calculation, LinkLSASuppression
 - [RFC 5340 Appendix A.4.1, A.4.1.1](https://www.rfc-editor.org/rfc/rfc5340.html#appendix-A.4.1): prefix encoding in 32-bit words; the local-address prefix option (Going deeper: the Link-LSA)
 - `show ipv6 ospf6 database link detail` on `r3` in a run of the FRR version of this lab (December 2026): Link-LSA lengths 84 and 56, two prefixes from FRR (Going deeper: the Link-LSA)
 - [RFC 5340 Appendix A.3.2–A.3.3](https://www.rfc-editor.org/rfc/rfc5340.html#appendix-A.3.2): Hello and Database Description packet sizes
+<!-- only: srl -->
 - `show ipv6 ospf6 database link detail` on `r3` in a run of this lab after Task 1 (SR Linux `r2`, FRR 10.4.1 `r3`, December 2026): `r2`'s Link-LSA `Length: 64`, `Number of Prefix: 1`, `2001:db8:0:2::/127` (Going deeper: the Link-LSA; Going deeper: SR Linux vs FRR differences)
+<!-- /only -->
 - R. Coltun, D. Ferguson, J. Moy and A. Lindem, ["OSPF for IPv6"](https://www.rfc-editor.org/rfc/rfc5340.html), RFC 5340, July 2008: why OSPF for IPv6 runs per link (§2.1)

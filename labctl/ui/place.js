@@ -8,7 +8,7 @@
 // frame's label, the panel's corners for an overlay. The steps are bounded, so a label stays next to
 // what it belongs to; where no spot is free it keeps the one that covers least.
 //
-// Pure: no DOM, no cytoscape, so it runs under node for the unit tests. A box is {x1, y1, x2, y2}.
+// Pure: no DOM, so it runs under node for the unit tests. A box is {x1, y1, x2, y2}.
 // =====================================================================================
 const PLACE = (() => {
   const box = (cx, cy, w, h) => ({x1: cx - w / 2, y1: cy - h / 2, x2: cx + w / 2, y2: cy + h / 2});

@@ -32,11 +32,11 @@ export { expect };
 // the lab every topology test uses: three switches in a triangle and two PCs
 export const STP = "switching-spanning-tree-root";
 
-// opens a lab page and waits until its topology is drawn
+// opens a lab page and waits until its topology is drawn (the map's test surface, app.js)
 export async function openLab(page, id) {
   await page.goto(`/#${id}`);
   await expect(page.locator("#labTitle")).not.toHaveText("Pick a lab");
-  await page.waitForFunction(() => typeof cy !== "undefined" && cy && cy.nodes().length > 0);
+  await page.evaluate(() => window.pyite.topo.ready());
 }
 
 // the profiles API, for setting up and cleaning up learners without clicking
@@ -45,3 +45,10 @@ export const api = {
   async add(request, name) { return (await request.post("/api/profiles", { data: { name } })).json(); },
   async remove(request, id) { await request.post(`/api/profiles/${id}/delete`, { data: {} }); },
 };
+
+// scrolls to something in the workbook, opening its section first, as a learner would: Parts after the
+// first unfinished one start folded (wbfold.js)
+export async function showInWorkbook(loc) {
+  await loc.evaluate(e => { if (typeof wbReveal === "function") wbReveal(e); });
+  await loc.scrollIntoViewIfNeeded();
+}

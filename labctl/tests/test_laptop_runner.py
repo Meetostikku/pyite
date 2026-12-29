@@ -336,6 +336,25 @@ def test_ktag_on_its_own(env, tmp_path):
         [[x[0], x[1], "cached"] for x in lines], "the second run reuses"
 
 
+@pytest.mark.parametrize("cache", [True, False])
+def test_an_image_with_collections_gets_the_machines_galaxy_cache(env, tmp_path, cache):
+    """pyite/auto's collections (Gitea #2015): an image with a collections.txt is built with the machine's Ansible
+    collection cache as its "galaxy" context, as scripts/install.sh gives it; other images, and a machine with no
+    cache, build as before."""
+    d = tmp_path / "plain"
+    shutil.copytree(env["src"], d, ignore=shutil.ignore_patterns(".git"))
+    (d / "images" / "docker" / "collections.txt").write_text("x-y-1.0.0.tar.gz " + "0" * 64 + "\n")
+    galaxy = tmp_path / "galaxy"
+    if cache:
+        galaxy.mkdir()
+    e = dict(env["e"], PYITE_KTAG_STATE=str(tmp_path / "ks"), PYITE_KTAG_GALAXY=str(galaxy))
+    r = sh(["bash", str(RUNNER / "pyite-ktag.sh"), str(d), "docker", "docker"], env=e, capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    built = {c.split("-t pyite/")[1].split(":")[0]: c for c in builds(env) if c.startswith("build")}
+    assert list(built) == ["docker"], "only the image whose files changed"
+    assert (f"--build-context galaxy={galaxy}" in built["docker"]) is cache
+
+
 def test_a_base_image_change_rebuilds_what_builds_on_it(env):
     commit(env, "images/host/Dockerfile", "FROM scratch\n# host changed\n")
     r = run(env, str(bundle(env, "t.bundle", "topic")), "topic", "x")

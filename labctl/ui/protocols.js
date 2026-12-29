@@ -4,7 +4,7 @@
 "use strict";
 const CAPTURE_PRESETS = (() => {
   let data = {groups: [], presets: []};
-  const ready = fetch("protocols.yaml?v=1").then(r => r.ok ? r.text() : "").then(t => {
+  const ready = fetch("protocols.yaml").then(r => r.ok ? r.text() : "").then(t => {
     const d = (t && jsyaml.load(t)) || {};
     data = {groups: d.groups || [], presets: (d.presets || []).map(p => ({...p, filter: p.filter || ""}))};
   }).catch(() => {});

@@ -2,7 +2,7 @@ title: "Hardening troubleshooting"
 uid: 01MA3N5Z05J9W48WPT762VTB9D
 level: advanced
 duration: 60
-prereqs: [hardening-ssh, hardening-mac]
+requires: [hardening-ssh, hardening-mac]
 tags: [linux, ssh, sshd, troubleshooting, authorized_keys, known_hosts, journal, apparmor]
 summary: Work four tickets on the office server, a key that is refused, an admin who is locked out, a nightly copy that stopped and a confined job that fails as root, from the client's message and the server's logs to the cause, and fix each without weakening the policy.
 objectives:

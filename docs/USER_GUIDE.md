@@ -365,6 +365,29 @@ English first, every term explained when it first appears, and every claim backe
 
 A security lab with a test node opens with a reminder that its defense tests run inside your lab only.
 
+### Folding sections
+
+Every section of a workbook or a reading lesson folds. Click its heading (or focus it and press Enter or
+Space) to close or open it. The box under the title that lists what you'll learn always stays open.
+On the right of each heading is a short summary:
+
+- a Part shows its tasks, such as **1/2 tasks**, and **✓** once the checks pass all of them;
+- the **Summary** shows how many key terms it has;
+- any other section shows about how long it takes to read, such as **4 min read**.
+
+**Expand all** and **Collapse all**, above the first section, open or close every section at once.
+
+The workbook moves on as you finish. When a check run passes every task of a Part, that Part folds
+to its ✓ heading, and the next unfinished Part opens and scrolls into view. If you opened that Part
+yourself and are still reading in it, it stays as it is and only gets its ✓. When you open a lab,
+only the first Part you haven't finished is open; the Parts before and after it start folded.
+The other sections (Scenario, Concepts and so on) start open, and so does every section of a reading lesson.
+
+The browser remembers what you open and close, for each lab and section, so the workbook looks
+the same when you come back. A link or a search hit that points into a folded section opens it first.
+Playing a lab opens every section. Folding works the same in the web UI, in VS Code and in the
+browser labs.
+
 ### Inside a Part
 
 Every Part follows the same rhythm, so you always know where you are:

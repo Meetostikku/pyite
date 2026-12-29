@@ -19,13 +19,27 @@ still can't reach `pc2`. Your job: find out why, and fix it on the PCs.
 
 | Node | Role | VLAN | Address | Plugged into |
 |---|---|---|---|---|
+<!-- only: srl -->
 | `pc1` | Sales PC | 10 | `192.168.10.11/24` | sw1 e1-1 |
 | `pc2` | Engineering PC | 20 | `192.168.20.12/24` | sw1 e1-2 |
 | `r1` | Linux router | 10 and 20 | eth1 `192.168.10.1/24`, eth2 `192.168.20.1/24` | sw1 e1-3, e1-4 |
 | `sw1` | Nokia SR Linux switch | | no addresses | |
+<!-- /only -->
+<!-- only: frr -->
+| `pc1` | Sales PC | 10 | `192.168.10.11/24` | sw1 eth1 |
+| `pc2` | Engineering PC | 20 | `192.168.20.12/24` | sw1 eth2 |
+| `r1` | Linux router | 10 and 20 | eth1 `192.168.10.1/24`, eth2 `192.168.20.1/24` | sw1 eth3, eth4 |
+| `sw1` | Linux bridge switch (on an FRR node) | | no addresses | |
+<!-- /only -->
 
+<!-- only: srl -->
 `sw1` keeps each VLAN in its own bridge, a *mac-vrf* in SR Linux terms: `vlan10` holds e1-1 and
 e1-3, `vlan20` holds e1-2 and e1-4.
+<!-- /only -->
+<!-- only: frr -->
+`sw1` is one VLAN-aware Linux bridge, `br0`: `eth1` and `eth3` are access ports in VLAN 10, `eth2`
+and `eth4` in VLAN 20.
+<!-- /only -->
 
 ## Concepts for this lab
 
@@ -70,16 +84,37 @@ destination addresses stay the same from end to end. MAC addresses are only good
 Routing must also work in **both directions**. `pc2` needs its own default gateway
 (`192.168.20.1`), or it has no route for the Internet Control Message Protocol (ICMP) echo reply.
 
+<!-- only: srl -->
 **One bridge per VLAN in SR Linux.** A Linux bridge can put all VLANs into one VLAN-aware bridge.
 Nokia SR Linux instead creates a separate `mac-vrf` network instance per VLAN (`vlan10`,
 `vlan20`).
 Each has its own MAC table and its own list of bridged subinterfaces (a subinterface is a slice of a
 port; the fold below shows how the pieces fit).
+<!-- /only -->
+<!-- only: frr -->
+**One bridge, many VLANs.** `sw1` puts every port into one VLAN-aware Linux bridge, `br0`, and
+gives each port a VLAN membership; `bridge vlan show` lists them. The bridge keeps one MAC table,
+and each entry carries its VLAN. So the same MAC address can be learned in VLAN 10 and in VLAN 20,
+on different ports, without conflict.
+<!-- /only -->
 
+<!-- only: srl -->
 <details class="deeper"><summary>Going deeper: how sw1 is built in SR Linux</summary>
+<!-- /only -->
+<!-- only: frr -->
+Some switches, Nokia SR Linux for one, build each VLAN as a
+separate bridge instead; the forwarding result is the same. FRR, the routing suite on this node,
+isn't involved: the Linux kernel does the switching.
+<!-- /only -->
 
+<!-- only: srl -->
 SR Linux describes a switch in three layers, and this lab's start-up config uses all three:
+<!-- /only -->
+<!-- only: frr -->
+<details class="deeper"><summary>Going deeper: how sw1 is built as a Linux bridge</summary>
+<!-- /only -->
 
+<!-- only: srl -->
 1. **Interface**: the physical port, `ethernet-1/1`. `vlan-tagging true` lets it hold
    subinterfaces that match on VLAN tags.
 2. **Subinterface**: a slice of the port, `ethernet-1/1.0`. `type bridged` makes it a switch port
@@ -88,10 +123,25 @@ SR Linux describes a switch in three layers, and this lab's start-up config uses
 3. **Network instance**: a `mac-vrf` named `vlan10` that lists its member subinterfaces. Each
    mac-vrf has its own bridge table (MAC table) with learning and aging (300 s by default), so it
    behaves like a separate switch.
+<!-- /only -->
+<!-- only: frr -->
+`sw1` is an FRR node, but switching is entirely the Linux kernel's job. Its bridge `br0` has VLAN
+filtering on, and each port is a member of one VLAN with that VLAN as its Port VLAN ID (PVID) and
+sent untagged: an access port in 802.1Q terms. Nothing in this lab sends a tag; the VLAN is simply
+the PVID each port stamps on the frames it receives.
+<!-- /only -->
 
+<!-- only: srl -->
 Notice that nothing in this lab sends a tag: every port is untagged, and the "VLAN" is simply
 which mac-vrf a port's subinterface belongs to.
+<!-- /only -->
+<!-- only: frr -->
+The bridge keeps one forwarding database (FDB) keyed by (MAC, VLAN), with learning and 300-second
+aging by default. `bridge fdb show br br0` lists learned entries with `vlan 10` or `vlan 20` on
+them; `r1`'s two MACs appear once each, in the VLAN of the port they were learned on.
+<!-- /only -->
 
+<!-- only: srl -->
 On a Linux bridge, the same thing would be one
 bridge with VLAN filtering and a Port VLAN ID (PVID) per port. Both are valid ways to build 802.1Q
 VLANs: the standard describes behavior, not configuration.
@@ -102,6 +152,12 @@ You can read sw1's learned MACs per instance with
 SR Linux also watches for MAC addresses that move between ports too often in a short window. This
 **MAC duplication detection** is on by default: more than 5 moves in 3 minutes. By default it then
 stops learning that address, so a MAC address that keeps moving, as in a loop, is no longer relearned.
+<!-- /only -->
+<!-- only: frr -->
+On Nokia SR Linux the same switch would be two `mac-vrf` network instances, one per VLAN, each with
+its own MAC table (the SR Linux version of this lab is built that way). The frames that leave each
+port are identical; only the way the switch is described differs.
+<!-- /only -->
 
 </details>
 
@@ -143,6 +199,7 @@ which you can ignore. There is no default route, so it has nowhere to send the p
 Here is the near-or-far question played out on the lab, once for a near address and once for a far
 one.
 
+<!-- only: srl -->
 ```show
 title: pc1 asks "near or far?" before every packet
 text: Simulated. pc1 has an address and mask but no default gateway yet.
@@ -164,6 +221,30 @@ simulate:
   - caption: Now pc1 pings 192.168.20.12. That's outside its subnet, so it's far, and the only way to reach a far address is a gateway. pc1 has none, so its kernel refuses at once with Network unreachable. Not one frame leaves pc1.
     ports: {pc1:eth1: {text: "no route", tone: bad}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: pc1 asks "near or far?" before every packet
+text: Simulated. pc1 has an address and mask but no default gateway yet.
+start:
+  ports:
+    sw1:eth1: "VLAN 10"
+    sw1:eth3: "VLAN 10"
+    sw1:eth2: {text: "VLAN 20", tone: warn}
+    sw1:eth4: {text: "VLAN 20", tone: warn}
+simulate:
+  - caption: pc1 pings 192.168.10.1. That's inside 192.168.10.0/24, so it's near, and pc1 broadcasts an ARP request for it. The broadcast stays in VLAN 10, so only r1's eth1 hears it.
+    send:
+      - {path: [pc1, sw1, r1], label: "ARP: who has .10.1?", color: "#1c7ed6"}
+      - {from: sw1, to: pc2, label: "ARP broadcast", color: "#1c7ed6", at: 0.7, drop: "port in VLAN 20"}
+  - caption: r1 answers with eth1's MAC, and pc1 sends the ping straight to it. A near destination needs no router.
+    send:
+      - {path: [r1, sw1, pc1], label: "ARP reply", color: "#2b8a3e"}
+      - {path: [pc1, sw1, r1], label: "ICMP echo", color: "#e8590c", at: 1.6}
+  - caption: Now pc1 pings 192.168.20.12. That's outside its subnet, so it's far, and the only way to reach a far address is a gateway. pc1 has none, so its kernel refuses at once with Network unreachable. Not one frame leaves pc1.
+    ports: {pc1:eth1: {text: "no route", tone: bad}}
+```
+<!-- /only -->
 
 ```quiz
 question: "pc1 (192.168.10.11/24, no default gateway) pings 192.168.20.12. Why does it fail with 'Network unreachable' rather than a timeout?"
@@ -195,6 +276,7 @@ junos:
 A packet from Sales to Engineering crosses the switch twice: up to `r1` in VLAN 10, back down in
 VLAN 20.
 
+<!-- only: srl -->
 ```show
 title: Sales to Engineering through r1
 text: The packet goes up to the router in VLAN 10 and comes back down in VLAN 20.
@@ -229,6 +311,43 @@ simulate:
         color: "#c2255c"
         pdu: {proto: ICMP Echo Reply, Source IP: 192.168.20.12, Destination IP: 192.168.10.11}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Sales to Engineering through r1
+text: The packet goes up to the router in VLAN 10 and comes back down in VLAN 20.
+simulate:
+  - caption: "pc1, 192.168.10.11, pings pc2, 192.168.20.12. pc2 is on another network, so pc1 addresses the frame to its gateway's MAC, r1's eth1 (192.168.10.1). The frame enters sw1 on eth1, in VLAN 10."
+    send:
+      - from: pc1
+        to: sw1
+        label: "to r1's MAC · VLAN 10"
+        color: "#e8590c"
+        pdu: {proto: ICMP Echo Request, Destination MAC: 02:00:00:00:01:01, Source IP: 192.168.10.11, Destination IP: 192.168.20.12, TTL: 64}
+        tag: [Destination MAC, Destination IP]
+  - caption: "sw1 forwards it within VLAN 10, out of eth3 to r1's eth1."
+    send:
+      - {from: sw1, to: r1, label: "VLAN 10", color: "#e8590c"}
+  - caption: "r1 routes: 192.168.20.12 is on the network of its eth2. It builds a new frame with source MAC its eth2's and destination MAC pc2's, lowers the Time to Live (TTL) from 64 to 63, and sends it out of eth2 into VLAN 20."
+    send:
+      - from: r1
+        to: sw1
+        label: "from r1's MAC · VLAN 20"
+        color: "#e8590c"
+        pdu: {proto: ICMP Echo Request, Source MAC: 02:00:00:00:01:02, Destination MAC: 02:00:00:00:00:12, Source IP: 192.168.10.11, Destination IP: 192.168.20.12, TTL: 63}
+        new: [Source MAC, Destination MAC, TTL]
+        tag: [Destination MAC, TTL]
+  - caption: "sw1 forwards it within VLAN 20, out of eth2 to pc2. The packet crossed sw1 twice: up to r1 in VLAN 10, back down in VLAN 20."
+    send:
+      - {from: sw1, to: pc2, label: "VLAN 20", color: "#e8590c"}
+  - caption: "pc2's echo reply makes the same trip the other way: up to its gateway r1 (192.168.20.1) in VLAN 20, then back down to pc1 in VLAN 10."
+    send:
+      - path: [pc2, sw1, r1, sw1, pc1]
+        label: "reply"
+        color: "#c2255c"
+        pdu: {proto: ICMP Echo Reply, Source IP: 192.168.20.12, Destination IP: 192.168.10.11}
+```
+<!-- /only -->
 
 **Task 1.** Give each PC its gateway: `192.168.10.1` for `pc1` and `192.168.20.1` for `pc2`. Both
 need one, because the reply has to find its way back too.
@@ -303,6 +422,7 @@ hops:
 Step through the whole ping with the headers in a table, including the two ARP exchanges that come
 first, one in each VLAN.
 
+<!-- only: srl -->
 ```show
 title: One ping, two LANs, two Ethernet headers
 text: Simulated. Both PCs now have gateways; the ARP caches start empty.
@@ -334,6 +454,40 @@ simulate:
   - caption: pc2's reply is far too, so it goes to pc2's own gateway, 192.168.20.1, and back through r1 into VLAN 10. Without pc2's default route this is where the ping would fail.
     send: [{path: [pc2, sw1, r1, sw1, pc1], label: "echo reply", color: "#c2255c"}]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: One ping, two LANs, two Ethernet headers
+text: Simulated. Both PCs now have gateways; the ARP caches start empty.
+start:
+  ports:
+    sw1:eth1: "VLAN 10"
+    sw1:eth3: "VLAN 10"
+    sw1:eth2: {text: "VLAN 20", tone: warn}
+    sw1:eth4: {text: "VLAN 20", tone: warn}
+tables:
+  "headers of the echo request":
+    columns: [hop, Ethernet src · dst, IP src · dst, TTL]
+    rows: []
+simulate:
+  - caption: 192.168.20.12 is far, so pc1 uses its gateway, 192.168.10.1. It ARPs for the gateway, not for pc2, inside VLAN 10, and r1's eth1 answers with 02:00:00:00:01:01.
+    send:
+      - {path: [pc1, sw1, r1], label: "ARP: who has .10.1?", color: "#1c7ed6"}
+      - {path: [r1, sw1, pc1], label: "ARP reply", color: "#2b8a3e", at: 1.4}
+  - caption: pc1 sends the echo request with the gateway's MAC as the Ethernet destination and pc2's address as the IP destination. sw1 bridges it inside VLAN 10, out of the port toward r1's eth1.
+    send: [{path: [pc1, sw1, r1], label: "dst MAC r1 eth1", color: "#e8590c"}]
+    tables: {"headers of the echo request": {set: [["pc1 · r1", "pc1 · r1 eth1", ".10.11 · .20.12", "64"]]}}
+  - caption: r1 strips the Ethernet header, finds 192.168.20.0/24 on eth2, and lowers the TTL to 63. It doesn't know pc2's MAC yet, so it ARPs for 192.168.20.12 out of eth2, inside VLAN 20.
+    send:
+      - {path: [r1, sw1, pc2], label: "ARP: who has .20.12?", color: "#1c7ed6"}
+      - {path: [pc2, sw1, r1], label: "ARP reply", color: "#2b8a3e", at: 1.4}
+  - caption: r1 wraps the packet in a brand-new frame, source its eth2 MAC 02:00:00:00:01:02, destination pc2. That's the frame your tcpdump on pc2 showed, with ttl 63.
+    send: [{path: [r1, sw1, pc2], label: "src MAC r1 eth2 · TTL 63", color: "#e8590c"}]
+    tables: {"headers of the echo request": {set: [["r1 · pc2", "r1 eth2 · pc2", ".10.11 · .20.12", "63"]]}}
+  - caption: pc2's reply is far too, so it goes to pc2's own gateway, 192.168.20.1, and back through r1 into VLAN 10. Without pc2's default route this is where the ping would fail.
+    send: [{path: [pc2, sw1, r1, sw1, pc1], label: "echo reply", color: "#c2255c"}]
+```
+<!-- /only -->
 
 ```quiz
 question: "Only pc1 has a default gateway; pc2 has none. pc1 pings pc2. What happens?"
@@ -427,15 +581,27 @@ would need ten. The next lab carries them all on one.
 | Layer 3 router | a device with an interface and an IP address inside each VLAN | Concepts for this lab |
 | Time to Live (TTL) | a counter in the IP header that every router lowers by one | What happened |
 | ICMP Time Exceeded | the message a router sends back when it drops a packet whose TTL reached 0 | The router in the middle |
+<!-- only: srl -->
 | mac-vrf | SR Linux's bridge for one VLAN, with its own MAC table | Concepts for this lab |
+<!-- /only -->
+<!-- only: frr -->
+| VLAN-aware bridge | one Linux bridge that holds many VLANs, with the VLAN stored in each MAC table entry | Concepts for this lab |
+<!-- /only -->
 
 ## Verify
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check switching-inter-vlan-routing-gateway
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check switching-inter-vlan-routing-gateway-frr
+```
+<!-- /only -->
 
 ## Security lens
 
@@ -463,8 +629,16 @@ labctl check switching-inter-vlan-routing-gateway
 - [RFC 1812 §5.3.1](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.3.1): a router lowers the TTL
   of every packet it forwards and sends ICMP Time Exceeded at zero
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): `ip route replace default via`
+<!-- only: srl -->
 - [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): VLAN-aware Linux bridge, for the one-bridge-many-VLANs contrast (Concepts)
 - [Nokia SR Linux YANG models 25.10, `srl_nokia-bridge-table-mac-learning.yang` and `srl_nokia-bridge-table-mac-duplication.yang`](https://github.com/nokia/srlinux-yang-models/tree/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance): mac-vrf age-time 300 s; MAC duplication enabled, 5 moves, 3-minute window, action stop-learning (Going deeper: sw1 in SR Linux)
+<!-- /only -->
+<!-- only: frr -->
+- [Nokia SR Linux YANG models 25.10, srl_nokia-bridge-table-mac-learning.yang](https://github.com/nokia/srlinux-yang-models/tree/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance): SR Linux builds a bridge table per mac-vrf network instance (Concepts and Going deeper)
+- [bridge(8)](https://man7.org/linux/man-pages/man8/bridge.8.html): VLAN membership on a Linux bridge, and VLAN-aware bridge ports with `pvid untagged` (Going deeper: sw1 as a Linux bridge)
+- [ip-link(8), `vlan_filtering`](https://man7.org/linux/man-pages/man8/ip-link.8.html): a VLAN-aware bridge (Going deeper: sw1 as a Linux bridge)
+- [Linux kernel `net/bridge/br_fdb.c`](https://github.com/torvalds/linux/blob/master/net/bridge/br_fdb.c) and [br_private.h](https://github.com/torvalds/linux/blob/master/net/bridge/br_private.h): FDB keyed by (MAC, VLAN); BR_DEFAULT_AGEING_TIME is 300 s (Going deeper: sw1 as a Linux bridge)
+<!-- /only -->
 - [RFC 1812 §4.3.2.4](https://www.rfc-editor.org/rfc/rfc1812.html#section-4.3.2.4): an ICMP error's source address (Going deeper: Linux as a router)
 - [Linux ip-sysctl, `icmp_errors_use_inbound_ifaddr`](https://docs.kernel.org/networking/ip-sysctl.html): Linux sends ICMP errors from the exiting interface's address by default (Going deeper: Linux as a router)
 - [ip-neighbour(8)](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html): neighbor state names; [arp(7)](https://man7.org/linux/man-pages/man7/arp.7.html) and [Linux kernel `net/core/neighbour.c`](https://github.com/torvalds/linux/blob/master/net/core/neighbour.c): neighbor state updates; reachable time random between half and one and a half times 30 s, unicast re-probes before a broadcast, 3-packet queue per unresolved address (Going deeper: Linux as a router)

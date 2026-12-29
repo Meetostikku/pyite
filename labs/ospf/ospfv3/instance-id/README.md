@@ -2,25 +2,46 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `ospf-ospfv3-prefix-decoupling`: why Open Shortest Path First version 3 (OSPFv3) Router Link-State Advertisements
+<!-- /only -->
+<!-- only: frr -->
+- `ospf-ospfv3-prefix-decoupling-frr`: why Open Shortest Path First version 3 (OSPFv3) Router Link-State Advertisements
+<!-- /only -->
   (Router-LSAs) hold no prefixes, and how Intra-Area-Prefix-LSAs carry them instead.
 
 ## Scenario
 
+<!-- only: srl -->
 Area 1 and Area 0 exchange Internet Protocol version 6 (IPv6) prefixes between `r1`, `r2` and `r3`. But `r3` and `r4`, both running FRRouting (FRR), have **no adjacency** on their shared Area 0 broadcast segment, `2001:db8:0:3::/64`. So `h2` (`2001:db8:2::10`) is unreachable from `h1`. In this lab you find and fix an OSPFv3 **Instance ID** mismatch on `r3–r4`. Then you see how the Designated Router (DR) keeps a broadcast segment's topology apart from its prefix, and you verify end-to-end IPv6 reachability.
+<!-- /only -->
+<!-- only: frr -->
+Area 1 and Area 0 exchange Internet Protocol version 6 (IPv6) prefixes between `r1`, `r2` and `r3`, all running FRRouting (FRR). But `r3` and `r4` have **no adjacency** on their shared Area 0 broadcast segment, `2001:db8:0:3::/64`. So `h2` (`2001:db8:2::10`) is unreachable from `h1`. In this lab you find and fix an OSPFv3 **Instance ID** mismatch on `r3–r4`. Then you see how the Designated Router (DR) keeps a broadcast segment's topology apart from its prefix, and you verify end-to-end IPv6 reachability.
+<!-- /only -->
 
 | Node | Platform | Role | Loopback (Router ID) | Interfaces |
 |------|----------|------|----------------------|------------|
 | `h1` | Host | Area 1 IPv6 client | — | `eth1` `2001:db8:1::10/64` (gw `2001:db8:1::1`) |
+<!-- only: srl -->
 | `r1` | SR Linux | Area 1 internal | `2001:db8:ffff::1/128` (`10.255.0.1`) | `e1-1` `2001:db8:1::1/64` → h1, `e1-2` `2001:db8:0:1::0/127` → r2 |
 | `r2` | SR Linux | Area Border Router (ABR) (Area 1 ↔ Area 0) | `2001:db8:ffff::2/128` (`10.255.0.2`) | `e1-1` `2001:db8:0:1::1/127` → r1, `e1-2` `2001:db8:0:2::0/127` → r3 |
+<!-- /only -->
+<!-- only: frr -->
+| `r1` | FRR | Area 1 internal | `2001:db8:ffff::1/128` (`10.255.0.1`) | `eth1` `2001:db8:1::1/64` → h1, `eth2` `2001:db8:0:1::0/127` → r2 |
+| `r2` | FRR | Area Border Router (ABR) (Area 1 ↔ Area 0) | `2001:db8:ffff::2/128` (`10.255.0.2`) | `eth1` `2001:db8:0:1::1/127` → r1, `eth2` `2001:db8:0:2::0/127` → r3 |
+<!-- /only -->
 | `r3` | FRR | Area 0 router (DR on r3–r4) | `2001:db8:ffff::3/128` (`10.255.0.3`) | `eth1` `2001:db8:0:2::1/127` → r2 (Instance ID `0`), `eth2` `2001:db8:0:3::3/64` → r4 |
 | `r4` | FRR | Area 0 router | `2001:db8:ffff::4/128` (`10.255.0.4`) | `eth1` `2001:db8:0:3::4/64` → r3 (Instance ID `10`), `eth2` `2001:db8:2::1/64` → h2 |
 | `h2` | Host | Area 0 IPv6 server | — | `eth1` `2001:db8:2::10/64` (gw `2001:db8:2::1`) |
 
 ## Concepts for this lab
 
+<!-- only: srl -->
 In `ospf-ospfv3-link-local` and `ospf-ospfv3-prefix-decoupling` you saw link-local adjacencies and prefixes kept apart from topology. (For the full OSPFv3 overview, read `ospf-reading-ospfv3`.) This lab adds the 8-bit **Instance ID** header field. It also shows how a broadcast segment's **DR** splits topology and prefixes across two LSAs.
+<!-- /only -->
+<!-- only: frr -->
+In `ospf-ospfv3-link-local-frr` and `ospf-ospfv3-prefix-decoupling-frr` you saw link-local adjacencies and prefixes kept apart from topology. (For the full OSPFv3 overview, read `ospf-reading-ospfv3`.) This lab adds the 8-bit **Instance ID** header field. It also shows how a broadcast segment's **DR** splits topology and prefixes across two LSAs.
+<!-- /only -->
 
 ### The 8-bit Instance ID (RFC 5340 §2.4 & RFC 5838)
 
@@ -42,6 +63,7 @@ On FRR, the Instance ID is configured per interface. So `r3` can run `instance-i
 
 Step through `r3`'s two interfaces with different Instance IDs, as the lab starts:
 
+<!-- only: srl -->
 ```show
 title: Instance ID is checked before anything else
 text: r3 eth1 (Instance ID 0) faces r2; r3 eth2 (Instance ID 0) faces r4, whose eth1 uses Instance ID 10.
@@ -64,6 +86,31 @@ simulate:
     ports: {r3:eth2: {text: IID 0 · no nbr, tone: bad}, r4:eth1: {text: IID 10 · no nbr, tone: bad}}
   - caption: Because FRR sets the Instance ID per interface, r3 can match r4 on eth2 while keeping Instance ID 0 towards r2 on eth1. That is the Task below.
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Instance ID is checked before anything else
+text: r3 eth1 (Instance ID 0) faces r2; r3 eth2 (Instance ID 0) faces r4, whose eth1 uses Instance ID 10.
+simplifies: One Hello each way per link; the r2–r3 adjacency is already Full.
+start:
+  ports:
+    r3:eth1: {text: IID 0, tone: info}
+    r2:eth2: {text: IID 0, tone: info}
+    r3:eth2: {text: IID 0, tone: info}
+    r4:eth1: {text: IID 10, tone: warn}
+simulate:
+  - caption: On r2–r3 both ends use Instance ID 0, so Hellos are accepted and the adjacency stays Full.
+    send:
+      - {from: r2, to: r3, label: "Hello · IID 0", pdu: {proto: OSPFv3 Hello, Router ID: 10.255.0.2, Instance ID: 0, Area: 0.0.0.0}, tag: [Instance ID], color: "#1c7ed6"}
+      - {from: r3, to: r2, label: "Hello · IID 0", pdu: {proto: OSPFv3 Hello, Router ID: 10.255.0.3, Instance ID: 0, Area: 0.0.0.0}, tag: [Instance ID], color: "#1c7ed6", at: 0.3}
+  - caption: On r3–r4, r3's Hello carries Instance ID 0 and r4's interface expects 10. r4 drops it during the header checks, before it ever looks at the Hello's timers or options.
+    send: [{from: r3, to: r4, label: "Hello · IID 0", pdu: {proto: OSPFv3 Hello, Router ID: 10.255.0.3, Instance ID: 0, Area: 0.0.0.0}, tag: [Instance ID], color: "#1c7ed6", drop: "IID 0 ≠ 10"}]
+  - caption: r4's Hello with Instance ID 10 meets the same fate at r3. Neither router lists the other at all, not even in Init.
+    send: [{from: r4, to: r3, label: "Hello · IID 10", pdu: {proto: OSPFv3 Hello, Router ID: 10.255.0.4, Instance ID: 10, Area: 0.0.0.0}, tag: [Instance ID], color: "#1c7ed6", drop: "IID 10 ≠ 0"}]
+    ports: {r3:eth2: {text: IID 0 · no nbr, tone: bad}, r4:eth1: {text: IID 10 · no nbr, tone: bad}}
+  - caption: Because FRR sets the Instance ID per interface, r3 can match r4 on eth2 while keeping Instance ID 0 towards r2 on eth1. That is the Task below.
+```
+<!-- /only -->
 
 ### How a broadcast DR represents a LAN in OSPFv3
 
@@ -102,9 +149,19 @@ Only a packet that passes all of these reaches Hello processing, where the timer
 
 ### Reading `show ipv6 ospf6 database` for broadcast segments
 
+<!-- only: srl -->
 In `show ipv6 ospf6 database` on `r3`, look for the rows that share one `LSId`. That `LSId` is `r3`'s interface ID on `eth2`: `0.0.9.90` in the sample below, and yours will differ. It is the `Interface ID` that `show ipv6 ospf6 interface eth2` prints, written as four bytes: `Interface ID: 9813` reads as `0.0.38.85`.
+<!-- /only -->
+<!-- only: frr -->
+In `show ipv6 ospf6 database` on `r3`, look for the rows that share one `LSId`. That `LSId` is `r3`'s interface ID on `eth2`, such as `0.0.3.105`; it changes from run to run.
+<!-- /only -->
 
+<!-- only: srl -->
 - Both `Net` rows with that `LSId` list attached Router IDs.
+<!-- /only -->
+<!-- only: frr -->
+- The `Net` rows with that `LSId` list one attached Router ID each in `Payload`.
+<!-- /only -->
 - The `INP` row with the same `LSId` and `AdvRouter 10.255.0.3` lists `2001:db8:0:3::/64`.
 - At the bottom, `I/F Scoped Link State Database` shows each interface's `Lnk` (`0x0008`) LSAs, kept strictly to their own wire.
 
@@ -181,17 +238,40 @@ ping -6 -c 3 2001:db8:2::10
 traceroute -6 -n -q1 -w1 2001:db8:2::10
 ```
 
+<!-- only: srl -->
 Look at how the DR (`r3`) represents the broadcast link `2001:db8:0:3::/64` in two separate LSAs sharing its interface ID (`LSId 0.0.9.90`):
+<!-- /only -->
+<!-- only: frr -->
+Look at how the DR (`r3`) represents the broadcast link in its `Network-LSA` (`show ipv6 ospf6 database network detail`). The Link State ID is `r3`'s interface ID on `eth2` (it changes from run to run), and the LSA lists attached routers only, no prefixes:
+<!-- /only -->
 
+<!-- only: srl -->
 ```text
 Net  0.0.9.90       10.255.0.3        7 80000001                     10.255.0.3
 Net  0.0.9.90       10.255.0.3        7 80000001                     10.255.0.4
 ...
 INP  0.0.9.90       10.255.0.3        7 80000001              2001:db8:0:3::/64
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+        Area Scoped Link State Database (Area 0.0.0.0)
+
+Age:   44 Type: Network
+Link State ID: 0.0.3.105
+Advertising Router: 10.255.0.3
+LS Sequence Number: 0x80000001
+CheckSum: 0x8f05 Length: 32
+Duration: 00:00:43
+     Options: --|-|--|-|-|--|R|-|--|E|V6
+     Attached Router: 10.255.0.3
+     Attached Router: 10.255.0.4
+```
+<!-- /only -->
 
 ### Measured: the mismatch and the fix on the wire
 
+<!-- only: srl -->
 In this lab's run (Dec 2026), before Task 1, a capture on `r3:eth2` showed both routers sending Hellos every 10 s to `ff02::5` with an IPv6 Hop Limit of 1. `r4`'s Hello, from the IPv6 header's end onwards:
 
 ```text
@@ -226,6 +306,10 @@ fields:
 ```
 
 The OSPFv3 header is 16 bytes and the Hello body 20, with no Neighbor ID yet, so 36 bytes. `r3`'s Hello was the same shape with `0a` replaced by `00` and Priority `0x64` (100). Each router heard the other's Hellos and threw every one away. With a log file configured, `r3`'s `ospf6d` wrote, every 10 s:
+<!-- /only -->
+<!-- only: frr -->
+In this lab's run (Dec 2026), before Task 1, a capture on `r3:eth2` showed both routers sending Hellos every 10 s to `ff02::5` with an IPv6 Hop Limit of 1: `r3`'s said `Backbone Area` with no instance (tcpdump prints none for 0), `r4`'s said `Backbone Area, Instance 10`. Each router heard the other's Hellos and threw every one away. With a log file configured, `r3`'s `ospf6d` wrote, every 10 s:
+<!-- /only -->
 
 ```text
 OSPF6: [JEH45-H937H] VRF default: I/F eth2 (null, Router-ID: 10.255.0.4) Instance-ID mismatch (my 0, rcvd 10)
@@ -233,10 +317,21 @@ OSPF6: [JEH45-H937H] VRF default: I/F eth2 (null, Router-ID: 10.255.0.4) Instanc
 
 `null` is the neighbor name: `r3` has no neighbor entry for `10.255.0.4`. In FRR's source this is a warning, not a debug message, raised in `ospf6_rxpacket_examin()` right after the Area ID check and before the duplicate Router ID check. You see it only if logging goes somewhere: the lab's routers have no log target, which is why the mismatch is silent.
 
+<!-- only: srl -->
 Neither router waited forever. After the 40 s Wait timer each one elected itself DR of a segment with nobody else on it: the Hellos changed to `Designated Router 10.255.0.4` and `Designated Router 10.255.0.3`.
+<!-- /only -->
+<!-- only: frr -->
+Neither router waited forever. After the 40 s Wait timer each one elected itself DR of a segment with nobody else on it (`r4`'s Hellos said `Designated Router 10.255.0.4`, `show ipv6 ospf6 interface eth1` said `State DR`).
+<!-- /only -->
 
+<!-- only: srl -->
 With no `Full` neighbor there was no Network-LSA, so each router treated `2001:db8:0:3::/64` as a stub link and listed it in its own Intra-Area-Prefix-LSA (Link State ID `0.0.0.0`, referencing its Router-LSA), as RFC 5340 §4.4.3.9 describes for stub links. `r3`'s routing table had no route to `2001:db8:2::/64`, and `r4`'s held only its connected prefixes.
+<!-- /only -->
+<!-- only: frr -->
+With no `Full` neighbor there was no Network-LSA, so each router treated `2001:db8:0:3::/64` as a stub link and listed it in its own Intra-Area-Prefix-LSA (Link State ID `0.0.0.0`, referencing its Router-LSA), as RFC 5340 §4.4.3.9 describes for stub links. `show ipv6 route 2001:db8:2::/64` on `r3` answered `% Network not in table`, and `ping -6` from `h1` to `h2` lost every packet.
+<!-- /only -->
 
+<!-- only: srl -->
 Step through the mismatch the way you would find it, from the wire to the log:
 
 ```show
@@ -266,17 +361,68 @@ simulate:
 ```
 
 **After Task 1.** The command took effect at once, but `r3` sent no extra Hello; it waited for its next scheduled one, 7.6 s later. The timeline on `r3:eth2`:
+<!-- /only -->
+<!-- only: frr -->
+**After Task 1.** The command took effect at once, but `r3` sent no extra Hello; it waited for its next scheduled one, 1.9 s later in this run (anything up to 10 s). The timeline on `r3:eth2`:
+<!-- /only -->
 
 | Time | Packet |
 |---|---|
+<!-- only: srl -->
 | 0 s | `r4` Hello, Instance 10, DR `10.255.0.4`, no neighbors (36 bytes). `r3` now accepts it |
 | +0.38 s | `r3` Hello, Instance 10, DR `10.255.0.3`, Neighbor `10.255.0.4` (40 bytes: one Neighbor ID added) |
 | +0.38 s | Database Description (DD) exchange, unicast between the link-local addresses (Hop Limit 64). `r4` became Master because its Router ID is larger (RFC 2328 §10.6, which RFC 5340 Appendix A.3.3 reuses) |
 | +0.38 s | LS Requests and LS Updates both ways, all within 1 ms |
+<!-- /only -->
+<!-- only: frr -->
+| 0 s | `r3` Hello, Instance 10, no neighbors (36 bytes). `r4` now accepts it |
+| +0.2 s | `r4` Hello listing `10.255.0.3` (40 bytes: one Neighbor ID added) |
+| +0.2 s | Database Description (DD) exchange, unicast between the link-local addresses, then LS Requests and LS Updates both ways, all within 2 ms |
+<!-- /only -->
 | +3 s | LS Acknowledgments |
 | +10 s | Hellos from both list DR `10.255.0.3` and Backup Designated Router (BDR) `10.255.0.4` |
 
+<!-- only: srl -->
 There was no second 40 s wait, because both interfaces had already left the Waiting state. Two routers that each thought they were DR met, and the election went to `r3` on priority (100 against 50). `show ipv6 ospf6 neighbor` on `r3` then showed `10.255.0.4  50 ... Full/BDR ... eth2[DR]`.
+<!-- /only -->
+<!-- only: frr -->
+There was no second 40 s wait, because both interfaces had already left the Waiting state. Two routers that each thought they were DR met, and the election went to `r3` on priority (100 against 50). In the database exchange `r4` is Master because its Router ID is larger (RFC 2328 §10.6, which RFC 5340 Appendix A.3.3 reuses). `show ipv6 ospf6 neighbor` on `r3` then showed `10.255.0.4  50 ... Full/BDR ... eth2[DR]`. `r4`'s next Hello, from the IPv6 header's end onwards:
+
+```text
+fe80::a8c1:abff:fe70:cf67 > ff02::5: OSPFv3, Hello, length 40
+	Router-ID 10.255.0.4, Backbone Area, Instance 10
+	Options [V6, External, Router]
+	  Hello Timer 10s, Dead Timer 40s, Interface-ID 0.0.103.254, Priority 50
+	  Designated Router 10.255.0.3, Backup Designated Router 10.255.0.4
+0x0030:                 0301 0028 0aff 0004 0000
+0x0040:  0000 0be5 0a00 0000 67fe 3200 0013 000a
+0x0050:  0028 0aff 0003 0aff 0004 0aff 0003
+```
+
+```figure
+type: header
+title: "OSPFv3 header and Hello body, r4 eth1 after Task 1 (40 bytes)"
+fields:
+  - {name: Version, bits: 8, value: 3}
+  - {name: Type, bits: 8, value: 1, about: "Hello"}
+  - {name: Packet Length, bits: 16, value: 40}
+  - {name: Router ID, bits: 32, value: "10.255.0.4"}
+  - {name: Area ID, bits: 32, value: "0.0.0.0"}
+  - {name: Checksum, bits: 16, value: "0x0be5"}
+  - {name: Instance ID, bits: 8, value: 10, highlight: true, about: "0x0a; before Task 1 r3's Hellos carried 0x00 here"}
+  - {name: Reserved, bits: 8, value: 0}
+  - {name: Interface ID, bits: 32, value: 26622, about: "0x000067fe, shown as 0.0.103.254"}
+  - {name: Rtr Priority, bits: 8, value: 50}
+  - {name: Options, bits: 24, value: "0x000013", about: "V6, E and R bits"}
+  - {name: HelloInterval, bits: 16, value: 10}
+  - {name: RouterDeadInterval, bits: 16, value: 40}
+  - {name: Designated Router, bits: 32, value: "10.255.0.3"}
+  - {name: Backup Designated Router, bits: 32, value: "10.255.0.4"}
+  - {name: Neighbor ID, bits: 32, value: "10.255.0.3", about: "One per neighbor heard on the link"}
+```
+
+The OSPFv3 header is 16 bytes and the Hello body 20 plus 4 per neighbor, so 40 bytes with one neighbor.
+<!-- /only -->
 
 The database changed in exactly the way the DR section above describes:
 
@@ -284,29 +430,61 @@ The database changed in exactly the way the DR section above describes:
 |---|---|---|
 | `r3` Intra-Area-Prefix-LSA `0.0.0.0` (references its Router-LSA) | 4 prefixes, including `2001:db8:0:3::/64` | 3 prefixes: the `/64` is gone |
 | `r4` Intra-Area-Prefix-LSA `0.0.0.0` | 3 prefixes, including `2001:db8:0:3::/64` | 2 prefixes: the `/64` is gone |
+<!-- only: srl -->
 | `r3` Network-LSA `0.0.103.181` | none | Attached Router `10.255.0.3`, `10.255.0.4`, Length 32 |
 | `r3` Intra-Area-Prefix-LSA `0.0.103.181` (references the Network-LSA) | none | `2001:db8:0:3::/64`, Metric 0, Length 44 |
+<!-- /only -->
+<!-- only: frr -->
+| `r3` Network-LSA `0.0.103.255` | none | Attached Router `10.255.0.3`, `10.255.0.4`, Length 32 |
+| `r3` Intra-Area-Prefix-LSA `0.0.103.255` (references the Network-LSA) | none | `2001:db8:0:3::/64`, Metric 0, Length 44 |
+<!-- /only -->
 
+<!-- only: srl -->
 Both new LSAs take their Link State ID from `r3`'s Interface ID on `eth2`, which is an interface index, so yours will likely differ (`0.0.0.3` in another run).
+<!-- /only -->
+<!-- only: frr -->
+The DR's prefix LSA is 44 bytes: the 20-byte LSA header, 12 bytes naming the referenced LSA (prefix count, Referenced LS Type, Link State ID and Advertising Router), then 4 bytes of prefix length, options and metric and 8 bytes for the 64-bit prefix (RFC 5340 Appendix A.4.10).
+<!-- /only -->
 
+<!-- only: srl -->
 The new prefix LSA is 44 bytes: the 20-byte LSA header, 12 bytes naming the referenced LSA (prefix count, Referenced LS Type, Link State ID and Advertising Router), then 4 bytes of prefix length, options and metric and 8 bytes for the 64-bit prefix (RFC 5340 Appendix A.4.10).
 
 The DR sets the metric to 0, as §4.4.3.9 requires; the cost to reach the segment comes from the Router-LSA links to the Network-LSA. `r3`'s Router-LSA gained a transit link to `10.255.0.3/0.0.103.181`, the DR's Router ID and Interface ID. `h1` then pinged `h2` with no loss, and the traceroute went `2001:db8:1::1`, `2001:db8:0:1::1`, `2001:db8:0:2::1`, `2001:db8:0:3::4`, `2001:db8:2::10`.
+<!-- /only -->
+<!-- only: frr -->
+The DR sets the metric to 0, as §4.4.3.9 requires; the cost to reach the segment comes from the Router-LSA links to the Network-LSA. `r3`'s Router-LSA gained a transit link to `10.255.0.3/0.0.103.255`, the DR's Router ID and Interface ID. The traceroute from `h1` then went `2001:db8:1::1`, `2001:db8:0:1::1`, `2001:db8:0:2::1`, `2001:db8:0:3::4`, `2001:db8:2::10`.
+<!-- /only -->
 
 ### What happened
 
 Setting `instance-id 10` on `r3 eth2` let `r3` and `r4` accept each other's Hellos while `r3 eth1` kept speaking `instance-id 0` to `r2`. Because `r3–r4` is a broadcast link, the DR (`r3`) originated a prefix-free `Network-LSA` (`Net`) listing attached routers plus a DR `Intra-Area-Prefix-LSA` (`INP`) carrying `2001:db8:0:3::/64`.
 
+<!-- only: srl -->
 Check the `I/F Scoped Link State Database` sections at the bottom of `r3`'s database output too: `r2`'s `Lnk` LSA appears only on `eth1` and `r4`'s `Lnk` LSA appears only on `eth2`, proving link-local flooding scope. With Area 0 complete, `r4`'s `2001:db8:2::/64` reached ABR `r2`, crossed into Area 1 as an `Inter-Area-Prefix-LSA`, and `h1` reached `h2` over IPv6.
+<!-- /only -->
+<!-- only: frr -->
+Check the `I/F Scoped Link State Database` sections at the bottom of `show ipv6 ospf6 database` on `r3` too: `r2`'s `Lnk` LSA appears only under `eth1`, never under `eth2`, proving link-local flooding scope. With Area 0 complete, `r4`'s `2001:db8:2::/64` reached ABR `r2`, crossed into Area 1 as an `Inter-Area-Prefix-LSA`, and `h1` reached `h2` over IPv6.
+<!-- /only -->
 
+<!-- only: srl -->
 <details class="deeper"><summary>Going deeper: Instance ID scope on FRR vs SR Linux</summary>
+<!-- /only -->
+<!-- only: frr -->
+<details class="deeper"><summary>Going deeper: where the Instance ID is configured</summary>
+<!-- /only -->
 
+<!-- only: srl -->
 FRR 10.4 (`ospf6d`) configures `ipv6 ospf6 instance-id` per interface, so one OSPF process can use different Instance IDs on different links. Nokia SR Linux 25.10 configures `instance-id` per OSPF instance (`network-instance default protocols ospf instance <name> instance-id <id>`, defaulting to `0` for `ipv6-unicast` and `64` for `ipv4-unicast`).
+<!-- /only -->
+<!-- only: frr -->
+FRR 10.4 (`ospf6d`) configures `ipv6 ospf6 instance-id` per interface, so one OSPF process can use different Instance IDs on different links. Some implementations set it per OSPF instance instead (Nokia SR Linux, for example), so every link of that instance uses the same ID.
+<!-- /only -->
 
 </details>
 
 Step through how DR `r3` built the two LSAs for the `r3`–`r4` segment:
 
+<!-- only: srl -->
 ```show
 title: The DR moves the LAN's prefix onto a Network-LSA
 text: "The r3–r4 LAN's LSAs before and after Task 1, from the measured run above. The arrows are the references each prefix LSA carries."
@@ -339,6 +517,30 @@ simulate:
     tables: {"prefix LSAs (0x2009)": {set: [[r3's own, 0.0.0.0, r3, "3: the /64 is gone"], [r4's own, 0.0.0.0, r4, "2: the /64 is gone"]]}, "topology LSAs": {set: [[r3, Router-LSA, 0.0.0.0, "+ transit link to the LAN"]]}}
     mark: {"prefix LSAs (0x2009)": {r3's own: info, r4's own: info}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: The DR turns two Link-LSAs into a Network-LSA and a prefix LSA
+text: r3 (priority 100) is DR on the 2001:db8:0:3::/64 segment; r4 (priority 50) is BDR.
+simplifies: The election and database exchange are compressed into the first step; LSIds are shown as r3's interface ID 0.0.3.105 from the output above.
+simulate:
+  - caption: With Instance IDs matching, r3 and r4 go Full and elect r3 DR, the higher priority.
+    send:
+      - {from: r3, to: r4, label: "Hello · IID 10 · pri 100", pdu: {proto: OSPFv3 Hello, Router ID: 10.255.0.3, Instance ID: 10, Priority: 100, DR: 10.255.0.3}, tag: [Instance ID, Priority], color: "#1c7ed6"}
+      - {from: r4, to: r3, label: "Hello · IID 10 · pri 50", pdu: {proto: OSPFv3 Hello, Router ID: 10.255.0.4, Instance ID: 10, Priority: 50, Neighbors: 10.255.0.3}, tag: [Instance ID, Priority], color: "#1c7ed6", at: 0.3}
+    ports: {r3:eth2: {text: DR, tone: ok}, r4:eth1: {text: BDR, tone: info}}
+  - caption: "Each router sends a Link-LSA (0x0008) on the segment with its fe80:: address and the segment's prefix 2001:db8:0:3::/64. These never leave the wire."
+    send:
+      - {from: r4, to: r3, label: "Link-LSA · ::/64", pdu: {proto: OSPFv3 LS Update, Router ID: 10.255.0.4, LSA: Link-LSA (0x0008), Link-local addr: "r4's fe80:: address", Prefix: "2001:db8:0:3::/64"}, tag: [LSA, Prefix], color: "#1c7ed6"}
+      - {from: r3, to: r4, label: "Link-LSA · ::/64", pdu: {proto: OSPFv3 LS Update, Router ID: 10.255.0.3, LSA: Link-LSA (0x0008), Link-local addr: "r3's fe80:: address", Prefix: "2001:db8:0:3::/64"}, tag: [LSA, Prefix], color: "#1c7ed6", at: 0.3}
+  - caption: The DR originates a Network-LSA (0x2002, LSId 0.0.3.105) listing only the attached routers, 10.255.0.3 and 10.255.0.4. No prefix in it.
+    send: [{from: r3, to: r2, label: "0x2002 Net · r3, r4", pdu: {proto: OSPFv3 LS Update, Router ID: 10.255.0.3, LSA: Network-LSA (0x2002), Link State ID: 0.0.3.105, Attached: "10.255.0.3, 10.255.0.4", Prefixes: none}, tag: [LSA, Attached], color: "#2b8a3e"}]
+  - caption: It also originates an Intra-Area-Prefix-LSA (0x2009) with Referenced LS Type 0x2002 and the same LSId, carrying 2001:db8:0:3::/64 once for the whole segment.
+    send: [{from: r3, to: r2, label: "0x2009 INP · ref Net", pdu: {proto: OSPFv3 LS Update, Router ID: 10.255.0.3, LSA: Intra-Area-Prefix (0x2009), Ref LS Type: 0x2002, Ref LS ID: 0.0.3.105, Prefix: "2001:db8:0:3::/64"}, tag: [Ref LS Type, Prefix], color: "#2b8a3e"}]
+  - caption: r2 hangs the /64 on the segment's vertex in its SPF tree, and h1 can now reach h2.
+    send: [{path: [h1, r1, r2, r3, r4, h2], label: "dst 2001:db8:2::10", color: "#e8590c"}]
+```
+<!-- /only -->
 
 ```quiz
 question: "Before Task 1, what did `r3`'s neighbor table show for `r4`?"
@@ -364,6 +566,7 @@ choices:
     why: "OSPFv3 Network-LSAs carry no prefixes by design; size has nothing to do with it."
 ```
 
+<!-- only: srl -->
 ```quiz
 question: "`r2`'s Link-LSA for its `e1-2` interface shows up in `r3`'s database. Under which part?"
 choices:
@@ -375,6 +578,20 @@ choices:
   - text: "Both eth1 and eth2, because r3 floods it on"
     why: "A router never floods a Link-LSA beyond the link it came from."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```quiz
+question: "`r2`'s Link-LSA for its `eth2` interface shows up in `r3`'s database. Under which part?"
+choices:
+  - text: "The Area 0 scoped section, because r2 is in Area 0"
+    why: "Link-LSAs are link-scoped, not area-scoped; they are listed per interface."
+  - text: "The I/F scoped section for eth1 only"
+    correct: true
+    why: "r3 receives r2's Link-LSA on eth1, its link to r2, and never floods it out eth2. That's link-local flooding scope."
+  - text: "Both eth1 and eth2, because r3 floods it on"
+    why: "A router never floods a Link-LSA beyond the link it came from."
+```
+<!-- /only -->
 
 ## Summary
 
@@ -407,9 +624,16 @@ choices:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check ospf-ospfv3-instance-id
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check ospf-ospfv3-instance-id-frr
+```
+<!-- /only -->
 
 ## Security lens
 
@@ -431,12 +655,19 @@ labctl check ospf-ospfv3-instance-id
 - [RFC 5340 §2.4](https://www.rfc-editor.org/rfc/rfc5340.html#section-2.4): OSPFv3 Instance ID
 - [RFC 5340 §4.2.2](https://www.rfc-editor.org/rfc/rfc5340.html#section-4.2.2): Receiving protocol packets: the Area ID and Instance ID checks
 - [RFC 5340 §4.4.3.3 and §4.4.3.9](https://www.rfc-editor.org/rfc/rfc5340.html#section-4.4.3.3): Network-LSAs and the DR's Intra-Area-Prefix-LSA
+<!-- only: srl -->
 - [Nokia SR Linux 25.10 YANG, srl_nokia-ospf.yang](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): instance-id ranges and defaults (0 for IPv6 unicast, 64 for IPv4 unicast)
+<!-- /only -->
 - [RFC 5838 §2.1](https://www.rfc-editor.org/rfc/rfc5838.html#section-2.1): Support of Address Families in OSPFv3 — Instance ID allocations
 - [FRRouting 10.4 OSPFv3 (`ospf6d`) Documentation](https://docs.frrouting.org/en/latest/ospf6d.html): `ipv6 ospf6 instance-id` and `show ipv6 ospf6 database`
 - [RFC 5340 Appendix A.3.1, A.3.2 and A.4.10](https://www.rfc-editor.org/rfc/rfc5340.html#appendix-A.3.1): OSPFv3 packet header, Hello packet and Intra-Area-Prefix-LSA formats (field sizes in the figure and the 44-byte LSA)
 - [RFC 2328 §10.6](https://www.rfc-editor.org/rfc/rfc2328.html#section-10): the neighbor with the larger Router ID becomes Master in the database exchange (RFC 5340 Appendix A.3.3 points here)
 - [FRR ospf6d source, ospf6_message.c (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/ospf6d/ospf6_message.c): `ospf6_rxpacket_examin()` checks Area ID, then Instance ID (warning `Instance-ID mismatch (my N, rcvd M)`), then duplicate Router ID
+<!-- only: srl -->
 - Live output from this lab (Dec 2026): capture on `r3:eth2`, `ospf6d` log on `r3`, `show ipv6 ospf6 neighbor`/`database`/`interface` on `r3` and `r4`, ping and traceroute from `h1`
+<!-- /only -->
+<!-- only: frr -->
+- Live output from this lab (Dec 2026): capture on `r3:eth2`, `ospf6d` log on `r3`, `show ipv6 ospf6 neighbor`/`database`/`interface` on `r3` and `r4`, `show ipv6 route` on `r3`, ping and traceroute from `h1`
+<!-- /only -->
 - R. Coltun, D. Ferguson, J. Moy and A. Lindem, ["OSPF for IPv6"](https://www.rfc-editor.org/rfc/rfc5340.html), RFC 5340, July 2008: several providers on one segment, and how IPv4 OSPF coped (§2.4)
 - A. Lindem (editor) and others, ["Support of Address Families in OSPFv3"](https://www.rfc-editor.org/rfc/rfc5838.html), RFC 5838, April 2010: why each address family gets its own instance (§1.1)

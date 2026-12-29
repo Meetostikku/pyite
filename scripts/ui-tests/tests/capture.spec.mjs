@@ -19,7 +19,7 @@ test("capture: every packet from the first, its hex dump inside it, and the lit 
   await page.route(`**/api/labs/${LAB}/capture?**`, r => r.fulfill({ contentType: "text/plain; charset=utf-8", body: STREAM }));
   await openLab(page, LAB);
   await page.waitForFunction(() => lab && lab.running);
-  await page.evaluate(() => cy.edges(".link").first().emit("tap"));   // a click on the link
+  await page.evaluate(() => window.pyite.topo.click(window.pyite.topo.links()[0]));   // a click on the link
   const panel = page.locator(".panel:has(.capbar)");
   await expect(panel).toBeVisible();
   await panel.locator(".presets button", { hasText: "ICMP" }).click();
@@ -41,7 +41,7 @@ test("capture: every packet from the first, its hex dump inside it, and the lit 
 
 test("capture presets: the lab's own protocols first, the rest under More ▾ by area, searchable (protocols.yaml)", async ({ page }) => {
   await openLab(page, LAB);
-  await page.evaluate(() => cy.edges(".link").first().emit("tap"));
+  await page.evaluate(() => window.pyite.topo.click(window.pyite.topo.links()[0]));
   const panel = page.locator(".panel:has(.capbar)");
   const row = panel.locator(".presets");
   // an ARP lab: ARP and ICMP are its own; BGP is not; Everything and More ▾ close the row
@@ -85,7 +85,7 @@ test("capture: Export these packets saves this capture's own packets; Wireshark 
     ssh: `ssh <pyite-host> containerlab capture --name ${LAB} --target pc1:eth1 -w - | wireshark -k -i -` } }));
   await openLab(page, LAB);
   await page.waitForFunction(() => lab && lab.running);
-  await page.evaluate(() => cy.edges(".link").first().emit("tap"));
+  await page.evaluate(() => window.pyite.topo.click(window.pyite.topo.links()[0]));
   const panel = page.locator(".panel:has(.capbar)");
   await expect(panel.locator(".export")).toBeHidden();               // nothing captured yet
   await panel.locator(".go").click();

@@ -2,13 +2,23 @@
 
 ## Before you start
 
+<!-- only: srl -->
 Finish `bgp-convergence-route-flap-damping` first. You should be comfortable reading Border Gateway Protocol (BGP) Finite State Machine (FSM) transitions, `NOTIFICATION` codes and routing policy, on both Nokia SR Linux and FRRouting (FRR). You should also know the three Routing Information Bases (RIBs): `Adj-RIB-In`, `Loc-RIB` and `Adj-RIB-Out`. They hold the routes as received, the routes chosen, and the routes to be sent.
+<!-- /only -->
+<!-- only: frr -->
+Finish `bgp-convergence-route-flap-damping-frr` first. You should be comfortable reading Border Gateway Protocol (BGP) Finite State Machine (FSM) transitions, `NOTIFICATION` codes and routing policy on FRRouting (FRR). You should also know the three Routing Information Bases (RIBs): `Adj-RIB-In`, `Loc-RIB` and `Adj-RIB-Out`. They hold the routes as received, the routes chosen, and the routes to be sent.
+<!-- /only -->
 
 The earlier labs of this module cover the rest of what you need: bringing a session up, import and export policy, internal BGP between loopbacks, and the best-path decision. Intermediate System to Intermediate System (IS-IS) carries the internal links here.
 
 ## Scenario
 
+<!-- only: srl -->
 You are the on-call engineer for **Autonomous System (AS) 65001**, which has two border routers: **edge1** (Nokia SR Linux) and **edge2** (FRR). They are linked by Intermediate System to Intermediate System (IS-IS) Level 2 and a loopback Internal Border Gateway Protocol (iBGP) session. Your network peers over External Border Gateway Protocol (eBGP) with three external partners (all FRR):
+<!-- /only -->
+<!-- only: frr -->
+You are the on-call engineer for **Autonomous System (AS) 65001**, which has two border routers, **edge1** and **edge2**, both FRR. They are linked by Intermediate System to Intermediate System (IS-IS) Level 2 and a loopback Internal Border Gateway Protocol (iBGP) session. Your network peers over External Border Gateway Protocol (eBGP) with three external partners (all FRR):
+<!-- /only -->
 
 - **partner1 (`AS 65100`)** on `edge1`, announcing `198.51.100.0/24`
 - **partner2 (`AS 65200`)** on `edge2`, announcing `192.168.2.0/24` (`h2`) and `198.51.200.0/24`
@@ -20,7 +30,12 @@ Use structured BGP triage to isolate and fix all four faults: session state, `NO
 
 | Node | Platform | Role / AS | Loopback | Interfaces |
 |------|----------|-----------|----------|------------|
+<!-- only: srl -->
 | edge1 | SR Linux | West border, AS 65001 | 10.255.0.1/32 | `e1-1` 10.0.1.0/31 → edge2, `e1-2` 10.0.2.0/31 → partner1, `e1-3` 10.0.4.0/31 → partner3, `e1-4` 192.168.1.1/24 → h1 |
+<!-- /only -->
+<!-- only: frr -->
+| edge1 | FRR | West border, AS 65001 | 10.255.0.1/32 | `eth1` 10.0.1.0/31 → edge2, `eth2` 10.0.2.0/31 → partner1, `eth3` 10.0.4.0/31 → partner3, `eth4` 192.168.1.1/24 → h1 |
+<!-- /only -->
 | edge2 | FRR | East border, AS 65001 | 10.255.0.2/32 | `eth1` 10.0.1.1/31 → edge1, `eth2` 10.0.3.0/31 → partner2 |
 | partner1 | FRR | Partner 1, AS 65100 | 10.255.0.3/32 | `eth1` 10.0.2.1/31 → edge1 (originates `198.51.100.0/24`) |
 | partner2 | FRR | Partner 2, AS 65200 | 10.255.0.4/32 | `eth1` 10.0.3.1/31 → edge2, `eth2` 192.168.2.1/24 → h2 (originates `192.168.2.0/24`, `198.51.200.0/24`) |
@@ -28,7 +43,12 @@ Use structured BGP triage to isolate and fix all four faults: session state, `NO
 | h1 | Host | AS 65001 host | — | `eth1` 192.168.1.10/24 → edge1 (gw 192.168.1.1) |
 | h2 | Host | Partner 2 host | — | `eth1` 192.168.2.10/24 → partner2 (gw 192.168.2.1) |
 
+<!-- only: srl -->
 Connect with `labctl connect bgp-troubleshooting edge1`, or click any node in the topology.
+<!-- /only -->
+<!-- only: frr -->
+Connect with `labctl connect bgp-troubleshooting-frr edge1`, or click any node in the topology.
+<!-- /only -->
 
 ## Concepts for this lab
 
@@ -50,25 +70,54 @@ BGP handles every session and route in a fixed, deterministic pipeline of six st
    Always inspect **both** ends of a broken session. The peer that started the teardown records the local policy or validation rule that fired. The other peer records the exact `NOTIFICATION` code it received on the wire.
 3. **`Adj-RIB-In` and import policy.** Every BGP speaker keeps received, active and advertised routes in three separate RIBs (RFC 4271 §3.2). Incoming `UPDATE`s land first in `Adj-RIB-In`. On External BGP (eBGP), **RFC 8212** blocks every received prefix from entering `Loc-RIB` unless an explicit import policy accepts it.
 
+<!-- only: srl -->
    Compare `received-routes` with `active-routes`. That tells you at once whether a prefix never arrived on the wire, or arrived and was filtered at ingress.
+<!-- /only -->
+<!-- only: frr -->
+   Compare what a peer advertised (its `advertised-routes`) with what you accepted (`show bgp ipv4 unicast neighbors <ip> routes`). That tells you at once whether a prefix never arrived on the wire, or arrived and was filtered at ingress.
+<!-- /only -->
 4. **Phase 2 validity, best path, and `Loc-RIB`.** Passing import policy doesn't automatically install a route. Before a candidate enters best-path selection (Phase 2 of the RFC's decision process), RFC 4271 requires a loop-free `AS_PATH` (§9.1.2) and a `NEXT_HOP` that resolves in the local routing table (§9.1.2.1).
 
+<!-- only: srl -->
    Routes that fail Phase 2 stay visible in the BGP table, but without the active flags: `<Best,Valid,Used>` on SR Linux, `*>` on FRR. The detailed route output prints the exact reason the path was disqualified.
+<!-- /only -->
+<!-- only: frr -->
+   Routes that fail Phase 2 stay visible in the BGP table, but without the `*>` (valid, best) flags. The per-prefix output marks the path that was disqualified, and why.
+<!-- /only -->
 5. **`Adj-RIB-Out` and export policy.** A valid, best route in `Loc-RIB` still won't leave the router unless two things allow it. The outbound policy for that neighbor must permit it (RFC 8212 on eBGP), and iBGP split horizon (RFC 4271 §9.2) must allow it.
 
    When a downstream router is missing a prefix, compare `advertised-routes` on the sender with `received-routes` on the receiver. That pinpoints the table boundary where the route stopped.
 6. **The Forwarding Information Base (FIB) and the return path.** End-to-end connectivity needs valid FIB entries in **both** directions. A packet that reaches its destination still times out if any router on the return path lacks a route back to the source subnet.
 
+<!-- only: srl -->
 ### Reading the same state on two platforms
+<!-- /only -->
+<!-- only: frr -->
+### Reading the state on FRR
+<!-- /only -->
 
+<!-- only: srl -->
 This network mixes SR Linux and FRR, so learn to read the same RFC 4271 state in both dialects:
+<!-- /only -->
+<!-- only: frr -->
+FRR reports the same RFC 4271 state in a few commands:
+<!-- /only -->
 
+<!-- only: srl -->
 | Platform | Command | What it shows |
 |---|---|---|
 | SR Linux | `info from state ... bgp neighbor` | `last-state`, `last-event`, message counters, and `[Rx/Active/Tx]` prefix counts |
 | SR Linux | route `detail` | `Invalid Reason` |
 | FRR | `show bgp ipv4 unicast neighbors` | decoded `Last reset` reasons |
 | FRR | `show bgp ipv4 unicast <prefix>` | invalid paths, flagged inline |
+<!-- /only -->
+<!-- only: frr -->
+| Command | What it shows |
+|---|---|
+| `show bgp ipv4 unicast summary` | every session's state and prefix count |
+| `show bgp neighbors <ip>` | the decoded `Last reset` reason, with the `NOTIFICATION` code and subcode sent or received |
+| `show bgp ipv4 unicast <prefix>` | invalid paths, flagged inline |
+<!-- /only -->
 
 When the Command-Line Interface (CLI) state is ambiguous, a packet capture on TCP port `179` is the ground truth. It shows the exact `OPEN`, `UPDATE`, and `NOTIFICATION` bytes crossing the wire.
 
@@ -106,6 +155,7 @@ Every `NOTIFICATION` carries a 1-byte Error Code and 1-byte Subcode:
 
 </details>
 
+<!-- only: srl -->
 Here is what all six stages look like when nothing is wrong, read on a healthy two-router lab rather than this network. Knowing the healthy answer at each stage is what makes the first wrong one stand out.
 
 ```show
@@ -138,18 +188,27 @@ simulate:
     mark: {r1.s6: {text: "192.168.2.0/24 in FIB", tone: ok}, r2.s6: {text: "192.168.1.0/24 in FIB", tone: ok}}
 ```
 
+<!-- /only -->
 ### Baseline check
 
 Start with a quick overview of all BGP sessions across AS 65001:
 
+<!-- only: srl -->
 ```on:edge1
 show network-instance default protocols bgp neighbor
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:edge1
+show bgp ipv4 unicast summary
+```
+<!-- /only -->
 
 ```on:edge2
 show bgp ipv4 unicast summary
 ```
 
+<!-- only: srl -->
 ```vendors
 ios-xe:
   cmd: show ip bgp summary
@@ -161,7 +220,22 @@ sros:
   cmd: show router bgp summary all
   doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-s-commands-stee-4.html
 ```
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: show ip bgp summary
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: show bgp summary
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-bgp-summary.html
+sros:
+  cmd: show router bgp summary
+  doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-s-commands-stee-4.html
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: Diagnostic flow on edge1–partner1
 text: Live mode captures real BGP control traffic crossing edge1–partner1 while you investigate Ticket 1.
@@ -170,6 +244,17 @@ simulate:
   - {from: edge1, to: partner1, label: "Inspect OPEN / NOTIFICATION", at: 0, color: "#1c7ed6"}
   - {from: partner1, to: edge1, label: "Compare peer state on both sides", at: 1.0, color: "#c92a2a"}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Diagnostic flow on edge1–partner1
+text: Live mode captures real BGP control traffic crossing edge1–partner1 while you investigate Ticket 1.
+live: {link: "edge1:eth2", filter: "tcp port 179", match: "OPEN|NOTIFICATION|KEEPALIVE", label: "BGP", color: "#c92a2a"}
+simulate:
+  - {from: edge1, to: partner1, label: "Inspect OPEN / NOTIFICATION", at: 0, color: "#1c7ed6"}
+  - {from: partner1, to: edge1, label: "Compare peer state on both sides", at: 1.0, color: "#c92a2a"}
+```
+<!-- /only -->
 
 **Ticket 1 symptom:** Partner 1 (`10.0.2.1`, AS 65100) reports that its eBGP session with `edge1` never stays `Established`, and `198.51.100.0/24` is absent from `edge1`'s route table.
 
@@ -177,14 +262,22 @@ simulate:
 
 Before editing anything, inspect the peer state on both `edge1` and `partner1`, and form a hypothesis. You can also open **Capture** on `edge1–partner1` with the **BGP** preset, to read the `NOTIFICATION` on the wire:
 
+<!-- only: srl -->
 ```on:edge1
 info from state network-instance default protocols bgp neighbor 10.0.2.1
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:edge1
+show bgp neighbors 10.0.2.1
+```
+<!-- /only -->
 
 ```on:partner1
 show bgp neighbors 10.0.2.0
 ```
 
+<!-- only: srl -->
 ```vendors
 ios-xe:
   cmd: show ip bgp ipv4 unicast neighbors 10.0.2.0
@@ -196,15 +289,42 @@ sros:
   cmd: show router bgp neighbor 10.0.2.0
   doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-n-commands.html
 ```
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: show ip bgp neighbors 10.0.2.0
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: show bgp neighbor 10.0.2.0
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-bgp-neighbor.html
+sros:
+  cmd: show router bgp neighbor 10.0.2.0
+  doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-n-commands.html
+```
+<!-- /only -->
 
+<!-- only: srl -->
 **Task 1.** Diagnose the cause of the `edge1–partner1` session failure, apply the fix on the affected AS 65001 router, and confirm that `edge1` reaches `established` with `10.0.2.1` and installs `198.51.100.0/24` in its Internet Protocol version 4 (IPv4) route table.
+<!-- /only -->
+<!-- only: frr -->
+**Task 1.** Diagnose the cause of the `edge1–partner1` session failure, apply the fix on the affected AS 65001 router, and confirm that `edge1` reaches `Established` with `10.0.2.1` and installs `198.51.100.0/24` in its Internet Protocol version 4 (IPv4) route table.
+<!-- /only -->
 
 Verify after your fix:
 
+<!-- only: srl -->
 ```on:edge1
 show network-instance default protocols bgp neighbor
 show network-instance default route-table ipv4-unicast prefix 198.51.100.0/24
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:edge1
+show bgp ipv4 unicast summary
+show ip route 198.51.100.0/24
+```
+<!-- /only -->
 
 ### Debrief
 
@@ -216,6 +336,7 @@ Explain to yourself what you observed: which FSM state did the session reach bef
 
 Suppose a session reaches `Established`, begins exchanging `UPDATE` messages, and then drops at once, sitting idle for a timer window before it retries. Then you already know that IP, TCP and `OPEN` negotiation succeeded. Read the `NOTIFICATION` the router logged: its error code and subcode (RFC 4271 §4.5, RFC 4486), which side sent it, and what the peer sent just before.
 
+<!-- only: srl -->
 ```show
 title: Diagnostic flow on edge1–partner3
 text: Live mode captures BGP traffic on edge1–partner3 so you can watch session teardown and recovery during Ticket 2.
@@ -266,6 +387,17 @@ simulate:
         }
       hl: {"last-event error": warn, "total-notifications 0": info}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Diagnostic flow on edge1–partner3
+text: Live mode captures BGP traffic on edge1–partner3 so you can watch session teardown and recovery during Ticket 2.
+live: {link: "edge1:eth3", filter: "tcp port 179", match: "OPEN|UPDATE|NOTIFICATION", label: "BGP", color: "#c92a2a"}
+simulate:
+  - {from: partner3, to: edge1, label: "UPDATE (4 x /26 prefixes)", at: 0, color: "#1c7ed6"}
+  - {from: edge1, to: partner3, label: "Inspect teardown reason", at: 1.0, color: "#c92a2a"}
+```
+<!-- /only -->
 
 **Ticket 2 symptom:** Partner 3 (`10.0.4.1`, AS 65300) is legitimately advertising four `/26` prefixes (`203.0.113.0/26`, `.64/26`, `.128/26`, `.192/26`). On `edge1`, the session with `10.0.4.1` drops repeatedly and none of Partner 3's prefixes remain installed.
 
@@ -273,15 +405,24 @@ simulate:
 
 Inspect both ends of the session before forming a hypothesis:
 
+<!-- only: srl -->
 ```on:edge1
 info from state network-instance default protocols bgp neighbor 10.0.4.1
 info network-instance default protocols bgp group partner3
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:edge1
+show bgp neighbors 10.0.4.1
+show running-config bgpd
+```
+<!-- /only -->
 
 ```on:partner3
 show bgp neighbors 10.0.4.0
 ```
 
+<!-- only: srl -->
 ```vendors
 ios-xe:
   cmd: show ip bgp ipv4 unicast neighbors 10.0.4.0
@@ -293,15 +434,42 @@ sros:
   cmd: show router bgp neighbor 10.0.4.0
   doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-n-commands.html
 ```
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: show ip bgp neighbors 10.0.4.0
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: show bgp neighbor 10.0.4.0
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-bgp-neighbor.html
+sros:
+  cmd: show router bgp neighbor 10.0.4.0
+  doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-n-commands.html
+```
+<!-- /only -->
 
+<!-- only: srl -->
 **Task 2.** Identify why `edge1` is tearing down the `partner3` session, fix the configuration on AS 65001, and confirm that `edge1` stays `established` with `10.0.4.1` and installs all **4** active routes.
+<!-- /only -->
+<!-- only: frr -->
+**Task 2.** Identify why `edge1` is tearing down the `partner3` session, fix the configuration on AS 65001, and confirm that `edge1` stays `Established` with `10.0.4.1` and accepts all **4** prefixes.
+<!-- /only -->
 
 Verify after your fix:
 
+<!-- only: srl -->
 ```on:edge1
 show network-instance default protocols bgp neighbor
 info from state network-instance default protocols bgp neighbor 10.0.4.1 afi-safi ipv4-unicast
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:edge1
+show bgp ipv4 unicast summary
+show bgp ipv4 unicast neighbors 10.0.4.1 routes
+```
+<!-- /only -->
 
 ### Debrief
 
@@ -311,7 +479,12 @@ Explain to yourself what you observed: why did the session establish first and f
 
 ### Where to look
 
+<!-- only: srl -->
 An `Established` session with routes sitting in `Adj-RIB-In` (Adjacent RIB In) still doesn't guarantee that a route enters `Loc-RIB` (Local RIB) or the FIB. Whenever a prefix shows up in `show ... bgp routes` without `<Best,Valid,Used>` (SR Linux) or `*>` (FRR), read the `detail` output. BGP tells you directly **why** Phase 2 rejected the path: `Invalid Reason` on SR Linux, and the flags next to the next hop on FRR.
+<!-- /only -->
+<!-- only: frr -->
+An `Established` session with routes sitting in `Adj-RIB-In` (Adjacent RIB In) still doesn't guarantee that a route enters `Loc-RIB` (Local RIB) or the FIB. Whenever a prefix shows up in `show bgp ipv4 unicast` without `*>`, read the per-prefix output. BGP tells you directly **why** Phase 2 rejected the path, next to the next hop and in the path flags.
+<!-- /only -->
 
 ```mermaid
 flowchart TD
@@ -331,6 +504,7 @@ Inspect the prefix on both `edge2` and `edge1` before changing anything:
 show bgp ipv4 unicast 192.168.2.0/24
 ```
 
+<!-- only: srl -->
 ```vendors
 ios-xe:
   cmd: show bgp ipv4 unicast 192.168.2.0/24
@@ -339,11 +513,33 @@ junos:
   cmd: show route 192.168.2.0/24 detail
   doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html
 ```
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: show ip bgp 192.168.2.0
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: show route 192.168.2.0/24 detail
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html
+sros:
+  cmd: show router bgp routes 192.168.2.0/24 detail
+  doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-r-commands.html
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:edge1
 show network-instance default protocols bgp routes ipv4 prefix 192.168.2.0/24 detail
 show network-instance default route-table ipv4-unicast summary
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:edge1
+show bgp ipv4 unicast 192.168.2.0/24
+show ip route bgp
+```
+<!-- /only -->
 
 ```show
 title: One prefix from partner2 to edge1's route table
@@ -382,10 +578,18 @@ simulate:
 
 Verify after your fix:
 
+<!-- only: srl -->
 ```on:edge1
 show network-instance default protocols bgp routes ipv4 prefix 192.168.2.0/24 detail
 show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:edge1
+show bgp ipv4 unicast 192.168.2.0/24
+show ip route 192.168.2.0/24
+```
+<!-- /only -->
 
 ### Debrief
 
@@ -416,6 +620,7 @@ show bgp ipv4 unicast 192.168.1.0/24
 show bgp ipv4 unicast neighbors 10.0.3.1 advertised-routes
 ```
 
+<!-- only: srl -->
 ```vendors
 ios-xe:
   cmd: show ip bgp ipv4 unicast neighbors 10.0.3.1 advertised-routes
@@ -427,6 +632,20 @@ sros:
   cmd: show router bgp neighbor 10.0.3.1 advertised-routes
   doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-n-commands.html
 ```
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: show ip bgp neighbors 10.0.3.1 advertised-routes
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: show route advertising-protocol bgp 10.0.3.1
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route-advertising-protocol.html
+sros:
+  cmd: show router bgp neighbor 10.0.3.1 advertised-routes
+  doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-n-commands.html
+```
+<!-- /only -->
 
 ```on:partner2
 show bgp ipv4 unicast
@@ -447,9 +666,16 @@ Explain to yourself what you observed: at which table boundary (`Adj-RIB-In`, `L
 
 ## Implementation notes
 
+<!-- only: srl -->
 - **Diagnostic symmetry across SR Linux 25.10 and FRR 10.4:** On SR Linux, `info from state network-instance default protocols bgp neighbor <ip>` shows `last-state`, `last-event`, `received-messages`, `sent-messages`, and route counters per Address Family Identifier / Subsequent Address Family Identifier (AFI/SAFI) in one view. `show ... bgp routes ipv4 prefix <pfx> detail` prints an explicit `Invalid Reason` string. On FRR, `show bgp ipv4 unicast neighbors <ip>` prints the decoded `Last reset` reason, including the `NOTIFICATION` codes and subcodes received or sent. `show bgp ipv4 unicast <pfx>` flags invalid paths inline.
 - **Policy re-evaluation without session flaps:** Both SR Linux 25.10 and FRR 10.4 re-evaluate outbound and inbound policies on commit, using Route Refresh or their stored copy of `Adj-RIB-In`. They don't reset established TCP sessions to do it. Session-level parameters carried in `OPEN` are different: they always need a fresh handshake.
 - **Containerlab Next-Hop Tracking (NHT) hygiene on FRR:** Just like earlier FRR labs in this module, `no ip nht resolve-via-default` is configured on all FRR routers so Docker's management `0.0.0.0/0` route on `eth0` is never used to resolve a BGP next hop.
+<!-- /only -->
+<!-- only: frr -->
+- **FRR 10.4 diagnostics:** `show bgp neighbors <ip>` prints the decoded `Last reset` reason, including whether the `NOTIFICATION` was sent or received and its code and subcode, plus the message counters and per-family prefix counters. `show bgp ipv4 unicast <pfx>` marks invalid paths inline.
+- **Policy re-evaluation without session flaps:** FRR re-applies route-map and prefix-list changes to existing sessions after a short delay timer (or on `clear bgp ... soft`), without resetting TCP. Session-level parameters carried in `OPEN` always need a fresh handshake.
+- **Containerlab Next-Hop Tracking (NHT) hygiene:** Just like earlier FRR labs in this module, `no ip nht resolve-via-default` is configured on all FRR routers so Docker's management `0.0.0.0/0` route on `eth0` is never used to resolve a BGP next hop.
+<!-- /only -->
 
 ## Summary
 
@@ -478,13 +704,38 @@ Explain to yourself what you observed: at which table boundary (`Adj-RIB-In`, `L
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check bgp-troubleshooting
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check bgp-troubleshooting-frr
+```
+
+When all four tickets are closed, every session on `edge1` is up and carrying prefixes. One run looked like this; the `MsgRcvd`, `MsgSent`, `TblVer` and `Up/Down` columns differ every run, while `State/PfxRcd` and `PfxSnt` should match:
+
+```on:edge1
+show bgp ipv4 unicast summary
+```
+
+```text
+Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd   PfxSnt Desc
+10.0.2.1        4      65100        11        16        8    0    0 00:00:20            1        1 partner1
+10.0.4.1        4      65300        13        10        8    0    0 00:00:29            4        1 partner3
+10.255.0.2      4      65001         7         7        8    0    0 00:01:24            2        1 edge2
+```
+<!-- /only -->
 
 ## Further consideration
 
+<!-- only: srl -->
 1. **Automated triage at scale:** In this lab you logged into `edge1` and `edge2` by hand to compare `last-event`, `Invalid Reason`, and `advertised-routes`. How do large networks use **BGP Monitoring Protocol (BMP, RFC 7854)** (`inet-bmp-monitoring`) and streaming gRPC Network Management Interface (gNMI) telemetry to detect session teardowns, sudden prefix-count drops, and silent policy rejections across hundreds of routers in seconds?
+<!-- /only -->
+<!-- only: frr -->
+1. **Automated triage at scale:** In this lab you logged into `edge1` and `edge2` by hand to compare `Last reset`, path validity, and `advertised-routes`. How do large networks use **BGP Monitoring Protocol (BMP, RFC 7854)** (`inet-bmp-monitoring`) and streaming gRPC Network Management Interface (gNMI) telemetry to detect session teardowns, sudden prefix-count drops, and silent policy rejections across hundreds of routers in seconds?
+<!-- /only -->
 2. **Preventing maintenance-window regressions:** All four tickets started right after a human config push. Which automated continuous integration and delivery pre-deployment checks (Batfish / containerlab digital twins, BGP session schema validation, automated Internet Routing Registry (IRR) / Resource Public Key Infrastructure (RPKI) prefix-list generation, and canary rollout) would have caught each class of fault *before* touching production?
 3. **Protective guardrails vs availability:** Border guardrails protect router memory and global routing stability when a partner misbehaves, but every guardrail is a setting someone must choose. How do operators calibrate automated session guardrails, alerting thresholds, and recovery timers using PeeringDB and IRR telemetry?
 4. **Control-plane vs data-plane faults:** Every ticket here broke either BGP session establishment or route propagation/validity. How does your troubleshooting checklist change when every router's BGP RIB and FIB look 100% healthy, yet `h1` still cannot ping `h2` (Maximum Transmission Unit (MTU) black holes, Unicast Reverse Path Forwarding (uRPF), Access Control Lists (ACLs), asymmetric Equal-Cost Multi-Path (ECMP) drops)?
@@ -495,6 +746,8 @@ labctl check bgp-troubleshooting
 - [RFC 4271 §9.1–§9.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1): BGP Decision Process, resolvability, and route dissemination
 - [RFC 4486](https://www.rfc-editor.org/rfc/rfc4486.html): Subcodes for BGP Cease Notification Message
 - [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html): Default External BGP Route Propagation Behavior without Policies
+<!-- only: srl -->
 - [Nokia SR Linux 25.10 BGP Operational State Reference](https://documentation.nokia.com/srlinux/): BGP neighbor state, route detail, and operational diagnostics
+<!-- /only -->
 - [FRRouting 10.4 BGP Troubleshooting Reference](https://docs.frrouting.org/en/latest/bgp.html): Neighbor reset reasons, `advertised-routes`, and routing policy diagnostics
 - [RFC 4271 §9.1.2–9.1.2.1](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2): Phase 2 route selection, AS loop check and next-hop resolvability

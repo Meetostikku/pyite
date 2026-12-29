@@ -2,12 +2,22 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `bgp-policy-communities-valley-free`: valley-free export policies and community matching.
+<!-- /only -->
+<!-- only: frr -->
+- `bgp-policy-communities-valley-free-frr`: valley-free export policies and community matching.
+<!-- /only -->
 - The three relationship tags that isp stamps at ingress, and the rule that a policy stops at the first match.
 
 ## Scenario
 
+<!-- only: srl -->
 `isp` (Nokia SR Linux, Autonomous System (AS) 65001) now enforces valley-free routing. It advertises all three of `cust`'s prefixes (`192.168.1.0/24`, `198.51.100.0/24`, `198.51.101.0/24`) to both `peer` (AS 65200) and `transit` (AS 65300). Now `cust` (FRRouting (FRR), AS 65100) wants two changes. `198.51.101.0/24` must stay strictly inside AS 65001. `198.51.100.0/24` should reach `peer` but not `transit`. In this lab you do both with `NO_EXPORT` and Large Communities.
+<!-- /only -->
+<!-- only: frr -->
+`isp` (FRRouting (FRR), Autonomous System (AS) 65001) now enforces valley-free routing. It advertises all three of `cust`'s prefixes (`192.168.1.0/24`, `198.51.100.0/24`, `198.51.101.0/24`) to both `peer` (AS 65200) and `transit` (AS 65300). Now `cust` (FRR, AS 65100) wants two changes. `198.51.101.0/24` must stay strictly inside AS 65001. `198.51.100.0/24` should reach `peer` but not `transit`. In this lab you do both with `NO_EXPORT` and Large Communities.
+<!-- /only -->
 
 | Prefix | Customer goal | Community signal | Result on `peer` / `transit` |
 |---|---|---|---|
@@ -16,7 +26,12 @@
 
 ## Concepts for this lab
 
+<!-- only: srl -->
 **The problem.** With valley-free routing in place (`bgp-policy-communities-valley-free`), `isp` sends all of `cust`'s prefixes to both `peer` and `transit`. Customers with more than one connection often want finer control, prefix by prefix. They might want to keep a staging subnet local, hide one prefix from one upstream, ask for AS-path prepending, or blackhole a `/32` under attack. And they want it without waiting for the provider to edit its policy by hand.
+<!-- /only -->
+<!-- only: frr -->
+**The problem.** With valley-free routing in place (`bgp-policy-communities-valley-free-frr`), `isp` sends all of `cust`'s prefixes to both `peer` and `transit`. Customers with more than one connection often want finer control, prefix by prefix. They might want to keep a staging subnet local, hide one prefix from one upstream, ask for AS-path prepending, or blackhole a `/32` under attack. And they want it without waiting for the provider to edit its policy by hand.
+<!-- /only -->
 
 **The idea: the customer tags its own routes.** The customer attaches a community, and the provider acts on it. That is self-service signaling. Two kinds of community do it (see `bgp-reading-policy-and-communities` for the full wire formats).
 
@@ -74,9 +89,19 @@ Global-Administrator : Local-Data-1 (Action) : Local-Data-2 (Target ASN)
 **What `isp` will do with each prefix:**
 
 - **`198.51.101.0/24` (`no-export`).** `isp` accepts it into `Loc-RIB`, the routes it uses. It would share it over iBGP inside AS `65001`. But it withholds it from both `peer` and `transit` by itself, with no export rule at all.
+<!-- only: srl -->
 - **`198.51.100.0/24` (`65001:1:65300`).** `cust` attaches the large community. `isp`'s `import-cust` then adds `65001:100`, so the route enters `Loc-RIB` carrying **both**. In `export-to-peer` it matches `comm-cust` and goes out normally.
+<!-- /only -->
+<!-- only: frr -->
+- **`198.51.100.0/24` (`65001:1:65300`).** `cust` attaches the large community. `isp`'s `import-cust` then adds `65001:100` (`additive`), so the route enters `Loc-RIB` carrying **both**. In `export-to-peer` it matches `comm-cust` and goes out normally.
+<!-- /only -->
 
+<!-- only: srl -->
   In `export-to-transit`, **statement order is critical**. A `reject` statement matching `65001:1:65300` must sit *before* the general `accept` statement matching `65001:100`. Otherwise `statement 10` matches first and leaks the prefix to `transit`. SR Linux runs policy statements in the order they were inserted (`ordered-by-user`), not by statement number. So Task 1 deletes and re-adds `statement 10` after inserting `statement 5`.
+<!-- /only -->
+<!-- only: frr -->
+  In `export-to-transit`, **sequence order is critical**. A `deny` sequence matching `65001:1:65300` must sit *before* the `permit 10` that matches `65001:100`. Otherwise `permit 10` matches first and leaks the prefix to `transit`. FRR always runs sequences in numeric order, whatever order you typed them in, so a new `deny 5` lands ahead of `permit 10` on its own. (Leaving gaps between sequence numbers, `10`, `20`, `30`, is the habit that makes this possible.)
+<!-- /only -->
 
 ## Well-known `NO_EXPORT` and RFC 8092 Large Communities
 
@@ -87,6 +112,7 @@ Customers often need to steer where their Internet Service Provider (ISP) advert
 
 Step through both signals, as they'll behave once Task 1 is in place:
 
+<!-- only: srl -->
 ```show
 title: Two customer signals, two different reaches
 text: Simulated. How isp treats each tagged prefix after Task 1.
@@ -111,10 +137,42 @@ simulate:
     send: [{from: isp, to: transit, label: "198.51.100.0/24", color: "#c92a2a", drop: "statement 5"}]
     tables: {"Where each prefix ends up": {set: [["198.51.100.0/24", "65001:1:65300", sent, "rejected"]]}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Two customer signals, two different reaches
+text: Simulated. How isp treats each tagged prefix after Task 1.
+tables:
+  "Where each prefix ends up":
+    columns: [prefix, signal, peer, transit]
+    rows: []
+simulate:
+  - caption: cust announces 198.51.101.0/24 with NO_EXPORT and 198.51.100.0/24 with large community 65001:1:65300. isp also adds its own 65001:100 to both.
+    send:
+      - {from: cust, to: isp, label: "101/24 no-export", color: "#2b8a3e"}
+      - {from: cust, to: isp, label: "100/24 65001:1:65300", color: "#2b8a3e", at: 0.4}
+  - caption: NO_EXPORT needs no policy at all. isp keeps 198.51.101.0/24 for its own use but sends it to no eBGP neighbor.
+    send:
+      - {from: isp, to: peer, label: "198.51.101.0/24", color: "#c92a2a", drop: "no-export"}
+      - {from: isp, to: transit, label: "198.51.101.0/24", color: "#c92a2a", drop: "no-export"}
+    tables: {"Where each prefix ends up": {set: [["198.51.101.0/24", "no-export", "-", "-"]]}}
+  - caption: 198.51.100.0/24 goes to peer, because export-to-peer has no rule about 65001:1:65300 and accepts 65001:100.
+    send: [{from: isp, to: peer, label: "198.51.100.0/24", color: "#2b8a3e"}]
+    tables: {"Where each prefix ends up": {set: [["198.51.100.0/24", "65001:1:65300", sent, "-"]]}}
+  - caption: export-to-transit runs deny 5 first, matching lc-no-transit, and drops it before permit 10 can accept its 65001:100.
+    send: [{from: isp, to: transit, label: "198.51.100.0/24", color: "#c92a2a", drop: "deny 5"}]
+    tables: {"Where each prefix ends up": {set: [["198.51.100.0/24", "65001:1:65300", sent, "rejected"]]}}
+```
+<!-- /only -->
 
 **Predict:** The card shows where each prefix ends up. But what about `isp` itself? Will `198.51.101.0/24` (`no-export`) still be a usable route on `isp`? And what will `isp`'s view of that route say about where it was advertised?
 
+<!-- only: srl -->
 **Task 1.** On `cust` (FRR), in `route-map TO-ISP`, tag `198.51.100.0/24` with Large Community `65001:1:65300` and `198.51.101.0/24` with well-known `no-export`. Then on `isp` (SR Linux), add `statement 5` (before `statement 10`) in `export-to-transit` to reject `lc-no-transit`:
+<!-- /only -->
+<!-- only: frr -->
+**Task 1.** On `cust`, in `route-map TO-ISP`, tag `198.51.100.0/24` with Large Community `65001:1:65300` and `198.51.101.0/24` with well-known `no-export`. Then on `isp`, add a large-community list `lc-no-transit` and a `deny 5` sequence in `export-to-transit` that matches it:
+<!-- /only -->
 
 ```on:cust
 configure terminal
@@ -131,6 +189,7 @@ exit
 end
 ```
 
+<!-- only: srl -->
 ```vendors
 junos:
   cmd: |
@@ -140,7 +199,26 @@ junos:
     set policy-options policy-statement to-isp term 1 then accept
   doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/example/example-configuring-bgp-large-communities.html
 ```
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: |
+    route-map TO-ISP permit 10
+     # match 198.51.100.0/24 here, as in the FRR config
+     set large-community 65001:1:65300 additive
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-large-comm.html
+junos:
+  cmd: |
+    set policy-options community lc-no-transit members large:65001:1:65300
+    set policy-options policy-statement TO-ISP term 1 from route-filter 198.51.100.0/24 exact
+    set policy-options policy-statement TO-ISP term 1 then community add lc-no-transit
+    set policy-options policy-statement TO-ISP term 1 then accept
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/example/example-configuring-bgp-large-communities.html
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:isp
 enter candidate
 delete / routing-policy policy export-to-transit statement 10
@@ -151,7 +229,19 @@ set / routing-policy policy export-to-transit statement 10 match bgp community-s
 set / routing-policy policy export-to-transit statement 10 action policy-result accept
 commit now
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:isp
+configure terminal
+bgp large-community-list standard lc-no-transit seq 10 permit 65001:1:65300
+route-map export-to-transit deny 5
+ match large-community lc-no-transit
+exit
+end
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```vendors
 ios-xe:
   cmd: |
@@ -166,16 +256,47 @@ sros:
     /configure policy-options policy-statement "export-to-transit" entry 5 action action-type reject
   doc: https://documentation.nokia.com/sr/26-7/7750-sr/books/md-cli-command-reference/policy-options-policy-options_0.html
 ```
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: |
+    ip large-community-list standard lc-no-transit permit 65001:1:65300
+    route-map export-to-transit deny 5
+     match large-community lc-no-transit
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-large-comm.html
+```
+<!-- /only -->
 
+<!-- only: srl -->
 SR Linux evaluates policy statements in insertion order (`ordered-by-user`), not numerically by name, so deleting and re-adding `statement 10` places `statement 5` ahead of it.
+<!-- /only -->
+<!-- only: frr -->
+A `deny` sequence ends the route-map for whatever it matches: the route isn't advertised, and `permit 10` never sees it.
+<!-- /only -->
 
+<!-- only: srl -->
 Wait 5 seconds, then inspect both prefixes on `isp` and `transit`:
+<!-- /only -->
+<!-- only: frr -->
+Wait a few seconds, then inspect both prefixes on `isp`, and `transit`'s table:
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:isp
 show network-instance default protocols bgp routes ipv4 prefix 198.51.100.0/24 detail
 show network-instance default protocols bgp routes ipv4 prefix 198.51.101.0/24 detail
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:isp
+show bgp ipv4 unicast 198.51.100.0/24
+show bgp ipv4 unicast 198.51.101.0/24
+show route-map export-to-transit
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```vendors
 ios-xe:
   cmd: show bgp ipv4 unicast 198.51.100.0/24
@@ -184,15 +305,59 @@ junos:
   cmd: show route 198.51.100.0/24 detail
   doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route-detail.html
 ```
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: show ip bgp 198.51.100.0
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: show route 198.51.100.0/24 detail
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+sros:
+  cmd: show router bgp routes 198.51.100.0/24 detail
+  doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-r-commands.html
+```
+<!-- /only -->
 
 ```on:transit
 show bgp ipv4 unicast
 ```
 
+<!-- only: srl -->
 On `isp`, `198.51.100.0/24` shows `Communities : 65001:100, 65001:1:65300` and `was advertised to: [ 10.0.2.1 ]` (`peer` only), while `198.51.101.0/24` shows `no-export` and is advertised to no eBGP peer. Run **Traceroute h1 → h2** from **Tests** to confirm `h1 → cust → isp → peer → h2` still works.
+<!-- /only -->
+<!-- only: frr -->
+On `isp`:
+
+```text
+BGP routing table entry for 198.51.100.0/24, version 17
+Paths: (1 available, best #1, table default)
+  Advertised to peers:
+  10.0.1.1 10.0.2.1
+  65100
+    10.0.1.1 from 10.0.1.1 (10.255.0.2)
+      Origin IGP, metric 0, localpref 200, valid, external, best (First path received)
+      Community: 65001:100
+      Large Community: 65001:1:65300
+
+BGP routing table entry for 198.51.101.0/24, version 18
+Paths: (1 available, best #1, table default, not advertised to EBGP peer)
+  Not advertised to any peer
+  65100
+    10.0.1.1 from 10.0.1.1 (10.255.0.2)
+      Origin IGP, metric 0, localpref 200, valid, external, best (First path received)
+      Community: 65001:100 no-export
+```
+
+`198.51.100.0/24` is advertised to `cust` (`10.0.1.1`, which drops it on seeing its own AS in the path) and `peer` (`10.0.2.1`), but not to `transit` (`10.0.3.1`). `198.51.101.0/24` carries `no-export` beside the `65001:100` tag `isp` added, and FRR spells out the consequence on the `Paths:` line: `not advertised to EBGP peer`. In `show route-map export-to-transit`, under `BGP:`, the `deny, sequence 5` entry has its own `Invoked` count, so you can see the new sequence doing its work. (FRR prints the route-map once per routing daemon; only the `BGP:` block is in use here.)
+
+On `transit`, `198.51.100.0/24` and `198.51.101.0/24` are gone; only `192.168.1.0/24` still arrives from `isp`. Run **Traceroute h1 → h2** from **Tests** to confirm `h1 → cust → isp → peer → h2` still works.
+<!-- /only -->
 
 Step through the UPDATE messages behind that output, with the signals `cust` attached:
 
+<!-- only: srl -->
 ```show
 title: Selective suppression via NO_EXPORT and Large Community 65001:1:65300
 text: After Task 1, 198.51.101.0/24 (no-export) stays inside isp, while 198.51.100.0/24 (65001:1:65300) reaches peer but is blocked from transit.
@@ -211,11 +376,38 @@ simulate:
     send:
       - {from: isp, to: transit, label: "198.51.100.0/24 → transit (BLOCKED)", color: "#c92a2a", drop: "statement 5 (lc-no-transit)"}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Selective suppression via NO_EXPORT and Large Community 65001:1:65300
+text: After Task 1, 198.51.101.0/24 (no-export) stays inside isp, while 198.51.100.0/24 (65001:1:65300) reaches peer but is blocked from transit.
+simulate:
+  - caption: cust's route-map TO-ISP attaches well-known NO_EXPORT to 198.51.101.0/24. isp accepts it (adding its own 65001:100) but, by RFC 1997, sends it to no eBGP neighbor.
+    send:
+      - {from: cust, to: isp, label: "198.51.101.0/24 [no-export]", color: "#c92a2a", pdu: {proto: BGP UPDATE, NLRI: 198.51.101.0/24, AS_PATH: "65100", COMMUNITY: no-export}, tag: [NLRI, COMMUNITY]}
+    ports: {isp:eth1: {text: "101/24: keep", tone: warn}}
+  - caption: cust attaches Large Community 65001:1:65300 to 198.51.100.0/24, which asks isp (global administrator 65001) not to advertise it (action 1) to AS 65300.
+    send:
+      - {from: cust, to: isp, label: "198.51.100.0/24 [65001:1:65300]", color: "#1c7ed6", pdu: {proto: BGP UPDATE, NLRI: 198.51.100.0/24, AS_PATH: "65100", LARGE_COMMUNITY: "65001:1:65300"}, tag: [NLRI, LARGE_COMMUNITY]}
+  - caption: export-to-peer has no rule about the large community and permits the 65001:100 tag, so peer gets 198.51.100.0/24.
+    send:
+      - {from: isp, to: peer, label: "198.51.100.0/24 → peer (OK)", color: "#2b8a3e", pdu: {proto: BGP UPDATE, NLRI: 198.51.100.0/24, AS_PATH: 65001 65100, NEXT_HOP: 10.0.2.0}, tag: [NLRI, AS_PATH]}
+  - caption: export-to-transit runs deny 5 first. It matches lc-no-transit, so the route is dropped before permit 10 is ever checked. transit gets neither prefix.
+    send:
+      - {from: isp, to: transit, label: "198.51.100.0/24 → transit (BLOCKED)", color: "#c92a2a", drop: "deny 5 (lc-no-transit)"}
+```
+<!-- /only -->
 
 ### What happened
 
+<!-- only: srl -->
 Statement order inside `export-to-transit` did the work: placing `statement 5` (`lc-no-transit` → `reject`) **before** `statement 10` (`comm-cust` → `accept`) blocked `198.51.100.0/24` from AS 65300 even though it also carried `65001:100`. Meanwhile `198.51.101.0/24` needed no policy rule at all — SR Linux honored RFC 1997's built-in `no-export` automatically.
+<!-- /only -->
+<!-- only: frr -->
+Sequence order inside `export-to-transit` did the work: `deny 5` (`lc-no-transit`) runs **before** `permit 10` (`comm-cust`), so it blocked `198.51.100.0/24` from AS 65300 even though the route also carried `65001:100`. Meanwhile `198.51.101.0/24` needed no policy rule at all — FRR honored RFC 1997's built-in `no-export` automatically.
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: Why the order of the rules matters
 text: export-to-transit on isp, checked for 198.51.100.0/24 (communities 65001:100 and 65001:1:65300), as solved and then reordered, from one VM run.
@@ -242,12 +434,30 @@ simulate:
   - caption: "isp now advertises 2 routes to transit, and transit holds 198.51.100.0/24 with Large Community 65001:1:65300 still on it: the customer's request, carried along and silently ignored."
     mark: {"isp: export-to-transit": {1st: bad}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Why the order of the rules matters
+text: "Simulated. A what-if: export-to-transit with permit 10 placed before the deny."
+simulate:
+  - caption: 198.51.100.0/24 carries both 65001:100 and 65001:1:65300. The permit matching 65001:100 is checked first.
+    ports: {isp:eth3: {text: "permit matches", tone: warn}}
+  - caption: Evaluation stops at the first match, so the route is sent to transit and the deny is never reached. The customer's request is silently ignored.
+    send: [{from: isp, to: transit, label: "198.51.100.0/24", color: "#c92a2a"}]
+    ports: {isp:eth3: {text: leaked, tone: bad}}
+```
+<!-- /only -->
 
 <details class="deeper"><summary>Going deeper: 4-octet ASNs, RFC 8092 wire format, and vendor community syntax</summary>
 
 Well-known `NO_EXPORT` has the fixed 32-bit value `0xFFFFFF01` (RFC 1997). The Concepts explain why standard and extended communities couldn't carry `32-bit ASN : Action : 32-bit Target ASN`. **RFC 8092** solved this with a **96-bit** optional transitive attribute (type `32`), and **RFC 8195** documents operator conventions such as `ASN:Action:Target` (the RFC's own field names are ASN, Function and Parameter, §2).
 
+<!-- only: srl -->
 **SR Linux vs FRR:** SR Linux 25.10 stores standard, well-known, and large communities in one unified `community-set`, while FRR 10.4 separates `bgp community-list` / `set community` from `bgp large-community-list` / `set large-community`.
+<!-- /only -->
+<!-- only: frr -->
+**Vendor syntax:** FRR 10.4 separates `bgp community-list` / `set community` from `bgp large-community-list` / `set large-community`, as Cisco does; Nokia SR Linux 25.10 keeps standard, well-known, and large communities in one unified `community-set`. Whatever the syntax, the wire format is the same, so a customer on one vendor can signal a provider on another.
+<!-- /only -->
 
 </details>
 
@@ -319,6 +529,7 @@ A shared value exists because different networks used different triggers, which 
 
 </details>
 
+<!-- only: srl -->
 ```quiz
 question: "Why did `isp` need no policy change at all for `198.51.101.0/24` (`no-export`)?"
 choices:
@@ -330,7 +541,22 @@ choices:
   - text: "`cust` didn't announce it to `isp`"
     why: "`cust` did announce it, and `isp` has it in its table. It just isn't passed to any other AS."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```quiz
+question: "Why did `isp` need no policy change at all for `198.51.101.0/24` (`no-export`)?"
+choices:
+  - text: "NO_EXPORT is a well-known community that every BGP router acts on by itself"
+    correct: true
+    why: "RFC 1997 reserves it with a fixed meaning: never advertise outside the local AS. No custom rule is needed."
+  - text: "`export-to-transit` deny 5 covers it too"
+    why: "`deny 5` matches the large community `65001:1:65300` only. `198.51.101.0/24` is held back by NO_EXPORT on every eBGP session."
+  - text: "`cust` didn't announce it to `isp`"
+    why: "`cust` did announce it, and `isp` has it in its table. It just isn't passed to any other AS."
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```quiz
 question: "`198.51.100.0/24` carries `65001:100` and `65001:1:65300`. Why must the reject statement come before the customer-accept statement?"
 choices:
@@ -342,7 +568,22 @@ choices:
   - text: "Reject statements are ignored when they come last"
     why: "A reject works anywhere, but only on routes that reach it without matching an earlier statement."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```quiz
+question: "`198.51.100.0/24` carries `65001:100` and `65001:1:65300`. Why must `deny 5` come before `permit 10`?"
+choices:
+  - text: "Sequences are evaluated in order and the first match ends the evaluation"
+    correct: true
+    why: "If the general permit came first it would match `65001:100` and the specific deny would never be checked."
+  - text: "Large communities are only checked after standard ones"
+    why: "The route-map checks whatever its sequences ask for, in sequence order, whatever the community type."
+  - text: "Deny sequences are ignored when they come last"
+    why: "A deny works anywhere, but only on routes that reach it without matching an earlier sequence."
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```quiz
 question: "Why use `65001:1:65300` instead of NO_EXPORT for `198.51.100.0/24`?"
 choices:
@@ -354,6 +595,20 @@ choices:
   - text: "Standard communities can't carry the value 65300"
     why: "65300 fits in 16 bits. The issue is the meaning: NO_EXPORT has one fixed, all-or-nothing meaning."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```quiz
+question: "Why use `65001:1:65300` instead of NO_EXPORT for `198.51.100.0/24`?"
+choices:
+  - text: "NO_EXPORT would also block it from `peer`; the large community blocks only AS 65300"
+    correct: true
+    why: "NO_EXPORT stops every eBGP neighbor. The large community names one action and one target AS."
+  - text: "NO_EXPORT isn't supported by FRR"
+    why: "It works everywhere: `198.51.101.0/24` in this same lab is held back by NO_EXPORT."
+  - text: "Standard communities can't carry the value 65300"
+    why: "65300 fits in 16 bits. The issue is the meaning: NO_EXPORT has one fixed, all-or-nothing meaning."
+```
+<!-- /only -->
 
 ## Summary
 
@@ -361,7 +616,12 @@ choices:
 - NO_EXPORT is well-known, so a router that supports communities acts on it with no custom policy. The route stays inside the AS that receives it.
 - NO_ADVERTISE is stricter: the route goes to no peer at all, iBGP included.
 - A large community has three 32-bit fields. In isp's scheme they mean the operator's AS, an action and the target AS.
+<!-- only: srl -->
 - The specific reject must come before the general customer rule, because the first match decides. SR Linux runs statements in the order they were inserted, not by number.
+<!-- /only -->
+<!-- only: frr -->
+- The specific deny must come before the general customer rule, because the first match decides. FRR runs sequences in numeric order, so a lower number is enough.
+<!-- /only -->
 - An action community does nothing until the provider writes a policy for it. Accept such tags only from customers, and only on prefixes that passed their filter.
 - You sent two signals from cust: one prefix stayed inside AS 65001, and the other reached peer but not transit.
 
@@ -381,14 +641,26 @@ choices:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check bgp-policy-communities-customer-signaling
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check bgp-policy-communities-customer-signaling-frr
+```
+<!-- /only -->
 
 ## Security lens
 
 - If an ISP accepts Remotely Triggered Blackhole (RTBH) (`65535:666`, RFC 7999) or suppression communities without validating prefix ownership, one customer can blackhole or hide another customer's Internet Protocol (IP) space.
+<!-- only: srl -->
 - Notice it: inspect received communities and export targets with `show network-instance default protocols bgp routes ipv4 prefix 198.51.100.0/24 detail`.
+<!-- /only -->
+<!-- only: frr -->
+- Notice it: inspect received communities and export targets with `show bgp ipv4 unicast 198.51.100.0/24` (its `Advertised to peers` line), or list every route carrying the signal with `show bgp ipv4 unicast large-community 65001:1:65300`.
+<!-- /only -->
 - Stop it: accept signaling communities only on prefixes that already passed the customer's ingress prefix-set (and Resource Public Key Infrastructure (RPKI) or Internet Routing Registry (IRR) validation), and strip internal action communities on egress.
 
 ## Further consideration
@@ -409,7 +681,12 @@ Before that, a customer that wanted special treatment typically needed its provi
 - [RFC 4360 §2, §3](https://www.rfc-editor.org/rfc/rfc4360.html#section-2): BGP Extended Communities Attribute: type code 16, 8-byte format; the type and sub-type bytes (§3)
 - [RFC 6793](https://www.rfc-editor.org/rfc/rfc6793.html): four-octet AS numbers
 - [RFC 7454 §11](https://www.rfc-editor.org/rfc/rfc7454.html#section-11): BGP Operations and Security: scrubbing inbound communities
+<!-- only: srl -->
 - [Nokia SR Linux 25.10 Routing Policy Documentation](https://documentation.nokia.com/srlinux/): unified `community-set`
+<!-- /only -->
+<!-- only: frr -->
+- [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html#large-communities-attribute): large communities and large-community lists
+<!-- /only -->
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `set large-community additive`
 - [RFC 8326](https://www.rfc-editor.org/rfc/rfc8326.html): GRACEFUL_SHUTDOWN community
 - [RFC 7611](https://www.rfc-editor.org/rfc/rfc7611.html): ACCEPT_OWN (0xFFFF0001)

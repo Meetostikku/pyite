@@ -2,7 +2,12 @@
 
 ## Before you start
 
+<!-- only: srl -->
 Finish `isis-operations-convergence-hmac-md5-auth` first. You should be comfortable diagnosing Intermediate System to Intermediate System (IS-IS) adjacencies, Link State Protocol Data Units (LSPs), multi-area levels and operational controls. You need them on both Nokia Service Router Linux (SR Linux) and FRRouting (FRR).
+<!-- /only -->
+<!-- only: frr -->
+Finish `isis-operations-convergence-hmac-md5-auth-frr` first. You should be comfortable diagnosing Intermediate System to Intermediate System (IS-IS) adjacencies, Link State Protocol Data Units (LSPs), multi-area levels and operational controls on FRRouting (FRR).
+<!-- /only -->
 
 You should already know:
 
@@ -17,6 +22,7 @@ An overnight maintenance window left a six-router multi-area IS-IS network badly
 
 All Internet Protocol (IP) addresses and physical links are up. So directly connected neighbors can ping each other across every point-to-point `/31`. Six independent IS-IS faults remain hidden across the routers. Your job is to investigate each ticket from live state, counters and packet captures, and find the root cause yourself. Then repair the network without changing the intended topology or link metrics.
 
+<!-- only: srl -->
 | Node | Platform | Role | Loopback | Intended Area | Interfaces |
 |------|----------|------|----------|---------------|------------|
 | `h1` | Host | Access client | — | — | `eth1` `192.168.1.10/24` (gw `192.168.1.1`) |
@@ -27,8 +33,28 @@ All Internet Protocol (IP) addresses and physical links are up. So directly conn
 | `r5` | FRR | East L2 edge | `10.255.0.5/32` (`lo`) | `49.0002` | `eth1` `10.0.4.1/31` → `r3` (m10), `eth2` `10.0.5.1/31` → `r4` (m10), `eth3` `192.168.2.1/24` → `h2` |
 | `r6` | FRR | Branch L2 router | `10.255.0.6/32` (`lo`) | `49.0002` | `eth1` `10.0.6.1/31` → `r4` (m10) |
 | `h2` | Host | Server | — | — | `eth1` `192.168.2.10/24` (gw `192.168.2.1`) |
+<!-- /only -->
+<!-- only: frr -->
+| Node | Role | Loopback | Intended Area | Interfaces |
+|------|------|----------|---------------|------------|
+| `h1` | Access client | — | — | `eth1` `192.168.1.10/24` (gw `192.168.1.1`) |
+| `r1` | Level 1 (L1) access | `10.255.0.1/32` | `49.0001` | `eth1` `10.0.1.0/31` → `r2`, `eth2` `192.168.1.1/24` → `h1` |
+| `r2` | L1/L2 border | `10.255.0.2/32` | `49.0001` | `eth1` `10.0.1.1/31` → `r1` (L1), `eth2` `10.0.2.0/31` → `r3` (L2, m10), `eth3` `10.0.3.0/31` → `r4` (L2, m40) |
+| `r3` | North L2 primary | `10.255.0.3/32` | `49.0002` | `eth1` `10.0.2.1/31` → `r2` (m10), `eth2` `10.0.4.0/31` → `r5` (m10) |
+| `r4` | South L2 backup | `10.255.0.4/32` | `49.0002` | `eth1` `10.0.3.1/31` → `r2` (m40), `eth2` `10.0.5.0/31` → `r5` (m10), `eth3` `10.0.6.0/31` → `r6` (m10) |
+| `r5` | East L2 edge | `10.255.0.5/32` | `49.0002` | `eth1` `10.0.4.1/31` → `r3` (m10), `eth2` `10.0.5.1/31` → `r4` (m10), `eth3` `192.168.2.1/24` → `h2` |
+| `r6` | Branch L2 router | `10.255.0.6/32` | `49.0002` | `eth1` `10.0.6.1/31` → `r4` (m10) |
+| `h2` | Server | — | — | `eth1` `192.168.2.10/24` (gw `192.168.2.1`) |
+<!-- /only -->
 
+<!-- only: srl -->
 Connect with `labctl connect isis-troubleshooting r1`, or click any node in the topology.
+<!-- /only -->
+<!-- only: frr -->
+All routers run FRR, and every loopback is `lo`. Area `49.0001` reaches the backbone the way you built it in `isis-levels-area-summarization-frr`. `r2` announces the whole area into Level 2 as `192.168.0.0/23`, a static discard route redistributed with metric `20`. That part of the design is intended.
+
+Connect with `labctl connect isis-troubleshooting-frr r1`, or click any node in the topology.
+<!-- /only -->
 
 ## Concepts for this lab
 
@@ -38,15 +64,30 @@ For full background, see the five module reading lessons: `isis-reading-framing-
 
 **Stage 1: Layer 2 framing and ingress.** IS-IS doesn't ride on IP. It runs directly inside Institute of Electrical and Electronics Engineers (IEEE) 802.3 Ethernet frames. Each frame has a 3-byte Logical Link Control (LLC) header (`DSAP 0xfe`, `SSAP 0xfe`, `Control 0x03`) and Network Layer Protocol Identifier (NLPID) `0x83`. Frames go to Layer 2 multicast Media Access Control (MAC) addresses, not IP addresses: `09:00:2b:00:00:05` for point-to-point, `01:80:c2:00:00:14`/`15` for L1/L2 broadcast.
 
+<!-- only: srl -->
 So IS-IS frames differ from IPv4 Internet Control Message Protocol (ICMP) pings in both encapsulation and frame size (including Type-Length-Value (TLV) 8 padding). That means frames can be dropped at the port hardware before the IS-IS daemon ever counts them, even while small `/31` pings succeed. Always compare the physical port's ingress error counters with the IS-IS protocol PDU counters, on **both** ends of a link.
+<!-- /only -->
+<!-- only: frr -->
+So IS-IS frames differ from IPv4 Internet Control Message Protocol (ICMP) pings in both encapsulation and frame size (including Type-Length-Value (TLV) 8 padding). That means frames can be dropped at the interface before the IS-IS daemon ever counts them, even while small `/31` pings succeed. Always compare the Linux interface counters (`ip -s link show`) with the IS-IS PDU counters (`show isis summary`), on **both** ends of a link.
+<!-- /only -->
 
 **Stage 2: Adjacency formation.** Once frames reach the IS-IS daemon, two neighbors reach `Up` only when their Hello parameters agree. Those are the circuit type (`point-to-point` vs `broadcast`) and at least one compatible level (L1 with L1, or L2 with L2). On Level 1 links they also need a shared Area Address; Level 2 ignores Area Addresses. And any configured authentication (TLV 10) must agree. Hello and hold timers do *not* need to match. Each peer counts down from the Holding Time stamped in its neighbor's Hello.
 
+<!-- only: srl -->
 On point-to-point links, Request for Comments (RFC) 5303 TLV 240 runs a three-way handshake: `Down (2) → Initializing (1) → Up (0)`. Each side moves on by echoing its neighbor's 6-byte System ID. `Initializing` on one router and zero neighbors on the other is the signature of Hellos getting through in one direction only.
+<!-- /only -->
+<!-- only: frr -->
+On point-to-point links, Request for Comments (RFC) 5303 TLV 240 runs a three-way handshake: `Down (2) → Initializing (1) → Up (0)`. Each side moves on by echoing its neighbor's 6-byte System ID. `Initializing` on one router and no neighbor on the other is the signature of Hellos getting through in one direction only.
+<!-- /only -->
 
 On broadcast Local Area Networks (LANs), TLV 6 echoes neighbor MAC addresses instead (the Subnetwork Point of Attachment, SNPA). Routers there elect a Designated Intermediate System (DIS), and the election is pre-emptive.
 
+<!-- only: srl -->
 **Stage 3: Link-State Database (LSDB) synchronization and stability.** Once adjacencies are `Up`, routers synchronize their LSPs. They use Complete Sequence Numbers Protocol Data Units (CSNPs) and Partial Sequence Numbers PDUs (PSNPs). Each LSP is named `<System-ID>.<Pseudonode>-<Fragment>`, where `.00` is a router LSP and non-zero values are pseudonodes. Every router in the domain needs a unique System ID (6 bytes in this lab), so its LSPs don't collide with another router's.
+<!-- /only -->
+<!-- only: frr -->
+**Stage 3: Link-State Database (LSDB) synchronization and stability.** Once adjacencies are `Up`, routers synchronize their LSPs. They use Complete Sequence Numbers PDUs (CSNPs) and Partial Sequence Numbers PDUs (PSNPs). Each LSP is named `<System-ID>.<Pseudonode>-<Fragment>`, where `.00` is a router LSP and non-zero values are pseudonodes. Every router in the domain needs a unique System ID (6 bytes in this lab), so its LSPs don't collide with another router's.
+<!-- /only -->
 
 Every LSP header carries four diagnostic signals:
 
@@ -55,7 +96,12 @@ Every LSP header carries four diagnostic signals:
 - The 16-bit Fletcher `Chksum` protects the content.
 - The header flags `ATT/P/OL` stand for Attached, Partition Repair and Overload.
 
+<!-- only: srl -->
 A purged LSP has a remaining lifetime of `0`. It is held for the 60-second `ZeroAgeLifetime`, then deleted. Compare `show isis database` (FRR) or `show network-instance default protocols isis database` (SR Linux) across routers. That shows at once whether the map is complete and calm.
+<!-- /only -->
+<!-- only: frr -->
+A purged LSP shows up in FRR as a 27-byte header, with its 60-second `ZeroAgeLifetime` countdown in parentheses. Compare `show isis database` across routers. That shows at once whether the map is complete and calm.
+<!-- /only -->
 
 <details class="deeper"><summary>Going deeper: what a calm LSP header looks like over time</summary>
 
@@ -69,9 +115,19 @@ A healthy database still moves slowly, so learn the normal rhythm before you cal
 
 </details>
 
+<!-- only: srl -->
 **Stage 4: SPF and forwarding.** Every router runs Dijkstra's Shortest Path First (SPF) algorithm on its own. It works over the outbound TLV 22 neighbor metrics, and hangs TLV 135 prefixes as leaves off each router vertex. At L1/L2 borders, L1 prefixes go up into L2 automatically. L1 routers reach remote areas through the Attached (ATT) bit default route (`0.0.0.0/0`), or through RFC 5302 leaked prefixes carrying the Up/Down bit.
+<!-- /only -->
+<!-- only: frr -->
+**Stage 4: SPF and forwarding.** Every router runs Dijkstra's Shortest Path First (SPF) algorithm on its own. It works over the outbound TLV 22 neighbor metrics, and hangs TLV 135 prefixes as leaves off each router vertex. At L1/L2 borders, L1 routers reach remote areas through the Attached (ATT) bit default route (`0.0.0.0/0`). FRR 10.4 does not copy Level 1 prefixes into Level 2 on its own.
+<!-- /only -->
 
+<!-- only: srl -->
 Finally, SPF winners compete in the Routing Information Base (RIB) by Administrative Distance (AD), also called route preference: `115` on FRR, `15`/`18` on SR Linux. Only the winner enters the FIB. So a route present in the LSDB can still lose to a lower-distance route, or be excluded by an LSP header flag.
+<!-- /only -->
+<!-- only: frr -->
+Finally, SPF winners compete in the Routing Information Base (RIB) by Administrative Distance (AD), `115` for IS-IS on FRR. Only the winner enters the FIB. So a route present in the LSDB can still lose to a lower-distance route, or be excluded by an LSP header flag.
+<!-- /only -->
 
 ## Part 1 — A disciplined IS-IS diagnostic workflow
 
@@ -103,17 +159,34 @@ show isis database
 
 `r4` already has an `Up` Level 2 adjacency to `r5` (`eth2`). In `show isis neighbor`, read these columns:
 
+<!-- only: srl -->
 - `System Id` and `Interface`.
 - `L`: the level, `1`, `2` or `12`.
+<!-- /only -->
+<!-- only: frr -->
+- `System Id`: a hostname once the neighbor's LSP has arrived, a raw System ID before.
+- `Interface`.
+- `L`: the adjacency level.
+<!-- /only -->
 - `State`: `Up` or `Initializing`.
 - `Holdtime`: counting down from the peer's advertised Holding Time.
+<!-- only: srl -->
 - `SNPA`: FRR 10.4 prints the placeholder `2020.2020.2020` on these point-to-point links, not a real MAC address.
+<!-- /only -->
+<!-- only: frr -->
+- `SNPA`: `2020.2020.2020` on point-to-point links, the neighbor's MAC address on broadcast ones.
+<!-- /only -->
 
 In `show isis database`, learn the columns:
 
 - `LSP ID`: `*` marks the local router.
 - `SeqNumber`: stable, not racing upward.
+<!-- only: srl -->
 - `Chksum`: non-zero for active LSPs.
+<!-- /only -->
+<!-- only: frr -->
+- `Chksum`.
+<!-- /only -->
 - `Holdtime`: counting down.
 - `ATT/P/OL`: the flags byte.
 
@@ -174,6 +247,7 @@ simulate:
       "Triage by stage": {set: [["4 · SPF & FIB", "routes via the expected next hop", "show ip route isis, traceroute"]]}
 ```
 
+<!-- only: srl -->
 ```show
 title: A healthy adjacency, as r5 shows it
 text: r5 a minute after the lab starts. Its one Up adjacency, to r4 on eth2, is the reference to compare a broken link against.
@@ -190,6 +264,25 @@ simulate:
       hl: {"r4": info, "Up": ok, "29": info}
   - caption: "SNPA 2020.2020.2020 is FRR's placeholder on point-to-point links, not a MAC address. On a broken link, compare each column with this line: a missing line, Initializing instead of Up, or the wrong level each point at a different stage."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: A healthy adjacency, as r5 shows it
+text: r5 with every ticket fixed. Its Up adjacency to r4 on eth2 is the reference to compare a broken link against.
+simplifies: Trimmed to the header and r4's line; only the columns Part 1 names are highlighted.
+scene: {type: terminal, host: "r5 (FRR)", prompt: "r5#", from: "isis-troubleshooting-frr, after all six tasks, pyite/frr image"}
+simulate:
+  - caption: "One line per neighbor. System Id shows r4 by name, because r4's LSP (with its hostname) has reached r5. L 2 is the level, State Up means the three-way handshake is done, and Holdtime counts down from the 30 s r4 stamps in its Hellos."
+    run:
+      cmd: show isis neighbor
+      out: |
+        Area core:
+         System Id           Interface   L  State         Holdtime SNPA
+         r4                  eth2        2  Up            28       2020.2020.2020
+      hl: {"r4": info, "Up": ok, "28": info}
+  - caption: "SNPA 2020.2020.2020 is FRR's placeholder on point-to-point links, not a MAC address. On a broken link, compare each column with this line: a missing line, Initializing instead of Up, or the wrong level each point at a different stage."
+```
+<!-- /only -->
 
 ```show
 title: Live IS-IS PDUs on r4–r5
@@ -197,8 +290,14 @@ text: "One dot per real IS-IS Hello on r4–r5, an adjacency that is Up at start
 live: {link: "r4:eth2", filter: "isis", match: "Hello", label: IIH, color: "#1c7ed6"}
 ```
 
+<!-- only: srl -->
 <details class="deeper"><summary>Going deeper: side-by-side diagnostic commands on SR Linux and FRR</summary>
+<!-- /only -->
+<!-- only: frr -->
+<details class="deeper"><summary>Going deeper: FRR commands for each stage</summary>
+<!-- /only -->
 
+<!-- only: srl -->
 | What to inspect | SR Linux | FRR |
 |---|---|---|
 | Instance summary & NET (Network Entity Title) | `show network-instance default protocols isis summary` | `show isis summary` |
@@ -208,6 +307,19 @@ live: {link: "r4:eth2", filter: "isis", match: "Hello", label: IIH, color: "#1c7
 | LSDB headers & flags | `show network-instance default protocols isis database` | `show isis database` |
 | Full LSP TLVs (Type-Length-Values) | `info from state network-instance default protocols isis instance core level 2 link-state-database` | `show isis database detail` |
 | Learned IS-IS routes | `show network-instance default route-table ipv4-unicast summary` | `show ip route isis` |
+<!-- /only -->
+<!-- only: frr -->
+| What to inspect | FRR command |
+|---|---|
+| Instance summary, Network Entity Title (NET) and PDU counters | `show isis summary` |
+| Neighbor and adjacency state | `show isis neighbor detail` |
+| Interface settings | `show isis interface <if>` |
+| Linux interface state and counters | `ip -s link show <if>` (in a shell) |
+| LSDB headers and flags | `show isis database` |
+| Full LSP Type-Length-Values (TLVs) | `show isis database detail` |
+| Learned IS-IS routes | `show ip route isis` |
+| Running IS-IS configuration | `show running-config isisd` |
+<!-- /only -->
 
 Remember that **Flows → History** records control-plane packets on every link from startup, and **Capture** lets you inspect live Protocol Data Units (PDUs) on any wire.
 
@@ -231,45 +343,112 @@ simulate:
 
 **Predict:** Before inspecting the four down links, list at least four distinct reasons an IS-IS adjacency can fail even when `/31` IP pings work on the link, and predict which counter or table would reveal each one.
 
+<!-- only: srl -->
 **Task 1.** **Ticket 1 — West access link (`r1–r2`):** `h1` cannot reach anything beyond its gateway `r1`, and `r1` shows zero neighbors on `ethernet-1/1.0`. Investigate `r1` and `r2`, and find why the Level 1 adjacency will not form. Repair it so `r1` and `r2` reach `up` at Level 1.
+<!-- /only -->
+<!-- only: frr -->
+**Task 1.** **Ticket 1 — West access link (`r1–r2`):** `h1` cannot reach anything beyond its gateway `r1`, and `r1` shows no IS-IS neighbor on `eth1`. Investigate `r1` and `r2`, and find why the Level 1 adjacency will not form. Repair it so `r1` and `r2` reach `Up` at Level 1.
+<!-- /only -->
 
 Start your investigation on both sides:
 
+<!-- only: srl -->
 ```on:r1
 show network-instance default protocols isis summary
 show network-instance default protocols isis adjacency
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+show isis summary
+show isis neighbor
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r2
 show network-instance default protocols isis summary
 show network-instance default protocols isis adjacency
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r2
+show isis summary
+show isis neighbor
+```
+<!-- /only -->
 
+<!-- only: srl -->
 **Task 2.** **Ticket 2 — North-west backbone link (`r2–r3`):** `r2` (`e1-2`) and `r3` (`eth1`) should form a Level 2 backbone adjacency with metric `10`. But no neighbor appears on either side. Investigate `r2` and `r3`, and bring the Level 2 adjacency to `up`.
+<!-- /only -->
+<!-- only: frr -->
+**Task 2.** **Ticket 2 — North-west backbone link (`r2–r3`):** `r2` (`eth2`) and `r3` (`eth1`) should form a Level 2 backbone adjacency with metric `10`. But no neighbor appears on either side. Investigate `r2` and `r3`, and bring the Level 2 adjacency to `Up`.
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r2
 show network-instance default protocols isis interface ethernet-1/2.0 detail
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r2
+show isis interface eth2
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r3
 show isis summary
 show running-config
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r3
+show isis summary
+show isis interface eth1
+```
+<!-- /only -->
 
+<!-- only: srl -->
 **Task 3.** **Ticket 3 — North-east backbone link (`r3–r5`):** Even once `r3` joins the Level 2 backbone, the link between `r3` (`eth2`) and `r5` (`eth1`) stays down, and PDU drop counters climb. Investigate `r3` and `r5`, and identify what is rejecting the control frames. Then restore the Level 2 adjacency.
+<!-- /only -->
+<!-- only: frr -->
+**Task 3.** **Ticket 3 — North-east backbone link (`r3–r5`):** Even once `r3` joins the Level 2 backbone, the link between `r3` (`eth2`) and `r5` (`eth1`) stays down. Investigate `r3` and `r5`, find what is rejecting the control frames, and restore the Level 2 adjacency.
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r5
 show isis summary
 show isis neighbor
 show running-config
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r5
+show isis summary
+show isis neighbor
+```
+<!-- /only -->
 
+<!-- only: srl -->
 **Task 4.** **Ticket 4 — South-west backbone link (`r2–r4`):** On `r2–r4` (`r2 e1-3` ↔ `r4 eth1`), the two routers disagree sharply about neighbor state. Inspect `r4`'s neighbor table and interface settings. Compare them with `r2`'s physical interface counters and a packet capture on `r2–r4`. Then fix the fault so `r2` and `r4` reach `up` at Level 2.
+<!-- /only -->
+<!-- only: frr -->
+**Task 4.** **Ticket 4 — South-west backbone link (`r2–r4`):** On `r2–r4` (`r2 eth3` ↔ `r4 eth1`), the two routers disagree about neighbor state. Compare both ends, then open **Capture** on `r2–r4` and look at what each side actually sends. Fix the fault so `r2` and `r4` reach `Up` at Level 2.
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r2
 show network-instance default protocols isis adjacency
 info from state interface ethernet-1/3 statistics
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r2
+show isis neighbor
+show isis interface eth3
+```
+<!-- /only -->
 
 ```on:r4
 show isis neighbor
@@ -278,7 +457,12 @@ show isis interface eth1
 
 ### What happened
 
+<!-- only: srl -->
 After Tasks 1–4, every point-to-point link in the topology should show an `Up` adjacency at its intended level: `L1` on `r1–r2`, `L2` on every link between `r2` and `r6`. Each of the four failures stopped the pipeline at a different place. Before moving on, write down for each ticket which stage failed and which command first showed you the difference.
+<!-- /only -->
+<!-- only: frr -->
+After Tasks 1–4, every point-to-point link in the topology shows an `Up` adjacency at its intended level: `L1` on `r1–r2`, `L2` on every link between `r2` and `r6`. Each of the four failures stopped the pipeline at a different place. Before moving on, write down for each ticket which stage failed and which command first showed you the difference.
+<!-- /only -->
 
 ## Part 3 — Path selection and database stability tickets (Tasks 5–6)
 
@@ -293,7 +477,12 @@ flowchart LR
   r4 -->|"m10"| r6["r6 (Branch L2)"]
 ```
 
+<!-- only: srl -->
 **Predict:** With all adjacencies up, calculate the expected north vs south Level 2 cost from `r2` to `192.168.2.0/24` behind `r5`, and predict how many non-pseudonode Level 2 LSPs `r2` should hold once the backbone database is clean.
+<!-- /only -->
+<!-- only: frr -->
+**Predict:** With all adjacencies up, calculate the expected north and south Level 2 cost from `r2` to `192.168.2.0/24` behind `r5`, and predict how many non-pseudonode Level 2 LSPs `r2` should hold once the backbone database is clean.
+<!-- /only -->
 
 ```show
 title: From a flooded LSP to the path h1 → h2 takes
@@ -323,6 +512,7 @@ simulate:
       - {path: [h2, r5, r3, r2, r1, h1], label: return traffic, color: "#c2255c", at: 2.5}
 ```
 
+<!-- only: srl -->
 ```show
 title: A calm database, read twice
 text: r2 (SR Linux) with every ticket fixed, its database read twice, 63 s apart. This is the calm baseline to compare a ticket router's database against.
@@ -350,23 +540,77 @@ simulate:
   - caption: "On a ticket router, read the same columns twice the same way. A sequence number that rises between two readings a minute apart, or a checksum that changes while nothing was configured, is the place to start."
 ```
 **Task 5.** **Ticket 5 — Unexpected path to `h2`:** The north backbone (`r2–r3–r5`, total link cost `10 + 10 = 20`) is designed to carry primary traffic. The south path (`r2–r4–r5`, cost `40 + 10 = 50`) is backup only. Yet `r2` is not routing `192.168.2.0/24` via `r3` (`10.0.2.1`). Inspect the Level 2 LSDB headers on `r2` and the configuration on `r3`. Find why SPF is avoiding `r3` for transit, and restore primary north-path forwarding.
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: A calm database, read twice
+text: r2 with every ticket fixed, its database read twice, 62 s apart. This is the calm baseline to compare a ticket router's database against.
+simplifies: Three of the seven LSP rows, the same rows in both readings; the banner lines and LSP counts are left out.
+scene: {type: terminal, host: "r2 (FRR)", prompt: "r2#", from: "isis-troubleshooting-frr, after all six tasks, pyite/frr image"}
+simulate:
+  - caption: "First reading. Each row is one LSP: its ID, length, sequence number, checksum and remaining lifetime (Holdtime). r1's LSP sits in the Level 1 table, r2's and r3's in the Level 2 table."
+    run:
+      cmd: show isis database
+      out: |
+        LSP ID                  PduLen  SeqNumber   Chksum  Holdtime  ATT/P/OL
+        r1.00-00                  100   0x00000004  0x3305    1094    0/0/0
+        r2.00-00             *    129   0x00000004  0xe073    1049    0/0/0
+        r3.00-00                  112   0x00000003  0xda88    1095    0/0/0
+      hl: {"1094": info, "1049": info, "1095": info}
+  - caption: "62 s later. Every sequence number and checksum is the same, and each Holdtime is 62 lower. That is what calm looks like: the LSPs only age until their owners refresh them."
+    run:
+      cmd: show isis database
+      out: |
+        LSP ID                  PduLen  SeqNumber   Chksum  Holdtime  ATT/P/OL
+        r1.00-00                  100   0x00000004  0x3305    1032    0/0/0
+        r2.00-00             *    129   0x00000004  0xe073     987    0/0/0
+        r3.00-00                  112   0x00000003  0xda88    1033    0/0/0
+      hl: {"0x00000004  0x3305": ok, "0x00000004  0xe073": ok, "0x00000003  0xda88": ok, "1032": info, " 987": info, "1033": info}
+  - caption: "On a ticket router, read the same columns twice the same way. A sequence number that rises between two readings a minute apart, or a checksum that changes while nothing was configured, is the place to start."
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r2
 show network-instance default protocols isis database
 show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
 ```
+<!-- /only -->
+<!-- only: frr -->
+**Task 5.** **Ticket 5 — Unexpected path to `h2`:** The north backbone (`r2–r3–r5`, total link cost `10 + 10 = 20`) is designed to carry primary traffic. The south path (`r2–r4–r5`, cost `40 + 10 = 50`) is backup only. Yet `r2` is not routing `192.168.2.0/24` via `r3` (`10.0.2.1`), even though the `r2–r3` adjacency is `Up`. Find why SPF on `r2` does not use the north path, and restore primary north-path forwarding.
+<!-- /only -->
 
+<!-- only: srl -->
 On SR Linux 25.10 the `Attributes` column of that database table can stay blank even when an LSP carries a flag. To read the header flags themselves, list the full Level 2 LSPs and look at each one's `flags`:
+<!-- /only -->
+<!-- only: frr -->
+```on:r2
+show isis database
+show ip route 192.168.2.0/24
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r2
 info from state network-instance default protocols isis instance core level 2 link-state-database
 ```
+<!-- /only -->
+<!-- only: frr -->
+**Task 6.** **Ticket 6 — Unstable backbone database and unreachable branch (`r6`):** Check the Level 2 LSDB on `r2` and try pinging `h2` (`192.168.2.10`) and `r6` (`10.255.0.6`) from `h1`. Even with `r4–r6` up, `r2` does not hold five clean, stable Level 2 LSPs for `r2` to `r6`. Run the database command a few times and compare. Diagnose the problem, fix it, and confirm end-to-end reachability from `h1` to both `h2` and `r6`.
+<!-- /only -->
 
+<!-- only: srl -->
 **Task 6.** **Ticket 6 — Unstable backbone database and unreachable branch (`r6`):** Check the Level 2 LSDB on `r2`, and try pinging `h2` (`192.168.2.10`) and `r6` (`10.255.0.6`) from `h1`. Even with `r4–r6` physically up, `r2` does not hold five clean, stable Level 2 LSPs for `r2`–`r6`. And one LSP's sequence number keeps climbing rapidly. Diagnose the conflict between the affected routers and fix it. Then confirm end-to-end reachability from `h1` to both `h2` and `r6`.
 
 ```on:r2
 show network-instance default protocols isis database
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r2
+show isis database
+```
+<!-- /only -->
 
 ```on:r6
 show isis summary
@@ -388,14 +632,26 @@ Every stage of the four-step diagnostic pipeline is now clean:
 
 - Frames enter every interface without ingress errors.
 - All six adjacencies are `Up` at their intended levels.
+<!-- only: srl -->
 - The Level 2 LSDB holds five distinct, stable non-pseudonode LSPs (`0000.0000.0002.00-00` through `0000.0000.0006.00-00`).
+<!-- /only -->
+<!-- only: frr -->
+- The Level 2 LSDB holds five distinct, stable non-pseudonode LSPs (`r2.00-00` through `r6.00-00`).
+<!-- /only -->
 - SPF routes `h1 ↔ h2` symmetrically over the primary north path, and reaches `r6` via `r4`.
 
 ## Implementation notes
 
+<!-- only: srl -->
 - **SR Linux on `r1` and `r2` (L1 / L1-L2 boundary):** `r1` runs SR Linux so its `default` routing table has no container management `0.0.0.0/0` shadowing the Level 1 default route. `r2` also runs SR Linux, because SR Linux 25.10 implements RFC 1195 §3.2 automatic L1→L2 prefix propagation natively. FRR 10.4 `isisd` sets the L1 Attached bit on `level-1-2` routers, but doesn't propagate L1 prefixes into Level 2 LSPs.
 - **Reading counters across vendors:** When an adjacency fails on a mixed SR Linux ↔ FRR link, always compare *both* kinds of counter. One is the protocol PDU counters (`show isis summary` on FRR, `show network-instance default protocols isis summary` on SR Linux). The other is the physical interface counters (`info from state interface ethernet-1/X statistics`). A drop below the routing daemon leaves protocol drop counters at zero.
 - **Per-task solutions:** If you get stuck on one ticket and want to see how it behaves once repaired, `labctl solve isis-troubleshooting --task N` applies the fix for Ticket `N` alone without solving the rest of the lab.
+<!-- /only -->
+<!-- only: frr -->
+- **All FRR.** The original version of this lab runs `r1` and `r2` on another vendor, because that vendor carries Level 1 prefixes into Level 2 by itself. FRR 10.4.1 does not: it has no `leak` or `summary-address` command for IS-IS. So `r2` announces the area with a static discard summary redistributed into Level 2. The backbone sees `192.168.0.0/23`, not `192.168.1.0/24`.
+- **Management default route.** The container management network gives every FRR router a default route through `eth0`. The lab removes it on `r1` at start, so `r1` uses the Level 1 default toward `r2`.
+- **Per-task solutions:** If you get stuck on one ticket and want to see how it behaves once repaired, `labctl solve isis-troubleshooting-frr --task N` applies the fix for Ticket `N` alone without solving the rest of the lab.
+<!-- /only -->
 
 ## Summary
 
@@ -426,15 +682,28 @@ Every stage of the four-step diagnostic pipeline is now clean:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check isis-troubleshooting
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check isis-troubleshooting-frr
+```
+<!-- /only -->
 
 ## Further consideration
 
 1. **Triage order during a multi-fault outage:** When six things break at once in a real network, fixing them in the wrong order can hide root causes or trigger transient blackholes. Which of the four diagnostic layers (physical/ingress, adjacency, LSDB, forwarding) should you stabilize first, and why?
+<!-- only: srl -->
 2. **Detecting silent LSDB conflicts before customers notice:** Which telemetry metrics (such as LSP regeneration rate, sequence-number delta per minute, or unexpected LSP header flags) would you alert on in a production backbone to catch database instability within seconds?
 3. **Why ping succeeding on a `/31` does not clear Layer 2:** You saw at least one link where IPv4 ping across the `/31` worked fine while IS-IS failed to form an adjacency. Why can small Internet Control Message Protocol (ICMP) echo packets cross a link cleanly while IS-IS control frames fail at Layer 2?
+<!-- /only -->
+<!-- only: frr -->
+2. **Detecting silent LSDB conflicts before customers notice:** Which telemetry metrics would you alert on in a production backbone to catch database instability within seconds?
+3. **Why a working ping is not enough:** You saw links where IPv4 ping across the `/31` worked fine while IS-IS failed to form an adjacency. Why is a successful Internet Control Message Protocol (ICMP) echo not proof that IS-IS can run on a link?
+<!-- /only -->
 4. **Preventing maintenance leftovers:** A maintenance window can leave Interior Gateway Protocol (IGP) faults behind, as it did here. What automated pre-check and post-check workflow (comparing live operational state against intended topology, flags, and primary paths) would catch every failure class in this lab before closing a change ticket?
 
 ## Reference
@@ -442,14 +711,23 @@ labctl check isis-troubleshooting
 - [RFC 1142](https://www.rfc-editor.org/rfc/rfc1142.html) (ISO/IEC 10589), including [§7.2.9.2 and §7.2.10](https://www.rfc-editor.org/rfc/rfc1142.html#section-7.2.9.2): IS-IS framing, LSP headers, broadcast LANs, setting the Attached (ATT) flag, and the optional partition repair function (P bit)
 - [RFC 1195](https://www.rfc-editor.org/rfc/rfc1195.html): Integrated IS-IS for IP, NET format, L1/L2 hierarchy, and area matching
 - [RFC 3787 §4–§5](https://www.rfc-editor.org/rfc/rfc3787.html#section-4): IS-IS operational recommendations: the overload bit and moving from narrow to wide metrics
+<!-- only: srl -->
 - [RFC 5302](https://www.rfc-editor.org/rfc/rfc5302.html): Domain-wide prefix distribution (L2→L1 route leaking and Up/Down bit)
+<!-- /only -->
 - [RFC 5303](https://www.rfc-editor.org/rfc/rfc5303.html): Point-to-point three-way handshake (TLV 240)
 - [RFC 5304](https://www.rfc-editor.org/rfc/rfc5304.html): IS-IS cryptographic authentication (HMAC-MD5, TLV 10)
 - [RFC 5305](https://www.rfc-editor.org/rfc/rfc5305.html): Wide metrics — Extended IS Reachability (TLV 22) and Extended IP Reachability (TLV 135)
 - [RFC 5309](https://www.rfc-editor.org/rfc/rfc5309.html): Point-to-point operation over LAN
+<!-- only: srl -->
 - [Nokia SR Linux 25.10 IS-IS Configuration Guide](https://documentation.nokia.com/srlinux/): SR Linux IS-IS operational state, interface statistics, and LSDB commands
 - [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/stable-10.4/isisd.html): FRR `show isis summary`, `show isis neighbor`, `show isis interface`, and `show isis database`; the attached-bit send option sets the attached bit on a Level 1/Level 2 router; no command copies Level 1 prefixes into Level 2
+<!-- /only -->
+<!-- only: frr -->
+- [FRRouting 10.4 IS-IS Documentation](https://docs.frrouting.org/en/stable-10.4/isisd.html): `show isis summary`, `show isis neighbor`, `show isis interface`, and `show isis database`; the attached-bit send option sets the attached bit on a Level 1/Level 2 router; no command copies Level 1 prefixes into Level 2
+<!-- /only -->
 - [ISO/IEC 10589:2002](https://standards.iso.org/ittf/PubliclyAvailableStandards/c030932_ISO_IEC_10589_2002(E).zip): §7.3.11 LSP checksum, §7.3.16 sequence numbers, lifetime and purges
 - [FRR isisd source, isis_constants.h](https://github.com/FRRouting/frr/blob/master/isisd/isis_constants.h): FRR defaults: MaxAge 1200 s, ZeroAgeLifetime 60 s, LSP refresh 900 s
+<!-- only: srl -->
 - [Nokia SR Linux 25.7 Routing Protocols Guide: IS-IS](https://documentation.nokia.com/srlinux/25-7/books/routing-protocols/is-is.html): route preferences L1 internal 15, L2 internal 18; LSP lifetime 1200 s and refresh 600 s defaults
 - [SR Linux 25.10.1 YANG, srl_nokia-isis.yang](https://github.com/nokia/srlinux-yang-models/blob/v25.10.1/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-isis.yang): defaults: Hello interval 9 s (3 s while DIS), multiplier 3, route preference L1/L2 internal 15/18 and external 160/165, LSP refresh = half the 1200 s lifetime (600 s), Hello padding disabled
+<!-- /only -->

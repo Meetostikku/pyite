@@ -208,5 +208,5 @@ def test_both_values_forbid_play_steps_and_are_sealed(monkeypatch, flag):
     lab = fake_lab("k8sops-incident", data={"troubleshooting": flag})
     core.seal(lab)
     assert len(calls) == 2
-    src = Path(core.__file__).read_text()
-    assert "if plays and is_troubleshooting(lab):" in src   # the play-step rule asks is_troubleshooting, so both
+    src = Path(core.__file__).with_name("validation.py").read_text()   # the play-step rule moved there (core.py split)
+    assert "if plays and core.is_troubleshooting(lab):" in src   # the play-step rule asks is_troubleshooting, so both

@@ -1,5 +1,5 @@
 // ```figure blocks (ICD §6.6) in the Workbook: each figure type drawn in a real lesson, with no error box.
-import { test, expect } from "./fixtures.mjs";
+import { test, expect, showInWorkbook } from "./fixtures.mjs";
 
 // [lab, figure title, text the drawing must show]
 const CASES = [
@@ -26,7 +26,7 @@ for (const [lab, title, texts] of CASES) {
     await expect(fig).toHaveCount(1);
     // the drawing itself, in the Workbook (a figure in a closed "Going deeper" fold is opened first)
     await fig.evaluate(el => { const d = el.closest("details"); if (d) d.open = true; });
-    await fig.scrollIntoViewIfNeeded();
+    await showInWorkbook(fig);
     await expect(fig).toBeVisible();
     const shown = await fig.evaluate(el => [...el.querySelectorAll("text")].map(t => t.textContent));
     for (const t of texts) expect(shown.some(s => s.includes(t)), `"${t}" in ${JSON.stringify(shown)}`).toBe(true);

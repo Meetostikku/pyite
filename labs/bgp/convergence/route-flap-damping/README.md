@@ -2,13 +2,23 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `bgp-convergence-graceful-restart-mrai`: Border Gateway Protocol (BGP) Graceful Restart and Minimum Route Advertisement Interval (MRAI) tuning.
+<!-- /only -->
+<!-- only: frr -->
+- `bgp-convergence-graceful-restart-mrai-frr`: Border Gateway Protocol (BGP) Graceful Restart and Minimum Route Advertisement Interval (MRAI) tuning.
+<!-- /only -->
 - Which tables a BGP router keeps: the routes received from each peer, the routes it chose, and the routes it advertises.
 - That a router compares several paths for one prefix and falls back to the next one when the best goes away.
 
 ## Scenario
 
+<!-- only: srl -->
 Autonomous System (AS) 65000 now has sub-second Bidirectional Forwarding Detection (BFD), `ADD-PATH` multipath, bilateral Graceful Restart, and 1-second MRAI timers. Yet `pe2` (FRRouting (FRR), AS 65000) still accepts unlimited route flaps (routes withdrawn and announced again) from `ce` (AS 65100) without penalty. In this lab you configure Route Flap Damping (RFD, Request for Comments (RFC) 2439) on `pe2`. Then you examine why RFC 7196 warns against the legacy thresholds.
+<!-- /only -->
+<!-- only: frr -->
+Autonomous System (AS) 65000 now has sub-second Bidirectional Forwarding Detection (BFD), `ADD-PATH` multipath, Graceful Restart in restart mode, and a 1-second MRAI toward the customer. Yet `pe2` (FRRouting (FRR), AS 65000) still accepts unlimited route flaps (routes withdrawn and announced again) from `ce` (AS 65100) without penalty. In this lab you configure Route Flap Damping (RFD, Request for Comments (RFC) 2439) on `pe2`. Then you examine why RFC 7196 warns against the legacy thresholds.
+<!-- /only -->
 
 | Node | Platform | Role / AS | Damping scope |
 |---|---|---|---|
@@ -17,7 +27,12 @@ Autonomous System (AS) 65000 now has sub-second Bidirectional Forwarding Detecti
 
 ## Concepts for this lab
 
+<!-- only: srl -->
 **Where this lab starts.** Fast convergence (`bgp-convergence-bfd`, `bgp-convergence-add-path`, `bgp-convergence-graceful-restart-mrai`) carries route changes across an AS in seconds. That has a flip side. A single loose optic, flapping again and again at one edge site, can force every router across the Internet to re-run best-path selection. Each of them reprograms its Forwarding Information Base (FIB), nonstop.
+<!-- /only -->
+<!-- only: frr -->
+**Where this lab starts.** Fast convergence (`bgp-convergence-bfd-frr`, `bgp-convergence-add-path-frr`, `bgp-convergence-graceful-restart-mrai-frr`) carries route changes across an AS in seconds. That has a flip side. A single loose optic, flapping again and again at one edge site, can force every router across the Internet to re-run best-path selection. Each of them reprograms its Forwarding Information Base (FIB), nonstop.
+<!-- /only -->
 
 **The idea: a penalty that fades.** RFD protects the control plane by keeping an instability **penalty** for every `(prefix, peer)` pair. A stable alternate path for the same prefix is never penalized. Four parameters drive an exponential-decay algorithm:
 
@@ -42,7 +57,12 @@ With all three flaps counted, after 15 quiet minutes the penalty halves to `1500
 
 Many operators turned RFD off (`ripe-378`, 2006). Later measurements led `ripe-580` to recommend it again with changed parameters, and RFC 7196 to adjust the thresholds. RFC 7196 §6 recommends that operators who use damping set the suppress threshold to at least `6000`, or at least `12000` if they are conservative. Background tells how the advice turned around. Implementations keep their existing defaults.
 
+<!-- only: srl -->
 **Where the knob lives.** FRR configures `bgp dampening` per address family, with tunable `(half-life, reuse, suppress, max-suppress)` values. SR Linux 25.10 turns it on per peer or peer group with `route-flap-damping`: default `false`, eBGP routes only, per its BGP Yet Another Next Generation (YANG) data model.
+<!-- /only -->
+<!-- only: frr -->
+**Where the knob lives.** In FRR, `bgp dampening` lives under an address family, with tunable `(half-life, reuse, suppress, max-suppress)` values. Other platforms (Nokia SR Linux, for one) enable damping per peer or peer group instead.
+<!-- /only -->
 
 Damped routes carry the `d` status flag in FRR's `show bgp ipv4 unicast`. See `bgp-reading-mpbgp-and-convergence` for the full convergence overview.
 
@@ -99,6 +119,7 @@ simulate:
     tables: {"pe2: 198.51.100.0/24 from ce": {set: [["30+ min", "< 750", usable]]}}
 ```
 
+<!-- only: srl -->
 
 We ran it: three flaps on `ce`, about 3.5 s apart, then pe2 read every minute for six minutes.
 
@@ -142,6 +163,7 @@ simulate:
     mark: {"pe2: 198.51.100.0/24 from ce": {"+30 min": {state: ok}}}
 ```
 
+<!-- /only -->
 Operational studies (Mao et al., 2002) and Internet Protocol (IP) routing reports from Réseaux IP Européens (RIPE) (`ripe-378`, `ripe-580`), summed up in **RFC 7196**, showed that default RFD settings often made outages worse.
 
 During a single upstream link failure, normal BGP **path exploration** can produce several transient updates in seconds. In Mao et al.'s model, four such updates were enough to trigger suppression. That pushes healthy prefixes past `2000` and keeps them suppressed for up to an hour.
@@ -180,6 +202,7 @@ exit
 end
 ```
 
+<!-- only: srl -->
 ```vendors
 ios-xe:
   cmd: |
@@ -198,6 +221,26 @@ junos:
     set protocols bgp group ebgp import damp
   doc: https://networkingdocs.hpe.com/documentation/en_US/junos/topics/topic-map/bgp-flap-damping.html
 ```
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: |
+    router bgp 65000
+     address-family ipv4 unicast
+      bgp dampening 15 750 2000 60
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-int-features-0.html
+junos:
+  cmd: |
+    # apply "damping rfd" from an import policy term, as on the page
+    set policy-options damping rfd half-life 15
+    set policy-options damping rfd reuse 750
+    set policy-options damping rfd suppress 2000
+    set policy-options damping rfd max-suppress 60
+    set protocols bgp damping
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/policy-using-routing-policies-to-damp-bgp-route-flapping.html
+```
+<!-- /only -->
 
 Inspect the active damping parameters on `pe2`:
 
@@ -205,6 +248,7 @@ Inspect the active damping parameters on `pe2`:
 show bgp ipv4 unicast dampening parameters
 ```
 
+<!-- only: srl -->
 ```vendors
 ios-xe:
   cmd: show ip bgp dampening parameters
@@ -216,6 +260,17 @@ sros:
   cmd: show router bgp damping detail
   doc: https://documentation.nokia.com/sr/26-7/7x50-shared/unicast-routing-protocols/bgp.html
 ```
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: show ip bgp dampening parameters
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: show policy damping
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/policy-using-routing-policies-to-damp-bgp-route-flapping.html
+```
+<!-- /only -->
 
 ```text
 Half-life time: 15 min
@@ -253,7 +308,24 @@ After each step, look at the route on `pe2`:
 show bgp ipv4 unicast 198.51.100.0/24
 ```
 
+<!-- only: srl -->
 We did three flaps, about 3 seconds apart, in the FRR version of this lab (`bgp-convergence-route-flap-damping-frr`), whose `pe2` and `ce` configurations are identical to this one's. The `Dampinfo` line told the story:
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: show ip bgp 198.51.100.0
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: show route 198.51.100.0/24 detail
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+sros:
+  cmd: show router bgp routes 198.51.100.0/24 detail
+  doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-r-commands.html
+```
+
+We did three flaps, about 3 seconds apart, in this lab. The `Dampinfo` line told the story:
+<!-- /only -->
 
 | After | `Dampinfo` on `pe2` | State of `ce`'s path |
 |---|---|---|
@@ -288,9 +360,19 @@ While `ce`'s path was suppressed, `pe2` still had a way to `198.51.100.0/24`: `P
 
 `pe2` computed `Max suppress penalty = 750 × 2^(60/15) = 12000`. It now tracks a decaying instability penalty for every eBGP route learned from `ce`. Two rapid flaps bring a prefix to `2000`. That suppresses it (`d`) and withdraws it from `rr1` until it decays below `750`. Damping protects AS 65000 from edge churn, and it also shows why overly sensitive thresholds punish legitimate convergence.
 
+<!-- only: srl -->
 <details class="deeper"><summary>Going deeper: Route Flap Damping scope (FRR vs SR Linux)</summary>
+<!-- /only -->
+<!-- only: frr -->
+<details class="deeper"><summary>Going deeper: Route Flap Damping scope</summary>
+<!-- /only -->
 
+<!-- only: srl -->
 FRR applies `bgp dampening` at the `address-family` level with customizable `(half-life, reuse, suppress, max-suppress)`, defaults 15/750/2000/60; its documentation notes that dampening currently works only for IPv4 unicast and multicast and not per Virtual Routing and Forwarding (VRF) instance. Nokia SR Linux 25.10 enables RFD per neighbor or peer group with `route-flap-damping` (default `false`), and its YANG model says it applies only to routes received from eBGP peers.
+<!-- /only -->
+<!-- only: frr -->
+FRR applies `bgp dampening` at the `address-family` level with customizable `(half-life, reuse, suppress, max-suppress)`, defaults 15/750/2000/60, and `neighbor PEER dampening` sets it for one peer; its documentation notes that dampening currently works only for IPv4 unicast and multicast and not per Virtual Routing and Forwarding (VRF) instance. Nokia SR Linux 25.10 enables RFD per neighbor or peer group with `route-flap-damping` (default `false`), and its Yet Another Next Generation (YANG) data model says it applies only to routes received from eBGP peers. Damping state is local to each router either way: nothing on the wire tells a neighbor that you suppressed a route.
+<!-- /only -->
 
 </details>
 
@@ -377,9 +459,16 @@ choices:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check bgp-convergence-route-flap-damping
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check bgp-convergence-route-flap-damping-frr
+```
+<!-- /only -->
 
 ## Security lens
 
@@ -408,8 +497,20 @@ By 2006 routers had grown much more powerful, and RIPE judged the cure worse tha
 - [RFC 7196 §1, §4, §6](https://www.rfc-editor.org/rfc/rfc7196.html): Making Route Flap Damping Usable. §6: operators "SHOULD configure the Suppress Threshold to no less than 6,000" (12,000 for conservative operators), and implementations "SHOULD NOT change their default values"
 - [RIPE-378](https://www.ripe.net/publications/docs/ripe-378) and [RIPE-580](https://www.ripe.net/publications/docs/ripe-580): the RIPE recommendations to turn damping off (RIPE-378, 10 May 2006) and to use it again with changed parameters (RIPE-580, 7 January 2013)
 - Z. Morley Mao, Ramesh Govindan, George Varghese and Randy H. Katz, "Route Flap Damping Exacerbates Internet Routing Convergence", ACM SIGCOMM 2002: path exploration triggers damping; [paper](http://conferences.sigcomm.org/sigcomm/2002/papers/routedampening.pdf)
+<!-- only: srl -->
 - [FRRouting 10.4 BGP Documentation, Route Flap Dampening](https://docs.frrouting.org/en/latest/bgp.html): `bgp dampening`, defaults 15/750/2000/60
+<!-- /only -->
+<!-- only: frr -->
+- [FRRouting 10.4 BGP Documentation, Route Flap Dampening](https://docs.frrouting.org/en/latest/bgp.html#route-flap-dampening): `bgp dampening`, defaults 15/750/2000/60
+<!-- /only -->
 - [FRR 10.4 source, bgpd/bgp_damp.c and bgp_damp.h](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgp_damp.c): `DEFAULT_PENALTY 1000`, suppress at `penalty >= suppress_value`, reuse at `penalty < reuse_limit`, half penalty on attribute change, `DELTA_T 5`, `DELTA_REUSE 10`, record freed at half the reuse value
+<!-- only: srl -->
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `route-flap-damping`
+<!-- /only -->
 - [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): `route-flap-damping` default false, eBGP only
+<!-- only: srl -->
 - Live output from the FRR version of this lab (FRR 10.4): three hand-made flaps of 198.51.100.0/24 and `pe2`'s `Dampinfo` after each step
+<!-- /only -->
+<!-- only: frr -->
+- Live output from this lab (FRR 10.4): three hand-made flaps of 198.51.100.0/24 and `pe2`'s `Dampinfo` after each step
+<!-- /only -->

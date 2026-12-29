@@ -32,10 +32,10 @@ def mark_at(mark, k):
 def offenders():
     out = []
     for lab in core.all_labs():
-        readme = lab.path / "README.md"
-        if not readme.is_file():
+        text = lab.workbook()   # an FRR version's comes from its base lab's README
+        if text is None:
             continue
-        for m in PLAY.finditer(readme.read_text()):
+        for m in PLAY.finditer(text):
             try:
                 st = yaml.safe_load(m.group(1)) or {}
             except yaml.YAMLError:

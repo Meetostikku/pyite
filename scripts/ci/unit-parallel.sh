@@ -45,13 +45,20 @@ EOF
 # The limit is per process: max(UNIT_PROC_TIMEOUT, 3 x the process's estimated seconds) (Gitea #1929: a process with
 # 430 s of work was "HUNG" at 600 s on a busy Mac, in whichever test it had reached; nothing hung).
 per_proc_min="${UNIT_PROC_TIMEOUT:-600}"
+# UNIT_COVERAGE=1: each process runs under coverage.py (one data file per process, combined at the end into
+# $out/coverage.txt and $out/coverage.json, lines of labctl/pyite only). Information only: no threshold fails the run.
+cov=()
+if [[ -n "${UNIT_COVERAGE:-}" ]]; then
+  rm -f "$out"/.coverage "$out"/.coverage.*
+  cov=(-m coverage run --parallel-mode --data-file="$out/.coverage" --source=labctl/pyite)
+fi
 pids=(); dogs=(); i=0
 while IFS=$'\t' read -r est files; do
   [[ -z "$files" ]] && continue
   per_proc=$(( est * 3 > per_proc_min ? est * 3 : per_proc_min ))
   tmp="$(mktemp -d)"
   # shellcheck disable=SC2086  # one file per word
-  TMPDIR="$tmp" "$py" -X faulthandler -m pytest $files -q -p no:cacheprovider \
+  TMPDIR="$tmp" "$py" -X faulthandler ${cov[@]+"${cov[@]}"} -m pytest $files -q -p no:cacheprovider \
     --junitxml="$out/junit-unit-$i.xml" > "$out/pytest-$i.log" 2>&1 &
   pid=$!; pids+=("$pid")
   # none of the step's own fds: a guard (or its sleep) left holding the step's stdout would keep the CI step open
@@ -89,6 +96,12 @@ for x in sys.argv[2:]:
 with open(sys.argv[1], "a") as f:
     f.writelines(f"{int(time.time())} {s:.1f} {k}\n" for k, s in sorted(acc.items()))
 EOF
+fi
+if [[ ${#cov[@]} -gt 0 ]]; then   # a coverage problem never fails the tests
+  { "$py" -m coverage combine --quiet --data-file="$out/.coverage" "$out"/.coverage.* &&
+    "$py" -m coverage report --data-file="$out/.coverage" --sort=cover > "$out/coverage.txt" &&
+    "$py" -m coverage json --quiet --data-file="$out/.coverage" -o "$out/coverage.json" &&
+    echo "=== coverage (labctl/pyite): $(tail -n 1 "$out/coverage.txt") ==="; } || echo "unit-parallel: coverage report failed (the tests' result stands)"
 fi
 # failing processes last, so a caller that keeps only the tail (precheck.sh) shows the failures
 for j in ${bad[@]+"${bad[@]}"}; do

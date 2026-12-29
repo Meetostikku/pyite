@@ -1,11 +1,13 @@
 // viewer-layers.js: Ports the main GUI's "Layers ▾" menu and topology overlays (traffic flows, link load,
 // VLANs, STP, flooding, OSPF/BGP/PIM peering chips, VRRP, PTP, NTP, interface names, legend) into the
-// SVG viewer. Registers through EXT.map in viewer.js without editing viewer.js, app.js, or viewer.html.
+// SVG viewer. Registers through EXT.map in viewer.js. The parts the two share (the stored choices, the menu,
+// colors, legend, VLAN and chip helpers, polling) are in topo-layers.js; the SVG drawing is here.
 "use strict";
 
 (() => {
+  const TL = PyiteTopo.layers;
   // ------------------------------------------------------------------ state & persistence
-  const LAYERS_KEY = "pyite.layers";
+  const LAYERS_KEY = TL.KEY;
   const LAYERS_DEFAULT = {
     links: "flows",
     cp: false,
@@ -18,37 +20,22 @@
   const VIDEO = new URLSearchParams(location.search).get("video") === "1";
   const LAYERS = (() => {
     if (VIDEO) return {...LAYERS_DEFAULT, links: "off", peer: Object.fromEntries(Object.keys(LAYERS_DEFAULT.peer).map(k => [k, false]))};
-    try {
-      const v = JSON.parse(localStorage.getItem(LAYERS_KEY) || "{}");
-      return {...LAYERS_DEFAULT, ...v, peer: {...LAYERS_DEFAULT.peer, ...(v.peer || {})}};
-    } catch {
-      return structuredClone(LAYERS_DEFAULT);
-    }
+    return TL.load(LAYERS_DEFAULT);
   })();
-  const saveLayers = () => { if (VIDEO) return; try { localStorage.setItem(LAYERS_KEY, JSON.stringify(LAYERS)); } catch {} };
+  const saveLayers = () => { if (VIDEO) return; TL.save(LAYERS); };
 
-  const FLOW_COLORS = ["#e8590c", "#1c7ed6", "#2b8a3e", "#c2255c", "#7048e8", "#0c8599", "#e67700", "#5c940d"];
-  const VLAN_PALETTE = ["#1c7ed6", "#e8590c", "#2b8a3e", "#c2255c", "#7048e8", "#0c8599", "#e67700", "#5c940d"];
   const TOP_LANES = 6;
-  const LEVEL_ORDER = ["down", "progress", "steady", "up"];
-  const KIND_KEY = {srl: ["SR Linux", "--srl", ""], frr: ["FRR", "--frr", ""], host: ["Host", "--host", "round"]};
-
   const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  const STP_COLORS = () => ({
-    forwarding: css("--ok"),
-    blocking: css("--warn"),
-    listening: css("--accent"),
-    learning: css("--accent"),
-    disabled: css("--muted"),
-  });
+  const STP_COLORS = TL.STP_COLORS;
 
   const ovlMode = () => LAYERS.links;
   const showCp = () => !!LAYERS.cp;
   const showPeers = () => Object.values(LAYERS.peer).some(Boolean);
   const isRunning = () => !!(V.startup && V.startup.running);
+  const base = () => `/labs/${encodeURIComponent(LAB_ID)}`;
   const isVisible = () => !document.hidden;
   const refreshMs = () => ((window.NF_PREFS && NF_PREFS.refresh) ? NF_PREFS.refresh : 2) * 1000;
-  const worst = lvls => lvls.reduce((a, b) => LEVEL_ORDER.indexOf(b) < LEVEL_ORDER.indexOf(a) ? b : a, "up");
+  const worst = TL.worst;
   const nodeRadius = id => (V.nodes[id] && V.nodes[id].kind === "host") ? 9 : 11;
 
   // Live polled data
@@ -76,66 +63,25 @@
   let legendLast = null;
   let zoomRaf = 0;
 
-  // ------------------------------------------------------------------ menu HTML (ported from app.js)
-  function layersMenuHtml() {
-    const radio = (v, t, tip) => `<label class="item" title="${tip}"><input type="radio" name="links" value="${v}"${LAYERS.links === v ? " checked" : ""}> ${t}</label>`;
-    const box = (attr, on, t, tip) => `<label class="item" title="${tip}"><input type="checkbox" ${attr}${on ? " checked" : ""}> ${t}</label>`;
-    return `<div class="hdr">Links show</div>
-      ${radio("flows", "Traffic flows", "Animated lanes for the traffic crossing each link")}
-      ${radio("load", "Link load", "Link width and dash speed follow the traffic load")}
-      ${radio("vlans", "VLANs", "Color switch ports and links by VLAN")}
-      ${radio("off", "Nothing", "Plain links")}
-      ${box('data-k="cp"', LAYERS.cp, "Control-plane flows too", "Include routing-protocol, LLDP and ARP/ND flows")}
-      <div class="sep"></div><div class="hdr">Peering (live)</div>
-      <div class="seg">${box('data-peer="ospf"', LAYERS.peer.ospf, "OSPF", "Each router's OSPF neighbor states and its own DR/BDR role on the link")}
-      ${box('data-peer="bgp"', LAYERS.peer.bgp, "BGP", "BGP session state on each router")}
-      ${box('data-peer="pim"', LAYERS.peer.pim, "PIM", "PIM neighbors on each router interface")}</div>
-      <div class="sep"></div><div class="hdr">Redundancy and timing (live)</div>
-      <div class="seg">${box('data-peer="vrrp"', LAYERS.peer.vrrp, "VRRP", "Each router's VRRP role (Master or Backup) on the LAN, with the VRID")}
-      ${box('data-peer="ptp"', LAYERS.peer.ptp, "PTP", "Each PTP port's state, and a follower's offset")}
-      ${box('data-peer="ntp"', LAYERS.peer.ntp, "NTP", "A line connecting each NTP client to its server, with each end's stratum")}</div>
-      <div class="sep"></div><div class="hdr">Labels</div>
-      ${box('data-k="ifnames"', LAYERS.ifnames, "Interface names", "Port names at each end of a link")}
-      ${box('data-k="legend"', LAYERS.legend === true, "Legend", "A key to every color, dot and line this lab's diagram can show")}`;
-  }
+  // ------------------------------------------------------------------ menu and legend (topo-layers.js)
+  // the viewer offers fewer peering protocols than the workspace, and words three tips its own way
+  const layersMenuHtml = () => TL.menuHtml(LAYERS, {peering: [["ospf", "bgp", "pim"]], tips: {
+    load: "Link width and dash speed follow the traffic load",
+    ptp: "Each PTP port's state, and a follower's offset",
+    ntp: "A line connecting each NTP client to its server, with each end's stratum",
+  }});
 
-  // ------------------------------------------------------------------ legend HTML (ported from app.js)
-  const sw = (color, cls = "") => `<i class="${cls}" style="background:${color}"></i>`;
-  const ln = (cls, color) => `<i class="ln ${cls}" style="border-color:${color}"></i>`;
-
+  const {sw, ln} = TL;
   function legendHtml() {
     if (!V.lab) return "";
-    const nodes = V.lab.nodes || [];
-    const rows = [], kinds = [...new Set(nodes.map(n => n.kind))];
-    const f = V.lab.features || {switches: [], vlans: false};
-    const hasSwitches = (f.switches && f.switches.length > 0) || Object.keys(SWITCHES).length > 0;
-    const hasRouters = nodes.some(n => n.kind !== "host");
-    rows.push(["Nodes", kinds.map(k => KIND_KEY[k]
-      ? `<span>${sw(`var(${KIND_KEY[k][1]})`, KIND_KEY[k][2])}${KIND_KEY[k][0]}</span>`
-      : `<span>${sw("var(--frr)")}${esc(k)}</span>`).join("")
-      + (nodes.some(n => n.role === "tester") ? `<span>${sw("var(--defense)", "diamond")}Test node</span>` : "")
-      + (hasSwitches ? `<span>👑 STP root bridge</span>` : "")]);
-    rows.push(["Links", `<span>${ln("", "var(--ok)")}up</span><span>${ln("dashed", "var(--bad)")}down</span>`
-      + `<span>${ln("thick", "var(--flow)")}selected path</span>`
-      + `<span>${ln("dashed", "var(--flow)")}▸ traffic flow (one lane each)</span>`
-      + `<span>${ln("dashed", "var(--flow)")}▸ link load (wider &amp; faster = busier)</span>`]);
-    if (hasSwitches) {
-      const c = STP_COLORS();
-      rows.push(["STP ports", `<span class="muted">dot at the switch's end:</span><span>${sw(c.forwarding, "round")}forwarding</span><span>${sw(c.blocking, "round")}blocking</span>`
-        + `<span>${sw(c.learning, "round")}listening / learning</span><span>${sw(c.disabled, "round")}disabled</span>`
-        + `<span>${ln("dotted", "var(--warn)")}blocked link</span>`]);
-    }
-    if (VLAN_LEGEND) rows.push(["VLANs", VLAN_LEGEND]);
-    else if (f.vlans) rows.push(["VLANs", `<span class="muted">Layers ▸ VLANs: one color per VLAN on an access link; striped = trunk</span>`]);
-    if (hasRouters) rows.push(["Peering", `<span class="muted">OSPF, BGP${f.pim ? ", PIM" : ""}: chip at each router's end:</span><span>${sw("var(--ok)")}up (Full, Established)</span>`
-      + `<span>${sw("var(--accent)")}steady (e.g. 2-Way)</span><span>${sw("var(--warn)")}coming up</span><span>${sw("var(--muted)")}down</span>`
-      + `<span>${ln("dashed", "var(--ok)")}session between non-adjacent routers (iBGP), colored like the chips</span>`]);
-    if (f.vrrp) rows.push(["Redundancy", `<span class="muted">VRRP chip on the LAN end, with the VRID:</span><span>${sw("var(--ok)")}Master (owns the virtual IP)</span>`
-      + `<span>${sw("var(--accent)")}Backup</span><span>${sw("var(--muted)")}Initialize</span>`]);
-    if (f.ptp || f.ntp) rows.push(["Timing", (f.ptp ? `<span class="muted">PTP chip per port:</span><span>${sw("var(--ok)")}MASTER / SLAVE (with offset)</span>`
-      + `<span>${sw("var(--accent)")}PASSIVE</span><span>${sw("var(--warn)")}LISTENING / UNCALIBRATED</span><span>${sw("var(--muted)")}FAULTY / DISABLED</span>` : "")
-      + (f.ntp ? `<span>${ln("dashed", "var(--ok)")}NTP client → server (green = synced), sN = stratum at each end</span>` : "")]);
-    return rows.map(([h, body]) => `<div class="lrow"><b>${h}</b><div>${body}</div></div>`).join("");
+    return TL.legendHtml({nodes: V.lab.nodes || [], features: V.lab.features, switches: SWITCHES, vlanLegend: VLAN_LEGEND,
+      linksRow: `<span>${ln("", "var(--ok)")}up</span><span>${ln("dashed", "var(--bad)")}down</span>`
+        + `<span>${ln("thick", "var(--flow)")}selected path</span>`
+        + `<span>${ln("dashed", "var(--flow)")}▸ traffic flow (one lane each)</span>`
+        + `<span>${ln("dashed", "var(--flow)")}▸ link load (wider &amp; faster = busier)</span>`,
+      peeringRow: f => `<span class="muted">OSPF, BGP${f.pim ? ", PIM" : ""}: chip at each router's end:</span><span>${sw("var(--ok)")}up (Full, Established)</span>`
+        + `<span>${sw("var(--accent)")}steady (e.g. 2-Way)</span><span>${sw("var(--warn)")}coming up</span><span>${sw("var(--muted)")}down</span>`
+        + `<span>${ln("dashed", "var(--ok)")}session between non-adjacent routers (iBGP), colored like the chips</span>`});
   }
 
   function drawLegend() {
@@ -171,34 +117,10 @@
       if (vnote) vnote.hidden = true;
       return {byLink: new Map(), used: []};
     }
-    const ports = [];
-    for (const [node, swData] of Object.entries(SWITCHES)) {
-      for (const b of swData.bridges || []) {
-        if (b.vlan_filtering) for (const p of b.ports || []) ports.push({node, ...p});
-      }
-    }
-    const vids = [...new Set(ports.flatMap(p => (p.vlans || []).map(v => v.vid)))].sort((a, b) => a - b);
-    const used = vids.filter(v => ports.some(p => p.vlans.length === 1 && p.vlans[0].vid === v) || v !== 1);
-    vlanColor = v => VLAN_PALETTE[Math.max(0, used.indexOf(v)) % VLAN_PALETTE.length] || "#888";
-    const byLink = new Map();
-    for (const p of ports) {
-      const l = V.links.find(x => (x.a === p.node && x.a_if === p.ifname) || (x.b === p.node && x.b_if === p.ifname));
-      if (!l || byLink.has(l.id) || !p.vlans || !p.vlans.length) continue;
-      const tagged = p.vlans.filter(v => !v.untagged).map(v => v.vid);
-      const native = (p.vlans.find(v => v.pvid) || {}).vid;
-      if (!tagged.length) {
-        byLink.set(l.id, {kind: "access", color: vlanColor(p.vlans[0].vid), vid: p.vlans[0].vid});
-      } else {
-        byLink.set(l.id, {
-          kind: "trunk",
-          colors: tagged.map(vlanColor),
-          label: `${tagged.join(",")}${native ? ` · native ${native}` : ""}`,
-        });
-      }
-    }
-    VLAN_LEGEND = used.length
-      ? `${used.map(v => `<span>${sw(vlanColor(v))}${v}</span>`).join("")}<span class="muted">one color = access link; striped = trunk</span>`
-      : "";
+    // a VLAN outside the list takes the first colour here (the workspace greys it)
+    const {ports, used, color, byLink} = TL.vlanAssign(SWITCHES, V.links, {unknownFirst: true});
+    vlanColor = color;
+    VLAN_LEGEND = TL.vlanLegend(used, vlanColor);
     if (vnote) {
       const faults = $("#vFaults");
       vnote.classList.toggle("has-faults", !!(faults && !faults.hidden));
@@ -269,13 +191,7 @@
   }
 
   // ------------------------------------------------------------------ peers state tracking (ported from app.js)
-  function chipText(proto, list) {
-    const name = proto.toUpperCase();
-    const me = list.find(e => e.self_role)?.self_role;
-    const by = {};
-    list.forEach(e => by[e.state] = (by[e.state] || 0) + 1);
-    return `${name} ${me ? me + " · " : ""}` + Object.entries(by).map(([st, n]) => n > 1 ? `${st} ×${n}` : st).join(", ");
-  }
+  const chipText = (proto, list) => TL.chipText(proto, list);   // OSPF6, ISIS: the protocol key in capitals
 
   function updatePeersState(pd) {
     PEERS.last = pd;
@@ -309,11 +225,8 @@
   }
 
   // ------------------------------------------------------------------ flows helpers
-  const visibleFlows = () => flowData.filter(f => showCp() || !f.control);
-  function flowColor(f, vis) {
-    const i = vis.findIndex(x => x.id === f.id);
-    return FLOW_COLORS[(i < 0 ? 0 : i) % FLOW_COLORS.length];
-  }
+  const visibleFlows = () => TL.visibleFlows(flowData, showCp());
+  const flowColor = TL.flowColor;
   function shownLiveId() {
     if (!V.liveOn || typeof liveMatch !== "function") return null;
     const m = liveMatch();
@@ -778,11 +691,7 @@
     const needPeers = showPeers();
 
     if (needLinks || needPeers || needFlows) {
-      const [ls, pd, fl] = await Promise.all([
-        needLinks ? api(`/labs/${encodeURIComponent(LAB_ID)}/links`).catch(() => null) : null,
-        needPeers ? api(`/labs/${encodeURIComponent(LAB_ID)}/peers`).catch(() => null) : null,
-        needFlows ? api(`/labs/${encodeURIComponent(LAB_ID)}/flows`).catch(() => null) : null,
-      ]);
+      const [ls, pd, fl] = await TL.poll(api, base(), {links: needLinks, peers: needPeers, flows: needFlows});
       if (ls) applyLinkStates(ls);
       if (pd && showPeers()) updatePeersState(pd);
       if (fl) flowData = fl;
@@ -804,7 +713,7 @@
       return;
     }
     if (ovlMode() !== "off") {
-      const swData = await api(`/labs/${encodeURIComponent(LAB_ID)}/switches`).catch(() => null);
+      const swData = await TL.fetchSwitches(api, base());
       if (swData) { applySwitchStates(swData); renderLayers(); }
     }
     if (isVisible()) {
@@ -820,16 +729,11 @@
     if (!floodBusy && isRunning() && Object.keys(SWITCHES).length && ovlMode() !== "off") {
       floodBusy = true;
       try {
-        const r = await api(`/labs/${encodeURIComponent(LAB_ID)}/floods?since=${floodSince || 0}`);
+        const r = await TL.fetchFloods(api, base(), floodSince);
         const fresh = floodSince ? (r.floods || []) : [];
         floodSince = r.now || floodSince;
-        const seen = new Set();
-        for (const f of fresh.slice(-6)) {
-          const key = `${f.node}|${f.src}|${f.dst}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          const color = f.vlan ? vlanColor(+f.vlan) : f.kind === "broadcast" ? css("--warn") : css("--flow");
-          const label = f.kind === "unknown unicast" ? "flood" : f.kind;
+        for (const f of TL.recentFloods(fresh)) {
+          const {color, label} = TL.floodStyle(f, vlanColor);
           if (!closedHolder(f.node)) {
             floodingNodes.set(f.node, Date.now() + 1800);
             renderLayers();
@@ -951,8 +855,7 @@
     window.addEventListener("storage", e => {
       if (e.key !== LAYERS_KEY) return;
       try {
-        const v = JSON.parse(e.newValue || "{}");
-        Object.assign(LAYERS, LAYERS_DEFAULT, v, {peer: {...LAYERS_DEFAULT.peer, ...(v.peer || {})}});
+        Object.assign(LAYERS, TL.merge(LAYERS_DEFAULT, JSON.parse(e.newValue || "{}")));
         lm.innerHTML = layersMenuHtml();
         legendLast = null;
         renderLayers();

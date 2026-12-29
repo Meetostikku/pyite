@@ -2,7 +2,7 @@ title: "SELinux in a real AlmaLinux server"
 uid: 01MABMTQR1EPWEVGVF2KH09Q6D
 level: advanced
 duration: 60
-prereqs: [hardening-reading-selinux]
+requires: [hardening-reading-selinux]
 tags: [linux, selinux, mac, getenforce, sestatus, ls-z, ps-z, avc, ausearch, restorecon, rsyslog, almalinux, rhel, virtual-machine]
 summary: Work on a real AlmaLinux 9.9 server, a virtual machine with its own kernel, where SELinux is enforcing. Read its mode, the labels on processes and files, find the denial that keeps root's rsyslog from writing a log file, and put the label right with restorecon.
 objectives:

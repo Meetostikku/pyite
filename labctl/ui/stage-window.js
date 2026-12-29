@@ -6,7 +6,7 @@
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const S = () => (window.NF_PREFS && NF_PREFS.scale) || 1;
-let show = null, cy = null;   // eslint-disable-line prefer-const -- sim.js reads cy (no topology here)
+let show = null;
 function stopShow() {
   if (!show) return;
   show.timers.forEach(t => { clearTimeout(t); clearInterval(t); });

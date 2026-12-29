@@ -2,16 +2,31 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `bgp-best-path-multipath-ecmp`: Border Gateway Protocol (BGP) basics: external BGP (eBGP) sessions, routing policy on SR Linux and FRRouting (FRR), and BGP capabilities.
+<!-- /only -->
+<!-- only: frr -->
+- `bgp-best-path-multipath-ecmp-frr`: Border Gateway Protocol (BGP) basics: external BGP (eBGP) sessions, FRRouting (FRR) route-maps, and BGP capabilities.
+<!-- /only -->
 - Internet Protocol version 6 (IPv6) addressing: global and link-local addresses, and prefix lengths such as /64 and /127.
 
 ## Scenario
 
+<!-- only: srl -->
 Three Autonomous Systems (ASes) sit in a line: **AS 65001** (`r1`, Nokia SR Linux), **AS 65002** (`r2`, FRR) and **AS 65003** (`r3`, FRR). The links between the routers carry **Internet Protocol version 6 (IPv6) only** (`2001:db8:0:1::/127` and `2001:db8:0:2::/127`). At each edge sits a dual-stack customer host (it runs both IPv4 and IPv6), `h1` and `h2`. At startup, `r2–r3` already runs an IPv6 Multiprotocol BGP (MP-BGP) session, while `r1` has no BGP configured yet. Your job is to bring up IPv6 MP-BGP between `r1` and `r2`, then check that `h1` and `h2` reach each other over native IPv6.
+<!-- /only -->
+<!-- only: frr -->
+Three Autonomous Systems (ASes) sit in a line: **AS 65001** (`r1`), **AS 65002** (`r2`) and **AS 65003** (`r3`), all running FRR. The links between the routers carry **Internet Protocol version 6 (IPv6) only** (`2001:db8:0:1::/127` and `2001:db8:0:2::/127`). At each edge sits a dual-stack customer host (it runs both IPv4 and IPv6), `h1` and `h2`. At startup, `r2–r3` already runs an IPv6 Multiprotocol BGP (MP-BGP) session, while `r1` has no BGP configured yet. Your job is to bring up IPv6 MP-BGP between `r1` and `r2`, then check that `h1` and `h2` reach each other over native IPv6.
+<!-- /only -->
 
 | Node | Platform | Role / AS | Loopbacks | Interfaces |
 |---|---|---|---|---|
+<!-- only: srl -->
 | `r1` | SR Linux | Edge, AS 65001 | `2001:db8:ffff::1/128`, `10.255.0.1/32` | `e1-1` `2001:db8:0:1::/127` → `r2`, `e1-2` `2001:db8:1::1/64` → `h1` |
+<!-- /only -->
+<!-- only: frr -->
+| `r1` | FRR | Edge, AS 65001 | `2001:db8:ffff::1/128`, `10.255.0.1/32` | `eth1` `2001:db8:0:1::/127` → `r2`, `eth2` `2001:db8:1::1/64` → `h1` |
+<!-- /only -->
 | `r2` | FRR | Transit, AS 65002 | `2001:db8:ffff::2/128`, `10.255.0.2/32` | `eth1` `2001:db8:0:1::1/127` → `r1`, `eth2` `2001:db8:0:2::/127` → `r3` |
 | `r3` | FRR | Edge, AS 65003 | `2001:db8:ffff::3/128`, `10.255.0.3/32` | `eth1` `2001:db8:0:2::1/127` → `r2`, `eth2` `2001:db8:2::1/64` → `h2` |
 | `h1`, `h2` | Host | Dual-stack hosts | — | `2001:db8:1::10/64` → `r1`, `2001:db8:2::10/64` → `r3` |
@@ -69,6 +84,7 @@ fields:
 
 And the whole exchange on `r1–r2`, from `OPEN` to the first routes:
 
+<!-- only: srl -->
 ```mermaid
 sequenceDiagram
   participant r1 as r1 (AS 65001 · SRL)
@@ -78,6 +94,18 @@ sequenceDiagram
   r1->>r2: UPDATE MP_REACH_NLRI (2001:db8:1::/64, NH=2001:db8:0:1::)
   r2->>r1: UPDATE MP_REACH_NLRI (2001:db8:2::/64, NH=2001:db8:0:1::1)
 ```
+<!-- /only -->
+<!-- only: frr -->
+```mermaid
+sequenceDiagram
+  participant r1 as r1 (AS 65001 · FRR)
+  participant r2 as r2 (AS 65002 · FRR)
+  r1->>r2: OPEN (ID 10.255.0.1, Cap 1: AFI=2 SAFI=1)
+  r2->>r1: OPEN (ID 10.255.0.2, Cap 1: AFI=2 SAFI=1)
+  r1->>r2: UPDATE MP_REACH_NLRI (2001:db8:1::/64, NH=2001:db8:0:1::)
+  r2->>r1: UPDATE MP_REACH_NLRI (2001:db8:2::/64, NH=2001:db8:0:1::1)
+```
+<!-- /only -->
 
 ### The session and the routes are separate
 
@@ -91,12 +119,28 @@ Inside each `UPDATE`, the usual path attributes don't change. `ORIGIN`, `AS_PATH
 
 Follow `h1`'s Local Area Network (LAN), `2001:db8:1::/64`, across AS `65001`, AS `65002` and AS `65003`:
 
+<!-- only: srl -->
 1. `r1` (SR Linux) matches `2001:db8:1::/64` and `2001:db8:ffff::1/128` in `export-ebgp`. It packs them into `MP_REACH_NLRI (AFI=2, SAFI=1)` with `Next Hop = 2001:db8:0:1::` and `AS_PATH = [65001]`, and sends the `UPDATE` to `r2`.
+<!-- /only -->
+<!-- only: frr -->
+1. `r1` originates `2001:db8:1::/64` and `2001:db8:ffff::1/128` with `network` statements and lets them through its `export-ebgp` route-map. It packs them into `MP_REACH_NLRI (AFI=2, SAFI=1)` with `Next Hop = 2001:db8:0:1::` (plus its link-local address, see below) and `AS_PATH = [65001]`, and sends the `UPDATE` to `r2`.
+<!-- /only -->
 2. `r2` (FRR) installs `2001:db8:1::/64` in its IPv6 `Loc-RIB` (its Routing Information Base (RIB) of chosen routes) and its Forwarding Information Base (FIB). It re-advertises the route to `r3` with `AS_PATH = [65002, 65001]` and its own `r2–r3` next hop: `2001:db8:0:2::` plus its link-local address.
+<!-- only: srl -->
 3. In the other direction, `r2` relays `r3`'s `2001:db8:2::/64` (`AS_PATH = [65002, 65003]`) to `r1`. There `import-ebgp` admits it into `r1`'s IPv6 FIB, so `h1` and `h2` reach each other natively over IPv6.
+<!-- /only -->
+<!-- only: frr -->
+3. In the other direction, `r2` relays `r3`'s `2001:db8:2::/64` (`AS_PATH = [65002, 65003]`) to `r1`. There the `import-ebgp` route-map admits it into `r1`'s IPv6 FIB, so `h1` and `h2` reach each other natively over IPv6.
+<!-- /only -->
 
+<!-- only: srl -->
 ### Two ways to fill the next hop
+<!-- /only -->
+<!-- only: frr -->
+### A next hop you didn't configure
+<!-- /only -->
 
+<!-- only: srl -->
 The two implementations fill `Next Hop` differently, as a capture on `r1`'s `e1-1` shows:
 
 | Sender | `Next Hop Length` | What it sends |
@@ -105,14 +149,28 @@ The two implementations fill `Next Hop` differently, as a capture on `r1`'s `e1-
 | `r2` (FRR), to `r1` and to `r3` | 32 bytes | Its global address, then its link-local `fe80::` address |
 
 RFC 2545 §3 says the link-local address "shall be included ... if and only if" the speaker shares a subnet with the peer. Both do here. So FRR follows the letter of the RFC and SR Linux 25.10 does not. Both worked in this lab's capture. The next lab looks at this closely.
+<!-- /only -->
+<!-- only: frr -->
+On a shared link, an IPv6 `UPDATE` can carry two next hops: the sender's global address and its **link-local** address (`fe80::...`). That is RFC 2545 at work, and FRR uses it. So on `r1`, routes from `r2` show a link-local next hop, not `2001:db8:0:1::1`, and FRR forwards via the link-local one. The next lab looks at this closely.
+<!-- /only -->
 
 ### Three rules carry over from IPv4 BGP
 
 - **32-bit Router ID (RFC 6286):** Every BGP speaker still sends a 32-bit `BGP Identifier` (`10.255.0.1`–`10.255.0.3`) in `OPEN`, even to an IPv6-only peer. The `OPEN` message reserves exactly 4 octets for it. RFC 4271 wants one of the router's own IPv4 addresses there. RFC 6286 relaxed that to any nonzero 4-byte number that is unique within the AS, with IPv6-only networks in mind ([RFC 6286 §1](https://www.rfc-editor.org/rfc/rfc6286.html#section-1)).
 - **RFC 8212 default-deny:** eBGP sessions need explicit import and export policies for `ipv6-unicast`, just as for `ipv4-unicast`.
+<!-- only: srl -->
 - **Explicit family activation:** On FRR, `no bgp default ipv4-unicast` turns off automatic IPv4 activation, so every address family must be enabled explicitly. That matches SR Linux's model of `admin-state enable` per AFI/SAFI.
+<!-- /only -->
+<!-- only: frr -->
+- **Explicit family activation:** FRR's `no bgp default ipv4-unicast` turns off automatic IPv4 activation. Every address family must then be enabled explicitly, with `neighbor X activate` under its `address-family`.
+<!-- /only -->
 
+<!-- only: srl -->
 The task below shows where each of these appears in `show` output. For the full MP-BGP walkthrough, see `bgp-reading-mpbgp-and-convergence`.
+<!-- /only -->
+<!-- only: frr -->
+The task below shows where each of these appears in `show` output, and MP-BGP follows the same BGP procedures as IPv4 unless the RFC says otherwise ([RFC 2545 §1](https://www.rfc-editor.org/rfc/rfc2545.html#section-1)). For the full MP-BGP walkthrough, see `bgp-reading-mpbgp-and-convergence`.
+<!-- /only -->
 
 ## Multiprotocol BGP and IPv6 unicast
 
@@ -148,6 +206,7 @@ Two details matter even when every link is IPv6-only. BGP still needs a 32-bit *
 
 Here is what Task 1 puts on the `r1–r2` link, with both details in place:
 
+<!-- only: srl -->
 ```show
 title: IPv6 MP-BGP OPEN and MP_REACH_NLRI across r1–r2
 text: Task 1 as we captured it on r1 e1-1. r1 and r2 negotiate MP_BGP (AFI 2, SAFI 1) over TCP/IPv6 and exchange IPv6 routes inside MP_REACH_NLRI.
@@ -173,11 +232,43 @@ simulate:
       - {from: r1, to: r2, label: "MP_REACH 2001:db8:1::/64 +1", time: "+4.66 s", color: "#2b8a3e", pdu: {proto: BGP UPDATE, AS_PATH: "65001", MP_REACH NLRI: "2001:db8:1::/64", MP_REACH NH: "2001:db8:0:1::"}, tag: [MP_REACH NLRI]}
     mark: {r1: {text: "3 of r2's routes u*>", tone: ok}, r2: {text: "r1's 2 routes *>", tone: ok}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: IPv6 MP-BGP OPEN and MP_REACH_NLRI across r1–r2
+text: After Task 1, r1 and r2 negotiate MP_BGP (AFI 2, SAFI 1) over TCP/IPv6 and exchange IPv6 routes inside MP_REACH_NLRI.
+live: {link: "r1:eth1", filter: "tcp port 179", match: "OPEN|UPDATE|KEEPALIVE", label: "MP-BGP", color: "#1c7ed6"}
+simulate:
+  - caption: "The TCP session runs between IPv6 addresses 2001:db8:0:1:: and 2001:db8:0:1::1. r1's OPEN carries a 32-bit router-id, 10.255.0.1, and the Multiprotocol capability for AFI 2 (IPv6), SAFI 1 (unicast)."
+    send:
+      - {from: r1, to: r2, label: "OPEN (MP_BGP AFI=2 SAFI=1)", color: "#1c7ed6", pdu: {proto: BGP OPEN, Source IP: "2001:db8:0:1::", Destination IP: "2001:db8:0:1::1", My AS: "65001", BGP ID: 10.255.0.1, Capability: MP_BGP AFI 2 SAFI 1}, tag: [Capability, BGP ID]}
+  - caption: r2's OPEN offers the same family, with router-id 10.255.0.2. Both sides support it, so IPv6 unicast is negotiated for the session.
+    send:
+      - {from: r2, to: r1, label: "OPEN (MP_BGP AFI=2 SAFI=1)", color: "#1c7ed6", pdu: {proto: BGP OPEN, Source IP: "2001:db8:0:1::1", Destination IP: "2001:db8:0:1::", My AS: "65002", BGP ID: 10.255.0.2, Capability: MP_BGP AFI 2 SAFI 1}, tag: [Capability, BGP ID]}
+  - caption: r1 advertises h1's LAN. An IPv6 prefix doesn't fit the classic IPv4 NLRI field, so it travels in the MP_REACH_NLRI attribute together with its IPv6 next hop.
+    send:
+      - {from: r1, to: r2, label: "MP_REACH_NLRI 2001:db8:1::/64", color: "#2b8a3e", pdu: {proto: BGP UPDATE, AS_PATH: "65001", MP_REACH NLRI: "2001:db8:1::/64", MP_REACH NH: "2001:db8:0:1::"}, tag: [MP_REACH NLRI]}
+  - caption: r2 advertises 2001:db8:2::/64 the same way, with next hop 2001:db8:0:1::1. The legacy IPv4 NLRI and NEXT_HOP fields stay empty in both UPDATE messages.
+    send:
+      - {from: r2, to: r1, label: "MP_REACH_NLRI 2001:db8:2::/64", color: "#2b8a3e", pdu: {proto: BGP UPDATE, AS_PATH: 65002 65003, MP_REACH NLRI: "2001:db8:2::/64", MP_REACH NH: "2001:db8:0:1::1"}, tag: [MP_REACH NLRI]}
+```
+<!-- /only -->
 
+<!-- only: srl -->
 **Predict:** `r2` will send `r1` several IPv6 prefixes. Look at the `remote-v6` prefix-set in Task 1: how many of them do you expect `r1` to accept as active routes?
+<!-- /only -->
+<!-- only: frr -->
+**Predict:** `r2` will send `r1` several IPv6 prefixes. Look at the `remote-v6` prefix list in Task 1: how many of them do you expect `r1` to accept?
+<!-- /only -->
 
+<!-- only: srl -->
 **Task 1.** Configure IPv6 unicast MP-BGP between `r1` (SR Linux, AS 65001) and `r2` (FRR, AS 65002) across `2001:db8:0:1::/127`:
+<!-- /only -->
+<!-- only: frr -->
+**Task 1.** Configure IPv6 unicast MP-BGP between `r1` (AS 65001) and `r2` (AS 65002) across `2001:db8:0:1::/127`. On `r1`, build the prefix lists and route-maps first, then the BGP process with only the IPv6 family active:
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r1
 enter candidate
 set / routing-policy prefix-set local-v6 prefix 2001:db8:1::/64 mask-length-range exact
@@ -201,7 +292,38 @@ set / network-instance default protocols bgp group ebgp-v6 import-policy [ impor
 set / network-instance default protocols bgp neighbor 2001:db8:0:1::1 peer-group ebgp-v6
 commit now
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+configure terminal
+ipv6 prefix-list local-v6 seq 10 permit 2001:db8:1::/64
+ipv6 prefix-list local-v6 seq 20 permit 2001:db8:ffff::1/128
+ipv6 prefix-list remote-v6 seq 10 permit 2001:db8:2::/64
+ipv6 prefix-list remote-v6 seq 20 permit 2001:db8:ffff::2/128
+ipv6 prefix-list remote-v6 seq 30 permit 2001:db8:ffff::3/128
+route-map export-ebgp permit 10
+ match ipv6 address prefix-list local-v6
+exit
+route-map import-ebgp permit 10
+ match ipv6 address prefix-list remote-v6
+exit
+router bgp 65001
+ bgp router-id 10.255.0.1
+ no bgp default ipv4-unicast
+ neighbor 2001:db8:0:1::1 remote-as 65002
+ neighbor 2001:db8:0:1::1 description r2
+ address-family ipv6 unicast
+  network 2001:db8:1::/64
+  network 2001:db8:ffff::1/128
+  neighbor 2001:db8:0:1::1 activate
+  neighbor 2001:db8:0:1::1 route-map import-ebgp in
+  neighbor 2001:db8:0:1::1 route-map export-ebgp out
+ exit-address-family
+end
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```vendors
 ios-xe:
   cmd: |
@@ -224,6 +346,34 @@ sros:
     /configure router "Base" bgp neighbor "2001:db8:0:1::1" group "ebgp-v6"
   doc: https://documentation.nokia.com/acg/23-7-2/books/md-cli-part-i/m1225-ipv4-nlri-ipv6-nh-md-cli.html
 ```
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: |
+    ipv6 prefix-list remote-v6 seq 10 permit 2001:db8:2::/64
+    route-map import-ebgp permit 10
+     match ipv6 address prefix-list remote-v6
+    router bgp 65001
+     bgp router-id 10.255.0.1
+     no bgp default ipv4-unicast
+     neighbor 2001:db8:0:1::1 remote-as 65002
+     address-family ipv6 unicast
+      network 2001:db8:1::/64
+      neighbor 2001:db8:0:1::1 activate
+      neighbor 2001:db8:0:1::1 route-map import-ebgp in
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_ip6-mbgp-ext-xe.html
+junos:
+  cmd: |
+    set protocols bgp group ebgp type external
+    set protocols bgp group ebgp family inet6 unicast
+    set protocols bgp group ebgp peer-as 65002
+    set protocols bgp group ebgp neighbor 2001:db8:0:1::1
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/multiprotocol-bgp.html
+```
+
+IPv6 prefix lists are a separate command (`ipv6 prefix-list`), and a route-map matches them with `match ipv6 address prefix-list`. `bgp router-id` matters here. With no IPv4 address on the peering link, the 32-bit identifier has to come from somewhere; without it, FRR takes the largest IP address among the router's interfaces ([FRR BGP documentation](https://docs.frrouting.org/en/latest/bgp.html)).
+<!-- /only -->
 
 ```on:r2
 configure terminal
@@ -239,13 +389,28 @@ exit
 end
 ```
 
+<!-- only: srl -->
 Check the `ipv6-unicast` session on `r1`, then test native IPv6 from `h1` to `h2`. You can also run **IPv6 traceroute h1 → h2** in **Tests**.
+<!-- /only -->
+<!-- only: frr -->
+Check the IPv6 unicast session on `r1`, then test native IPv6 from `h1` to `h2`. You can also run **IPv6 traceroute h1 → h2** in **Tests**.
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r1
 show network-instance default protocols bgp neighbor
 show network-instance default protocols bgp routes ipv6 summary
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+show bgp ipv6 unicast summary
+show bgp ipv6 unicast
+show bgp ipv6 unicast 2001:db8:2::/64
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```vendors
 ios-xe:
   cmd: show bgp ipv6 unicast 2001:db8:2::/64
@@ -259,20 +424,87 @@ sros:
   cmd: show router bgp summary all
   doc: https://documentation.nokia.com/acg/23-7-2/books/md-cli-part-i/m1224-ebgp-def-reject-policy-md-cli.html
 ```
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: |
+    show ip bgp ipv6 unicast
+    show ip bgp ipv6 unicast 2001:db8:2::/64
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: show route table inet6.0
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route-table.html
+sros:
+  cmd: show router bgp routes ipv6
+  doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-r-commands.html
+```
+<!-- /only -->
 
 ```bash on:h1
 ping6 -c3 -W1 2001:db8:2::10
 ```
 
+<!-- only: srl -->
 In the neighbor output, `AFI/SAFI` reads `ipv6-unicast` and `[Rx/Active/Tx]` reads `[5/3/2]`:
+<!-- /only -->
+<!-- only: frr -->
+`r1`'s session to `r2` is up in the IPv6 family. `PfxRcd 3` counts the IPv6 prefixes accepted into `Loc-RIB` by `remote-v6`, and `PfxSnt 2` the two advertised by `local-v6`:
+<!-- /only -->
 
+<!-- only: srl -->
 | Number | Meaning |
 |---|---|
 | `5` received | IPv6 prefixes from `r2` in `Adj-RIB-In` (what the peer sent, before policy) |
 | `3` active | Accepted into `Loc-RIB` by `remote-v6` |
 | `2` sent | Advertised from `Adj-RIB-Out` (what `r1` sends this peer) by `local-v6` |
+<!-- /only -->
+<!-- only: frr -->
+```text
+Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd   PfxSnt Desc
+2001:db8:0:1::1 4      65002        11         7        5    0    0 00:00:11            3        2 r2
+```
+<!-- /only -->
 
+<!-- only: srl -->
 In the routes summary, each active prefix shows as `u*>` with its IPv6 next hop (`2001:db8:0:1::1`) and `AS_PATH` (`[65002, 65003]` for `h2`'s LAN). This is the same RIB pipeline and best-path selection that IPv4 BGP uses. `h1` reaches `2001:db8:2::10` with `0% packet loss`.
+<!-- /only -->
+<!-- only: frr -->
+```text
+     Network          Next Hop            Metric LocPrf Weight Path
+ *>  2001:db8:1::/64  ::                       0         32768 i
+ *>  2001:db8:2::/64  fe80::a8c1:abff:fe77:7fb3
+                                                           0 65002 65003 i
+ *>  2001:db8:ffff::1/128
+                    ::                       0         32768 i
+ *>  2001:db8:ffff::2/128
+                    fe80::a8c1:abff:fe77:7fb3
+                                             0             0 65002 i
+ *>  2001:db8:ffff::3/128
+                    fe80::a8c1:abff:fe77:7fb3
+                                                           0 65002 65003 i
+```
+
+In the table, each prefix shows its `AS_PATH` (`65002 65003` for `h2`'s LAN) and a link-local next hop. How to read it:
+
+- Long IPv6 prefixes and next hops wrap onto a second line.
+- Your link-local addresses will differ. They're built from each interface's random Media Access Control (MAC) address.
+- Next hop `::` marks `r1`'s own `network` routes. It is the IPv6 version of `0.0.0.0`.
+
+The detail view shows both next hops `r2` sent:
+
+```text
+  65002 65003
+    2001:db8:0:1::1 from 2001:db8:0:1::1 (10.255.0.2)
+    (fe80::a8c1:abff:fe77:7fb3) (used)
+      Origin IGP, valid, external, best (First path received)
+```
+
+- The first line is the global next hop and the peer. `(10.255.0.2)` is `r2`'s 32-bit Router ID.
+- The second line is the link-local next hop. It is marked `(used)` because that's the one `r1` installs in its FIB.
+
+`h1` reaches `2001:db8:2::10` with `0% packet loss`.
+<!-- /only -->
 
 ### What happened
 
@@ -280,8 +512,14 @@ In the routes summary, each active prefix shows as `u*>` with its IPv6 next hop 
 
 `r2` relayed `2001:db8:1::/64` to `r3` and `2001:db8:2::/64` to `r1`, so `h1` and `h2` now reach each other over native IPv6.
 
+<!-- only: srl -->
 The policies did the rest. Without Task 1's export and import policies, the session would still come up, but RFC 8212 would let no route through in either direction:
+<!-- /only -->
+<!-- only: frr -->
+The route-maps did the rest. Without Task 1's inbound and outbound route-maps, the session would still come up, but RFC 8212 would let no route through in either direction:
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: No policy, no IPv6 routes
 text: Simulated. RFC 8212 applies to every address family, IPv6 included.
@@ -294,10 +532,30 @@ simulate:
     ports: {r1:e1-1: {text: "local-v6 / remote-v6", tone: ok}}
     send: [{from: r1, to: r2, label: "MP_REACH 2001:db8:1::/64 +1", color: "#2b8a3e"}]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: No policy, no IPv6 routes
+text: Simulated. RFC 8212 applies to every address family, IPv6 included.
+start:
+  ports: {r1:eth1: {text: "no v6 policy", tone: bad}}
+simulate:
+  - caption: Without route-maps on the session, r2's IPv6 routes arrive at r1 but RFC 8212 keeps them out of its table, and r1 sends nothing back.
+    send: [{from: r2, to: r1, label: "MP_REACH 2001:db8:2::/64", color: "#2b8a3e"}]
+  - caption: Task 1's export-ebgp (matching local-v6) and import-ebgp (matching remote-v6) open both gates for the IPv6 family. r1 advertises 2 prefixes and accepts 3.
+    ports: {r1:eth1: {text: "route-maps in/out", tone: ok}}
+    send: [{from: r1, to: r2, label: "MP_REACH 2001:db8:1::/64 +1", color: "#2b8a3e"}]
+```
+<!-- /only -->
 
 <details class="deeper"><summary>Going deeper: FRR's default ipv4-unicast</summary>
 
+<!-- only: srl -->
 By default, FRR activates `ipv4 unicast` for every BGP neighbor automatically. Best practice in MP-BGP FRR configs is `no bgp default ipv4-unicast`, which makes you activate each AFI/SAFI explicitly. That matches SR Linux's model of an explicit `admin-state enable` per AFI/SAFI.
+<!-- /only -->
+<!-- only: frr -->
+By default, FRR activates `ipv4 unicast` for every BGP neighbor automatically, even one with an IPv6 address. Without the `no` form, `r1` would also offer IPv4 unicast to `r2` on this session. Best practice in MP-BGP FRR configs is `no bgp default ipv4-unicast`, which makes you activate each AFI/SAFI explicitly. The SR Linux version of this lab does the same with `admin-state enable` per AFI/SAFI.
+<!-- /only -->
 
 </details>
 
@@ -347,6 +605,7 @@ choices:
     why: "They carry an IPv6 next hop inside MP_REACH_NLRI. The router ID isn't a next hop."
 ```
 
+<!-- only: srl -->
 ```quiz
 question: "Why does `r1` need an export and import policy for the IPv6 family too?"
 choices:
@@ -358,6 +617,20 @@ choices:
   - text: "The IPv4 policies block IPv6 routes"
     why: "Policies are matched per prefix; the IPv4 prefix-sets simply don't match IPv6 prefixes, and RFC 8212 does the rest."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```quiz
+question: "Why does `r1` need inbound and outbound route-maps for the IPv6 family too?"
+choices:
+  - text: "RFC 8212's default-deny applies to every eBGP session and family, not just IPv4"
+    correct: true
+    why: "Without them FRR accepts and advertises nothing on the session (`(Policy)`), whatever its address family."
+  - text: "IPv6 sessions don't come up without a policy"
+    why: "The session reaches Established without any policy; it just carries no routes."
+  - text: "The IPv4 policies block IPv6 routes"
+    why: "Policies are matched per prefix; the IPv4 prefix-sets simply don't match IPv6 prefixes, and RFC 8212 does the rest."
+```
+<!-- /only -->
 
 ## Summary
 
@@ -367,8 +640,14 @@ choices:
 - MP_REACH_NLRI announces routes together with their next hop. MP_UNREACH_NLRI withdraws them and carries no next hop.
 - Session and routes are separate: the TCP connection only carries messages, and the next hop inside the route is what must be reachable.
 - A 32-bit router ID is still required on an IPv6-only router, and RFC 8212 still blocks eBGP routes that have no policy.
+<!-- only: srl -->
 - The two implementations fill the next hop differently: SR Linux sent only its global address, and FRR sent its global and its link-local address.
 - You brought up the IPv6 session on r1. It received 5 prefixes, accepted 3 and sent 2, and h1 reached h2 over native IPv6.
+<!-- /only -->
+<!-- only: frr -->
+- On a shared link FRR sends two next hops, its global and its link-local address, and forwards through the link-local one.
+- You brought up the IPv6 session on r1. It accepted 3 prefixes and sent 2, and h1 reached h2 over native IPv6.
+<!-- /only -->
 
 ### Key terms
 
@@ -387,14 +666,26 @@ choices:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check bgp-ipv6-mpbgp-mpbgp-ipv6
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check bgp-ipv6-mpbgp-mpbgp-ipv6-frr
+```
+<!-- /only -->
 
 ## Security lens
 
 - The risk: operators harden their IPv4 BGP filters (prefix lists, max-prefix, and filters for bogons, the addresses that should never appear in Internet routing) and forget the IPv6 address family. That leaves IPv6 open to route leaks and hijacks.
+<!-- only: srl -->
 - Notice it: audit IPv6 peer prefix counts with `show network-instance default protocols bgp neighbor` on `r1` and `show bgp ipv6 unicast summary` on `r2`.
+<!-- /only -->
+<!-- only: frr -->
+- Notice it: audit IPv6 peer prefix counts with `show bgp ipv6 unicast summary` on `r1` and `r2`.
+<!-- /only -->
 - Stop it: enforce RFC 8212 explicit import/export policies, IPv6 prefix-sets, max-prefix limits, and Resource Public Key Infrastructure (RPKI) validation on IPv6 unicast just as strictly as on IPv4.
 
 ## Further consideration
@@ -404,15 +695,30 @@ labctl check bgp-ipv6-mpbgp-mpbgp-ipv6
 
 ## Reference
 
+<!-- only: srl -->
 - [RFC 2545 §3](https://www.rfc-editor.org/rfc/rfc2545.html#section-3): IPv6 next hop length 16 (global) or 32 (global plus link-local); [§4](https://www.rfc-editor.org/rfc/rfc2545.html#section-4): IPv4 or IPv6 as the session's transport
+<!-- /only -->
 - [RFC 4760](https://www.rfc-editor.org/rfc/rfc4760.html): Multiprotocol Extensions for BGP-4; [§1](https://www.rfc-editor.org/rfc/rfc4760.html#section-1): why the next hop travels with the reachable prefixes and apart from the withdrawn ones
+<!-- only: frr -->
+- [RFC 2545 §4](https://www.rfc-editor.org/rfc/rfc2545.html#section-4): IPv4 or IPv6 as the transport of a session that carries IPv6 routes; [§1](https://www.rfc-editor.org/rfc/rfc2545.html#section-1): BGP-4 procedures apply unless stated otherwise
+<!-- /only -->
 - [RFC 4364 §4.1 and §4.3.4](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.1): the VPN-IPv4 address family, carried with AFI 1 and SAFI 128
 - [RFC 6286](https://www.rfc-editor.org/rfc/rfc6286.html): Autonomous-System-Wide Unique BGP Identifier for BGP-4: a 4-byte, nonzero number unique within the AS, for networks such as IPv6-only ones ([§1](https://www.rfc-editor.org/rfc/rfc6286.html#section-1))
+<!-- only: srl -->
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `afi-safi ipv6-unicast`
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `no bgp default ipv4-unicast`
+<!-- /only -->
+<!-- only: frr -->
+- [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html#address-families): address families and `no bgp default ipv4-unicast`
+<!-- /only -->
 - [RFC 4760 §8](https://www.rfc-editor.org/rfc/rfc4760.html#section-8): Multiprotocol capability
 - [RFC 5492](https://www.rfc-editor.org/rfc/rfc5492.html): Capabilities Advertisement with BGP-4; [§3](https://www.rfc-editor.org/rfc/rfc5492.html#section-3): a capability is usable only if both peers advertise it, and ending the session is the speaker's own choice
 - [RFC 7432 §7](https://www.rfc-editor.org/rfc/rfc7432.html#section-7): EVPN routes use AFI 25 and SAFI 70
 - [RFC 8212](https://www.rfc-editor.org/rfc/rfc8212.html): eBGP default reject without policy
 - [RFC 8950](https://www.rfc-editor.org/rfc/rfc8950.html): IPv4 routes with IPv6 next hops
+<!-- only: srl -->
 - [FRR BGP documentation, `neighbor PEER capability dynamic`](https://docs.frrouting.org/en/latest/bgp.html): changes some capabilities without a session reset
+<!-- /only -->
+<!-- only: frr -->
+- [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `no bgp default ipv4-unicast`, and `neighbor PEER capability dynamic`, which changes some capabilities without a session reset
+<!-- /only -->

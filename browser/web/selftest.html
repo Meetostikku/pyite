@@ -1,0 +1,57 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PYITE browser labs: self-test</title>
+<!-- The strict lab test, run in the browser itself (browser/tests/verify.mjs opens it; so can a person):
+     for every lab, start it; its checks must fail before the solution (except baseline guards) and all pass
+     after it. ?labs=a,b picks labs; the result lands in window.selftest and, with ?report=1, is POSTed to
+     /__report on this same origin (browser/tests/serve.mjs). -->
+<style>body{font:13px ui-monospace,monospace;margin:12px;background:#111;color:#ddd} .ok{color:#7f7} .bad{color:#f77}</style>
+<h3>PYITE browser labs: self-test</h3>
+<pre id="log"></pre>
+<script src="v86/libv86.js"></script>
+<script src="vm.js"></script>
+<script>
+"use strict";
+const P = new URLSearchParams(location.search);
+const logEl = document.getElementById("log");
+const say = (s, cls) => { const d = document.createElement("div"); d.textContent = s; if (cls) d.className = cls; logEl.appendChild(d); console.log(s); };
+window.selftest = {done: false, ua: navigator.userAgent, labs: []};
+(async () => {
+  const index = await (await fetch("labs/index.json")).json();
+  const ids = P.get("labs") ? P.get("labs").split(",") : index.labs.map(l => l.id);
+  const vm = new BrowserVM({memMB: +(P.get("mem") || 512)});
+  const t0 = performance.now();
+  const m = await vm.boot();
+  selftest.boot_ms = m.shell_ms; say(`booted in ${m.shell_ms} ms`);
+  for (const id of ids) {
+    const spec = await (await fetch(`labs/${id}.json`)).json();
+    const lab = new BrowserLab(vm, spec), r = {id, ok: true, problems: []};
+    selftest.labs.push(r);
+    try {
+      r.start_ms = await lab.start(); say(`${id}: started in ${r.start_ms} ms`);
+      let before = await lab.checks(0);
+      for (let i = 0; i < 12 && before.some(c => c.baseline && !c.ok); i++) {   // as test-labs: let baselines settle
+        await new Promise(r => setTimeout(r, 5000)); before = await lab.checks(0);
+      }
+      for (const c of before) {
+        if (c.baseline && !c.ok) r.problems.push(`before: baseline "${c.name}" fails: ${c.detail}\n${c.output.slice(-400)}`);
+        if (!c.baseline && c.ok) r.problems.push(`before: "${c.name}" passes before the solution`);
+      }
+      const sol = await lab.solve();
+      for (const s of sol) if (s.rc) r.problems.push(`solution task${s.task} ${s.node}: exit ${s.rc}\n${s.out.slice(-400)}`);
+      const after = await lab.checks(+(P.get("wait") || 30));
+      for (const c of after) if (!c.ok) r.problems.push(`after: "${c.name}" fails: ${c.detail}\n${c.output.slice(-400)}`);
+      r.checks = after.map(c => ({name: c.name, ok: c.ok}));
+    } catch (e) { r.problems.push(`${e}\n${e.stack || ""}`); }
+    r.ok = !r.problems.length;
+    say(`${id}: ${r.ok ? "PASS" : "FAIL"} (${(r.checks || []).length} checks)`, r.ok ? "ok" : "bad");
+    for (const p of r.problems) say("  " + p, "bad");
+  }
+  selftest.ms = Math.round(performance.now() - t0);
+  selftest.ok = selftest.labs.every(l => l.ok);
+  selftest.done = true;
+  say(selftest.ok ? "ALL PASS" : "FAILURES", selftest.ok ? "ok" : "bad");
+  if (P.get("report")) await fetch("__report", {method: "POST", body: JSON.stringify(selftest)}).catch(() => {});
+})().catch(e => { selftest.done = true; selftest.ok = false; selftest.error = `${e}\n${e.stack || ""}`; say(selftest.error, "bad");
+  if (P.get("report")) fetch("__report", {method: "POST", body: JSON.stringify(selftest)}); });
+</script>

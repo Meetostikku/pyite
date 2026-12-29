@@ -2,7 +2,12 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `ospf-multi-area-summarization`: how an Area Border Router (ABR) joins areas and summarizes one into another, and why each
+<!-- /only -->
+<!-- only: frr -->
+- `ospf-multi-area-summarization-frr`: how an Area Border Router (ABR) joins areas and summarizes one into another, and why each
+<!-- /only -->
   area has its own Link-State Database (LSDB).
 
 ## Scenario
@@ -18,11 +23,21 @@ Area 1 and Area 2 now exchange summarized routes across Area 0. Yet host `h1` (`
 
 ## Concepts for this lab
 
+<!-- only: srl -->
 In `ospf-multi-area-abr-summary` and `ospf-multi-area-summarization` you saw how ABRs connect non-backbone areas through Area 0. For the full theory, read `ospf-reading-areas-external-and-stubs`. This lab adds the **Request for Comments (RFC) 3509 active-Area-0 ABR requirement** and **OSPF Virtual Links (RFC 2328 §15)**.
+<!-- /only -->
+<!-- only: frr -->
+In `ospf-multi-area-abr-summary-frr` and `ospf-multi-area-summarization-frr` you saw how ABRs connect non-backbone areas through Area 0. For the full theory, read `ospf-reading-areas-external-and-stubs`. This lab adds the **Request for Comments (RFC) 3509 active-Area-0 ABR requirement** and **OSPF Virtual Links (RFC 2328 §15)**.
+<!-- /only -->
 
 ### Why a router touching Area 2 and Area 3 is not an ABR
 
+<!-- only: srl -->
 **The problem.** Under RFC 3509, a router is only an active ABR if it has an **active attachment to Area `0.0.0.0`**. (RFC 3509 is the ABR model FRR uses by default, its `cisco` ABR type; `r3` and `r4` here are FRR.) `r4` sits on Area 2 and Area 3, but has no Area 0. So it refuses to originate Type 3 Summary Link-State Advertisements (Summary-LSAs) between them, and `h2`'s subnet (`192.168.2.0/24`) is stranded. The same rule bites if a backbone link fails and splits Area 0 into two islands.
+<!-- /only -->
+<!-- only: frr -->
+**The problem.** Under RFC 3509, a router is only an active ABR if it has an **active attachment to Area `0.0.0.0`**. (RFC 3509 is the ABR model FRR uses by default, its cisco ABR type.) `r4` sits on Area 2 and Area 3, but has no Area 0. So it refuses to originate Type 3 Summary Link-State Advertisements (Summary-LSAs) between them, and `h2`'s subnet (`192.168.2.0/24`) is stranded. The same rule bites if a backbone link fails and splits Area 0 into two islands.
+<!-- /only -->
 
 Step through how `h2`'s subnet gets stuck at `r4` today:
 
@@ -143,12 +158,22 @@ show ip ospf database
 
 `r4` sits on **two** areas (`Area 2` and `Area 3`). Yet it does **not** advertise `192.168.2.0/24` into Area 2, because it lacks an active Area `0.0.0.0` attachment. Now you bridge that gap with `VLINK0`.
 
+<!-- only: srl -->
 <details class="deeper"><summary>Going deeper: DoNotAge LSAs, SR Linux interop, and FRR commands</summary>
+<!-- /only -->
+<!-- only: frr -->
+<details class="deeper"><summary>Going deeper: DoNotAge LSAs, virtual links in practice, and FRR commands</summary>
+<!-- /only -->
 
 - **DoNotAge (DNA) LSAs (RFC 1793):** RFC 1793 §3.4 says a router that implements demand-circuit support always treats its virtual links as demand circuits. So LSAs sent over them can be marked `DoNotAge`, and aren't refreshed every 30 minutes across the transit area. Demand-circuit support is optional. Without it, RFC 2328 refreshes LSAs over a virtual link like any other. Virtual links cannot be configured through stub areas (RFC 2328 §3.6), and a Not-So-Stubby Area (NSSA) cannot be a transit area ([RFC 3101 §1.3](https://www.rfc-editor.org/rfc/rfc3101.html#section-1.3)), so the transit area must be a regular area.
+<!-- only: srl -->
 - **SR Linux 25.10 vs FRR 10.4:** SR Linux 25.10 cannot terminate a virtual link: its OSPF Yet Another Next Generation (YANG) data model (`srl_nokia-ospf.yang` in the 25.10.1 image this lab runs) has no virtual-link configuration at all. The word appears only as a Router-LSA link type it can decode and in a `bad-virtual-link` counter for packets that arrive for a virtual link that doesn't exist. That is why `r3` and `r4` are FRR.
 
   SR Linux's Area 0 SPF run on `r2` still uses the Type 4 Virtual Link records in their Router-LSAs: in our run `r2`'s route to `192.168.2.0/24` went via `10.0.2.1` at cost 30.
+<!-- /only -->
+<!-- only: frr -->
+- **Virtual links in practice:** they are a repair, not a design. Some modern platforms do not terminate virtual links at all: Nokia SR Linux 25.10's OSPF Yet Another Next Generation (YANG) data model has no virtual-link configuration. The alternatives are to redesign Area 0 or run a Generic Routing Encapsulation (GRE) tunnel. A router that only sits in Area 0 (`r2` here) needs no support: its SPF run simply walks the Type 4 Virtual Link records in `r3`'s and `r4`'s Router-LSAs.
+<!-- /only -->
 - **FRR show commands:** FRR 10.4 has no `show ip ospf virtual-links`; inspect virtual links as `VLINK0` under `show ip ospf interface` and `show ip ospf neighbor`.
 
 </details>
@@ -192,9 +217,16 @@ show ip ospf interface VLINK0
 show ip ospf database router 10.255.0.3
 ```
 
+<!-- only: srl -->
 ```on:r1
 show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+show ip route 192.168.2.0/24
+```
+<!-- /only -->
 
 ```bash on:h1
 ping -c 3 192.168.2.10
@@ -221,17 +253,38 @@ Open **Capture** on `r3:eth2` with the **OSPF** preset. You'll see **unicast** `
 
 In this lab's run (Dec 2026), before Task 1:
 
+<!-- only: srl -->
 - `r4`'s LSDB held its own and `r3`'s Router-LSAs in Area 2, `r3`'s Summary-LSAs for the rest of the network, and a lone Router-LSA in Area 3. `r4` originated **no** Summary-LSA in either area. It still used `r3`'s summaries for its own routing table (`192.168.1.0/24 [110/46] via 10.0.3.0`), which RFC 3509 allows a router with no backbone attachment.
 - `traceroute -n -q1 -w1 192.168.2.10` on `h1` ended at its first hop: `1  192.168.1.1  2.189 ms !N`. `r1` had no route and sent back an Internet Control Message Protocol (ICMP) "network unreachable".
+<!-- /only -->
+<!-- only: frr -->
+- `r4`'s LSDB held its own and `r3`'s Router-LSAs in Area 2, `r3`'s seven Summary-LSAs for the rest of the network, and a lone Router-LSA (its own) in Area 3. `r4` originated **no** Summary-LSA in either area, and `show ip ospf` on `r4` said `Number of full virtual adjacencies going through this area: 0`. It still used `r3`'s summaries for its own routing table (`192.168.1.0/24 [110/40] via 10.0.3.0`), which RFC 3509 allows a router with no backbone attachment.
+- `traceroute -n -q1 -w1 192.168.2.10` on `h1` ended at its first hop: `1  192.168.1.1  0.445 ms !N`. `r1` had no route and sent back an Internet Control Message Protocol (ICMP) "network unreachable".
+<!-- /only -->
 
+<!-- only: srl -->
 The first virtual-link Hello left `r3` 40 ms after the command, because Area 2's SPF already had a route to `10.255.0.4`. A capture on `r3:eth2`, leaving out the multicast Area 2 Hellos:
+<!-- /only -->
+<!-- only: frr -->
+We configured `r3`, then `r4` 3 s later, with a capture on `r3:eth2` leaving out the multicast Area 2 Hellos:
+<!-- /only -->
 
 | Time | Packet |
 |---|---|
+<!-- only: srl -->
 | 0 s | Hellos `10.0.3.0 → 10.0.3.1` and back, 44 bytes, no neighbor listed yet |
 | +10.0 s | `r3`'s next Hello lists `10.255.0.4` (48 bytes); DD packets follow at once |
 | +10.0 s | LS Updates, the first with 8 Area 0 LSAs |
+<!-- /only -->
+<!-- only: frr -->
+| 0 s | `r3`'s first virtual-link Hello `10.0.3.0 → 10.0.3.1`, 48 ms after its command, 44 bytes, no neighbor listed |
+| +3.1 s | `r4`'s first virtual-link Hello `10.0.3.1 → 10.0.3.0`, 48 ms after its command, 44 bytes, no neighbor listed |
+| +10.0 s | `r3`'s next Hello lists `10.255.0.4` (48 bytes); DD packets follow within 1 ms, `r4` as Master (larger Router ID) |
+| +10.0 s | LS Requests and LS Updates both ways, the first `r3` update 316 bytes |
+| +11 s | LS Acknowledgments |
+<!-- /only -->
 
+<!-- only: srl -->
 So the virtual link waited one Hello interval to see itself in the peer's Hello, as any point-to-point link does. `show ip ospf neighbor` on `r3` then listed `10.255.0.4` twice: `Full/-` on `eth2` (Area 2) and `Full/DROther` on `VLINK0`.
 
 Step through `r3`'s own Router-LSAs in a run, before Task 1 and 30 s after:
@@ -286,9 +339,14 @@ simulate:
         10.255.0.4        1 Full/DROther    24.584s           35.467s 10.0.3.1        VLINK0
       hl: {"VLINK0": ok}
 ```
+<!-- /only -->
+<!-- only: frr -->
+So the virtual link waited for the next Hello to see itself listed, as any point-to-point link does. `show ip ospf neighbor` on `r3` then listed `10.255.0.4` twice: `Full/-` on `eth2` (Area 2) and `Full/DROther` on `VLINK0`.
+<!-- /only -->
 
 `r3`'s first virtual-link Hello, IPv4 header then OSPF header and Hello body:
 
+<!-- only: srl -->
 ```text
 IP (tos 0xc0, ttl 100, id 34580, offset 0, flags [none], proto OSPF (89), length 64)
     10.0.3.0 > 10.0.3.1: OSPFv2, Hello, length 44
@@ -296,6 +354,16 @@ IP (tos 0xc0, ttl 100, id 34580, offset 0, flags [none], proto OSPF (89), length
 0x0020:  f09d 0000 0000 0000 0000 0000 0000 0000
 0x0030:  000a 0201 0000 0028 0000 0000 0000 0000
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+IP (tos 0xc0, ttl 100, id 36879, offset 0, flags [none], proto OSPF (89), length 64)
+    10.0.3.0 > 10.0.3.1: OSPFv2, Hello, length 44
+0x0010:            0201 002c 0aff 0003 0000 0000
+0x0020:  f09d 0000 0000 0000 0000 0000 0000 0000
+0x0030:  000a 0201 0000 0028 0000 0000 0000 0000
+```
+<!-- /only -->
 
 ```figure
 type: header
@@ -320,7 +388,12 @@ fields:
 
 Two more details show in the capture. The IP Time to Live (TTL) is **100**, not 1: FRR sends every virtual-link packet with `OSPF_VL_IP_TTL` (100), so it can cross several routers. That is why the Security lens asks for authentication. And in the DD packets, the Interface Maximum Transmission Unit (MTU) field is `0000`, as RFC 2328 Appendix A.3.3 requires on a virtual link.
 
+<!-- only: srl -->
 After `Full`, `r4` originated Summary-LSAs in all three areas. Into Area 0 and Area 2 it sent `192.168.2.0/24` at metric 10 (plus `10.0.3.0` and its loopback into Area 0). Into Area 3 it sent nine summaries for the rest of the network, so `h2`'s side learned routes too.
+<!-- /only -->
+<!-- only: frr -->
+`r4` did not wait for `Full` to act as an ABR. Its first DD packet already listed its own Summary-LSAs for Area 0 (`10.0.3.0`, `10.255.0.4`, `192.168.2.0`), aged 6 s: `r4` had originated them about a second after its own command, once its end of `VLINK0` came up. After `Full` it held Summary-LSAs in all three areas. Into Area 0 and Area 2 it sent `192.168.2.0/24` at metric 10 (plus `10.0.3.0` and its loopback into Area 0). Into Area 3 it sent nine summaries for the rest of the network, so `h2`'s side learned routes too.
+<!-- /only -->
 
 `r2`'s route to `192.168.2.0/24` showed metric 30 via `10.0.2.1`, and `r1`'s showed metric 40 via `10.0.1.1`. The traceroute from `h1` went `192.168.1.1`, `10.0.1.1`, `10.0.2.1`, `10.0.3.1`, `192.168.2.10`. That is through Area 2's real link, as the data path always is.
 
@@ -328,7 +401,12 @@ After `Full`, `r4` originated Summary-LSAs in all three areas. Into Area 0 and A
 
 Bringing up `VLINK0` gave `r4` an active Area `0.0.0.0` attachment. A virtual link counts as up once Area 2's SPF finds a route to `r3`, and this one then reached `Full` with `r3`. That made `r4` a true RFC 3509 ABR. `r4` at once originated a Type 3 Summary-LSA for Area 3 (`192.168.2.0/24`) into Area 0, over the virtual link.
 
+<!-- only: srl -->
 `r2` (SR Linux) received `r3`'s Type 4 Virtual Link record and `r4`'s Area 0 Router-LSA, and computed a path to `r4` across Area 0 (cost `20`). Then it injected `192.168.2.0/24` into Area 1, where `r1`'s total cost is `40`. Even though SR Linux cannot terminate virtual links itself, its Area 0 SPF traverses FRR's Type 4 Virtual Link seamlessly.
+<!-- /only -->
+<!-- only: frr -->
+`r2` received `r3`'s Type 4 Virtual Link record and `r4`'s Area 0 Router-LSA, and computed a path to `r4` across Area 0 (cost `20`). Then it injected `192.168.2.0/24` into Area 1, where `r1`'s total cost is `40`. `r2` has no virtual link of its own: to its Area 0 SPF, the virtual link is just another point-to-point edge whose cost is the transit-area path cost.
+<!-- /only -->
 
 Step through what `VLINK0` carried, and how `h2`'s subnet reached `r1`:
 
@@ -424,9 +502,16 @@ choices:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check ospf-multi-area-virtual-links
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check ospf-multi-area-virtual-links-frr
+```
+<!-- /only -->
 
 ## Security lens
 
@@ -451,7 +536,15 @@ labctl check ospf-multi-area-virtual-links
 - [RFC 3509](https://www.rfc-editor.org/rfc/rfc3509.html): Alternative Implementations of OSPF Area Border Routers; when virtual links are needed and what they cost (§1.2)
 - [RFC 2328 Appendix A.3.3](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-A): Interface MTU is 0 in DD packets sent over virtual links
 - [FRR ospfd source, ospfd.h and ospf_packet.c](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_packet.c): `OSPF_VL_IP_TTL` (100) for virtual-link packets; DD Interface MTU written as 0 on a virtual link
+<!-- only: srl -->
 - Live output from this lab (Dec 2026): capture on `r3:eth2`, `show ip ospf` and `show ip ospf database` on `r3` and `r4`, route tables on `r1` and `r2`, traceroutes from `h1`
+<!-- /only -->
 - Nokia SR Linux 25.10.1 YANG models (`/opt/srlinux/models/srl_nokia/models/network-instance/srl_nokia-ospf.yang` and `srl_nokia-ospf-types.yang` in the `ghcr.io/nokia/srlinux:25.10.1` image): no virtual-link configuration node; `virtual-link` appears only as a Router-LSA link type and in a `bad-virtual-link` packet counter
+<!-- only: srl -->
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): `area virtual-link` and `VLINK0`; `ospf abr-type`, whose `cisco` ABR type (RFC 3509 behavior) is FRR's default
+<!-- /only -->
+<!-- only: frr -->
+- Live output from this lab (Dec 2026): capture on `r3:eth2`, `show ip ospf`, `show ip ospf neighbor` and `show ip ospf database` on `r3` and `r4`, route tables on `r1` and `r2`, traceroutes from `h1`
+- [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/latest/ospfd.html): `area virtual-link` and `VLINK0`
+<!-- /only -->
 - J. Moy (editor), ["Experience with the OSPF Protocol"](https://www.rfc-editor.org/rfc/rfc1246.html), RFC 1246, July 1991: virtual links not yet used in a working network by 1991 (§6.5)

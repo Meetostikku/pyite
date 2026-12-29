@@ -2,7 +2,7 @@ title: "Mandatory access control with AppArmor"
 uid: 01MA3N5Z04SPXWHKVDMSW04QG8
 level: advanced
 duration: 60
-prereqs: [hardening-primer]
+requires: [hardening-primer]
 tags: [linux, security, hardening, mac, apparmor, aa-status, aa-exec, profiles, complain-mode, enforce-mode, dmesg, systemd]
 summary: Confine a nightly report job with AppArmor. See what aa-status shows, write a profile from what complain mode logs, enforce it so even root inside the job can't read the password hashes, and run the job's service confined.
 objectives:

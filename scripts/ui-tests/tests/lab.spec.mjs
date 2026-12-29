@@ -51,14 +51,14 @@ test("a term with two meanings: the lab's module picks one, else the tip lists b
 test("the topology draws every node of the lab", async ({ page, request }) => {
   const lab = await (await request.get(`/api/labs/${STP}`)).json();
   await openLab(page, STP);
-  const ids = await page.evaluate(() => cy.nodes(":not(.pkt):not(.peerchip)").map(n => n.id()).sort());
+  const ids = await page.evaluate(() => window.pyite.topo.nodes().sort());
   expect(ids).toEqual(lab.nodes.map(n => n.id).sort());
 });
 
 test("a node's caption names it once (#342)", async ({ page }) => {
   // basics-ethernet-arp: pc1's label is "pc1", pc3's "pc3 · new", r1's "r1 · gateway"
   await openLab(page, "basics-ethernet-arp");
-  const cap = await page.evaluate(() => Object.fromEntries(["pc1", "pc3", "r1"].map(id => [id, cy.getElementById(id).data("label")])));
+  const cap = await page.evaluate(() => Object.fromEntries(["pc1", "pc3", "r1"].map(id => [id, window.pyite.topo.label(id)])));
   expect(cap).toEqual({ pc1: "pc1", pc3: "pc3\nnew", r1: "r1\ngateway" });
 });
 
@@ -66,8 +66,7 @@ test("node labels sit on the side away from their links", async ({ page }) => {
   await openLab(page, STP);
   // sw1 tops the triangle (links go down-left and down-right), so its label goes above it;
   // the PCs hang below their switches, so theirs stay below
-  const side = await page.evaluate(() => Object.fromEntries(cy.nodes(":not(.pkt):not(.peerchip)").map(n =>
-    [n.id(), ["top", "right", "left"].find(s => n.hasClass("lbl-" + s)) || "bottom"])));
+  const side = await page.evaluate(() => Object.fromEntries(window.pyite.topo.nodes().map(n => [n, window.pyite.topo.labelSide(n)])));
   expect(side.sw1).toBe("top");
   expect(side.pc1).toBe("bottom");
   expect(side.pc2).toBe("bottom");
@@ -105,8 +104,7 @@ test("hovering a node explains it without covering it", async ({ page }) => {
   // until it stays: move off the map, read sw2's position again, move onto it (#829).
   await expect(async () => {
     await page.mouse.move(1, 1);
-    pos = await page.evaluate(() => { const n = cy.getElementById("sw2"), p = n.renderedPosition(),
-      r = cy.container().getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y }; });
+    pos = await page.evaluate(() => window.pyite.topo.clientPos("sw2"));
     await page.mouse.move(pos.x, pos.y);
     await expect(tip).toBeVisible({ timeout: 1500 });
   }).toPass({ timeout: 20000 });

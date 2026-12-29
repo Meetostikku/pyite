@@ -1,0 +1,11 @@
+#!/bin/sh
+# Second half of nx, already inside the node's namespaces.
+n=$1; shift
+d=/var/lib/pyite/nodes/$n
+hostname "$n"
+mount --bind "$d/root" /root
+[ -d "$d/frr-run" ] && mount --bind "$d/frr-run" /var/run/frr
+[ -d "$d/frr-etc" ] && mount --bind "$d/frr-etc" /etc/frr
+export PYITE_NODE=$n HOME=/root
+cd /root
+exec "$@"

@@ -35,7 +35,9 @@ def _lab(tmp_path, name, text, twin=None):
     d = tmp_path / name
     d.mkdir()
     (d / "README.md").write_text(text)
-    return types.SimpleNamespace(id=name, path=d, data={"frr_version": twin} if twin else {})
+    lab = types.SimpleNamespace(id=name, path=d, data={"frr_version": twin} if twin else {}, readme_path=d / "README.md")
+    lab.workbook = lambda: lab.readme_path.read_text()
+    return lab
 
 
 def test_twin_outline_skips_fenced_headings_and_reads_figure_and_show_titles():

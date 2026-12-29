@@ -2,8 +2,14 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `basics-packets`: Media Access Control (MAC) and Internet Protocol (IP) addresses, reading a capture.
 - `basics-ipv4-addressing`: prefixes, "near or far", and the gateway.
+<!-- /only -->
+<!-- only: frr -->
+- `basics-packets-frr`: Media Access Control (MAC) and Internet Protocol (IP) addresses, reading a capture.
+- `basics-ipv4-addressing-frr`: prefixes, "near or far", and the gateway.
+<!-- /only -->
 
 You'll capture on links and run commands on the PCs. Two tasks ask you to write an answer into a
 file under `/root/answers/`, where the checks read it.
@@ -27,7 +33,12 @@ what you've learned to find out what `pc3` did to `pc2`, and fix it.
 | `pc1`, `pc2` | PCs | `192.168.10.11/24`, `192.168.10.12/24`, gateway `192.168.10.1` |
 | `pc3` | the new PC, set up by copying `pc2`'s settings | should be `192.168.10.13/24` |
 | `sw1` | a switch joining the four cables into one LAN | none needed |
+<!-- only: srl -->
 | `r1` | the gateway router (SR Linux) | e1-1 `192.168.10.1/24` |
+<!-- /only -->
+<!-- only: frr -->
+| `r1` | the gateway router (FRR) | eth1 `192.168.10.1/24` |
+<!-- /only -->
 
 ## Concepts for this lab
 
@@ -62,7 +73,12 @@ fields:
   - {name: Frame Check Sequence, short: FCS, bytes: 4, about: "CRC-32 that lets the receiver detect bit errors"}
 ```
 
+<!-- only: srl -->
 A **MAC address** is 48 bits, written as six bytes in hexadecimal: `aa:c1:ab:d7:f6:9b`. The first
+<!-- /only -->
+<!-- only: frr -->
+A **MAC address** is 48 bits, written as six bytes in hexadecimal: `aa:c1:ab:27:cb:f8`. The first
+<!-- /only -->
 three bytes usually name the hardware maker (Request for Comments (RFC) 9542 §2 notes that the IEEE Registration Authority
 also assigns longer prefixes). The last three number one interface the maker built.
 
@@ -159,8 +175,15 @@ A static entry, `PERMANENT` on Linux, never ages and is never checked. It even s
 flush. That protects against fake replies, but someone has to update it by hand if the hardware
 changes.
 
+<!-- only: srl -->
 Routers can keep dynamic entries much longer than hosts. SR Linux keeps them for 14400 seconds (four
 hours) by default (`timeout 14400`; Nokia documents the 4-hour default), and `show arpnd arp-entries` lists them.
+<!-- /only -->
+<!-- only: frr -->
+Some routers keep dynamic entries much longer than hosts: Cisco Internetwork Operating System (IOS) and Nokia SR Linux keep
+them for four hours (14400 seconds) by default ([Cisco](https://www.cisco.com/c/en/us/support/docs/ip/address-resolution-protocol-arp/117398-qanda-arp-timeout-00.html), [Nokia](https://documentation.nokia.com/srlinux/25-3/books/interfaces/ipv4-arp-ipv6-nd.html)). `r1` runs FRR, which leaves ARP to the Linux
+kernel. So its entries go through the same states and timers as the PCs'.
+<!-- /only -->
 
 <details class="deeper"><summary>Going deeper: every Linux neighbor state</summary>
 
@@ -220,7 +243,12 @@ door: a house can have several, and each one opens onto a different street.
 |---|---|
 | a laptop | usually two: Ethernet and Wi-Fi |
 | a phone | Wi-Fi (plus the mobile network) |
+<!-- only: srl -->
 | a router | one per cable, often many; `r1` here uses `e1-1` |
+<!-- /only -->
+<!-- only: frr -->
+| a router | one per cable, often many; `r1` here uses `eth1` |
+<!-- /only -->
 | this lab's PCs | `eth1` for the lab (and `eth0` for management, which you ignore) |
 
 Every interface has its own **MAC address**. So a laptop with Ethernet and Wi-Fi has two MAC
@@ -241,19 +269,35 @@ block-beta
 
 | Field | Question it answers | Example |
 |---|---|---|
+<!-- only: srl -->
 | Destination MAC | which interface on this LAN should take it? | `1a:ad:03:ff:00:01` |
 | Source MAC | which interface sent it? | `aa:c1:ab:d7:f6:9b` |
+<!-- /only -->
+<!-- only: frr -->
+| Destination MAC | which interface on this LAN should take it? | `aa:c1:ab:a9:46:33` |
+| Source MAC | which interface sent it? | `aa:c1:ab:27:cb:f8` |
+<!-- /only -->
 | EtherType | what's inside, so the receiver knows who to hand it to? | `0x0800` IPv4, `0x0806` ARP |
 
 **What's in a MAC address.** A MAC address is 48 bits, written as 6 bytes in hexadecimal (each
 byte is two digits from `0`–`9` and `a`–`f`). It has two halves:
 
+<!-- only: srl -->
 ```mermaid
 block-beta
   columns 2
   A["aa:c1:ab"] B["d7:f6:9b"]
   M["OUI: the maker"] S["serial number"]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```mermaid
+block-beta
+  columns 2
+  A["aa:c1:ab"] B["27:cb:f8"]
+  M["OUI: the maker"] S["serial number"]
+```
+<!-- /only -->
 
 The first three bytes are the **Organizationally Unique Identifier (OUI)**: a prefix the Institute
 of Electrical and Electronics Engineers (IEEE), the body that looks after the Ethernet standards,
@@ -272,7 +316,12 @@ Two bits in the first byte have special jobs:
 | lowest bit | one interface (**unicast**) | a group of interfaces (**multicast**, or broadcast) |
 | second-lowest bit | from a maker's OUI | made up by software (**locally administered**) |
 
+<!-- only: srl -->
 Take `aa:c1:ab:d7:f6:9b`. The first byte `aa` is `10101010` in binary. The lowest bit is `0`, so it
+<!-- /only -->
+<!-- only: frr -->
+Take `aa:c1:ab:27:cb:f8`. The first byte `aa` is `10101010` in binary. The lowest bit is `0`, so it
+<!-- /only -->
 names one interface. The next bit is `1`, so it's locally administered: no maker's OUI, software
 chose it. That's right: this lab's PCs are containers, and the lab software made up their
 addresses. Some phones can make up a MAC for each Wi-Fi network they join, which makes them
@@ -286,17 +335,34 @@ Look at `pc1`'s own MAC:
 ip -br link show eth1
 ```
 
+<!-- only: srl -->
 ```text
 eth1@if2892      UP             aa:c1:ab:d7:f6:9b <BROADCAST,MULTICAST,UP,LOWER_UP>
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+eth1@if21731     UP             aa:c1:ab:27:cb:f8 <BROADCAST,MULTICAST,UP,LOWER_UP>
+```
+<!-- /only -->
 
 Read the columns left to right:
 
 | Column | Means |
 |---|---|
+<!-- only: srl -->
 | `eth1@if2892` | the interface name, and the index of the other end of its virtual cable (`@if…`) |
+<!-- /only -->
+<!-- only: frr -->
+| `eth1@if21731` | the interface name, and the index of the other end of its virtual cable (`@if…`) |
+<!-- /only -->
 | `UP` | the interface is working |
+<!-- only: srl -->
 | `aa:c1:ab:d7:f6:9b` | its MAC address |
+<!-- /only -->
+<!-- only: frr -->
+| `aa:c1:ab:27:cb:f8` | its MAC address |
+<!-- /only -->
 | `<BROADCAST,MULTICAST,UP,LOWER_UP>` | flags: it can send broadcast and multicast, it's switched on (`UP`), and its cable has a signal (`LOWER_UP`) |
 
 Your MAC will differ: the lab picks new ones each time it starts.
@@ -322,22 +388,46 @@ echo <r1's MAC> > /root/answers/r1-mac
 
 The capture shows four kinds of frame:
 
+<!-- only: srl -->
 ```text
 aa:c1:ab:d7:f6:9b > ff:ff:ff:ff:ff:ff, ethertype ARP (0x0806): Request who-has 192.168.10.1 tell 192.168.10.11
 1a:ad:03:ff:00:01 > aa:c1:ab:d7:f6:9b, ethertype ARP (0x0806): Reply 192.168.10.1 is-at 1a:ad:03:ff:00:01
 aa:c1:ab:d7:f6:9b > 1a:ad:03:ff:00:01, ethertype IPv4 (0x0800): 192.168.10.11 > 192.168.10.1: ICMP echo request
 1a:ad:03:ff:00:01 > aa:c1:ab:d7:f6:9b, ethertype IPv4 (0x0800): 192.168.10.1 > 192.168.10.11: ICMP echo reply
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+aa:c1:ab:27:cb:f8 > ff:ff:ff:ff:ff:ff, ethertype ARP (0x0806), length 42: Request who-has 192.168.10.1 tell 192.168.10.11, length 28
+aa:c1:ab:a9:46:33 > aa:c1:ab:27:cb:f8, ethertype ARP (0x0806), length 42: Reply 192.168.10.1 is-at aa:c1:ab:a9:46:33, length 28
+aa:c1:ab:27:cb:f8 > aa:c1:ab:a9:46:33, ethertype IPv4 (0x0800), length 98: 192.168.10.11 > 192.168.10.1: ICMP echo request, id 2447, seq 1, length 64
+aa:c1:ab:a9:46:33 > aa:c1:ab:27:cb:f8, ethertype IPv4 (0x0800), length 98: 192.168.10.1 > 192.168.10.11: ICMP echo reply, id 2447, seq 1, length 64
+```
+<!-- /only -->
 
+<!-- only: srl -->
 Read each line left to right as the header: source MAC `>` destination MAC, then the EtherType.
+<!-- /only -->
+<!-- only: frr -->
+Read each line left to right as the header: source MAC `>` destination MAC, then the EtherType and
+the frame's length in bytes.
+<!-- /only -->
 The missing field was the destination MAC. `pc1` couldn't send the ping until it had asked, and
 the first two frames are that question and its answer. They carry a different EtherType,
 `0x0806`, because what's inside isn't an IP packet: it's an ARP message.
 The pings that follow use `0x0800`, IPv4, and carry Internet Control Message Protocol (ICMP) echo
 messages.
 
+<!-- only: srl -->
 `r1`'s MAC, `1a:ad:03:…`, starts with `1a` = `00011010`: unicast, and locally administered too.
+<!-- /only -->
+<!-- only: frr -->
+`r1`'s MAC, `aa:c1:ab:a9:46:33`, starts with `aa` too: unicast, and locally administered. `r1`
+is a container like the PCs, and the lab software made up its addresses the same way. A real
+router's interfaces carry its maker's OUI.
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: The four frames of Task 1, header by header
 text: pc1 has flushed its ARP cache and pings r1. Each step adds one frame's Ethernet header to the table.
@@ -360,6 +450,31 @@ simulate:
     send: [{path: [r1, sw1, pc1], label: ICMP echo reply, color: "#c2255c"}]
     tables: {"Ethernet headers on the pc1–sw1 link": {set: [[4 echo reply, "1a:ad:…:01", "aa:c1:…:9b", "0x0800"]]}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: The four frames of Task 1, header by header
+text: pc1 has flushed its ARP cache and pings r1. Each step adds one frame's Ethernet header to the table.
+simplifies: The ARP request is flooded to pc2 and pc3 too (Part 2); here only the copy that reaches r1 is drawn.
+tables:
+  "Ethernet headers on the pc1–sw1 link":
+    columns: [frame, src MAC, dst MAC, EtherType]
+    rows: []
+simulate:
+  - caption: "pc1 can fill in its source MAC and the EtherType, but not r1's MAC. So it first sends an ARP request to the broadcast address, EtherType 0x0806."
+    send: [{path: [pc1, sw1, r1], label: "ARP who has .1?", color: "#1c7ed6"}]
+    tables: {"Ethernet headers on the pc1–sw1 link": {set: [[1 ARP request, "aa:c1:ab:27:… (pc1)", "ff:ff:ff:ff:ff:ff", "0x0806"]]}}
+  - caption: r1 answers with a unicast ARP reply. Its source MAC is the address pc1 was missing.
+    send: [{path: [r1, sw1, pc1], label: ".1 is at aa:c1:ab:a9:…", color: "#2b8a3e"}]
+    tables: {"Ethernet headers on the pc1–sw1 link": {set: [[2 ARP reply, "aa:c1:ab:a9:… (r1)", "aa:c1:ab:27:…", "0x0806"]]}}
+  - caption: Now the echo request can go, with r1's MAC as destination and EtherType 0x0800 because an IPv4 packet is inside.
+    send: [{path: [pc1, sw1, r1], label: ICMP echo request, color: "#e8590c"}]
+    tables: {"Ethernet headers on the pc1–sw1 link": {set: [[3 echo request, "aa:c1:ab:27:…", "aa:c1:ab:a9:…", "0x0800"]]}}
+  - caption: r1's echo reply needs no ARP of its own; it learned pc1's MAC from the request.
+    send: [{path: [r1, sw1, pc1], label: ICMP echo reply, color: "#c2255c"}]
+    tables: {"Ethernet headers on the pc1–sw1 link": {set: [[4 echo reply, "aa:c1:ab:a9:…", "aa:c1:ab:27:…", "0x0800"]]}}
+```
+<!-- /only -->
 
 ```quiz
 question: "Why do the first two frames of Task 1's capture carry EtherType 0x0806 and the pings 0x0800?"
@@ -385,11 +500,24 @@ choices:
     why: "That needs the second-lowest bit set, as in 0xaa or 0x1a."
 ```
 
+<!-- only: srl -->
 <details class="deeper"><summary>Going deeper: why the reply is "length 60"</summary>
+<!-- /only -->
+<!-- only: frr -->
+<details class="deeper"><summary>Going deeper: why the ARP frames are "length 42"</summary>
+<!-- /only -->
 
+<!-- only: srl -->
 Turn on **Every layer** and you'll see the request is 42 bytes (14 of header + 28 of ARP) but the
 reply is 60. Ethernet frames have a minimum size of 64 bytes, including a 4-byte checksum at the end
 that the capture doesn't show. `r1` pads short frames with zeros to reach it. `pc1`'s request was not padded: the capture shows it at 42 bytes.
+<!-- /only -->
+<!-- only: frr -->
+Both ARP frames are 42 bytes: 14 of header + 28 of ARP. That's shorter than Ethernet allows: a frame
+on a real cable must be at least 64 bytes, including a 4-byte checksum at the end that the capture
+doesn't show. Frames padded to the minimum would show as length 60 in a capture. Here, neither `pc1` nor `r1`
+padded its ARP frames, so they stay at 42.
+<!-- /only -->
 
 </details>
 
@@ -398,12 +526,22 @@ that the capture doesn't show. `r1` pads short frames with zeros to reach it. `p
 The whole 42-byte frame `pc1` sent in Task 1 fits on four lines. Here it is laid out by hand from the
 fields in the capture, 14 bytes of Ethernet header and then the 28-byte ARP message:
 
+<!-- only: srl -->
 ```text
 ff ff ff ff ff ff  aa c1 ab d7 f6 9b  08 06    dst MAC (broadcast), src MAC, EtherType ARP
 00 01  08 00  06  04  00 01                         HTYPE 1, PTYPE IPv4, HLEN 6, PLEN 4, OPER 1 = Request
 aa c1 ab d7 f6 9b  c0 a8 0a 0b                       SHA = pc1's MAC, SPA = 192.168.10.11
 00 00 00 00 00 00  c0 a8 0a 01                       THA = unknown, TPA = 192.168.10.1
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+ff ff ff ff ff ff  aa c1 ab 27 cb f8  08 06    dst MAC (broadcast), src MAC, EtherType ARP
+00 01  08 00  06  04  00 01                         HTYPE 1, PTYPE IPv4, HLEN 6, PLEN 4, OPER 1 = Request
+aa c1 ab 27 cb f8  c0 a8 0a 0b                       SHA = pc1's MAC, SPA = 192.168.10.11
+00 00 00 00 00 00  c0 a8 0a 01                       THA = unknown, TPA = 192.168.10.1
+```
+<!-- /only -->
 
 Each IPv4 byte is one decimal part of the address in hex: `c0` is 192, `a8` is 168, `0a` is 10. The
 Linux kernel leaves the Target Hardware Address all zeros in a request, because that's the field it
@@ -428,6 +566,7 @@ answers, and they walk over to you rather than shouting back.
 
 ARP works the same way (RFC 826):
 
+<!-- only: srl -->
 ```mermaid
 sequenceDiagram
   participant P1 as pc1
@@ -438,15 +577,35 @@ sequenceDiagram
   SW->>R: who has .1? tell .11
   R->>P1: .1 is at 1a:ad:… (unicast)
 ```
+<!-- /only -->
+<!-- only: frr -->
+```mermaid
+sequenceDiagram
+  participant P1 as pc1
+  participant SW as sw1
+  participant R as r1
+  P1->>SW: who has .1? tell .11
+  Note over SW: broadcast: out of every port
+  SW->>R: who has .1? tell .11
+  R->>P1: .1 is at a9:46:… (unicast)
+```
+<!-- /only -->
 
 The request carries both of `pc1`'s addresses, its IP and its MAC. So `r1` learns how to reach
 `pc1` from the question itself, and doesn't need to ask back.
 
 How does the reply find its way only to `pc1`? The switch keeps a table of which MAC it last saw
+<!-- only: srl -->
 on which port. The broadcast request just taught it that `aa:c1:…` lives on port 1. So when the
 reply arrives, addressed to `aa:c1:…`, the switch sends it out of port 1 only. (`switching-mac-learning`
+<!-- /only -->
+<!-- only: frr -->
+on which port. The broadcast request just taught it that `pc1`'s MAC, `aa:c1:ab:27:cb:f8`, lives
+on port 1. So when the reply arrives, addressed to that MAC, the switch sends it out of port 1 only. (`switching-mac-learning`
+<!-- /only -->
 is all about that table.)
 
+<!-- only: srl -->
 ```show
 title: Who hears the ARP?
 text: The request is flooded to every PC. The reply goes to pc1 alone. Live shows ARP on pc3's link.
@@ -474,6 +633,36 @@ simulate:
         pdu: {proto: ARP Reply, Destination MAC: pc1's MAC, Sender IP: 192.168.10.1, Sender MAC: "r1's MAC (1a:ad:03:…)", Target IP: 192.168.10.11}
         tag: [Sender IP, Sender MAC]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Who hears the ARP?
+text: The request is flooded to every PC. The reply goes to pc1 alone. Live shows ARP on pc3's link.
+live: {link: "pc3:eth1", filter: "arp", label: "ARP", color: "#1c7ed6"}
+simulate:
+  - caption: "pc1 needs its gateway's MAC, so it sends an ARP request for 192.168.10.1 to the broadcast MAC ff:ff:ff:ff:ff:ff."
+    send:
+      - from: pc1
+        to: sw1
+        label: "who has .1?"
+        color: "#1c7ed6"
+        pdu: {proto: ARP Request, Destination MAC: ff:ff:ff:ff:ff:ff, Sender IP: 192.168.10.11, Sender MAC: aa:c1:ab:27:cb:f8, Target IP: 192.168.10.1}
+        tag: [Destination MAC, Target IP]
+  - caption: "sw1 floods the broadcast out of every other port. pc2 and pc3 hear it too, which is why a capture on pc3's link shows the request. Only r1 owns .1, so only r1 will answer. sw1 has also learned that pc1's MAC is behind its port eth1."
+    send:
+      - {from: sw1, to: pc2, label: "who has .1?", color: "#1c7ed6"}
+      - {from: sw1, to: pc3, label: "who has .1?", color: "#1c7ed6"}
+      - {from: sw1, to: r1, label: "who has .1?", color: "#1c7ed6"}
+    ports: {sw1:eth1: {text: "pc1 learned", tone: info}}
+  - caption: "r1 answers with a unicast reply addressed to pc1's MAC. sw1 knows that MAC is behind eth1, so the reply leaves that port only, and pc3 never sees it."
+    send:
+      - path: [r1, sw1, pc1]
+        label: ".1 is at a9:46:…"
+        color: "#2b8a3e"
+        pdu: {proto: ARP Reply, Destination MAC: pc1's MAC, Sender IP: 192.168.10.1, Sender MAC: "aa:c1:ab:a9:46:33", Target IP: 192.168.10.11}
+        tag: [Sender IP, Sender MAC]
+```
+<!-- /only -->
 
 **Predict:** you capture on `pc3`'s link while `pc1` asks for `r1` again. Will `pc3` see the
 request, the reply, both, or neither? What about the pings after them?
@@ -492,15 +681,23 @@ echo <request, reply or both> > /root/answers/heard
 
 `pc3` saw exactly one frame, the request:
 
+<!-- only: srl -->
 ```text
 aa:c1:ab:d7:f6:9b > ff:ff:ff:ff:ff:ff, ethertype ARP (0x0806): Request who-has 192.168.10.1 tell 192.168.10.11
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+aa:c1:ab:27:cb:f8 > ff:ff:ff:ff:ff:ff, ethertype ARP (0x0806), length 42: Request who-has 192.168.10.1 tell 192.168.10.11, length 28
+```
+<!-- /only -->
 
 The broadcast went everywhere, because a broadcast is addressed to everyone. The reply and the
 pings were **unicast**, addressed to one MAC, and the switch already knew where both those MACs
 were. So `pc3` never saw them. Every PC on a LAN hears every ARP request, which is one reason very
 large LANs get noisy.
 
+<!-- only: srl -->
 ```show
 title: Why pc3 heard only the request
 text: Follow sw1's MAC table while pc1 asks for r1 again. Watch which ports each frame leaves.
@@ -525,6 +722,33 @@ simulate:
       - {path: [pc1, sw1, r1], label: echo request, color: "#e8590c"}
       - {path: [r1, sw1, pc1], label: echo reply, color: "#c2255c", at: 1.4}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Why pc3 heard only the request
+text: Follow sw1's MAC table while pc1 asks for r1 again. Watch which ports each frame leaves.
+simplifies: sw1's MAC table starts empty here, as just after the lab starts; the reply and pings are one frame each.
+tables:
+  "sw1: MAC table":
+    columns: [MAC, port]
+    rows: []
+simulate:
+  - caption: pc1's broadcast request arrives on sw1's eth1. sw1 learns pc1's MAC on eth1, then floods the broadcast out every other port, so pc2, pc3 and r1 all get a copy.
+    send:
+      - {path: [pc1, sw1, pc2], label: "who has .1?", color: "#1c7ed6"}
+      - {path: [pc1, sw1, pc3], label: "who has .1?", color: "#1c7ed6"}
+      - {path: [pc1, sw1, r1], label: "who has .1?", color: "#1c7ed6"}
+    tables: {"sw1: MAC table": {set: [["aa:c1:ab:27:… (pc1)", eth1]]}}
+    ports: {pc3:eth1: {text: heard request, tone: info}}
+  - caption: r1's unicast reply arrives on eth4. sw1 learns r1's MAC there, and already knows pc1 is on eth1, so the reply leaves eth1 only.
+    send: [{path: [r1, sw1, pc1], label: ".1 is at aa:c1:ab:a9:…", color: "#2b8a3e"}]
+    tables: {"sw1: MAC table": {set: [["aa:c1:ab:a9:… (r1)", eth4]]}}
+  - caption: The pings are unicast between two known MACs, so they also never reach pc3's port.
+    send:
+      - {path: [pc1, sw1, r1], label: echo request, color: "#e8590c"}
+      - {path: [r1, sw1, pc1], label: echo reply, color: "#c2255c", at: 1.4}
+```
+<!-- /only -->
 
 ```quiz
 question: "pc2 pings pc1 while you capture on pc3's link. Assuming sw1 already knows both MACs, what does pc3 see?"
@@ -569,7 +793,14 @@ stateDiagram-v2
 That unicast check is polite: it asks the one interface the host already believes in, rather than
 waking up the whole LAN.
 
+<!-- only: srl -->
 A router can keep answers much longer. `r1` (SR Linux) keeps each one for 14400 seconds, four hours, its default.
+<!-- /only -->
+<!-- only: frr -->
+`r1` runs FRR on Linux, and FRR leaves ARP to the Linux kernel, so `r1`'s cache works exactly
+like the PCs': the same states and the same timers. Some routers keep answers much longer: Cisco IOS
+and Nokia SR Linux keep each one for four hours (14400 seconds) by default.
+<!-- /only -->
 
 ### See it
 
@@ -577,13 +808,21 @@ A router can keep answers much longer. `r1` (SR Linux) keeps each one for 14400 
 ip neigh show dev eth1
 ```
 
+<!-- only: srl -->
 ```text
 192.168.10.1 lladdr 1a:ad:03:ff:00:01 REACHABLE
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+192.168.10.1 lladdr aa:c1:ab:a9:46:33 REACHABLE
+```
+<!-- /only -->
 
 Run it again after a minute and the same entry says `STALE`. Then ping `r1` once and look again
 straight away: it says `DELAY`, and a few seconds later it's `REACHABLE` again.
 
+<!-- only: srl -->
 ```show
 title: pc1's entry for r1 aging, one look every few seconds
 text: "One real run: pc1 pings r1 once, then ip -s neigh shows the entry every 3 seconds; then one more ping."
@@ -625,13 +864,22 @@ simulate:
       hl: {"probes 1": ok, REACHABLE: ok}
 ```
 
+<!-- /only -->
 Now look at `r1`'s side:
 
+<!-- only: srl -->
 ```on:r1
 show arpnd arp-entries interface ethernet-1/1
 info from state interface ethernet-1/1 subinterface 0 ipv4 arp timeout
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+show ip neigh
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```vendors
 ios-xe:
   cmd: |
@@ -645,18 +893,63 @@ sros:
   cmd: show router arp
   doc: https://documentation.nokia.com/sr/25-3/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-a-commands-all--2.html#ai9j784j4g
 ```
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: show ip arp
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-addressing/b-ip-addressing/m_arp-config-arp-0.html
+junos:
+  cmd: show arp
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-arp.html
+sros:
+  cmd: show router arp
+  doc: https://documentation.nokia.com/sr/25-3/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-a-commands-all--2.html#ai9j784j4g
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```text
 | ethernet-1/1 | 0 | 192.168.10.11 | dynamic | AA:C1:AB:D7:F6:9B | 3 hours from now |
 ...
 timeout 14400
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+Interface            Neighbor                       MAC                #Rules
+eth0                 fe80::42:acff:fe14:1404        02:42:ac:14:14:04  0
+...
+eth1                 192.168.10.11                  aa:c1:ab:27:cb:f8  0
+eth1                 fe80::a8c1:abff:fe27:cbf8      aa:c1:ab:27:cb:f8  0
+...
+```
+<!-- /only -->
 
+<!-- only: srl -->
 Read `r1`'s table left to right. It shows the interface (`ethernet-1/1`) and subinterface (`0`),
 then the neighbor's IP (`192.168.10.11`). Next comes where the entry came from: `dynamic` means
 learned through ARP, rather than typed in as `static`. Then the neighbor's MAC
 (`AA:C1:AB:D7:F6:9B`), and the time left before the entry expires, counting down from
 `timeout 14400` seconds.
+<!-- /only -->
+<!-- only: frr -->
+That's FRR's copy of the kernel's neighbor table. Read it left to right: the interface, the
+neighbor's address, its MAC, and a count of rules FRR has attached to the entry (none here). The
+`eth0` lines are the management network, and the `fe80::` lines are IPv6 neighbors, which you can
+ignore for now. FRR's table has no state or timer column; the kernel's own view shows them, the same
+as on `pc1`:
+
+```bash on:r1
+ip neigh show dev eth1
+sysctl net.ipv4.neigh.eth1.base_reachable_time_ms
+```
+
+```text
+192.168.10.11 lladdr aa:c1:ab:27:cb:f8 REACHABLE
+net.ipv4.neigh.eth1.base_reachable_time_ms = 30000
+```
+<!-- /only -->
 
 `r1` has an entry for `pc1` it never asked for. It learned it from `pc1`'s request in Part 2.
 
@@ -678,9 +971,16 @@ ping -c2 192.168.10.1
 
 ### What happened
 
+<!-- only: srl -->
 ```text
 192.168.10.1 lladdr 1a:ad:03:ff:00:01 PERMANENT
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+192.168.10.1 lladdr aa:c1:ab:a9:46:33 PERMANENT
+```
+<!-- /only -->
 
 The flush emptied everything except the permanent entry, and the ping went out without a single
 ARP request. Capture on `pc1`'s link and ping again to see that no ARP appears.
@@ -746,6 +1046,7 @@ and `pc1` never asks again. An ordinary entry would have gone `STALE`, failed it
 replaced within a minute. Aging is what lets ordinary entries heal themselves; a permanent one
 waits for someone to fix it by hand.
 
+<!-- only: srl -->
 ```show
 title: A permanent entry that points at the wrong MAC
 text: pc1 has pinned r1's IP to 02:00:00:00:00:01, a MAC no interface on the LAN has. Then the right MAC goes back.
@@ -799,6 +1100,32 @@ simulate:
     tables: {"pc1: entry for 192.168.10.1": {set: [["02:00:00:00:00:01", PERMANENT, "typed in, wrong"]]}}
     mark: {"pc1: entry for 192.168.10.1": {"02:00:00:00:00:01": bad, "1a:ad:03:ff:00:01": muted}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: A permanent entry that points at the wrong MAC
+text: pc1 has pinned r1's IP to 02:00:00:00:00:01, a MAC no interface on the LAN has. Then the right MAC goes back.
+simplifies: sw1's flooding of the unknown destination is shown as one frame to each port.
+tables:
+  "pc1: ip neigh for 192.168.10.1":
+    columns: [address, MAC, state]
+    rows: [[192.168.10.1, "02:00:00:00:00:01", PERMANENT]]
+simulate:
+  - caption: pc1 sends its ping in a frame for 02:00:00:00:00:01. sw1 has never seen that MAC, so it floods the frame out every other port, and every interface ignores it because it isn't theirs.
+    send:
+      - {path: [pc1, sw1, r1], label: "dst 02:00:…:01", color: "#e8590c", drop: not my MAC}
+      - {path: [pc1, sw1, pc2], label: "dst 02:00:…:01", color: "#e8590c", drop: not my MAC}
+      - {path: [pc1, sw1, pc3], label: "dst 02:00:…:01", color: "#e8590c", drop: not my MAC}
+  - caption: A PERMANENT entry is never checked, so pc1 sends no ARP and keeps making the same mistake. An ordinary entry would have failed its probe and been replaced.
+    ports: {pc1:eth1: {text: never re-checks, tone: bad}}
+  - caption: You put r1's real MAC back. The next ping is addressed correctly and r1 answers.
+    tables: {"pc1: ip neigh for 192.168.10.1": {set: [[192.168.10.1, "aa:c1:ab:a9:…", PERMANENT]]}}
+    ports: {pc1:eth1: null}
+    send:
+      - {path: [pc1, sw1, r1], label: "echo dst aa:c1:ab:a9:…", color: "#e8590c"}
+      - {path: [r1, sw1, pc1], label: echo reply, color: "#c2255c", at: 1.4}
+```
+<!-- /only -->
 
 ```quiz
 question: "pc1's entry for r1 is STALE when pc1 pings r1. What happens?"
@@ -832,6 +1159,7 @@ ARP trusts whoever answers. If two hosts are given the same IP address, both ans
 believes one of them. Which one wins can change from minute to minute. To users, one of the two
 PCs just "drops off" now and then. In this office, that's `pc2`'s complaint.
 
+<!-- only: srl -->
 ```mermaid
 sequenceDiagram
   participant P1 as pc1
@@ -843,6 +1171,20 @@ sequenceDiagram
   P3->>P1: .12 is at f6:99:…
   Note over P1: keeps one answer
 ```
+<!-- /only -->
+<!-- only: frr -->
+```mermaid
+sequenceDiagram
+  participant P1 as pc1
+  participant P2 as pc2
+  participant P3 as pc3
+  P1->>P2: who has .12?
+  P1->>P3: who has .12?
+  P2->>P1: .12 is at b6:95:…
+  P3->>P1: .12 is at af:e6:…
+  Note over P1: keeps one answer
+```
+<!-- /only -->
 
 ### See it
 
@@ -855,6 +1197,7 @@ Run **pc1 asks who has 192.168.10.12** from the **Tests** panel, or:
 arping -b -c3 -I eth1 192.168.10.12
 ```
 
+<!-- only: srl -->
 ```text
 Unicast reply from 192.168.10.12 [AA:C1:AB:F6:99:49]  0.618ms
 Unicast reply from 192.168.10.12 [AA:C1:AB:79:B1:25]  0.627ms
@@ -862,6 +1205,16 @@ Unicast reply from 192.168.10.12 [AA:C1:AB:79:B1:25]  0.627ms
 Sent 3 probes (3 broadcast(s))
 Received 6 response(s)
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+Unicast reply from 192.168.10.12 [AA:C1:AB:AF:E6:7B]  0.641ms
+Unicast reply from 192.168.10.12 [AA:C1:AB:B6:95:68]  0.655ms
+...
+Sent 3 probes (3 broadcast(s))
+Received 6 response(s)
+```
+<!-- /only -->
 
 Two different MACs answer for one address. Now find whose they are, with `ip -br link show eth1` on
 `pc2` and on `pc3`. Then see which one `pc1` believes. `arping` keeps its answers to itself, so
@@ -905,6 +1258,7 @@ or it is given a new address.
 
 Step through the whole story: two answers for `.12`, then `pc3` moving and `pc2` announcing itself:
 
+<!-- only: srl -->
 ```show
 title: Two PCs answer for 192.168.10.12, then pc3 moves
 text: pc3 was set up as a copy of pc2. pc1 asks who has .12, then pc3 takes .13 and pc2 announces itself.
@@ -933,6 +1287,37 @@ simulate:
       - {path: [pc2, sw1, r1], label: "GARP .12 is 79:b1:…", color: "#2b8a3e"}
     tables: {"pc1: ip neigh for 192.168.10.12": {set: [[192.168.10.12, "79:b1:…", pc2 (right)]]}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Two PCs answer for 192.168.10.12, then pc3 moves
+text: pc3 was set up as a copy of pc2. pc1 asks who has .12, then pc3 takes .13 and pc2 announces itself.
+simplifies: The ARP request flood to r1 is not shown; which reply pc1 keeps can vary, and here it keeps pc3's.
+tables:
+  "pc1: ip neigh for 192.168.10.12":
+    columns: [address, MAC, belongs to]
+    rows: []
+simulate:
+  - caption: "pc1 broadcasts who has 192.168.10.12. pc2 and pc3 both have that address, so both answer."
+    send:
+      - {path: [pc1, sw1, pc2], label: "who has .12?", color: "#1c7ed6"}
+      - {path: [pc1, sw1, pc3], label: "who has .12?", color: "#1c7ed6"}
+      - {path: [pc2, sw1, pc1], label: ".12 is at b6:95:…", color: "#2b8a3e", at: 1.6}
+      - {path: [pc3, sw1, pc1], label: ".12 is at af:e6:…", color: "#2b8a3e", at: 1.4}
+  - caption: pc1 keeps one of the two answers, here pc3's. Linux keeps the first and ignores a different MAC arriving within the next second, so the winner is whichever reply is faster. Everything pc1 sends to "pc2" now goes to pc3.
+    tables: {"pc1: ip neigh for 192.168.10.12": {set: [[192.168.10.12, "af:e6:…", pc3 (wrong)]]}}
+    send: [{path: [pc1, sw1, pc3], label: "echo for .12", color: "#e8590c"}]
+    ports: {pc3:eth1: {text: "also .12", tone: bad}}
+  - caption: Task 4 gives pc3 its own address, 192.168.10.13. But pc1's cache still points .12 at pc3's MAC until it ages.
+    ports: {pc3:eth1: {text: ".13 now", tone: ok}}
+  - caption: pc2 sends a gratuitous ARP announcing .12 at its own MAC. Every host that has a .12 entry updates it at once, pc1 included.
+    send:
+      - {path: [pc2, sw1, pc1], label: "GARP .12 is b6:95:…", color: "#2b8a3e"}
+      - {path: [pc2, sw1, pc3], label: "GARP .12 is b6:95:…", color: "#2b8a3e"}
+      - {path: [pc2, sw1, r1], label: "GARP .12 is b6:95:…", color: "#2b8a3e"}
+    tables: {"pc1: ip neigh for 192.168.10.12": {set: [[192.168.10.12, "b6:95:…", pc2 (right)]]}}
+```
+<!-- /only -->
 
 You can also check an address *before* using it. Probing "is anyone using this?" from the address
 `0.0.0.0` is called **duplicate address detection**, and it's what the Task 4 check runs on `pc2`:
@@ -943,7 +1328,12 @@ arping -D -c2 -w3 -I eth1 192.168.10.12
 
 `Received 0 response(s)` means no one else claims it. Before your fix, `pc3` answered. Dynamic Host
 Configuration Protocol (DHCP) clients should make a similar check on each address they're
+<!-- only: srl -->
 given (RFC 2131 §3.1) (`basics-dhcp`).
+<!-- /only -->
+<!-- only: frr -->
+given (RFC 2131 §3.1) (`basics-dhcp-frr`).
+<!-- /only -->
 
 <details class="deeper"><summary>Going deeper: five ARP messages side by side</summary>
 
@@ -1022,18 +1412,40 @@ its **Experiments** tab.
    `r1`'s: `sw1` had learned which port `pc1` is on). That is Part 2's answer, for every link at once.
 
    Beside `pc1`'s lane are its cache states: `INCOMPLETE` while it waits, `REACHABLE` once the
+<!-- only: srl -->
    reply is in. In our runs `r1` (SR Linux) answered in 1.1 to 2.3 ms; the time varies from run to run.
+<!-- /only -->
+<!-- only: frr -->
+   reply is in. In our runs `r1` (FRR on Linux) answered in 36 to 83 µs; the time varies from run to run.
+
+   About 5 seconds later a second exchange appears and becomes the newest: **r1: who has
+   192.168.10.11?**. `r1` learned `pc1`'s MAC from the request, sent its ping reply with it, and then
+   re-checked it (step 3 explains this kind of request). `r1`'s `delay_first_probe_time` is 5 seconds
+   (`cat /proc/sys/net/ipv4/neigh/eth1/delay_first_probe_time` on `r1`). To keep `pc1`'s exchange on
+   screen, pick it in the list above the ladder.
+<!-- /only -->
 
 2. Click a message. The right-hand side lists its fields, what it does, and every link it was recorded
    on. **Full decode** shows the whole frame as Wireshark decodes it.
 
 3. A request that is not a broadcast is a re-check of an entry already in the cache: it is recorded on
+<!-- only: srl -->
    2 links only, its Ethernet destination is the cached MAC, and the asker's lane says `PROBE`. Linux
+<!-- /only -->
+<!-- only: frr -->
+   2 links only, its Ethernet destination is the cached MAC, and, if the asker is a PC, its lane says `PROBE`
+   (the ladder shows cache states for the PCs only). Linux
+<!-- /only -->
    sends these for an entry that has gone stale (Part 3).
 
    Leave the lab alone for a minute, then ping
    `r1` again with `ping -c8 192.168.10.1`, and look for one. Whether you see one depends on what the
+<!-- only: srl -->
    two ends did in that minute. In our run, `pc1` sent one after 50 seconds of quiet, and `r1` answered it in 1.1 ms.
+<!-- /only -->
+<!-- only: frr -->
+   two ends did in that minute. In our run, `pc1` sent none in that minute, but `r1` (whose cache works like the PCs') re-checked `pc1` this way twice.
+<!-- /only -->
 
 ## Implementation notes
 
@@ -1041,9 +1453,18 @@ its **Experiments** tab.
   address. It also learns which MAC is on which port, which is why Part 2's reply didn't reach `pc3`.
 - Linux hosts keep their own ARP settings in `/proc/sys/net/ipv4/neigh/eth1/`: `base_reachable_time_ms`
   (30000) and `delay_first_probe_time` (5) are the timers in Part 3's diagram. `arp -a` prints the cache in BSD-style output (arp(8)).
+<!-- only: srl -->
 - SR Linux keeps ARP entries for 4 hours by default (`timeout 14400`). It only learns from ARP
   messages addressed to it (`learn-unsolicited false`), which is why it learned `pc1` from a request
   for its own address.
+<!-- /only -->
+<!-- only: frr -->
+- `r1` runs FRR, which leaves the neighbor table to the Linux kernel, so its timers are the same
+  files under `/proc/sys/net/ipv4/neigh/eth1/`. The kernel adds an entry for the sender of a request
+  aimed at one of its own addresses, which is how `r1` learned `pc1` in Part 2. It doesn't create
+  entries from other ARP traffic it overhears (`arp_accept` is `0`), but it does update an entry it
+  already has.
+<!-- /only -->
 - This lab's PCs are containers that forward IP packets like a router would. That doesn't change
   anything in the tasks, but a real PC wouldn't.
 
@@ -1086,15 +1507,27 @@ its **Experiments** tab.
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check basics-ethernet-arp
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check basics-ethernet-arp-frr
+```
+<!-- /only -->
 
 ## Further consideration
 
 1. A LAN has 2,000 PCs and every one asks for the gateway about once a minute. How many broadcast
    frames does each PC receive per second, and what does that say about how big one LAN should be?
+<!-- only: srl -->
 2. The gateway's ARP entries last four hours, a PC's about 30 seconds. What goes wrong with each
+<!-- /only -->
+<!-- only: frr -->
+2. Some routers keep ARP entries for four hours, a Linux PC (and `r1`) only about 30 seconds. What goes wrong with each
+<!-- /only -->
    choice when a server is replaced by a new one with the same IP address?
 3. A permanent entry stops a fake ARP reply on one PC. Why doesn't that scale to a whole office, and
    where else could the protection live (hint: the switch sees every ARP)?
@@ -1119,6 +1552,9 @@ Intel and Xerox 10 Mbit/s Ethernet ([RFC 826](https://www.rfc-editor.org/rfc/rfc
 - [RFC 894](https://www.rfc-editor.org/rfc/rfc894.html): IP over Ethernet, the 46-octet minimum data field (Concepts fold). [RFC 5798 §6.4.2](https://www.rfc-editor.org/rfc/rfc5798.html#section-6.4.2): a VRRP backup sends a gratuitous ARP on becoming Master (Part 4 fold). [RFC 2131 §3.1](https://www.rfc-editor.org/rfc/rfc2131.html#section-3.1): the DHCP client's ARP check (Part 4)
 - [RFC 5227](https://www.rfc-editor.org/rfc/rfc5227.html): IPv4 address conflict detection, probes and announcements; §2.1.1 and §2.3 give their field values, §3 explains why announcements are Requests (Part 4)
 - [RFC 9542 §2](https://www.rfc-editor.org/rfc/rfc9542.html#section-2) and [§3](https://www.rfc-editor.org/rfc/rfc9542.html#section-3): the structure of 48-bit MAC addresses, the group and local bits; the Length/Type field, where EtherTypes are `0x0600` or more (Concepts, Part 1)
+<!-- only: frr -->
+- [Cisco, ARP timeout Q&A](https://www.cisco.com/c/en/us/support/docs/ip/address-resolution-protocol-arp/117398-qanda-arp-timeout-00.html): Cisco IOS default ARP cache timeout, four hours (Part 3)
+<!-- /only -->
 - [Nokia SR Linux, IPv4 ARP and IPv6 ND](https://documentation.nokia.com/srlinux/25-3/books/interfaces/ipv4-arp-ipv6-nd.html): the dynamic ARP entry timeout, default 4 hours (Part 3)
 - [arp(7)](https://man7.org/linux/man-pages/man7/arp.7.html): Linux neighbor states and timers, including `locktime` ("prevents ARP cache thrashing", default 1 second) (Parts 3 and 4)
 - [ip-neighbour(8)](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html): reading and setting the Linux ARP cache (Parts 3 and 4)

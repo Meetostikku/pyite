@@ -32,7 +32,7 @@ PYITE stands on open-source work. Thank you to the people behind:
   and cybersecurity labs, with systemd, Podman, OpenSCAP and the SCAP Security Guide among their packages.
 - [Asterisk](https://www.asterisk.org/), [Kamailio](https://www.kamailio.org/), SIPp, pjproject and
   sngrep: the PBXs, proxies and phones in the telephony labs.
-- The web UI's libraries: xterm.js, dockview, Cytoscape.js, Mermaid, KaTeX, marked, js-yaml and MiniSearch.
+- The web UI's libraries: xterm.js, dockview, Mermaid, KaTeX, marked, js-yaml and MiniSearch.
 - [Visual Studio Code](https://code.visualstudio.com/)'s extension API, which the PYITE extension is
   built on, and the containerlab extension for VS Code.
 
@@ -49,15 +49,14 @@ file next to it; `labctl/ui/vendor/README.md` has the tarballs' sha256 and `MANI
 | xterm.js (`@xterm/xterm`) | 6.0.0 | MIT | `labctl/ui/vendor/xterm-6.0.0` |
 | `@xterm/addon-fit` | 0.11.0 | MIT | `labctl/ui/vendor/xterm-addon-fit-0.11.0` |
 | dockview-core | 8.8.3 | MIT | `labctl/ui/vendor/dockview-core-8.8.3` |
-| Cytoscape.js | 3.30.2 | MIT | `labctl/ui/vendor/cytoscape-3.30.2` |
 | Mermaid | 11.4.1 (patched: an open link `---` draws no arrowhead, #1231) | MIT | `labctl/ui/vendor/mermaid-11.4.1` |
 | KaTeX (JavaScript, CSS and its fonts) | 0.19.1 | MIT | `labctl/ui/vendor/katex-0.19.1` |
 | marked | 12.0.2 | MIT | `labctl/ui/vendor/marked-12.0.2` |
 | js-yaml | 4.1.0 | MIT | `labctl/ui/vendor/js-yaml-4.1.0` |
 | MiniSearch (full-text search, #1486) | 7.3.0 | MIT | `labctl/ui/vendor/minisearch-7.3.0` |
 
-`mermaid.min.js` bundles Mermaid's own npm dependencies (d3, dagre-d3-es, DOMPurify, lodash-es and
-others, listed in its `package.json`); the VS Code extension takes the same files from the server.
+`mermaid.min.js` bundles Mermaid's own npm dependencies (d3, dagre-d3-es, Cytoscape.js, DOMPurify,
+lodash-es and others, listed in its `package.json`); the VS Code extension takes the same files from the server.
 
 ## labctl and scripts
 
@@ -66,6 +65,7 @@ others, listed in its `package.json`); the VS Code extension takes the same file
 | Python 3 standard library | PSF-2.0 |
 | PyYAML | MIT |
 | Jinja2 3.1.6 (tests only, `requirements-dev.txt`: the unit tests of `images/auto/pyite-bots`, which renders its templates with Debian's Jinja2 in `pyite/auto`) | BSD-3-Clause |
+| coverage.py 7.18.1 (CI only, `requirements-dev.txt`: the unit-test coverage report, nightly; not shipped) | Apache-2.0 |
 
 ## The VS Code extension (`vscode/`)
 
@@ -120,6 +120,36 @@ is not part of the public snapshot. Every download is pinned by version and SHA-
 
 The exporter that turns the CI scheduler's files into metrics is PYITE's own code and uses only the Python
 standard library.
+
+## Browser labs preview (`browser/`)
+
+A preview that runs a few Networking 101 labs entirely in the learner's browser (`browser/README.md`).
+`browser/build.py` downloads every piece below at build time, checked against the sha256 in
+`browser/pins.json` and `browser/apk.lock`, and serves it from the same site. The page fetches nothing
+from any other host.
+
+| Component | Version | License | Where it comes from |
+|---|---|---|---|
+| v86 (x86 emulator in WebAssembly: `libv86.js`, `v86.wasm`) | 0.5.530 (commit 02983ca) | BSD-2-Clause | npm tarball `v86-0.5.530.tgz` |
+| v86 build tools `fs2json.py`, `copy-to-sha256.py` (build time only) | commit 02983ca | BSD-2-Clause | the v86 repository |
+| SeaBIOS and its VGA BIOS (`seabios.bin`, `vgabios.bin`) | from v86 commit 02983ca | LGPL-3.0 | the v86 repository's `bios/` |
+| Linux kernel (`linux-virt`, i386) | 6.12.120 | GPL-2.0-only | Alpine 3.21 |
+| FRRouting (`frr`, i386) | 10.5.3 | GPL-2.0-or-later | Alpine 3.23 community |
+| busybox, alpine-baselayout | 1.37.0, 3.7.2 | GPL-2.0-only | Alpine 3.23 |
+| bash, readline | 5.3.3, 8.3.1 | GPL-3.0-or-later | Alpine 3.23 |
+| iproute2 (ip, bridge, ss, tc) | 6.17.0 | GPL-2.0-or-later | Alpine 3.23 |
+| iputils (ping, arping, tracepath) | 20250605 | BSD-3-Clause and GPL-2.0-or-later | Alpine 3.23 |
+| traceroute, mtr | 2.1.6, 0.96 | GPL-2.0-or-later, GPL-2.0-only | Alpine 3.23 community |
+| tcpdump, libpcap | 4.99.5, 1.10.7 | BSD-3-Clause | Alpine 3.23 |
+| jq, oniguruma, jansson | 1.8.2, 6.9.10, 2.14.1 | MIT, BSD-2-Clause, MIT | Alpine 3.23 |
+| musl | 1.2.5 | MIT | Alpine 3.23 |
+| Libraries FRR and the tools need: c-ares, json-c, libyang, pcre2, libcrypto3 (OpenSSL), libcap2, libelf, libmnl, libxtables, ncurses, zlib, zstd-libs | as in `browser/apk.lock` | MIT; MIT; BSD-3-Clause-Clear; BSD-3-Clause; Apache-2.0; BSD-3-Clause or GPL-2.0; GPL-3.0-or-later and (GPL-2.0-or-later or LGPL-3.0-or-later); LGPL-2.1-or-later; GPL-2.0-or-later; X11; Zlib; BSD-3-Clause or GPL-2.0-or-later | Alpine 3.23 |
+
+`browser/dist/image/PACKAGES.txt` lists every package file in a built image with its license, and
+`browser/dist/v86/` carries v86's `LICENSE` and SeaBIOS's `COPYING.LESSER`. The web UI libraries above
+are copied from `labctl/ui/vendor/` unchanged. The browser image runs Alpine's i386 FRR 10.5.3, not
+the 10.4 that the lab images pin. Every check of the three preview labs passes on it
+(`browser/tests/verify.mjs`).
 
 ## The VM and lab tooling
 
@@ -187,7 +217,7 @@ standard library.
 | … wireless-regdb 2024.05.08-r0 (Alpine package, pinned; wireless security `cyber-wireless`, 2026-12-18: the regulatory channel rules) | ISC (Alpine package metadata) | |
 | … stayrtr (`rpki/stayrtr`) | BSD-3-Clause | copied in from upstream image |
 | … gnmic (`ghcr.io/openconfig/gnmic` 0.49.0) | Apache-2.0 | copied in from upstream image |
-| … grafana 11.0.8 and alertmanager 0.27.0 (Alpine 3.20 packages, `grafana~11.0`, `alertmanager~0.27`; observability series `auto-observability-*`, 2026-12-06) | AGPL-3.0-only, Apache-2.0 | installed by the series' `monitor.sh` when the lab starts, until `images/host` ships them |
+| … grafana 11.0.8 and alertmanager 0.27.0 (Alpine 3.20 packages, `grafana~11.0`, `alertmanager~0.27`; observability series `auto-observability-*`, 2026-12-06) | AGPL-3.0-only, Apache-2.0 | baked into `images/host` (Dockerfile), so the labs work offline |
 | `pyite/docker` (platform-docker, 2026-12-06): `pyite/host` plus Docker Engine 27.5.1 static binaries (dockerd, containerd, runc, docker-proxy, docker-init, docker CLI) copied from `docker:27.5.1-dind` | Apache-2.0 | built locally from `images/docker` |
 | `pyite/otel` (Observability `obs-tracing`, 2026-12-24): `pyite/host` plus the OpenTelemetry Collector 0.167.0 in its `otelcol-k8s` distribution (release tarball `otelcol-k8s_0.167.0_linux_<arch>.tar.gz`, SHA-256 checked against the release's `.sha256` file; binary 193,601,696 bytes for amd64) and Jaeger 2.23.0 (`jaeger-2.23.0-linux-<arch>.tar.gz`, SHA-256 checked against the release's `jaeger-2.23.0.sha256sum.txt`, and the `jaeger` binary in it against `jaeger-2.23.0-linux-<arch>.sha256sum.txt`; 114,153,257 bytes for amd64), both recorded in `/opt/pyite/binaries.txt`. The image is 329.5 MB larger than `pyite/host` (amd64, measured with `docker image inspect`) | Apache-2.0 (both, the projects' `LICENSE` files on GitHub; the release tarballs carry no license file) | downloaded in `images/otel` |
 | … in the venv `/opt/pyite/venv` (pure-Python wheels from PyPI, pinned by version and sha256 in `images/otel/requirements.txt`): opentelemetry-api, opentelemetry-sdk, opentelemetry-exporter-otlp-proto-http, opentelemetry-exporter-otlp-proto-common and opentelemetry-proto 1.46.2; opentelemetry-semantic-conventions, opentelemetry-exporter-otlp-common and opentelemetry-exporter-http-transport 0.67b2; protobuf 7.37.1; googleapis-common-protos 1.76.0; prometheus-client 0.27.0; pip 25.0.1 (the venv's own, from Alpine's Python); and from Alpine 3.20, pinned: py3-requests 2.33.1-r0 and py3-typing-extensions 4.11.0-r1, with requests' own py3-urllib3, py3-idna, py3-certifi and py3-charset-normalizer (22.9 MB for the venv) | OpenTelemetry packages Apache-2.0; protobuf BSD-3-Clause; googleapis-common-protos Apache-2.0; prometheus-client Apache-2.0 AND BSD-2-Clause (each from its PyPI `license_expression`); requests Apache-2.0; typing-extensions PSF-2.0; urllib3 MIT; idna BSD-3-Clause; certifi MPL-2.0; charset-normalizer MIT | PyPI, Alpine 3.20; built locally from `images/otel` |
@@ -249,7 +279,7 @@ standard library.
 | … in the venv (2026-12-18): ansible-pylibssh 1.4.0 (a CPython 3.13 manylinux wheel per architecture, both hashes in `images/auto/requirements.txt`), with libssh built into the wheel (`ansible_pylibssh.libs/libssh-*.so`) | LGPL-2.0-or-later (`METADATA`, `licenses/LICENSE.rst`); libssh LGPL-2.1, whose license file the wheel doesn't carry | built locally from `images/auto` |
 | … for auto-gitops (2026-12-18): git-filter-repo 2.47.0 (Debian 13 package; `git filter-repo` rewrites a repository's history) | MIT (Expat) for the program; some other files GPL-2, GPL-2+ or CC0-1.0 (`/usr/share/doc/git-filter-repo/copyright` in the image) | Debian main archive; built locally from `images/auto` |
 | … Debian package files kept for the auto-ansible lab repository (`/opt/pyite/pkg/debian`, beside pyite/linux's jq, tree and hello; not installed in pyite/auto, 2026-12-18): python3-apt 3.0.0, python-apt-common 3.0.0, distro-info-data 0.66+deb13u2 | python-apt GPL-2.0-or-later (some files under a permissive notice); distro-info-data ISC; from `usr/share/doc/<package>/copyright` inside each `.deb` | Debian main archive; built locally from `images/auto` |
-| … Ansible collections (Galaxy tarballs pinned by sha256 in `images/auto/collections.txt`, installed offline in `/usr/share/ansible/collections`, 2026-12-18): ansible.utils 6.1.1, ansible.netcommon 8.8.1, ansible.posix 2.2.2, community.general 14.1.0, community.library_inventory_filtering_v1 1.1.5 (a dependency of community.general), netbox.netbox 3.24.0, frr.frr 2.0.2, nokia.srlinux 1.1.1 | GPL-3.0-or-later for all but nokia.srlinux, which is BSD-3-Clause; ansible.netcommon also has files under BSD-2-Clause and PSF-2.0, community.general under BSD-2-Clause and MIT (each collection's `LICENSE` or `COPYING` and `LICENSES/` folder in the image) | built locally from `images/auto` |
+| … Ansible collections (Galaxy tarballs pinned by sha256 in `images/auto/collections.txt`, installed offline in `/usr/share/ansible/collections`, 2026-12-18; each line also accepts a second sha256, the same version built with `ansible-galaxy collection build` from the collection's GitHub repository at its release tag while Galaxy was down on 2026-12-28, its repository, tag and commit given on the line, #2015): ansible.utils 6.1.1, ansible.netcommon 8.8.1, ansible.posix 2.2.2, community.general 14.1.0, community.library_inventory_filtering_v1 1.1.5 (a dependency of community.general), netbox.netbox 3.24.0, frr.frr 2.0.2, nokia.srlinux 1.1.1 | GPL-3.0-or-later for all but nokia.srlinux, which is BSD-3-Clause; ansible.netcommon also has files under BSD-2-Clause and PSF-2.0, community.general under BSD-2-Clause and MIT (each collection's `LICENSE` or `COPYING` and `LICENSES/` folder in the image) | Ansible Galaxy (galaxy.ansible.com) or the collections' GitHub repositories (github.com/ansible-collections, github.com/netbox-community/ansible_modules, github.com/nokia/srlinux-ansible-collection); built locally from `images/auto` |
 | … OpenTofu 1.13.12 (`/usr/local/bin/tofu`, the release tarball checked by sha256 per architecture) with the providers hashicorp/dns 3.6.2, hashicorp/local 2.9.1, e-breuninger/netbox 6.0.1 and (Cloud networking, 2026-12-23, kept unpacked) hashicorp/aws 6.75.0 in a filesystem mirror (`/opt/pyite/tofu-mirror`, pinned by `images/auto/tofu-check/.terraform.lock.hcl`), 2026-12-18 | MPL-2.0 (`/usr/share/doc/opentofu/LICENSE`); the providers MPL-2.0 (the `LICENSE` file in each provider's zip in the mirror). The release tarball and the provider zips ship no license notices for the Go modules they are built from | built locally from `images/auto` |
 | … Gitea 28.5.0 (`/usr/local/bin/gitea`) and the Gitea runner 6.2.1 (`/usr/local/bin/gitea-runner`, also `act_runner`), release binaries checked by sha256 per architecture, with a disabled `gitea.service` and a `git` system user (2026-12-18) | MIT (`/usr/share/doc/gitea/LICENSE`, `/usr/share/doc/gitea-runner/LICENSE`, from the release tags); the licenses of the Go and JavaScript modules built into Gitea in `/usr/share/doc/gitea/licenses.txt` (extracted from the binary, `gitea embedded extract public/assets/licenses.txt`). The runner's release ships no notices for its Go modules | built locally from `images/auto` |
 | … Graphviz (Debian 13 package `graphviz` and the libraries it pulls in, pinned by `DEBIAN_SNAPSHOT` and `images/auto/lock.txt`; IT operations `ops-docs`: `dot` renders the network diagrams generated from NetBox and LLDP to SVG, 2026-12-24) | EPL-2.0 (Graphviz; its libraries under their own licenses in `/usr/share/doc/*/copyright`) | `images/auto/Dockerfile` (Debian) |

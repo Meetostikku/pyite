@@ -4,8 +4,14 @@
 
 This lab assumes one earlier lab; the second is optional:
 
+<!-- only: srl -->
 - `routing-route-selection`: administrative distance, the number a router uses to choose between two sources that offer the same prefix, and why it trusts some sources more than others. It's the key to Part 2.
 - `ospf-adjacencies` helps, but you don't need to know how Open Shortest Path First (OSPF) or Intermediate System to Intermediate System (IS-IS) work inside. Here each is a source of routes, run by a different team.
+<!-- /only -->
+<!-- only: frr -->
+- `routing-route-selection-frr`: administrative distance, the number a router uses to choose between two sources that offer the same prefix, and why it trusts some sources more than others. It's the key to Part 2.
+- `ospf-adjacencies-frr` helps, but you don't need to know how Open Shortest Path First (OSPF) or Intermediate System to Intermediate System (IS-IS) work inside. Here each is a source of routes, run by a different team.
+<!-- /only -->
 
 ## Scenario
 
@@ -22,8 +28,14 @@ back in a circle.
 | Node | Role | Addresses |
 |---|---|---|
 | `h1` | west office host | eth1 `192.168.1.10/24`, gateway `.1` |
+<!-- only: srl -->
 | `r1` | west router, SR Linux, OSPF only | e1-1 `10.0.1.0/31` → r2, e1-2 `10.0.2.0/31` → r3, e1-3 `192.168.1.1/24`, system0 `10.255.0.1/32` |
 | `r2` | border north, FRRouting (FRR), OSPF + IS-IS | eth1 `10.0.1.1/31` (OSPF), eth2 `10.0.3.0/31` (IS-IS), lo `10.255.0.2/32` |
+<!-- /only -->
+<!-- only: frr -->
+| `r1` | west router, FRRouting (FRR), OSPF only | eth1 `10.0.1.0/31` → r2, eth2 `10.0.2.0/31` → r3, eth3 `192.168.1.1/24`, lo `10.255.0.1/32` |
+| `r2` | border north, FRR, OSPF + IS-IS | eth1 `10.0.1.1/31` (OSPF), eth2 `10.0.3.0/31` (IS-IS), lo `10.255.0.2/32` |
+<!-- /only -->
 | `r3` | border south, FRR, OSPF + IS-IS | eth1 `10.0.2.1/31` (OSPF), eth2 `10.0.4.0/31` (IS-IS), lo `10.255.0.3/32` |
 | `r4` | east router, FRR, IS-IS only | eth1 `10.0.3.1/31` → r2, eth2 `10.0.4.1/31` → r3, eth3 `192.168.2.1/24`, lo `10.255.0.4/32` |
 | `h2` | east office host | eth1 `192.168.2.10/24`, gateway `.1` |
@@ -93,7 +105,12 @@ A non-zero Forwarding Address tells routers to send the traffic straight to a ne
 
 With one border router, a route crosses the boundary once and can't come back. Add a second border for redundancy and you close a circle between the two protocols. A route can now travel IS-IS → border → OSPF → other border → IS-IS.
 
+<!-- only: srl -->
 Whether that circle does harm depends on two things. The first is which copy each border picks. That is decided by **Administrative Distance (AD)**, the trust score from `routing-route-selection`: when one router hears the same prefix from two protocols, the lower distance wins. The second is the rule above: a border copies whatever it uses. Parts 2 and 3 let you find out what goes wrong in this lab.
+<!-- /only -->
+<!-- only: frr -->
+Whether that circle does harm depends on two things. The first is which copy each border picks. That is decided by **Administrative Distance (AD)**, the trust score from `routing-route-selection-frr`: when one router hears the same prefix from two protocols, the lower distance wins. The second is the rule above: a border copies whatever it uses. Parts 2 and 3 let you find out what goes wrong in this lab.
+<!-- /only -->
 
 ```mermaid
 flowchart LR
@@ -116,7 +133,12 @@ This lab's tag is a note of that kind from one border to another, with a simple 
 
 | Command / field | Meaning |
 |---|---|
+<!-- only: srl -->
 | `as-external-lsa` / `Adv Rtr Id` (SR Linux) | OSPF Type 5 external LSA and the Router ID of the ASBR that injected it |
+<!-- /only -->
+<!-- only: frr -->
+| `AS External Link States` / `Advertising Router: 10.255.0.2` (FRR `show ip ospf database external`) | OSPF Type 5 external LSAs and the Router ID of the ASBR that injected each one |
+<!-- /only -->
 | `Metric Type: 2`, `Metric: 20` (FRR `ospf database external`) | E2 external route with seed metric 20 |
 | `External Route Tag: 100` (FRR `ospf database external`) | 32-bit policy tag stamped by the border's route map |
 | `distance 110 ... best` vs `distance 115` (FRR `show ip route`) | Competing OSPF and IS-IS candidates; `best` marks the RIB winner |
@@ -154,8 +176,14 @@ Four things change on the way:
 | metric | IS-IS cost, 10 from `r4` | replaced: FRR's default for a redistributed route is 20 |
 | type | an IS-IS route like any other | **external**, type 2 (E2): the metric ignores the cost inside OSPF |
 | who to ask | the next router towards `r4` | the ASBR, `r2` |
+<!-- only: srl -->
 | preference / distance | IS-IS: 115 on FRR | OSPF external: 150 on SR Linux, 110 on FRR |
+<!-- /only -->
+<!-- only: frr -->
+| preference / distance | IS-IS: 115 on FRR | OSPF external: 110 on FRR (150 on Junos) |
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: r2 translates an IS-IS route into OSPF
 text: Before Task 1. Only r2 redistributes.
@@ -175,6 +203,28 @@ simulate:
     tables: {"r1: 192.168.2.0/24": {set: [[OSPF external E2, "20", "150", "10.0.1.1 (r2)"]]}}
     send: [{path: [h1, r1, r2, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: r2 translates an IS-IS route into OSPF
+text: Before Task 1. Only r2 redistributes.
+tables:
+  "r2: 192.168.2.0/24":
+    columns: [source, metric, distance, active]
+    rows: [[IS-IS via r4, "10 (IS-IS)", "115", "yes"]]
+  "r1: 192.168.2.0/24":
+    columns: [source, metric, distance, via]
+    rows: []
+simulate:
+  - caption: r4 advertises its Local Area Network (LAN) in IS-IS with cost 10. r2 installs it as an IS-IS route.
+    send: [{from: r4, to: r2, label: "IS-IS LSP", color: "#1c7ed6"}]
+  - caption: Because the route is active in r2's table, redistribute isis copies it into OSPF as a type 5 LSA with r2 as the ASBR, a fresh metric 20, type E2 and an empty tag.
+    send: [{from: r2, to: r1, label: "type 5 LSA", color: "#1c7ed6", pdu: {proto: OSPF Type 5 AS-External LSA, Link State ID: "192.168.2.0", Network mask: "/24", Adv Router: "10.255.0.2", Metric type: E2, Metric: "20", Route Tag: "0"}, tag: [Adv Router, Metric]}]
+  - caption: r1 installs it as an OSPF route, metric 20, distance 110, via r2. The IS-IS cost of 10 is gone.
+    tables: {"r1: 192.168.2.0/24": {set: [[OSPF external E2, "20", "110", "10.0.1.1 (r2)"]]}}
+    send: [{path: [h1, r1, r2, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}]
+```
+<!-- /only -->
 
 The original cost is gone, so OSPF can't tell a near prefix from a far one. That's why you pick
 the metric yourself when it matters (`redistribute isis metric 50`).
@@ -197,10 +247,18 @@ remembers which protocol the route came from, unless you tag it (Part 3).
 **Predict:** `r1` reaches `192.168.2.0/24` through OSPF. Which router will it say the route comes
 from, and what will its metric be?
 
+<!-- only: srl -->
 ```on:r1
 show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
 show network-instance default protocols ospf database scope as
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+show ip route 192.168.2.0/24
+show ip ospf database external
+```
+<!-- /only -->
 
 ```on:r3
 show ip ospf database external 192.168.2.0
@@ -208,17 +266,44 @@ show ip ospf database external 192.168.2.0
 
 ### What happened
 
+<!-- only: srl -->
 `r1`'s route table has `192.168.2.0/24` as `ospfv2`, via `10.0.1.1`: north, towards `r2`. Its
 metric is `20`, the seed metric, not anything IS-IS measured. Its preference is `150`, SR Linux's
 value for OSPF external routes.
+<!-- /only -->
+<!-- only: frr -->
+`r1` has `192.168.2.0/24` from OSPF, via `10.0.1.1`: north, towards `r2`:
+<!-- /only -->
 
+<!-- only: srl -->
 The database lists one `as-external-lsa` for `192.168.2.0`, with `Adv Rtr Id 10.255.0.2`: `r2` is
 the ASBR. `r2` also redistributed the far IS-IS link `10.0.4.0/31` and `r4`'s loopback. But `r2`'s
 own IS-IS link, `10.0.3.0/31`, isn't there. For `r2` it's a connected route, and
 `redistribute isis` copies only routes `r2` learned *from* IS-IS.
+<!-- /only -->
+<!-- only: frr -->
+```text
+Routing entry for 192.168.2.0/24
+  Known via "ospf", distance 110, metric 20, best
+  * 10.0.1.1, via eth1, weight 1
+```
+<!-- /only -->
 
+<!-- only: srl -->
 On `r3` the same LSA shows `Metric Type: 2`, `Metric: 20` and `External Route Tag: 0`. Remember
 that tag field: it's empty for now.
+<!-- /only -->
+<!-- only: frr -->
+The metric is `20`, FRR's default for a redistributed route, not anything IS-IS measured.
+
+The database holds one AS-external-LSA per redistributed prefix: `192.168.2.0/24`, `r4`'s loopback
+`10.255.0.4/32` and the far link `10.0.4.0/31`. All of them show `Advertising Router: 10.255.0.2`:
+`r2` is the ASBR. But `r2`'s own IS-IS link, `10.0.3.0/31`, isn't there. For `r2` it's a connected
+route, and `redistribute isis` copies only routes `r2` learned *from* IS-IS.
+
+On `r3` the same LSA shows `Metric Type: 2 (Larger than any link state path)`, `Metric: 20` and
+`External Route Tag: 0`. Remember that tag field: it's empty for now.
+<!-- /only -->
 
 ```quiz
 question: "r4's LAN has IS-IS cost 10. What metric does r1 see for it in OSPF?"
@@ -249,7 +334,12 @@ choices:
 ### The idea
 
 `r3` sits on both networks, so it knows `192.168.2.0/24` twice: from IS-IS, straight from `r4`, and
+<!-- only: srl -->
 from OSPF, as `r2`'s external route. It has to pick one. As in `routing-route-selection`, it
+<!-- /only -->
+<!-- only: frr -->
+from OSPF, as `r2`'s external route. It has to pick one. As in `routing-route-selection-frr`, it
+<!-- /only -->
 doesn't compare metrics across protocols; it compares how much it trusts each source.
 
 **Predict:** on FRR, OSPF's distance is 110 and IS-IS's is 115. Which way does `r3` send traffic
@@ -303,6 +393,10 @@ exit
 end
 ```
 
+<!-- only: frr -->
+The new routes take a little while to reach `r4` (about 25 seconds in our run). Look at `r4`, and repeat until `192.168.1.0/24` lists two next hops:
+
+<!-- /only -->
 ```on:r4
 show ip route 192.168.1.0/24
 show ip route 192.168.2.0/24
@@ -318,11 +412,20 @@ route for `192.168.2.0/24`, its own network. `r3` uses `r2`'s OSPF copy of that 
 `redistribute ospf` copies every OSPF route `r3` uses into IS-IS, so `r3` handed `r4` its own
 prefix back. `r4` ignores it, because a connected route (distance 0) beats anything. For now.
 
+<!-- only: srl -->
 The echo takes a little while to arrive. In our runs it was missing about 20 seconds after Task 1
 and showed up within half a minute, as `Known via "isis", distance 115, metric 10` via `10.0.4.0`.
 If you don't see it yet, wait a few seconds and run the second command again. Don't start Part 3
 until the IS-IS line is there: without the echo there's nothing to keep the route alive, and the
 loop you're about to see never forms.
+<!-- /only -->
+<!-- only: frr -->
+The echo takes a little while to arrive. In our run it was still missing 27 seconds after Task 1
+and showed up by 31 seconds, as `Known via "isis", distance 115, metric 10`. If you don't see it
+yet, wait a few seconds and run the second command again. Don't start Part 3 until the IS-IS line
+is there: without the echo there's nothing to keep the route alive, and the loop you're about to
+see never forms.
+<!-- /only -->
 
 ```show
 title: r3 hands r4 its own prefix back
@@ -388,9 +491,16 @@ border is keeping the other's copy alive.
 **Predict:** you unplug `h2`'s cable, so the real `192.168.2.0/24` disappears. Does the route
 disappear from `r1`? What does a traceroute from `h1` show?
 
+<!-- only: srl -->
 ```console
 labctl link routing-redistribution r4:eth3 down
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl link routing-redistribution-frr r4:eth3 down
+```
+<!-- /only -->
 
 ```bash on:h1
 traceroute -n -q1 -w1 -m12 192.168.2.10
@@ -404,6 +514,7 @@ show ip route 192.168.2.0/24
 
 The route stays everywhere, and the traceroute goes round and round until it hits the hop limit:
 
+<!-- only: srl -->
 ```text
  1  192.168.1.1   r1
  2  10.0.1.1      r2
@@ -411,7 +522,18 @@ The route stays everywhere, and the traceroute goes round and round until it hit
  4  10.0.2.1      r3
  5  192.168.1.1   r1   ← again
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+ 1  192.168.1.1   r1
+ 2  10.0.1.1      r2
+ 3  10.0.4.1      r4
+ 4  10.0.2.1      r3
+ 5  192.168.1.1   r1   ← again
+```
+<!-- /only -->
 
+<!-- only: srl -->
 Hop 3 may read `10.0.4.1` instead of `10.0.3.1`: both are `r4`. It has two equal IS-IS routes back to
 `h1`'s LAN, through `r2` and through `r3`, and answers from the interface its reply egresses.
 
@@ -442,11 +564,31 @@ simulate:
         pdu: {proto: UDP probe, Source IP: 192.168.1.10, Destination IP: 192.168.2.10}
         tag: [Destination IP]
 ```
+<!-- /only -->
+<!-- only: frr -->
+Hop 3 can also read `10.0.3.1`: `r4` has two equal routes back to `h1` (one per border), and answers from the interface it sends the reply out of.
+<!-- /only -->
 
 `r2` now learns `192.168.2.0/24` only from IS-IS, from the copy `r3` injected, so it keeps
 redistributing it into OSPF. `r3` keeps using that OSPF route, so it keeps injecting it into IS-IS.
 Packets follow the same circle: `r1` → `r2` → `r4` → `r3` → `r1`, until their Time to Live (TTL)
 runs out. This is a **redistribution loop**, and it survives until someone breaks the circle.
+<!-- only: frr -->
+
+```show
+title: A route that keeps itself alive
+text: Each border redistributes the other's copy, so the prefix circles after the real network is gone.
+start:
+  links: {r4:eth3: down}
+simulate:
+  - caption: h2's cable is unplugged, so r4 loses its connected 192.168.2.0/24. But r3 is still injecting its own copy into IS-IS, and that copy reaches r2 through r4.
+    send: [{path: [r3, r4, r2], label: "IS-IS: 192.168.2.0/24 (r3's copy)", color: "#1c7ed6"}]
+  - caption: r2 now learns the prefix only from that IS-IS copy, and redistributes it into OSPF as an E2 route. r3 uses the OSPF route, so it keeps injecting it into IS-IS. The circle feeds itself.
+    send: [{path: [r2, r1, r3], label: "OSPF E2: 192.168.2.0/24", color: "#1c7ed6", pdu: {proto: OSPF Type 5 AS-External LSA, Link State ID: "192.168.2.0", Adv Router: "10.255.0.2", Metric: 20 (E2), Route Tag: "0"}, tag: [Adv Router, Metric]}]
+  - caption: Packets for h2 follow the same circle, r1, r2, r4, r3 and back to r1, until their TTL runs out.
+    send: [{path: [h1, r1, r2, r4, r3, r1], label: "packet to h2, looping", color: "#c92a2a", drop: "TTL expires"}]
+```
+<!-- /only -->
 
 ### Route tags
 
@@ -524,9 +666,16 @@ Do the same on `r3` (the commands are identical). Then:
 traceroute -n -q1 -w1 -m6 192.168.2.10
 ```
 
+<!-- only: srl -->
 ```console
 labctl link routing-redistribution r4:eth3 up
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl link routing-redistribution-frr r4:eth3 up
+```
+<!-- /only -->
 
 ```on:r3
 show ip ospf database external 192.168.2.0
@@ -535,7 +684,12 @@ show ip ospf database external 192.168.2.0
 ### What happened
 
 Within about half a minute, the traceroute stops at `r1` with `!N` (network unreachable). It took
+<!-- only: srl -->
 about 20 seconds in our runs, so repeat the traceroute until it changes. The route has
+<!-- /only -->
+<!-- only: frr -->
+29 seconds in our run, so repeat the traceroute until it changes. The route has
+<!-- /only -->
 gone, as it should while `h2` is unplugged. With the cable back, the external LSA shows
 `External Route Tag: 100`, and `show ip route 192.168.2.0/24` on `r4` lists only the connected
 route: no border is feeding IS-IS its own prefix any more. If the LSA isn't there, run the command
@@ -644,21 +798,26 @@ clear ip ospf process
 
 Do the same on `r2`. Wait about 30 seconds for OSPF to reform, then:
 
+<!-- only: srl -->
 ```on:r2
 show ip route 192.168.2.0/24
 ```
 
+<!-- /only -->
 ```on:r3
 show ip route 192.168.2.0/24
 ```
+<!-- only: srl -->
 
 ```on:r1
 show network-instance default protocols ospf database scope as
 show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
 ```
+<!-- /only -->
 
 ### What happened
 
+<!-- only: srl -->
 Both borders now mark their IS-IS route (`distance 115`) `best`, one hop to `r4`: `r2` via
 `10.0.3.1`, `r3` via `10.0.4.1`. Each keeps the other's OSPF copy at `distance 200`, tag `100`, as a
 spare. Because each border now uses its IS-IS route, each one redistributes it: `r1` lists two
@@ -666,7 +825,14 @@ spare. Because each border now uses its IS-IS route, each one redistributes it: 
 It installs one route, metric 20, preference 150, via `10.0.1.1` (`r2`) in our runs, and keeps it.
 The distance itself is local to each border and isn't carried in the LSAs: `r1`'s route settled
 only because the borders now advertise steadily.
+<!-- /only -->
+<!-- only: frr -->
+`r3` now marks the IS-IS route (`distance 115`) `best`, one hop via `10.0.4.1`, and keeps the OSPF
+copy at `distance 200` as a spare. The distance itself is local to each border and doesn't touch
+the routes OSPF hands to `r1`, but `r1` still notices a side effect:
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: External distance 200 puts IS-IS first on the borders
 text: Task 3 on both borders. Before it, each border flips between these two rows every few seconds.
@@ -684,7 +850,17 @@ simulate:
   - caption: Distance is local to each router and isn't carried in the LSAs. r1's route settled because the borders now advertise steadily.
     send: [{path: [h1, r1, r2, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+Routing entry for 192.168.2.0/24
+  Known via "ospf", distance 110, metric 20, tag 100, best
+  * 10.0.1.1, via eth1, weight 1
+  * 10.0.2.1, via eth2, weight 1
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: Both rows on r2 after Task 3, and what r1 gets
 text: Step through r2's routes for the east office's LAN after Task 3, then r1's.
@@ -709,6 +885,30 @@ simulate:
   - caption: "r1, inside OSPF, sees the prefix as an external route with metric 20. The distance of 200 stayed on r2: it is never sent. SR Linux ranks OSPF externals at its own preference, 150."
     mark: {"r1: 192.168.2.0/24": {OSPF external (ospfv2): ok}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+FRR redistributes only routes the router uses. Both borders now keep using their IS-IS route,
+so both keep redistributing it: `r1` holds two equal E2 copies, one per border, uses both, and the
+route no longer comes and goes.
+
+```show
+title: External distance 200 puts IS-IS first on the borders
+text: Task 3 on r3 (and the same on r2). Before it, each border flips between these two rows every few seconds.
+tables:
+  "r3: 192.168.2.0/24":
+    columns: [source, via, distance, best]
+    rows: [[OSPF external, "10.0.2.0 (r1)", "110", "yes"], [IS-IS, "10.0.4.1 (r4)", "115", "no"]]
+simulate:
+  - caption: distance ospf external 200, then clear ip ospf process so OSPF reinstalls its routes with the new distance.
+    tables: {"r3: 192.168.2.0/24": {set: [[OSPF external, "10.0.2.0 (r1)", "200", "no"], [IS-IS, "10.0.4.1 (r4)", "115", "yes"]]}}
+  - caption: r3 now sends east-office traffic one hop out eth2 to r4. The OSPF copy stays as a spare.
+    send: [{path: [r3, r4, h2], label: "dst 192.168.2.10", color: "#2b8a3e"}]
+  - caption: Distance is local and isn't carried in the LSAs. But both borders now keep their IS-IS route, so both keep redistributing it. r1 holds two equal E2 copies, tag 100, and uses both borders.
+    send:
+      - {path: [h1, r1, r2, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}
+      - {path: [h1, r1, r3, r4, h2], label: "dst 192.168.2.10", color: "#e8590c", at: 0.4}
+```
+<!-- /only -->
 
 `clear ip ospf process` was needed because FRR applies a new OSPF distance only to routes it
 installs after the change. It restarts OSPF on that router, so do it in a quiet moment.
@@ -747,15 +947,25 @@ choices:
 - **Redistribution spreads mistakes and attacks.** A wrong static route, or a router someone
   plugged into the IS-IS side, is copied into OSPF by both borders and reaches every west router.
 - **How you'd notice:** count and inspect external routes and their ASBR:
+<!-- only: srl -->
   `show ip ospf database external` on a border, or `show network-instance default protocols ospf database scope as`
   on `r1`. A prefix you didn't plan, or from an unexpected ASBR, is a warning.
+<!-- /only -->
+<!-- only: frr -->
+  `show ip ospf database external` on any OSPF router, `r1` included. A prefix you didn't plan, or from an unexpected ASBR, is a warning.
+<!-- /only -->
 - **How you'd stop it:** redistribute only what you mean to, with a prefix list in the route map
   (`match ip address prefix-list`), never "everything". Tags stop loops; prefix lists stop leaks.
 
 ## Implementation notes
 
+<!-- only: srl -->
 - **Distances differ by vendor.** SR Linux gave the OSPF external route preference 150 on `r1`.
   Junos ranks OSPF external routes 150 and IS-IS internal routes 15 or 18, so a Junos border would
+<!-- /only -->
+<!-- only: frr -->
+- **Distances differ by vendor.** Junos ranks OSPF external routes 150 and IS-IS internal routes 15 or 18, so a Junos border would
+<!-- /only -->
   prefer IS-IS here without any change. FRR (110 for all OSPF, 115 for IS-IS) needed Task 3. The same design behaves differently depending on who built the
   border, which is another reason to rely on tags.
 - **FRR applies `distance ospf` lazily.** Existing routes keep their old distance until OSPF
@@ -793,9 +1003,16 @@ choices:
 
 ## Verify
 
+<!-- only: srl -->
 ```console
 labctl check routing-redistribution
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check routing-redistribution-frr
+```
+<!-- /only -->
 
 ## Further consideration
 
@@ -821,7 +1038,9 @@ labctl check routing-redistribution
 - [FRR: IS-IS](https://docs.frrouting.org/en/latest/isisd.html): `redistribute ipv4 … level-2` (Task 1)
 - [FRR: route maps](https://docs.frrouting.org/en/latest/routemap.html): `match tag`, `set tag` (Task 2); sequence order, implicit deny, `on-match next`, `call` (route-map fold)
 - [Juniper: default route preference values](https://networkingdocs.hpe.com/documentation/en_US/junos12.2/topics/reference/general/routing-protocols-default-route-preference-values.html): OSPF external 150, IS-IS 15/18 (Implementation notes); internal and external preferences (distance-trap table)
+<!-- only: srl -->
 - [SR Linux 25.7: OSPF](https://documentation.nokia.com/srlinux/25-7/books/routing-protocols/ospf.html): external routes and their preference on SR Linux (Part 1)
+<!-- /only -->
 - [RFC 5305 §4](https://www.rfc-editor.org/rfc/rfc5305.html#section-4), [RFC 5130](https://www.rfc-editor.org/rfc/rfc5130.html), [RFC 7794](https://www.rfc-editor.org/rfc/rfc7794.html), [RFC 5302](https://www.rfc-editor.org/rfc/rfc5302.html): IS-IS TLV 135, administrative tags (also Implementation notes), the External flag, the up/down bit (IS-IS and loop folds)
 - [FRR source, `zebra/zebra_rib.c`](https://github.com/FRRouting/frr/blob/stable/10.4/zebra/zebra_rib.c): one default distance per protocol (IS-IS 115, OSPF 110) (IS-IS fold)
 - [Cisco: What Is Administrative Distance](https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/15986-admin-distance.html): OSPF 110, IS-IS 115, EIGRP 90 internal and 170 external (distance-trap table)

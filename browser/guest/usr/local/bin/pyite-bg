@@ -1,0 +1,9 @@
+#!/bin/sh
+# pyite-bg <id> <node> <bash|sh|vtysh> <base64 command>: a command that keeps running in a lab node (the UI's
+# test runs, labctl/pyite/runs.py). Output goes to /tmp/.run.<id>, the exit code to /tmp/.run.<id>.rc;
+# it runs in its own session, so `kill -- -<pid>` stops all of it.
+id=$1 node=$2 how=$3
+cmd=$(printf %s "$4" | base64 -d)
+if [ "$how" = vtysh ]; then set -- vtysh -c "$cmd"; else set -- "$how" -c "$cmd"; fi
+setsid sh -c 'f=$1; shift; nx "$@" </dev/null >"$f" 2>&1; echo $? > "$f.rc"' _ "/tmp/.run.$id" "$node" "$@" &
+echo $!

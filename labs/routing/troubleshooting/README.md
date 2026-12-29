@@ -5,13 +5,26 @@
 The tickets can draw on anything in the routing module, so do its labs first. You should be able to
 configure and read:
 
+<!-- only: srl -->
 - `routing-static`: static routes, and how a router looks up a packet's destination;
 - `routing-ipv6-nd`: how Internet Protocol version 6 (IPv6) finds a neighbor on the same link;
+<!-- /only -->
+<!-- only: frr -->
+- `routing-static-frr`: static routes, and how a router looks up a packet's destination;
+- `routing-ipv6-nd-frr`: how Internet Protocol version 6 (IPv6) finds a neighbor on the same link;
+<!-- /only -->
 - `routing-ipv6-mtu`: IPv6 headers, packet sizes and fragmentation;
 - `routing-vrrp`: two routers that share one gateway address;
+<!-- only: srl -->
 - `routing-route-selection`: how a router chooses between routes from different sources;
 - `routing-redistribution`: copying routes from one routing protocol into another;
 - `routing-vrf-lite`: several separate routing tables in one router;
+<!-- /only -->
+<!-- only: frr -->
+- `routing-route-selection-frr`: how a router chooses between routes from different sources;
+- `routing-redistribution-frr`: copying routes from one routing protocol into another;
+- `routing-vrf-lite-frr`: several separate routing tables in one router;
+<!-- /only -->
 - `routing-tunnels`: carrying whole packets inside other packets.
 
 ## Scenario
@@ -43,7 +56,12 @@ earlier one is fixed.
 | `h1` | head office PC | `192.168.1.10/24`, gateway `192.168.1.1` |
 | `r1` | gateway A, FRRouting (FRR) | eth1 `192.168.1.2/24`, eth2 `10.0.13.0/31` → r3 |
 | `r2` | gateway B, FRR | eth1 `192.168.1.3/24`, eth2 `10.0.23.0/31` → r3 |
+<!-- only: srl -->
 | `r3` | core, Nokia SR Linux | e1-1 `10.0.13.1/31`, e1-2 `10.0.23.1/31`, e1-3 `10.0.34.0/31` → r4, e1-4 `192.168.2.1/24` |
+<!-- /only -->
+<!-- only: frr -->
+| `r3` | core, FRR | eth1 `10.0.13.1/31`, eth2 `10.0.23.1/31`, eth3 `10.0.34.0/31` → r4, eth4 `192.168.2.1/24` |
+<!-- /only -->
 | `h2` | server | `192.168.2.10/24`, a small home page and the file `/big` (200 kB) on port 80 |
 | `r4` | internet edge, FRR | eth1 `10.0.34.1/31`, eth2 `10.0.45.0/31` (public), gre1 `10.0.100.0/31` |
 | `r5` | ISP, FRR (not yours) | eth1 `10.0.45.1/31`, eth2 `10.0.56.0/31` |
@@ -73,7 +91,12 @@ steps:
 3. **Go hop by hop through each router's tables.** A router keeps two tables. The **Routing
    Information Base (RIB)** holds every route it knows. The **Forwarding Information Base (FIB)**
    holds only the winners, the routes it forwards with. At each router, find the route that is
+<!-- only: srl -->
    actually in use: marked `best` and `*` in FRR, and `Active: True` in SR Linux. A line in `show running-config` proves
+<!-- /only -->
+<!-- only: frr -->
+   actually in use: marked `best` and `*` in FRR's `show ip route`. A line in `show running-config` proves
+<!-- /only -->
    nothing on its own.
 4. **Check both directions.** Internet Protocol (IP) routers decide each packet on its own, hop by
    hop, with no memory of a connection. A working path out still fails if the replies are dropped
@@ -132,7 +155,9 @@ for choosing between sources):
 2. **Administrative Distance (AD), or route preference.** This only breaks ties between different
    sources for the **exact same prefix and mask**. The lowest wins.
    - On FRR the defaults are connected `0`, static `1`, external Border Gateway Protocol (eBGP) `20`, OSPF `110`, Intermediate System to Intermediate System (IS-IS) `115` and internal BGP (iBGP) `200`.
+<!-- only: srl -->
    - On SR Linux they are directly attached `0`, static `5`, OSPF internal `10`, OSPF external `150` and BGP `170`.
+<!-- /only -->
 3. **Protocol metric.** This breaks ties within one source. Routes with an equal cost are all
    installed together, as Equal-Cost Multi-Path (ECMP).
 
@@ -182,13 +207,25 @@ flowchart TD
 |---|---|---|
 | Who is the gateway, and do the gateways agree? | `show vrrp`, `show vrrp summary` | `r1`, `r2` |
 | Which MAC answers for the gateway? | `ip neigh` | `h1` |
+<!-- only: srl -->
 | Which route is used, and which are only known? | `show ip route <prefix>` | FRR routers |
 | | `show network-instance default route-table ipv4-unicast prefix <prefix>` | `r3` |
 | Is what I configured actually in the table? | `show running-config` against `show ip route` | FRR routers |
 | Can the router reach each static route's next hop? | `show ip nht` | FRR routers |
+<!-- /only -->
+<!-- only: frr -->
+| Which route is used, and which are only known? | `show ip route <prefix>` | any router |
+| Is what I configured actually in the table? | `show running-config` against `show ip route` | any router |
+| Can the router reach each static route's next hop? | `show ip nht` | any router |
+<!-- /only -->
 | Where does the path stop? | `traceroute -n -q1 -w1 <address>` | any host |
 | What's the biggest packet that gets through? | `ping -c2 -W1 -M do -s <size> <address>` | any host |
+<!-- only: srl -->
 | What size is each link and tunnel? | `ip link show` | FRR routers, in their Linux shell |
+<!-- /only -->
+<!-- only: frr -->
+| What size is each link and tunnel? | `ip link show` | any router, in its Linux shell |
+<!-- /only -->
 
 ### What healthy output looks like
 
@@ -324,6 +361,7 @@ simulate:
   - caption: "When a hop differs from the design, go to the router just before it and ask which route it used: show ip route lists every route it knows for the prefix, and only the entry marked best and * forwards."
 ```
 
+<!-- only: srl -->
 ```show
 title: A healthy traceroute, line by line
 text: "What the designed path prints, from a run with all four tickets fixed. Compare your own traceroute with it, line by line."
@@ -349,6 +387,7 @@ simulate:
       hl: {"192.168.2.10": ok}
 ```
 
+<!-- /only -->
 ```bash on:h1
 traceroute -n -q1 -w1 192.168.2.10
 ```
@@ -497,12 +536,23 @@ what was wrong, on which router, and what check would have caught it before a us
 
 ## Implementation notes
 
+<!-- only: srl -->
 - `r1`, `r2`, `r4`, `r5` and `r6` are FRR: `configure terminal` … `end`. Their Linux shell (`bash
   on:` blocks, or `labctl exec --shell`) has `ip`, `ping` and `tcpdump`. `r3` is SR Linux:
   `enter candidate`, your changes, `commit now`.
+<!-- /only -->
+<!-- only: frr -->
+- Every router is FRR: `configure terminal` … `end`. Their Linux shell (`bash on:` blocks, or
+  `labctl exec --shell`) has `ip`, `ping` and `tcpdump`.
+<!-- /only -->
 - FRR's VRRP needs a macvlan interface per group (`vrrp4-1`), made when the lab starts, as in
   `routing-vrrp`.
+<!-- only: srl -->
 - On the FRR routers, the management network's default route is removed at boot, so a route can
+<!-- /only -->
+<!-- only: frr -->
+- On every router, the management network's default route is removed at boot, so a route can
+<!-- /only -->
   only use the lab's own links.
 - After a size change, a host may remember the old path size for a few minutes. If a test still
   fails after your fix, try again; `ip route flush cache` on the host clears its memory.
@@ -533,9 +583,16 @@ what was wrong, on which router, and what check would have caught it before a us
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check routing-troubleshooting
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check routing-troubleshooting-frr
+```
+<!-- /only -->
 
 ## Further consideration
 
@@ -557,5 +614,7 @@ labctl check routing-troubleshooting
 - [RFC 2328 §10.6](https://www.rfc-editor.org/rfc/rfc2328.html#section-10): a Database Description packet is rejected if its Interface MTU exceeds what the receiver can accept (the checklist table)
 - [RFC 1191 §§3–4](https://www.rfc-editor.org/rfc/rfc1191.html#section-3): Path MTU Discovery, the DF bit and "fragmentation needed" and its next-hop MTU field
 - [RFC 2923 §2.1](https://www.rfc-editor.org/rfc/rfc2923.html#section-2.1): PMTUD black-hole detection when "fragmentation needed" never arrives
+<!-- only: srl -->
 - [SR Linux 25.7: network instances, route preferences](https://documentation.nokia.com/srlinux/25-7/books/config-basics/network-instances.html): default preferences (direct 0, static 5, OSPF internal 10, OSPF external 150, BGP 170)
+<!-- /only -->
 - [FRR: zebra, administrative distance](https://docs.frrouting.org/en/latest/zebra.html#administrative-distance): default distances (connected 0, static 1, eBGP 20, OSPF 110, IS-IS 115, iBGP 200)

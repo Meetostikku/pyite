@@ -9,7 +9,10 @@
 #   digest: (pulled kinds) the image's multi-architecture index digest; install pulls exactly that build
 #   node:   containerlab node settings applied to every node of this kind
 #   views:  named commands shown as tabs when you click a node in the web UI
-#           (prefix a command with "sh:" to run it in a shell instead of the native CLI)
+#           (prefix a command with "sh:" to run it in a shell instead of the native CLI). On a router kind
+#           (one with a Routes view) the node window orders them per lab and node (labctl/pyite/nodeviews.py):
+#           the lab's focus protocols, then those the node runs, then Interfaces/Routes/LLDP/Config, the rest
+#           under ▾more. A view named after a protocol (OSPF, BGP, LDP, ...) keeps that name.
 #   like:   another kind this one is a variant of: its settings are that kind's, with this entry's on top,
 #           and labctl treats its nodes as that kind (frr-snmp is an frr node with another image)
 #   ldp:    how to tell a node runs LDP (`config` regex on its startup config) and that its sessions
@@ -118,6 +121,7 @@ kinds:
       LLDP: show system lldp neighbor
       Interfaces: show interface brief
       Routes: show network-instance default route-table
+      OSPF: show network-instance default protocols ospf neighbor
       BGP: show network-instance default protocols bgp neighbor
       IS-IS: show network-instance default protocols isis adjacency
       ARP/ND: show arpnd arp-entries
@@ -153,9 +157,15 @@ kinds:
       LLDP: "sh:lldpcli show neighbors summary"
       Interfaces: show interface brief
       Routes: show ip route
+      OSPF: show ip ospf neighbor
+      OSPFv3: show ipv6 ospf6 neighbor
       BGP: show bgp summary
       IS-IS: show isis neighbor
       MPLS: show mpls table
+      LDP: show mpls ldp neighbor
+      PIM: show ip pim neighbor
+      MSDP: show ip msdp peer
+      BFD: show bfd peers brief
       Kernel: "sh:ip -br addr; echo; ip route; echo; ip -6 route; echo; ip -f mpls route"
   # FRR with SNMP (#1456): pyite/frr plus FRR's own AgentX SNMP modules (images/frr-snmp), for the
   # Observability labs that walk OSPF-MIB and BGP4-MIB. `like: frr` makes it an FRR node everywhere

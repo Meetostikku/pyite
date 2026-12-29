@@ -2,7 +2,12 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `ospf-convergence-throttling`: how a router times its Shortest Path First (SPF) runs and its new Link-State Advertisements (LSAs) after a change.
+<!-- /only -->
+<!-- only: frr -->
+- `ospf-convergence-throttling-frr`: how a router times its Shortest Path First (SPF) runs and its new Link-State Advertisements (LSAs) after a change.
+<!-- /only -->
 - From the earlier labs on the Open Shortest Path First (OSPF) database: what a Router-LSA lists, and how SPF adds up link costs.
 
 ## Scenario
@@ -13,20 +18,40 @@ You have a maintenance window to upgrade `r2`. You must not drop packets, and yo
 
 | Node | Platform | Role | Path cost to `r4`, before / after |
 |------|----------|------|--------------------------|
+<!-- only: srl -->
 | `r1` | Nokia SR Linux | West edge | north `20` → `65545`; south `40` |
+<!-- /only -->
+<!-- only: frr -->
+| `r1` | FRR | West edge | north `20` → `65545`; south `40` |
+<!-- /only -->
 | `r2` | FRR | North primary (draining) | transit links → `65535`; loopback stays `0` |
+<!-- only: srl -->
 | `r3` | Nokia SR Linux | South backup (active during drain) | `r1–r3–r4` = `40` |
+<!-- /only -->
+<!-- only: frr -->
+| `r3` | FRR | South backup (active during drain) | `r1–r3–r4` = `40` |
+<!-- /only -->
 | `r4` | FRR | East edge | shifts return traffic to `r3` |
 
 ## Concepts for this lab
 
+<!-- only: srl -->
 In `ospf-convergence-bfd` and `ospf-convergence-throttling` you sped up recovery from *unplanned* failures. This lab is about *planned* maintenance: draining a router make-before-break with **RFC 6987 Stub Router Advertisement (`max-metric`)**. For the full operational toolkit, read `ospf-reading-convergence-and-operations`.
+<!-- /only -->
+<!-- only: frr -->
+In `ospf-convergence-bfd-frr` and `ospf-convergence-throttling-frr` you sped up recovery from *unplanned* failures. This lab is about *planned* maintenance: draining a router make-before-break with **RFC 6987 Stub Router Advertisement (`max-metric`)**. For the full operational toolkit, read `ospf-reading-convergence-and-operations`.
+<!-- /only -->
 
 ### How RFC 6987 stub-router `max-metric` works
 
 Say you simply shut down `r2`'s interfaces for a software upgrade. Packets already in flight drop while `r1` and `r4` detect the link cut and converge. You could raise the cost on every transit link by hand instead. On a core router with 40 interfaces that is slow, error-prone and tedious to roll back.
 
+<!-- only: srl -->
 **RFC 6987** (obsoleting RFC 3137) gives you a single clean maintenance switch: **`max-metric router-lsa administrative`** on FRR, or **`overload active`** on SR Linux.
+<!-- /only -->
+<!-- only: frr -->
+**RFC 6987** (obsoleting RFC 3137) gives you a single clean maintenance switch: **`max-metric router-lsa administrative`** in FRR. Nokia routers call the same switch `overload`, borrowing the Intermediate System to Intermediate System (IS-IS) term.
+<!-- /only -->
 
 All Open Shortest Path First (OSPF) adjacencies stay `Full`. So `r2` keeps forwarding in-flight packets while its neighbors shift traffic to other paths. The new path is ready before the old one goes away: a **make-before-break** drain, without the loss a sudden shutdown causes.
 
@@ -45,6 +70,7 @@ flowchart LR
 
 Step through what changes inside `r2`'s Router-LSA when the switch is turned on:
 
+<!-- only: srl -->
 ```show
 title: Transit links go to 65535, stub links stay put
 text: "r2's Router-LSA read on r4 before and after Task 1 turns on max-metric router-lsa administrative, then the effect on r1's routes."
@@ -118,8 +144,45 @@ simulate:
         | 10.255.0.2/32 | ospfv2 | True | 10 | 10 | 10.0.1.1 | ethernet-1/2.0 |
       hl: {"10.255.0.2/32": ok}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Transit links go to 65535, stub links stay put
+text: r2's Router-LSA has two point-to-point links (r1, r4) and three stub links. The operator turns on max-metric router-lsa administrative.
+simplifies: The r1-side and r4-side floods are shown together; the sequence number is from one run.
+tables:
+  "r2's Router-LSA links":
+    columns: [link, type, metric]
+    rows:
+      - [r1 10.255.0.1, point-to-point, 10]
+      - [r4 10.255.0.4, point-to-point, 10]
+      - [10.0.1.0/31, stub, 10]
+      - [10.0.3.0/31, stub, 10]
+      - [10.255.0.2/32, stub, 0]
+simulate:
+  - caption: r2 rewrites its own Router-LSA. Only the two point-to-point links, the ones other routers cross to go through r2, jump to 65535 (MaxLinkMetric, the largest 16-bit link metric).
+    tables: {"r2's Router-LSA links": {set: [[r1 10.255.0.1, point-to-point, 65535], [r4 10.255.0.4, point-to-point, 65535]]}}
+    ports: {r2:eth1: {text: max-metric, tone: warn}, r2:eth2: {text: max-metric, tone: warn}}
+  - caption: It floods the new copy with the next sequence number (0x80000007 became 0x80000008 in one run). Nothing else changes; the adjacencies stay Full and r2 keeps forwarding.
+    send:
+      - from: r2
+        to: r1
+        label: "LSU · r2 Router-LSA"
+        color: "#2b8a3e"
+        pdu: {proto: OSPF LS Update, Router ID: 10.255.0.2, LSA: Router-LSA 10.255.0.2, Seq: "0x80000008", P2P metric: 65535, Stub metric: unchanged}
+        new: [Seq, P2P metric]
+        tag: [P2P metric]
+      - {from: r2, to: r4, label: "LSU · r2 Router-LSA", color: "#2b8a3e", pdu: {proto: OSPF LS Update, LSA: Router-LSA 10.255.0.2, P2P metric: 65535}, tag: [P2P metric]}
+  - caption: The stub links, including the loopback 10.255.0.2/32 at cost 0, are left alone.
+```
+<!-- /only -->
 
+<!-- only: srl -->
 Each of those links is a 12-byte record inside the Router-LSA (RFC 2328 §A.4.2). Here is the record for the link to `r1`, decoded from the Link State Update (LSU) `r2` sent in one run of this lab. Only the last two bytes changed:
+<!-- /only -->
+<!-- only: frr -->
+Each of those links is a 12-byte record inside the Router-LSA (RFC 2328 §A.4.2). Here is the record for the link to `r1`, decoded from the Link State Update (LSU) `r2` sent in one run. Only the last two bytes changed:
+<!-- /only -->
 
 ```figure
 type: header
@@ -158,10 +221,16 @@ Think of a *"Local Traffic Only: Through Traffic Use Detour"* sign at the edge o
 
 Don't confuse `MaxLinkMetric` with **`LSInfinity` (`0xffffff`, `16,777,215`)**. `LSInfinity` is used in the 24-bit metrics of summary and external LSAs, and it marks a prefix unreachable. `MaxLinkMetric` (`65535`) is only a very high cost. It is **still usable as a last resort** if the south path fails during maintenance.
 
+<!-- only: srl -->
 Operators also pair this mechanism with boot-time timers (`on-startup` on FRR, `overload-on-boot` on SR Linux). Then a rebooting router stays out of the transit path for a set time. FRR's documentation says this allows OSPF to converge fully first without affecting routes other routers already use (see the fold below).
+<!-- /only -->
+<!-- only: frr -->
+Operators also pair this mechanism with a boot-time timer (`max-metric router-lsa on-startup` in FRR). Then a rebooting router stays out of the transit path for a set time. FRR's documentation says this allows OSPF to converge fully first without affecting routes other routers already use (see the fold below).
+<!-- /only -->
 
 Step through the "last resort" case: the south path fails while `r2` is still draining:
 
+<!-- only: srl -->
 ```show
 title: 65535 is expensive, not unreachable
 text: r2 is in max-metric. h1's traffic with destination h2 uses the south path via r3, cost 50.
@@ -178,6 +247,25 @@ simulate:
     send: [{path: [h1, r1, r2, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}]
   - caption: Had r2 advertised LSInfinity (0xffffff, used only in 24-bit summary and external metrics), the path would count as unreachable. That is why RFC 6987 uses 65535.
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: 65535 is expensive, not unreachable
+text: r2 is in max-metric. h1's traffic with destination h2 uses the south path via r3, cost 50.
+simplifies: Detection and SPF are compressed into one step.
+start:
+  ports:
+    r2:eth1: {text: max-metric, tone: warn}
+simulate:
+  - caption: Traffic with destination 192.168.2.10 takes the south path at cost 50, avoiding 65555 through r2.
+    send: [{path: [h1, r1, r3, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}]
+  - caption: The r3–r4 link fails during the maintenance window.
+    links: {r3:eth2: down}
+  - caption: The only path left crosses r2 at 10 + 65535 + 10 = 65555. That is still a valid metric, so r1 uses it and h1 keeps reaching h2.
+    send: [{path: [h1, r1, r2, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}]
+  - caption: Had r2 advertised LSInfinity (0xffffff, used only in 24-bit summary and external metrics), the path would count as unreachable. That is why RFC 6987 uses 65535.
+```
+<!-- /only -->
 
 ### Reading `show ip ospf database router` during drain
 
@@ -186,7 +274,12 @@ In `show ip ospf database router 10.255.0.2`, compare the two link types inside 
 - every `Link connected to: another Router (point-to-point)` shows `TOS 0 Metric: 65535`;
 - `Link connected to: Stub Network` (`10.255.0.2/32`) keeps `TOS 0 Metric: 0`.
 
+<!-- only: srl -->
 On `r1`, `show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24` shows the active next hop and metric for `h2`'s subnet.
+<!-- /only -->
+<!-- only: frr -->
+On `r1`, `show ip route 192.168.2.0/24` shows the installed next hop, and `show ip route 10.255.0.2/32` shows how `r1` reaches `r2` itself.
+<!-- /only -->
 
 ## Drain r2 for maintenance
 
@@ -195,6 +288,7 @@ On `r1`, `show network-instance default route-table ipv4-unicast prefix 192.168.
 A router that has just booted may not be ready to carry transit traffic even with all its adjacencies `Full`. The cure is to advertise itself as a stub for a while after it starts, so that OSPF can converge fully first (FRR 10.4 documentation).
 
 FRR's `max-metric router-lsa on-startup <5-86400>` does that for a fixed number of seconds after `ospfd` starts. `max-metric router-lsa on-shutdown <5-100>` drains the router for a few seconds before `ospfd` stops (FRR 10.4 OSPFv2 documentation). The FRR timer is a fixed number of seconds; it does not wait for any other protocol.
+<!-- only: srl -->
 
 SR Linux calls stub-router mode `overload`, borrowing the Intermediate System to Intermediate System (IS-IS) term. Its OSPF instance has an `overload` container with three settings:
 
@@ -203,6 +297,7 @@ SR Linux calls stub-router mode `overload`, borrowing the Intermediate System to
 - `overload-include-stub`, which would raise the stub links too.
 
 (Source: the SR Linux 25.10 Yet Another Next Generation (YANG) data model, read with `tree` in this lab.)
+<!-- /only -->
 
 </details>
 
@@ -253,17 +348,30 @@ Now look at the result in three places: `r2`'s Router-LSA on `r4`, `r1`'s route 
 show ip ospf database router 10.255.0.2
 ```
 
+<!-- only: srl -->
 ```on:r1
 show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+show ip route 192.168.2.0/24
+```
+<!-- /only -->
 
 ```bash on:h1
 traceroute -n -q1 -w1 192.168.2.10
 ping -c 2 10.255.0.2
 ```
 
+<!-- only: srl -->
 In `show ip ospf database router 10.255.0.2`, notice `65535` on the point-to-point transit link while the stub links stay untouched:
+<!-- /only -->
+<!-- only: frr -->
+In `show ip ospf database router 10.255.0.2`, notice `65535` on both point-to-point transit links while the stub links keep their normal cost:
+<!-- /only -->
 
+<!-- only: srl -->
 ```text
     Link connected to: another Router (point-to-point)
      (Link ID) Neighboring Router ID: 10.255.0.4
@@ -275,6 +383,42 @@ In `show ip ospf database router 10.255.0.2`, notice `65535` on the point-to-poi
      (Link Data) Network Mask: 255.255.255.255
        TOS 0 Metric: 0
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+   Number of Links: 5
+
+    Link connected to: another Router (point-to-point)
+     (Link ID) Neighboring Router ID: 10.255.0.1
+     (Link Data) Router Interface address: 10.0.1.1
+      Number of TOS metrics: 0
+       TOS 0 Metric: 65535
+
+    Link connected to: Stub Network
+     (Link ID) Net: 10.0.1.0
+     (Link Data) Network Mask: 255.255.255.254
+      Number of TOS metrics: 0
+       TOS 0 Metric: 10
+
+    Link connected to: another Router (point-to-point)
+     (Link ID) Neighboring Router ID: 10.255.0.4
+     (Link Data) Router Interface address: 10.0.3.0
+      Number of TOS metrics: 0
+       TOS 0 Metric: 65535
+
+    Link connected to: Stub Network
+     (Link ID) Net: 10.0.3.0
+     (Link Data) Network Mask: 255.255.255.254
+      Number of TOS metrics: 0
+       TOS 0 Metric: 10
+
+    Link connected to: Stub Network
+     (Link ID) Net: 10.255.0.2
+     (Link Data) Network Mask: 255.255.255.255
+      Number of TOS metrics: 0
+       TOS 0 Metric: 0
+```
+<!-- /only -->
 
 Run **Traceroute h1 → h2** and **Ping h1 → r2 loopback (10.255.0.2)** in the **Tests** panel.
 
@@ -282,6 +426,7 @@ Run **Traceroute h1 → h2** and **Ping h1 → r2 loopback (10.255.0.2)** in the
 
 A capture on the `r1`–`r2` link (`proto ospf`) at the moment of the change held two packets: one LSU from `r2`, and a second later `r1`'s Link State Acknowledgment. The LSU, decoded by `tcpdump -vv`:
 
+<!-- only: srl -->
 ```text
 10.0.1.1 > 224.0.0.5: OSPFv2, LS-Update, length 112
   Router-ID 10.255.0.2, Backbone Area, 1 LSA
@@ -298,18 +443,60 @@ A capture on the `r1`–`r2` link (`proto ospf`) at the moment of the change hel
       Stub Network: 10.255.0.2, Mask: 255.255.255.255
         topology default (0), metric 0
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+10.0.1.1 > 224.0.0.5: OSPFv2, LS-Update, length 112
+  Advertising Router 10.255.0.2, seq 0x80000008, age 1s, length 64
+    Router LSA (1), LSA-ID: 10.255.0.2
+      Stub Network: 10.255.0.2, Mask: 255.255.255.255
+        topology default (0), metric 0
+      Neighbor Router-ID: 10.255.0.1, Interface Address: 10.0.1.1
+        topology default (0), metric 65535
+      Stub Network: 10.0.1.0, Mask: 255.255.255.254
+        topology default (0), metric 10
+      Neighbor Router-ID: 10.255.0.4, Interface Address: 10.0.3.0
+        topology default (0), metric 65535
+      Stub Network: 10.0.3.0, Mask: 255.255.255.254
+        topology default (0), metric 10
+```
+<!-- /only -->
 
+<!-- only: srl -->
 (Some header lines cut.) A ping from `h1` to `h2` ran through the change at five packets a second. It reported `60 packets transmitted, 60 received, 0% packet loss`. `r1`'s routes afterwards:
+<!-- /only -->
+<!-- only: frr -->
+(Some header lines cut; the sequence number depends on how often `r2` has re-originated its LSA, and the link order can differ between runs.)
+A ping from `h1` to `h2` ran through the change at five packets a second. It reported `40 packets transmitted, 40 received, 0% packet loss`. `r1`'s routes afterwards:
+<!-- /only -->
 
+<!-- only: srl -->
 ```text
 | 192.168.2.0/24 | 0 | ospfv2 | ospf_mgr | True | default | 50 | 10 | 10.0.2.1 | ethernet-1/3.0 |
 | 10.255.0.2/32  | 0 | ospfv2 | ospf_mgr | True | default | 10 | 10 | 10.0.1.1 | ethernet-1/2.0 |
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+r1# show ip route 192.168.2.0/24
+  Known via "ospf", distance 110, metric 50, best
+  * 10.0.2.1, via eth3, weight 1
+r1# show ip route 10.255.0.2/32
+  Known via "ospf", distance 110, metric 10, best
+  * 10.0.1.1, via eth2, weight 1
+```
+<!-- /only -->
 
+<!-- only: srl -->
 (Columns trimmed.) Before Task 1 the first line read metric `30` via `10.0.1.1`.
+<!-- /only -->
+<!-- only: frr -->
+Before Task 1 the first route read `metric 30` via `10.0.1.1`. `show ip ospf route` on `r1` also lists `10.0.3.0/31 [20] via 10.0.1.1`. The `r2`–`r4` link's own subnet is a stub link of `r2`, so it is still reached through `r2` at `10 + 10`.
+<!-- /only -->
 
 The traceroute now goes south:
 
+<!-- only: srl -->
 ```text
 traceroute to 192.168.2.10 (192.168.2.10), 30 hops max, 60 byte packets
  1  192.168.1.1  0.947 ms
@@ -317,14 +504,32 @@ traceroute to 192.168.2.10 (192.168.2.10), 30 hops max, 60 byte packets
  3  10.0.4.1  4.276 ms
  4  192.168.2.10  4.299 ms
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+traceroute to 192.168.2.10 (192.168.2.10), 30 hops max, 60 byte packets
+ 1  192.168.1.1  0.474 ms
+ 2  10.0.2.1  0.050 ms
+ 3  10.0.4.1  0.027 ms
+ 4  192.168.2.10  0.028 ms
+```
+<!-- /only -->
 
 **What if the south path fails during the drain?** Right-click the `r3`–`r4` link and choose **Take link down (pull the cable)**, then check `r1`'s route again:
 
+<!-- only: srl -->
 ```on:r1
 show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+show ip route 192.168.2.0/24
+```
+<!-- /only -->
 
 In our run the route moved back to `10.0.1.1` at metric `65555` (`10 + 65535 + 10`). `h1` still reached `h2` through `r2`: the last resort the cards above described. Choose **Bring link up** on `r3`–`r4`; the route returns to the south path at `50`.
+<!-- only: srl -->
 
 **What if `r1` (SR Linux) goes into overload?** SR Linux names the same switch `overload active`. Turn it on and look at `r1`'s Router-LSA from `r4`. Then turn it off again, so the checks stay as the lab expects:
 
@@ -345,16 +550,33 @@ enter candidate
 network-instance default protocols ospf instance main overload active false
 commit now
 ```
+<!-- /only -->
 
 
 ### What happened
 
+<!-- only: srl -->
 `r2` flooded its new Router-LSA while all adjacencies stayed `Full`. `r1` and `r4` shifted `h1 ↔ h2` onto the south path (`10.0.2.1` / `10.0.4.1`, cost `50` to `192.168.2.0/24` on `r1`). All the while `r2` kept forwarding, so no traffic was sent into a dead link.
+<!-- /only -->
+<!-- only: frr -->
+`r2` flooded its new Router-LSA while all adjacencies stayed `Full`. `r1` and `r4` shifted `h1 ↔ h2` onto the south path (`10.0.2.1` / `10.0.4.1`, cost `40` to `r4`). All the while `r2` kept forwarding, so no traffic was sent into a dead link.
+<!-- /only -->
 
+<!-- only: srl -->
 `r2`'s stub loopback `10.255.0.2/32` stayed at cost `0`, so `r1` reached `r2` directly at total cost `10` (`r1 → r2`). And if the south path failed during maintenance, `r1` could still fall back across `r2` as a last resort: `65545` to `r4` and `65555` to the `h2` subnet, as the what-if above showed.
+<!-- /only -->
+<!-- only: frr -->
+`show ip route 192.168.2.0/24` on `r1` now reads `metric 50` via `10.0.2.1`: the south path's `40` plus `r4`'s `10` for the `h2` subnet. `r2`'s stub loopback `10.255.0.2/32` stayed at cost `0`, so `r1` reached `r2` directly at total cost `10` (`r1 → r2`). And if the south path failed during maintenance, `r1` could still fall back across `r2` as a last resort: `65545` to `r4` and `65555` to the `h2` subnet, as the what-if above showed.
+<!-- /only -->
 
+<!-- only: srl -->
 Step through the drain from `r1`'s point of view, and the rollback:
+<!-- /only -->
+<!-- only: frr -->
+Step through the drain on `r1`'s routing table, and the rollback:
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: r1 moves transit traffic and keeps r2's loopback
 text: What r1 chooses before Task 1, during the drain, and after you remove max-metric.
@@ -381,6 +603,36 @@ simulate:
     tables: {"r1 routes": {set: [[192.168.2.0/24, "10.0.1.1 (r2)", 20 to r4]]}}
     ports: {r2:eth1: null}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: r1 moves transit traffic and keeps r2's loopback
+text: The routes r1 installs before Task 1, during the drain, and after you remove max-metric.
+simplifies: Only two of r1's routes are shown; the rollback step uses no max-metric router-lsa administrative.
+tables:
+  "r1 routes":
+    columns: [prefix, next hop, metric]
+    rows:
+      - [192.168.2.0/24, "10.0.1.1 (r2)", 30]
+      - [10.255.0.2/32, "10.0.1.1 (r2)", 10]
+simulate:
+  - caption: Before Task 1, h1's traffic with destination h2 goes north through r2, cost 20 to r4 plus 10 for the h2 subnet.
+    send: [{path: [h1, r1, r2, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}]
+  - caption: r2's new Router-LSA arrives with 65535 on its transit links. r1 runs SPF, the south path wins at 40, and the h2 route moves to r3 at metric 50.
+    send: [{from: r2, to: r1, label: "LSU · P2P 65535", color: "#2b8a3e", pdu: {proto: OSPF LS Update, LSA: Router-LSA 10.255.0.2, P2P metric: 65535}, tag: [P2P metric]}]
+    tables: {"r1 routes": {set: [[192.168.2.0/24, "10.0.2.1 (r3)", 50]]}}
+    ports: {r2:eth1: {text: max-metric, tone: warn}}
+  - caption: Traffic with destination r2's loopback still takes the direct r1–r2 link, at metric 10. It ends at r2, so it never crosses a 65535 link.
+    send:
+      - {path: [h1, r1, r3, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}
+      - {path: [h1, r1, r2], label: "dst 10.255.0.2", color: "#1c7ed6", at: 0.3}
+  - caption: Maintenance over, the operator removes max-metric. r2 re-floods its Router-LSA with normal costs and the h2 route moves back north.
+    send: [{from: r2, to: r1, label: "LSU · P2P 10", color: "#2b8a3e", pdu: {proto: OSPF LS Update, LSA: Router-LSA 10.255.0.2, P2P metric: 10}, new: [P2P metric], tag: [P2P metric]}]
+    tables: {"r1 routes": {set: [[192.168.2.0/24, "10.0.1.1 (r2)", 30]]}}
+    ports: {r2:eth1: null}
+```
+
+<!-- /only -->
 ```quiz
 question: "While `r2` is in `max-metric`, why does `h1` still reach `r2`'s loopback at metric 10?"
 choices:
@@ -451,9 +703,16 @@ choices:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check ospf-convergence-max-metric
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check ospf-convergence-max-metric-frr
+```
+<!-- /only -->
 
 ## Security lens
 
@@ -473,11 +732,18 @@ labctl check ospf-convergence-max-metric
 ## Reference
 
 - [RFC 6987](https://www.rfc-editor.org/rfc/rfc6987.html): OSPF Stub Router Advertisement: non-stub links at MaxLinkMetric `0xffff` (`65535`) and the OSPFv3 R-bit alternative (§2–§3); RFC 1247 routers discard MaxLinkMetric links (§4)
+<!-- only: srl -->
 - [Nokia SR Linux 25.10 YANG, srl_nokia-ospf.yang](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): the OSPF `overload` container: active, `overload-on-boot` (timeout), overload-include-stub
 - [Nokia SR Linux 25.10 OSPF Configuration Guide](https://documentation.nokia.com/srlinux/): overload and overload-on-boot
+<!-- /only -->
 - [RFC 8770 §5, §6](https://www.rfc-editor.org/rfc/rfc8770.html#section-6): Host Router (H-bit) for OSPFv2, only when every router supports it; Type 2 external metric LSInfinity - 1
 - [RFC 2328 §A.4.2](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-A): Router-LSA link record (Link ID, Link Data, Type, metric)
 - [FRR 10.4 OSPFv2: max-metric](https://docs.frrouting.org/en/stable-10.4/ospfd.html): `max-metric router-lsa` with `administrative`, `on-startup (5-86400)`, `on-shutdown (5-100)`
+<!-- only: srl -->
 - Live output from this lab (Dec 2026): `r2`'s LSU (seq `0x80000005` to `0x80000006`), `r1`'s routes before and after, the lossless ping, the traceroute, and the `r3`–`r4` failure during the drain and `r1`'s `overload active`
+<!-- /only -->
+<!-- only: frr -->
+- Live output from this lab (Dec 2026): `r2`'s LSU and `r1`'s acknowledgment, `r1`'s routes before and after, the lossless ping, the traceroute, and the `r3`–`r4` failure during the drain
+<!-- /only -->
 - [RFC 5715](https://www.rfc-editor.org/rfc/rfc5715.html): micro-loops during convergence
 - A. Retana, L. Nguyen, R. White, A. Zinin and D. McPherson, ["OSPF Stub Router Advertisement"](https://www.rfc-editor.org/rfc/rfc3137.html), RFC 3137, June 2001: the situations it was written for, and the need for redundancy (§1)

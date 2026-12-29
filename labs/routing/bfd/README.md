@@ -4,28 +4,53 @@
 
 This lab assumes the static routing lab:
 
+<!-- only: srl -->
 - `routing-static`: static routes and their next hops; floating backups, which are second static routes that wait behind the primary; the Routing Information Base (RIB), where a router chooses its routes, vs the Forwarding Information Base (FIB), the table it forwards with; and SR Linux next-hop groups.
+<!-- /only -->
+<!-- only: frr -->
+- `routing-static-frr`: static routes and their next hops; floating backups, which are second static routes that wait behind the primary; the Routing Information Base (RIB), where a router chooses its routes, vs the Forwarding Information Base (FIB), the table it forwards with; and Next-Hop Tracking.
+<!-- /only -->
 
 No earlier contact with Bidirectional Forwarding Detection (BFD) is needed.
 
 ## Scenario
 
+<!-- only: srl -->
 Two hosts — **h1** (`192.168.1.10`) on the west Local Area Network (LAN) and **h2** (`192.168.2.10`) on the east LAN — already reach each other across a four-router diamond. Traffic normally flows across the north transit router **r2** (`h1 → r1 → r2 → r4 → h2`).
+<!-- /only -->
+<!-- only: frr -->
+Two hosts — **h1** (`192.168.1.10`) on the west Local Area Network (LAN) and **h2** (`192.168.2.10`) on the east LAN — already reach each other across a four-router diamond of FRRouting (FRR) routers. Traffic normally flows across the north transit router **r2** (`h1 → r1 → r2 → r4 → h2`).
+<!-- /only -->
 
+<!-- only: srl -->
 Both edge routers already have backup paths via the south transit router **r3**: **r1** (SR Linux) has `backup-next-hop-group to-r3`, and **r4** (FRRouting (FRR)) has a floating static route with Administrative Distance (AD) `50`.
+<!-- /only -->
+<!-- only: frr -->
+Both edge routers already have backup paths via the south transit router **r3**: **r1** and **r4** each have a floating static route with Administrative Distance (AD) `50`. Every router starts with `no ip nht resolve-via-default`, so a static route's next hop resolves through a real route or not at all (`routing-static-frr`, Part 3).
+<!-- /only -->
 
 The problem is failure detection. Static routes have no hello protocol at all: if **r2** stops forwarding while the Ethernet link stays up (for example across a switch or optical transport), traffic blackholes forever. Your job is to add **Bidirectional Forwarding Detection (BFD)** across both links of the north path, verify asymmetric timers and sub-second failover, and compare Asynchronous mode with Echo mode.
 
 | Node | Platform | Role | Loopback | Interfaces |
 |------|----------|------|----------|------------|
 | h1 | Alpine host | West client | — | `eth1` `192.168.1.10/24` → r1 |
+<!-- only: srl -->
 | r1 | SR Linux | West edge | `10.255.0.1/32` (`system0`) | `e1-1` `10.0.1.0/31` → r2, `e1-2` `10.0.2.0/31` → r3, `e1-3` `192.168.1.1/24` → h1 |
+<!-- /only -->
+<!-- only: frr -->
+| r1 | FRR | West edge | `10.255.0.1/32` (`lo`) | `eth1` `10.0.1.0/31` → r2, `eth2` `10.0.2.0/31` → r3, `eth3` `192.168.1.1/24` → h1 |
+<!-- /only -->
 | r2 | FRR | Primary transit | `10.255.0.2/32` (`lo`) | `eth1` `10.0.1.1/31` → r1, `eth2` `10.0.3.0/31` → r4 |
 | r3 | FRR | Backup transit | `10.255.0.3/32` (`lo`) | `eth1` `10.0.2.1/31` → r1, `eth2` `10.0.4.0/31` → r4 |
 | r4 | FRR | East edge | `10.255.0.4/32` (`lo`) | `eth1` `10.0.3.1/31` → r2, `eth2` `10.0.4.1/31` → r3, `eth3` `192.168.2.1/24` → h2 |
 | h2 | Alpine host | East server | — | `eth1` `192.168.2.10/24` → r4 |
 
+<!-- only: srl -->
 Connect with `labctl connect routing-bfd r1`, or click any node in the topology.
+<!-- /only -->
+<!-- only: frr -->
+Connect with `labctl connect routing-bfd-frr r1`, or click any node in the topology.
+<!-- /only -->
 
 ## Concepts for this lab
 
@@ -39,7 +64,12 @@ Static routes have no keepalive at all, so a frozen next hop blackholes traffic 
 
 ### The fix: one fast heartbeat for everyone
 
+<!-- only: srl -->
 **BFD** (RFC 5880) takes liveness out of the routing protocols. It is one lightweight heartbeat that works in milliseconds, designed to run inside the forwarding engine where forwarding and control are separate ([RFC 5880 §2](https://www.rfc-editor.org/rfc/rfc5880.html#section-2)). When a neighbor stops answering, BFD tells every routing client that asked about it, such as `staticd`, `ospfd`, `bgpd` or SR Linux's `static_route_mgr`. BFD itself never changes a route; its clients do (Part 3).
+<!-- /only -->
+<!-- only: frr -->
+**BFD** (RFC 5880) takes liveness out of the routing protocols. It is one lightweight heartbeat that works in milliseconds, designed to run inside the forwarding engine where forwarding and control are separate ([RFC 5880 §2](https://www.rfc-editor.org/rfc/rfc5880.html#section-2)). When a neighbor stops answering, BFD tells every routing client that asked about it, such as FRR's `staticd`, `ospfd` and `bgpd`, all fed by the `bfdd` daemon. BFD itself never changes a route; its clients do (Part 3).
+<!-- /only -->
 
 **Why one protocol for all.** RFC 5880's introduction names the gap: detection times in the existing protocols "are no better than a second", which "represents a great deal of lost data at gigabit rates". It also sets a second goal: one mechanism for any media and any protocol layer, "to avoid a proliferation of different methods" ([RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1)).
 
@@ -125,11 +155,20 @@ The neighbor's forwarding plane loops the Echo straight back, without waking its
 
 | Output / field | Meaning |
 |---|---|
+<!-- only: srl -->
 | `Status: up` / `session-state up` | Both peers completed the three-way handshake |
 | `Local timers` / `Remote timers` (FRR) | Configured TX, RX, and multiplier on this router versus what the peer advertised |
 | `active-transmit-interval` / `active-receive-interval` (SR Linux) | Negotiated intervals in microseconds (`1000000` = 1,000 ms floor on virtual SR Linux) |
 | `remote-multiplier` (SR Linux) | The peer's `Detect Mult`, which `r1` multiplies by `r2`'s transmit interval to compute detection time |
 | `Echo transmission interval` (FRR, under Local timers) | A number in ms instead of `disabled` confirms UDP `3785` data-plane echo packets are running alongside UDP `3784` control packets |
+<!-- /only -->
+<!-- only: frr -->
+| `Status: down` / `init` / `up` (`show bfd peer`) | The session state; `up` means both peers completed the three-way handshake |
+| `ID` / `Remote ID` (`show bfd peer`) | This router's My Discriminator and the peer's (the Your Discriminator it echoes); `Remote ID: 0` means the peer has never been heard |
+| `Local timers` / `Remote timers` (`show bfd peer`) | TX, RX, and multiplier this router advertises versus what the peer advertised; FRR prints the advertised values, so you work out the negotiated rate yourself |
+| `Diagnostics: control detection time expired` (`show bfd peer`) | The Diag code: why the session last left `Up` (here, Detect Mult packets in a row went missing) |
+| `Echo receive interval` / `Echo transmission interval` (`show bfd peer`) | Printed for every session. `Echo receive interval: 50ms` is the shortest gap between the peer's echo packets this router will accept (Required Min Echo RX Interval, RFC 5880 §4.1); `Echo transmission interval: disabled` means this router sends no echoes. With `echo-mode` on (Part 4) it shows a rate, and UDP `3785` echo packets run alongside the UDP `3784` Control packets |
+<!-- /only -->
 
 ## Part 1 — Why BFD exists and the three-way handshake
 
@@ -159,6 +198,7 @@ stateDiagram-v2
 3. When `r1` hears `r2`'s `Init` echoing `r1`'s own discriminator, `r1` knows both directions work and moves to **Up**.
 4. When `r2` hears `r1`'s `Up`, `r2` moves to **Up** too.
 
+<!-- only: srl -->
 ```show
 title: The handshake, field by field
 text: Step through the first BFD packets on the r1–r2 link when Task 1 is committed, as captured on r2's eth1.
@@ -217,6 +257,31 @@ simulate:
         new: [Final (F)]
         tag: [Final (F)]
 ```
+<!-- /only -->
+<!-- only: frr -->
+While a session is not Up, RFC 5880 §6.8.3 makes each side send no faster than once per second, so a router with no partner doesn't flood the link.
+
+```show
+title: The handshake, field by field
+text: r1 (10.0.1.0) and r2 (10.0.1.1) bring up BFD on the r1–r2 link. Discriminators are example values.
+tables:
+  BFD state:
+    columns: [router, state, knows peer disc]
+    rows: [[r1, Down, "no"], [r2, Down, "no"]]
+simulate:
+  - caption: r1 sends Down with My Discriminator 0x11 and Your Discriminator 0, because it hasn't heard r2 yet. Destination UDP port 3784, TTL 255.
+    send: [{from: r1, to: r2, label: "Down", color: "#1c7ed6", pdu: {proto: BFD Control, Source IP: "10.0.1.0", Destination IP: "10.0.1.1", Dst port: UDP 3784, TTL: "255", State: Down, My Disc: "0x11", Your Disc: "0", Detect Mult: "3"}, tag: [State, Your Disc]}]
+  - caption: r2 learns r1's discriminator and moves to Init, echoing it back as Your Discriminator.
+    tables: {BFD state: {set: [[r2, Init, "yes"]]}}
+    send: [{from: r2, to: r1, label: "Init", color: "#1c7ed6", pdu: {proto: BFD Control, Source IP: "10.0.1.1", Destination IP: "10.0.1.0", State: Init, My Disc: "0x22", Your Disc: "0x11"}, new: [State, Your Disc], tag: [State, Your Disc]}]
+  - caption: r1 sees its own discriminator come back, so it knows r2 hears it. Both directions work, and r1 goes Up.
+    tables: {BFD state: {set: [[r1, Up, "yes"]]}}
+    send: [{from: r1, to: r2, label: "Up", color: "#2b8a3e", pdu: {proto: BFD Control, State: Up, My Disc: "0x11", Your Disc: "0x22"}, new: [State], tag: [State]}]
+  - caption: r2 hears Up and goes Up too. From now on each side expects a packet every interval.
+    tables: {BFD state: {set: [[r2, Up, "yes"]]}}
+    send: [{from: r2, to: r1, label: "Up", color: "#2b8a3e"}]
+```
+<!-- /only -->
 
 <details class="deeper"><summary>Going deeper: every state transition, AdminDown and diagnostic codes</summary>
 
@@ -244,6 +309,7 @@ So after a one-way failure, one side shows `1` and the other `3`: the `1` tells 
 
 </details>
 
+<!-- only: srl -->
 ```show
 title: BFD three-way handshake on r1–r2
 text: Run Task 1 with Live mode active to capture real UDP/3784 BFD packets on r1–r2, or press Simulate to step through Down → Init → Up.
@@ -282,11 +348,37 @@ simulate:
     send:
       - {from: r2, to: r1, label: "BFD Up", color: "#2b8a3e"}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: BFD three-way handshake on r1–r2
+text: Run Task 1 with Live mode active to capture real UDP/3784 BFD packets on r1–r2, or press Simulate to step through Down → Init → Up.
+live:
+  link: r1:eth1
+  filter: udp port 3784
+  color: "#1c7ed6"
+simulate:
+  - caption: r1 (10.0.1.0) has heard nothing yet, so it sends Down with Your Discriminator 0 to UDP port 3784, at most once a second.
+    send: [{from: r1, to: r2, label: "BFD Down (YourDisc=0)", color: "#1c7ed6", pdu: {proto: BFD Control, Source IP: "10.0.1.0", Destination IP: "10.0.1.1", Dst port: UDP 3784, State: Down, Your Disc: "0"}, tag: [State, Your Disc]}]
+  - caption: r2 (10.0.1.1) hears r1's Down, moves to Init and echoes r1's discriminator back.
+    send: [{from: r2, to: r1, label: "BFD Init (echo r1 disc)", color: "#1c7ed6", pdu: {proto: BFD Control, Source IP: "10.0.1.1", Destination IP: "10.0.1.0", State: Init, Your Disc: "r1's discriminator"}, new: [State, Your Disc], tag: [State, Your Disc]}]
+  - caption: r1 sees its own discriminator in r2's Init, so it knows both directions work, and goes Up. r2 hears that Up and goes Up too.
+    send:
+      - {from: r1, to: r2, label: "BFD Up", color: "#2b8a3e", pdu: {proto: BFD Control, State: Up}, tag: [State]}
+      - {from: r2, to: r1, label: "BFD Up", at: 0.7, color: "#2b8a3e", pdu: {proto: BFD Control, State: Up}, tag: [State]}
+```
+<!-- /only -->
 
 **Predict:** If you enable BFD on `r1` first — before configuring BFD on `r2` — what state will `r1`'s BFD session sit in, and will `r1`'s static route `192.168.2.0/24` stay on `r2` or fail over to `r3`?
 
+<!-- only: srl -->
 **Task 1.** Enable BFD on `r1` `ethernet-1/1.0` with 100 ms transmit, 100 ms receive (SR Linux configures timers in **microseconds**: `100000`), and multiplier `3`, and bind BFD to `next-hop-groups group to-r2 nexthop 1`. Then enable BFD on `r2`'s static route toward `192.168.1.0/24`:
+<!-- /only -->
+<!-- only: frr -->
+**Task 1.** On `r1`, create BFD profile `fast100` (100 ms transmit, 100 ms receive, multiplier `3`) and re-enter the primary static route with `bfd profile fast100`. Then enable BFD on `r2`'s static route toward `192.168.1.0/24`. On both routers you remove the plain route and enter it again with the `bfd` option (on FRR 10.4, entering the line again with the option would also replace it):
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r1
 enter candidate
 set / bfd subinterface ethernet-1/1.0 admin-state enable
@@ -296,6 +388,43 @@ set / bfd subinterface ethernet-1/1.0 detection-multiplier 3
 set / network-instance default next-hop-groups group to-r2 nexthop 1 failure-detection enable-bfd local-address 10.0.1.0
 commit now
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+configure terminal
+bfd
+ profile fast100
+  transmit-interval 100
+  receive-interval 100
+  detect-multiplier 3
+ exit
+exit
+no ip route 192.168.2.0/24 10.0.1.1
+ip route 192.168.2.0/24 10.0.1.1 bfd profile fast100
+end
+```
+
+If you want to see the Predict happen, run the next two commands now, before you configure `r2`:
+
+```on:r1
+show bfd peers
+show ip route 192.168.2.0/24
+```
+
+```text
+	peer 10.0.1.1 vrf default
+		ID: 3118248628
+		Remote ID: 0
+		Active mode
+		Status: down
+...
+Routing entry for 192.168.2.0/24
+  Known via "static", distance 50, metric 0, best
+  * 10.0.2.1, via eth2, weight 1
+```
+
+`Remote ID: 0` is `Your Discriminator = 0`: `r1` has never heard from `r2`. Now finish the task on `r2`:
+<!-- /only -->
 
 ```on:r2
 configure terminal
@@ -322,9 +451,17 @@ junos:
 
 Verify the BFD session on both `r1` and `r2`:
 
+<!-- only: srl -->
 ```on:r1
 info from state / bfd network-instance default
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+show bfd peers
+show ip route 192.168.2.0/24
+```
+<!-- /only -->
 
 ```on:r2
 show bfd peers
@@ -336,12 +473,51 @@ ios-xe:
   doc: https://www.cisco.com/en/US/docs/ios-xml/ios/iproute_bfd/configuration/15-e/irbfd-bfd-static-route-supp.html
 ```
 
+<!-- only: srl -->
 Open **Capture** on `r1–r2` with the **BFD** preset (`udp port 3784`). You will see steady BFD Control packets with `State: Up (3)` and `TTL: 255`.
+<!-- /only -->
+<!-- only: frr -->
+On `r1` the session is up, and the primary route is back:
+
+```text
+	peer 10.0.1.1 vrf default
+		ID: 3118248628
+		Remote ID: 254428371
+		Active mode
+		Status: up
+		Local timers:
+			Detect-multiplier: 3
+			Receive interval: 100ms
+			Transmission interval: 100ms
+			Echo receive interval: 50ms
+			Echo transmission interval: disabled
+		Remote timers:
+			Detect-multiplier: 3
+			Receive interval: 300ms
+			Transmission interval: 300ms
+			Echo receive interval: 50ms
+```
+
+Open **Capture** on `r1–r2` with the **BFD** preset (`udp port 3784`). Each packet's IP header shows `ttl 255`, sent to port `3784`:
+
+```text
+IP (tos 0xc0, ttl 255, id 30918, offset 0, flags [DF], proto UDP (17), length 52)
+    10.0.1.0.49152 > 10.0.1.1.3784:
+```
+
+tcpdump guesses a protocol from the port numbers, and it decodes packets from source port `49152` as an unrelated `BCM-LI-SHIM` header. Ignore that line; packets from other source ports decode as `BFDv1` (you'll see one in Part 4).
+<!-- /only -->
 
 ### What happened
 
+<!-- only: srl -->
 While only `r1` had BFD enabled, `r1` sent `Down` packets and received no reply, so `r1` considered `to-r2` down and shifted traffic to `to-r3`. Once `r2` enabled BFD on `192.168.1.0/24`, `r2` answered `r1`'s `Down` with `Init`, both sides completed the three-way handshake to `Up`, and `r1` restored `to-r2` as active.
+<!-- /only -->
+<!-- only: frr -->
+While only `r1` had BFD enabled, `r1` sent `Down` packets (about once a second, the not-Up rate) and received no reply, so `staticd` treated `10.0.1.1` as unusable and the AD `50` route via `r3` took over. Once `r2` enabled BFD, `r2` answered `r1`'s `Down` with `Init`, both sides completed the three-way handshake to `Up`, and `r1` restored the primary route. `r2` used FRR's defaults (300 ms, multiplier 3), which is why `r1` sees `Remote timers: 300ms`.
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: Only one side configured - BFD holds the route down
 text: The state between enabling BFD on r1 and on r2 in Task 1.
@@ -358,6 +534,25 @@ simulate:
     tables: {"r1: 192.168.2.0/24": {set: [[to-r2, Up, "yes"], [to-r3, "-", "no (backup)"]]}}
     send: [{path: [h1, r1, r2, r4, h2], label: "dst 192.168.2.10", color: "#2b8a3e"}]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Only one side configured - BFD holds the route down
+text: The state between enabling BFD on r1 and on r2 in Task 1.
+tables:
+  "r1: 192.168.2.0/24":
+    columns: [next hop, distance, BFD, used]
+    rows: [["10.0.1.1 (r2)", "1", Down, "no"], ["10.0.2.1 (r3)", "50", "-", "yes"]]
+simulate:
+  - caption: r1 sends Down packets every interval. r2 has no BFD session, so nothing answers.
+    send: [{from: r1, to: r2, label: "BFD Down", color: "#1c7ed6", drop: "r2: no session"}]
+  - caption: staticd treats 10.0.1.1 as unusable and the distance-50 route takes over, so h1's traffic egresses eth2 toward r3.
+    send: [{path: [h1, r1, r3, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}]
+  - caption: Once r2 binds BFD to its own static route, the handshake completes and r1 restores the primary route.
+    tables: {"r1: 192.168.2.0/24": {set: [["10.0.1.1 (r2)", "1", Up, "yes"], ["10.0.2.1 (r3)", "50", "-", "no"]]}}
+    send: [{path: [h1, r1, r2, r4, h2], label: "dst 192.168.2.10", color: "#2b8a3e"}]
+```
+<!-- /only -->
 
 > **Think about it:** Why does RFC 5881 require `TTL = 255` on single-hop BFD packets? What attack would become possible if routers accepted BFD Control packets with any TTL?
 
@@ -412,6 +607,7 @@ For each direction, the slower side sets the pace:
 
 Notice the subtlety in RFC 5880 §6.8.4: each router uses the **remote** router's `Detect Mult` to compute its own detection time. When one side changes timers on an `Up` session, it sends a packet with the **Poll (`P`)** bit set. The neighbor replies with the **Final (`F`)** bit set, and the new rate takes effect without the session going down:
 
+<!-- only: srl -->
 ```mermaid
 sequenceDiagram
   participant r1 as r1 (1000ms floor, Mult 3)
@@ -420,11 +616,33 @@ sequenceDiagram
   r1->>r2: Control [F=1] TX=1000ms, RX=1000ms, Mult=3
   Note over r1,r2: Both send every 1000ms, detect is 3s (r2) vs 4s (r1)
 ```
+<!-- /only -->
+<!-- only: frr -->
+```mermaid
+sequenceDiagram
+  participant r1 as r1 (100/100ms, Mult 3)
+  participant r2 as r2 (300/200ms, Mult 4)
+  r2->>r1: Control [P=1] TX=300ms, RX=200ms, Mult=4
+  r1->>r2: Control [F=1] TX=100ms, RX=100ms, Mult=3
+  Note over r1,r2: r1 sends every 200ms, r2 every 300ms
+```
+<!-- /only -->
 
+<!-- only: srl -->
 **Predict:** Virtual SR Linux enforces a 1,000 ms floor on BFD TX/RX intervals even when you configure `100000` µs (you saw `active-transmit-interval 1000000` in Task 1). When you configure `r2` with `TX=300 ms, RX=200 ms, Mult=4`, calculate (1) how often `r2` will actually send to `r1`, (2) `r2`'s detection time for `r1`, and (3) `r1`'s detection time for `r2`.
+<!-- /only -->
+<!-- only: frr -->
+**Predict:** `r1` asks for `TX=100 ms, RX=100 ms, Mult=3`. When you configure `r2` with `TX=300 ms, RX=200 ms, Mult=4`, calculate (1) how often each router will actually send, (2) `r2`'s detection time for `r1`, and (3) `r1`'s detection time for `r2`.
+<!-- /only -->
 
+<!-- only: srl -->
 **Task 2.** On `r2` (FRR), create BFD profile `asym-srl` (`transmit-interval 300`, `receive-interval 200`, `detect-multiplier 4`) and apply it to the static route toward `r1`:
+<!-- /only -->
+<!-- only: frr -->
+**Task 2.** On `r2`, create BFD profile `asym` (`transmit-interval 300`, `receive-interval 200`, `detect-multiplier 4`) and apply it to the static route toward `r1`:
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r2
 configure terminal
 bfd
@@ -438,25 +656,83 @@ no ip route 192.168.1.0/24 10.0.1.0 bfd
 ip route 192.168.1.0/24 10.0.1.0 bfd profile asym-srl
 end
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r2
+configure terminal
+bfd
+ profile asym
+  transmit-interval 300
+  receive-interval 200
+  detect-multiplier 4
+ exit
+exit
+ip route 192.168.1.0/24 10.0.1.0 bfd profile asym
+end
+```
+<!-- /only -->
 
+<!-- only: srl -->
 Inspect the negotiated session details on both `r2` and `r1`:
+<!-- /only -->
+<!-- only: frr -->
+Inspect the session on both ends:
+<!-- /only -->
 
 ```on:r2
 show bfd peer 10.0.1.0
 ```
 
+<!-- only: srl -->
 ```on:r1
 info from state / bfd network-instance default
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+show bfd peer 10.0.1.1
+```
+<!-- /only -->
 
+<!-- only: srl -->
 Check `r2`'s output (`Local timers` vs `Remote timers`) and `r1`'s `active-transmit-interval`, `active-receive-interval`, and `remote-multiplier`.
+<!-- /only -->
+<!-- only: frr -->
+`r2` shows its own values under `Local timers` and what `r1` advertised under `Remote timers`:
+
+```text
+		Status: up
+		Uptime: 9 second(s)
+		Local timers:
+			Detect-multiplier: 4
+			Receive interval: 200ms
+			Transmission interval: 300ms
+		Remote timers:
+			Detect-multiplier: 3
+			Receive interval: 100ms
+			Transmission interval: 100ms
+```
+
+`Uptime` kept counting from Task 1: entering the route again with a new profile replaced the line in place, so the session never went down while the timers changed. (Had you removed the route first with `no ip route … bfd`, the session would have lost its only client and been deleted, and FRR would have built a new one with a new `ID` and `Uptime` back at zero.)
+<!-- /only -->
 
 ### What happened
 
+<!-- only: srl -->
 Because virtual SR Linux floors its Required Min RX to `1000 ms`, `r2` slowed its actual transmit rate from `300 ms` to `max(300, 1000) = 1000 ms`. Even though both sides send once per second, their detection times are still asymmetric because of their multipliers: `r2` detects `r1` dead in `3 × 1000 ms = 3000 ms`, while `r1` detects `r2` dead in `4 × 1000 ms = 4000 ms`.
+<!-- /only -->
+<!-- only: frr -->
+FRR prints the *advertised* values, not the result, so you do the negotiation yourself. `r1` sends at `max(100, 200) = 200 ms`, because `r2` said it can't receive faster than 200 ms. `r2` sends at `max(300, 100) = 300 ms`. Detection times are asymmetric too, because each side multiplies by the *other* side's multiplier: `r2` declares `r1` dead after `3 × 200 ms = 600 ms` of silence, while `r1` waits `4 × 300 ms = 1200 ms` for `r2`.
+<!-- /only -->
 
+<!-- only: srl -->
 On hardware routers without a virtual timer floor, the exact same formula would yield `max(100, 200) = 200 ms` from `r1` (`600 ms` detect) and `max(300, 100) = 300 ms` from `r2` (`1200 ms` detect). In both cases, the session stays `Up` throughout the change via the Poll/Final handshake.
+<!-- /only -->
+<!-- only: frr -->
+The change rode on a Poll/Final exchange, so the session stayed `Up` throughout.
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: Each direction runs at its own speed
 text: Task 2 on hardware without the virtual 1,000 ms floor. r1 offers TX 100 ms, RX 100 ms, Mult 3; r2 offers TX 300 ms, RX 200 ms, Mult 4.
@@ -495,6 +771,23 @@ simulate:
     pins: {now: d}
     mark: {r1.d: {text: "+3.32 s · r2 waits 3 s", tone: warn}, r2.d: {text: "+3.69 s · r1 waits 4 s", tone: warn}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Each direction runs at its own speed
+text: Task 2. r1 offers TX 100 ms, RX 100 ms, Mult 3; r2 offers TX 300 ms, RX 200 ms, Mult 4.
+tables:
+  Negotiated:
+    columns: [direction, send interval, detect time]
+    rows: [["r1 sends", "max(100, 200) = 200 ms", "r2 detects r1: 3 × 200 = 600 ms"], ["r2 sends", "max(300, 100) = 300 ms", "r1 detects r2: 4 × 300 = 1200 ms"]]
+simulate:
+  - caption: r2 changes its timers on a live session, so it sets the Poll bit and advertises its new values.
+    send: [{from: r2, to: r1, label: "Poll", color: "#1c7ed6", pdu: {proto: BFD Control, State: Up, Poll (P): "1", Desired Min TX: 300 ms, Required Min RX: 200 ms, Detect Mult: "4"}, tag: [Poll (P), Detect Mult]}]
+  - caption: r1 answers with the Final bit. Both apply the new rates, and the session never leaves Up.
+    send: [{from: r1, to: r2, label: "Final", color: "#2b8a3e", pdu: {proto: BFD Control, State: Up, Final (F): "1", Desired Min TX: 100 ms, Required Min RX: 100 ms, Detect Mult: "3"}, tag: [Final (F)]}]
+  - caption: Each side detects failure using the remote side's multiplier times the remote side's send interval. That's why r1's detect time (1200 ms) uses r2's Mult 4.
+```
+<!-- /only -->
 
 <details class="deeper"><summary>Going deeper: the Poll sequence rules, and why they're ordered that way</summary>
 
@@ -514,6 +807,7 @@ A `Required Min RX` of `0` means "don't send me periodic packets at all", which 
 
 > **Think about it:** Why does RFC 5880 §6.8.7 apply up to 25% random jitter (subtracting 0–25% from each transmit interval) when sending BFD packets? What could go wrong if every system on a subnetwork transmitted in lockstep?
 
+<!-- only: srl -->
 ```quiz
 question: "r1 has Required Min RX 1,000 ms and r2 has Desired Min TX 300 ms. How often does r2 actually send to r1?"
 choices:
@@ -525,7 +819,22 @@ choices:
   - text: "The session won't come up with mismatched timers"
     why: "Unlike OSPF hellos, BFD timers are negotiated, so mismatches are fine."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```quiz
+question: "r1 has Desired Min TX 100 ms and r2 has Required Min RX 200 ms. How often does r1 actually send to r2?"
+choices:
+  - text: "Every 200 ms, because the slower of r1's TX wish and r2's RX limit sets the pace"
+    correct: true
+    why: "r1 must never send faster than r2 says it can receive: max(100, 200) = 200 ms."
+  - text: "Every 100 ms, because each side sends at its own desired rate"
+    why: "The desired rate is only a wish. The receiver's required minimum caps it."
+  - text: "The session won't come up with mismatched timers"
+    why: "Unlike OSPF hellos, BFD timers are negotiated, so mismatches are fine."
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```quiz
 question: "r2 uses Detect Mult 4 and sends every 1,000 ms. r1 uses Mult 3. How long does r1 take to declare r2 dead?"
 choices:
@@ -537,6 +846,20 @@ choices:
   - text: "900 ms, FRR's default"
     why: "The defaults are replaced by the negotiated values once the session is up."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```quiz
+question: "r2 uses Detect Mult 4 and sends every 300 ms. r1 uses Mult 3. How long does r1 take to declare r2 dead?"
+choices:
+  - text: "1,200 ms: r1 uses the remote side's multiplier times r2's actual send interval"
+    correct: true
+    why: "Each router tells the other how many packets it may miss. RFC 5880 §6.8.4."
+  - text: "900 ms: r1 uses its own multiplier"
+    why: "r1's Mult 3 is what r2 uses to detect r1, not the other way round."
+  - text: "300 ms: one missed packet"
+    why: "The defaults are replaced by the negotiated values once the session is up."
+```
+<!-- /only -->
 
 ## Part 3 — Sub-second failover for static routes
 
@@ -544,19 +867,40 @@ choices:
 
 Right now, `r1–r2` is protected by BFD, but `r2–r4` is not. If `r2` stops forwarding toward `r4`, `r4` still believes its primary route (`192.168.1.0/24` via `10.0.3.0`) is healthy because `r4 eth1` is still up. Return traffic from `h2` to `h1` gets blackholed at `r2`.
 
+<!-- only: srl -->
 Binding BFD to `r4`'s primary static route closes the gap. The moment `bfdd` declares `10.0.3.0` down, it reports that to its client, and the primary route is withdrawn so that the AD `50` floating backup via `r3` takes over within about a second.
+<!-- /only -->
+<!-- only: frr -->
+Binding BFD to `r4`'s primary static route closes the gap. The moment `bfdd` declares `10.0.3.0` down, it reports that to `staticd` (through zebra), which stops installing the primary route, and the AD `50` floating backup via `r3` takes over within about a second. FRR's static route monitoring removes a route from the Routing Information Base while its BFD session is down ([FRR BFD](https://docs.frrouting.org/en/stable-10.4/bfd.html)).
+<!-- /only -->
 
 ### How it works
 
+<!-- only: srl -->
 BFD itself never touches the routing table; it acts as a fast event source for routing clients (`staticd` on FRR, `static_route_mgr` on SR Linux):
+<!-- /only -->
+<!-- only: frr -->
+BFD itself never touches the routing table; it acts as a fast event source for routing clients (`staticd`, `ospfd`, `bgpd` on FRR):
+<!-- /only -->
 
+<!-- only: srl -->
 ```mermaid
 flowchart TD
   A[BFD session to 10.0.3.0 goes Down] --> B[bfdd notifies staticd / zebra]
   B --> C[Primary route AD 1 via r2 withdrawn from FIB]
   C --> D[Floating backup AD 50 via r3 promoted into FIB]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```mermaid
+flowchart TD
+  A[BFD session to 10.0.3.0 goes Down] --> B[bfdd notifies staticd]
+  B --> C[Primary route AD 1 via r2 withdrawn from FIB]
+  C --> D[Floating backup AD 50 via r3 promoted into FIB]
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: BFD-triggered failover from r2 to r3
 text: When r2 stops answering BFD, both r1 and r4 withdraw their primary routes and shift h1–h2 traffic onto r3 within a second.
@@ -572,6 +916,21 @@ simulate:
     send:
       - {path: [h1, r1, r3, r4, h2], label: "Failover traffic via r3", color: "#e8590c"}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: BFD-triggered failover from r2 to r3
+text: When r2 stops answering BFD, both r1 and r4 withdraw their primary routes and shift h1–h2 traffic onto r3 within a second or so.
+simulate:
+  - caption: Normal state. h1's traffic for h2 crosses r1, r2 and r4, and BFD sessions run on r1–r2 and r2–r4.
+    send: [{path: [h1, r1, r2, r4, h2], label: "Normal traffic via r2", color: "#2b8a3e"}]
+  - caption: r2 stops answering. r1 and r4 each miss Detect Mult packets in a row, so bfdd declares the session Down and tells staticd.
+    ports: {r1:eth1: {text: "BFD Down", tone: bad}, r4:eth1: {text: "BFD Down", tone: bad}}
+    send: [{from: r4, to: r2, label: "BFD timeout (Down)", color: "#c92a2a", drop: "r2 not answering"}]
+  - caption: staticd withdraws each distance-1 route via r2, and the distance-50 floating routes via r3 enter the FIB. Traffic flows through r3 within a second or so.
+    send: [{path: [h1, r1, r3, r4, h2], label: "Failover traffic via r3", color: "#e8590c"}]
+```
+<!-- /only -->
 
 ```show
 title: Before Task 3 - the unprotected r2–r4 link
@@ -609,7 +968,12 @@ ip route 192.168.1.0/24 10.0.3.0 bfd
 end
 ```
 
+<!-- only: srl -->
 Verify the new `r2–r4` BFD session on `r4`:
+<!-- /only -->
+<!-- only: frr -->
+Verify the new `r2–r4` session on `r4`:
+<!-- /only -->
 
 ```on:r4
 show bfd peers
@@ -635,10 +999,18 @@ for i in eth1 eth2; do tc qdisc add dev $i clsact; tc filter add dev $i ingress 
 
 Then look at both edges and trace the path:
 
+<!-- only: srl -->
 ```on:r1
 show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
 info from state / bfd network-instance default
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+show ip route 192.168.2.0/24
+show bfd peer 10.0.1.1
+```
+<!-- /only -->
 
 ```on:r4
 show ip route 192.168.1.0/24
@@ -648,15 +1020,39 @@ show ip route 192.168.1.0/24
 traceroute -n -q1 -w1 192.168.2.10
 ```
 
+<!-- only: srl -->
 In one run, `r1`'s route to `192.168.2.0/24` showed no primary next hop, only the backup `10.0.2.0/31 (indirect/local)` on `ethernet-1/2.0`, and its session to `r2`:
+<!-- /only -->
+<!-- only: frr -->
+```text
+Routing entry for 192.168.2.0/24
+  Known via "static", distance 50, metric 0, best
+  * 10.0.2.1, via eth2, weight 1
+...
+		Status: init
+		Diagnostics: control detection time expired
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```text
         session-state INIT
         remote-session-state DOWN
         ...
         local-diagnostic-code DETECTION_TIMEOUT
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+traceroute to 192.168.2.10 (192.168.2.10), 30 hops max, 60 byte packets
+ 1  192.168.1.1  0.037 ms
+ 2  10.0.2.1  0.017 ms
+ 3  10.0.4.1  0.019 ms
+ 4  192.168.2.10  0.020 ms
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```text
 Routing entry for 192.168.1.0/24
   Known via "static", distance 50, metric 0, best
@@ -672,6 +1068,10 @@ traceroute to 192.168.2.10 (192.168.2.10), 30 hops max, 60 byte packets
 ```
 
 Both edges moved to `r3`. In one run of a 40-ping version, the steady ping lost 12 packets (`40 packets transmitted, 28 received, 30% packet loss`); the count varies from run to run. Unfreeze `r2` and watch the traceroute return to `10.0.1.1`:
+<!-- /only -->
+<!-- only: frr -->
+Both edges moved to `r3`. The steady ping lost a handful of packets (`40 packets transmitted, 32 received, 20% packet loss` in one run of a 40-ping version). Unfreeze `r2` and watch the traceroute return to `10.0.1.1`:
+<!-- /only -->
 
 ```bash on:r2
 for i in eth1 eth2; do tc qdisc del dev $i clsact; done
@@ -679,17 +1079,32 @@ for i in eth1 eth2; do tc qdisc del dev $i clsact; done
 
 ### What happened
 
+<!-- only: srl -->
 `r2` stopped hearing anything but kept sending, so its neighbors stopped hearing *answers*. `r4`'s session went `Up → Down` after FRR's default `3 × 300 ms`. `zebra` removed `10.0.3.0` from the kernel FIB, and the floating backup via `10.0.4.0` (`r3`) became active.
 
 `r1`'s session to `r2` timed out too (`DETECTION_TIMEOUT`), and SR Linux switched the next-hop group to its backup, `to-r3`. `r1`'s side is the slower one: in this virtual lab that session runs at the `1000 ms` floor from Part 2.
 
 `r1` then shows `INIT`: it still hears `r2`'s `DOWN` packets (they leave `r2` fine), but `r2` never hears `r1`, so the handshake can't complete. Nothing in the topology changed, and no link went down.
+<!-- /only -->
+<!-- only: frr -->
+`r2` stopped hearing anything but kept sending, so its neighbors stopped hearing *answers*. `r4`'s session went `Up → Down` after `3 × 300 ms`; `r1`'s after `4 × 300 ms` (Part 2's asymmetry). `r1` then shows `Status: init`: it still hears `r2`'s `Down` packets (they leave `r2` fine), but `r2` never hears `r1`, so the handshake can't complete. Each `staticd` withdrew its BFD-bound route, and the floating backups via `r3` took over. Nothing in the topology changed, and no link went down.
+<!-- /only -->
 
 <details class="deeper"><summary>Going deeper: what single-hop BFD can't see</summary>
 
+<!-- only: srl -->
 Try pulling only the `r2–r4` cable instead (`labctl link routing-bfd r2:eth2 down`). `r4` fails over, but the ping keeps losing most packets: in one run, `40 packets transmitted, 16 received, +2 errors, 60% packet loss`, and the traceroute stops at `r1`.
+<!-- /only -->
+<!-- only: frr -->
+Try pulling only the `r2–r4` cable instead (`labctl link routing-bfd-frr r2:eth2 down`). `r4` fails over within a second, but the ping keeps losing most packets: in one run, `40 packets transmitted, 10 received, 75% packet loss`.
+<!-- /only -->
 
+<!-- only: srl -->
 The `r1–r2` session is still `Up`, because `r1` and `r2` can still hear each other, so `r1` keeps sending to `r2`, which has no route left to `192.168.2.0/24` and answers with an Internet Control Message Protocol (ICMP) "network unreachable" error (the `+2 errors`). Single-hop BFD tells you a neighbor is alive, not that the neighbor's onward path works. A routing protocol (or multi-hop BFD between the edges) covers that. Bring the link back up when you're done.
+<!-- /only -->
+<!-- only: frr -->
+The `r1–r2` session is still `Up`, because `r1` and `r2` can still hear each other, so `r1` keeps sending to `r2`, which has no route left to `192.168.2.0/24`. Single-hop BFD tells you a neighbor is alive, not that the neighbor's onward path works. A routing protocol (or multi-hop BFD between the edges) covers that. Bring the link back up when you're done.
+<!-- /only -->
 
 </details>
 
@@ -724,7 +1139,12 @@ A failover takes the sum of several steps, and only the first is BFD:
 1. **Detection.** BFD's detection time: the peer's multiplier times the negotiated interval, 900 ms with FRR's defaults, counted from the last packet heard (RFC 5880 §6.8.4). The failure itself falls somewhere between two packets, so the outage seen at this step is between about 600 and 900 ms.
 2. **Notification.** The BFD daemon tells its clients. On FRR, `bfdd` tells `staticd` (through `zebra`); on SR Linux, the BFD manager tells `static_route_mgr` through the next-hop group that asked for the session.
 3. **Route change.** The client withdraws the route, and the RIB promotes the next best one, here the distance-50 floating static.
+<!-- only: srl -->
 4. **FIB programming.** The new route is written into the forwarding plane: on FRR, `zebra` sends the change to the Linux kernel over netlink; SR Linux uses its own forwarding programming. How long it takes depends on the platform, how many routes change, and whether they share a next-hop object that can be updated once; on the small software routers in this lab it's too quick to notice next to the detection time.
+<!-- /only -->
+<!-- only: frr -->
+4. **FIB programming.** The new route is written into the forwarding plane: on FRR, zebra sends the change to the Linux kernel over netlink; SR Linux uses its own forwarding programming. How long it takes depends on the platform, how many routes change, and whether they share a next-hop object that can be updated once; on the small software routers in this lab it's too quick to notice next to the detection time.
+<!-- /only -->
 5. **The other direction.** Traffic is two-way. The return path only heals when the router at the other end does the same, on its own BFD session and with its own detection time.
 
 So with 300 ms × 3 and pings every 200 ms, expect four or five lost pings in each direction that BFD protects.
@@ -765,6 +1185,7 @@ Echo relies on the neighbor looping a packet straight back to the sender on the 
 
 So Echo mode only works on **single-hop** links. On some platforms it also doesn't work together with unicast Reverse Path Forwarding (uRPF): Cisco's Internetwork Operating System (IOS) documentation says sessions flap when both are enabled ([Cisco IOS BFD](https://www.cisco.com/en/US/docs/ios-xml/ios/iproute_bfd/configuration/15-1s/irb-bi-fwd-det.html)). RFC 5881 §2 likewise says ingress filtering is incompatible with the way Echo packets are sent.
 
+<!-- only: srl -->
 ```show
 title: BFD Echo mode (UDP 3785) alongside Control (UDP 3784)
 text: After Task 4, Live mode on r2–r4 shows fast 50 ms Echo loops on UDP 3785 alongside Control packets on UDP 3784.
@@ -793,10 +1214,33 @@ simulate:
         pdu: {proto: BFD Control, Source IP: 10.0.3.0, Destination IP: 10.0.3.1, Destination port: 3784, State: Up}
         tag: [Destination port, State]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: BFD Echo mode (UDP 3785) alongside Control (UDP 3784)
+text: After Task 4, Live mode on r2–r4 shows fast 50 ms Echo loops on UDP 3785 alongside Control packets on UDP 3784.
+live:
+  link: r2:eth2
+  filter: udp port 3785 or udp port 3784
+  color: "#2b8a3e"
+simulate:
+  - caption: r4 sends an Echo packet addressed to itself, 10.0.3.1, on UDP port 3785, but with r2's MAC as the destination MAC, so it goes to r2.
+    send: [{from: r4, to: r2, label: "Echo dst=10.0.3.1 (UDP 3785)", color: "#e8590c", pdu: {proto: BFD Echo, Source IP: "10.0.3.1", Destination IP: "10.0.3.1", Dst port: UDP 3785, Dst MAC: r2 eth2}, tag: [Destination IP, Dst port]}]
+  - caption: r2's forwarding plane sees 10.0.3.1 is connected on eth2 and sends the packet straight back. r2's BFD daemon never sees it, so the loop tests r2's forwarding every 50 ms.
+    send: [{from: r2, to: r4, label: "Echo looped by FIB", color: "#c2255c", pdu: {proto: BFD Echo, Source IP: "10.0.3.1", Destination IP: "10.0.3.1", Dst MAC: r4 eth1}, new: [Dst MAC], tag: [Dst MAC]}]
+  - caption: Control packets on UDP port 3784 still run between the two daemons, more slowly, to keep the session and its parameters.
+    send: [{from: r2, to: r4, label: "Control (UDP 3784)", color: "#1c7ed6", pdu: {proto: BFD Control, Source IP: "10.0.3.0", Destination IP: "10.0.3.1", Dst port: UDP 3784, State: Up}, tag: [Dst port, State]}]
+```
+<!-- /only -->
 
 **Predict:** When you open **Capture** on `r2–r4` after enabling Echo mode with a 50 ms echo interval, what destination IP address and UDP port will you see inside the Echo packets sent by `r4` (`10.0.3.1`)?
 
+<!-- only: srl -->
 **Task 4.** On both `r2` and `r4` (FRR), create BFD profile `fast-echo` (`transmit-interval 100`, `receive-interval 100`, `detect-multiplier 3`, `echo-mode`, `echo transmit-interval 50`, `echo receive-interval 50`) and bind it to the `r2–r4` static routes:
+<!-- /only -->
+<!-- only: frr -->
+**Task 4.** On both `r2` and `r4`, create BFD profile `fast-echo` (`transmit-interval 100`, `receive-interval 100`, `detect-multiplier 3`, `echo-mode`, `echo transmit-interval 50`, `echo receive-interval 50`) and bind it to the `r2–r4` static routes:
+<!-- /only -->
 
 ```on:r2
 configure terminal
@@ -832,17 +1276,63 @@ ip route 192.168.1.0/24 10.0.3.0 bfd profile fast-echo
 end
 ```
 
+<!-- only: srl -->
 Verify Echo mode on `r4`, and capture `udp port 3785 or udp port 3784` on `r2–r4`:
+<!-- /only -->
+<!-- only: frr -->
+Verify Echo mode on `r4`, then capture on its link to `r2`:
+<!-- /only -->
 
 ```on:r4
 show bfd peer 10.0.3.0
 ```
 
+<!-- only: srl -->
 In `show bfd peer 10.0.3.0`, look under **Local timers** for `Echo transmission interval: 50ms` (it read `disabled` before Task 4). Under **Remote timers**, look for `Echo receive interval: 50ms`. In **Capture**, watch UDP `3785` packets with `src=10.0.3.1, dst=10.0.3.1` looping every 50 ms.
+<!-- /only -->
+<!-- only: frr -->
+```text
+		Local timers:
+			Detect-multiplier: 3
+			Receive interval: 100ms
+			Transmission interval: 100ms
+			Echo receive interval: 50ms
+			Echo transmission interval: 50ms
+```
+
+```bash on:r4
+timeout 2 tcpdump -lnei eth1 -c 6 udp port 3785
+timeout 2 tcpdump -lnvi eth1 -c 2 udp port 3784
+```
+
+```text
+aa:c1:ab:64:db:a6 > aa:c1:ab:11:31:98, ethertype IPv4 (0x0800), length 66: 10.0.3.1.3785 > 10.0.3.1.3785: BFD, Echo, length: 24
+aa:c1:ab:11:31:98 > aa:c1:ab:64:db:a6, ethertype IPv4 (0x0800), length 66: 10.0.3.1.3785 > 10.0.3.1.3785: BFD, Echo, length: 24
+aa:c1:ab:11:31:98 > aa:c1:ab:64:db:a6, ethertype IPv4 (0x0800), length 66: 10.0.3.0.3785 > 10.0.3.0.3785: BFD, Echo, length: 24
+aa:c1:ab:64:db:a6 > aa:c1:ab:11:31:98, ethertype IPv4 (0x0800), length 66: 10.0.3.0.3785 > 10.0.3.0.3785: BFD, Echo, length: 24
+```
+
+```text
+    10.0.3.0.49153 > 10.0.3.1.3784: BFDv1, length: 24
+	Control, State Up, Flags: [none], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (300 ms Detection time), BFD Length: 24
+	My Discriminator: 0x13ae8cf0, Your Discriminator: 0xb9dcb2b4
+	  Desired min Tx Interval:     100 ms
+	  Required min Rx Interval:    100 ms
+	  Required min Echo Interval:   50 ms
+```
+<!-- /only -->
 
 ### What happened
 
+<!-- only: srl -->
 With Echo mode active, `r4` sends UDP `3785` packets addressed to itself (`10.0.3.1`) with `r2`'s Ethernet MAC. `r2`'s Linux FIB looks up `10.0.3.1`, finds it directly connected out `eth2`, and forwards the packet straight back without touching `r2`'s BFD daemon. That tests `r2`'s actual forwarding path every 50 ms, while Control packets continue on UDP `3784`.
+<!-- /only -->
+<!-- only: frr -->
+With Echo mode active, `r4` sends UDP `3785` packets from and to itself (`10.0.3.1 > 10.0.3.1`), framed to `r2`'s MAC (`aa:c1:ab:11:31:98` in our run; containerlab picks new MACs at each start). `r2`'s kernel looks up `10.0.3.1`, finds it directly connected out `eth2`, and sends the packet straight back, with the MACs swapped, without touching `r2`'s BFD daemon. `r2` does the same in the other direction (`10.0.3.0 > 10.0.3.0`).
+
+Each echo tests the neighbor's real forwarding path every 50 ms, while Control packets on UDP `3784` keep the session and carry `Required min Echo Interval: 50 ms`, the field that tells the peer echoes are welcome.
+<!-- /only -->
 
 ```show
 title: An Echo packet tests r2's forwarding, not its BFD daemon
@@ -886,7 +1376,12 @@ An Echo packet is only useful if the neighbor's forwarding plane sends it straig
 
 - **Destination address**: chosen so the neighbor forwards it back to the sender. Usually the sender's own address, as in this lab.
 - **Destination MAC**: the neighbor's, so the frame is delivered to the neighbor even though the IP destination is the sender itself.
+<!-- only: srl -->
 - **Source address**: should be chosen so the neighbor doesn't send an ICMP Redirect. The neighbor receives the packet on one interface and forwards it out of the same interface, which, with a source on that subnet, meets the conditions under which a router may send a Redirect ([RFC 1812 §5.2.7.2](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.7.2)). The RFC therefore recommends a source outside the link's subnet, and not an IPv6 link-local address, unless the sender knows the neighbor won't send Redirects.
+<!-- /only -->
+<!-- only: frr -->
+- **Source address**: should be chosen so the neighbor doesn't send an Internet Control Message Protocol (ICMP) Redirect. The neighbor receives the packet on one interface and forwards it out of the same interface, which, with a source on that subnet, meets the conditions under which a router may send a Redirect ([RFC 1812 §5.2.7.2](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.7.2)). The RFC therefore recommends a source outside the link's subnet, and not an IPv6 link-local address, unless the sender knows the neighbor won't send Redirects.
+<!-- /only -->
 - **Contents**: a local matter, because only the sending system processes them. The only requirement is enough information to match the looped packet to the right session (RFC 5880 §5).
 
 When Echo is running, the Control packets no longer carry the fast detection, so RFC 5880 §6.8.3 says a router should raise its `Required Min RX` for Control packets to at least one second. How many lost Echo packets count as a failure is left to the implementation (RFC 5880 §6.8.5). A failure detected this way sets diagnostic `2`, Echo Function Failed, which tells you the neighbor's forwarding path broke while its control plane may still be answering.
@@ -897,12 +1392,24 @@ When Echo is running, the Control packets no longer carry the fast detection, so
 
 ## Implementation notes
 
+<!-- only: srl -->
 | Behavior | Nokia SR Linux 25.10 | FRRouting 10.4 | Standard / RFC note |
 |---|---|---|---|
 | **Timer units & floor** | Microseconds (`100000` = 100 ms); virtual SR Linux 25.10 overrides TX/RX below `1000000` µs (1 s) to `1000000` µs | Milliseconds (`100` = 100 ms); no 1 s floor | RFC 5880 encodes all intervals on the wire in microseconds; negotiation (`max(TX, remote RX)`) adapts automatically to the slower side. |
 | **Static route binding** | Enabled per `nexthop` inside a `next-hop-group` (`failure-detection enable-bfd local-address <ip>`) | Inline on `ip route <prefix> <nh> bfd [profile <name>]` | Both keep BFD decoupled from route installation; SR Linux groups many routes onto one next-hop group session. |
 | **Echo mode** | Not used on the `r1–r2` session (Asynchronous mode only) | Supported via `echo-mode` on single-hop peers (UDP 3785) | RFC 5880 §3.2 makes Echo mode optional; if a peer advertises `Required Min Echo RX = 0`, Echo is not used. |
 | **Default timers** | Interface BFD timers configured explicitly | Default `transmit-interval 300`, `receive-interval 300`, `detect-multiplier 3` | Asymmetric negotiation (RFC 5880 §6.8.3) lets SR Linux and FRR interoperate without matching defaults. |
+<!-- /only -->
+<!-- only: frr -->
+| Behavior | FRRouting 10.4 | Standard / other vendors |
+|---|---|---|
+| **Timer units** | Milliseconds (`100` = 100 ms) | RFC 5880 encodes intervals in microseconds on the wire. Cisco and Junos configure milliseconds; Nokia SR Linux configures microseconds. |
+| **What `show bfd peer` prints** | Each side's *advertised* TX/RX/multiplier, not the negotiated rate | Negotiation is `max(local TX, remote RX)` per direction (RFC 5880 §6.8.3); compute it yourself. |
+| **Static route binding** | Inline on `ip route <prefix> <nh> bfd [profile <name>]`; to change it, remove and re-enter the line | Cisco: `ip route static bfd`; Junos: `bfd-liveness-detection` under the static route. |
+| **Echo mode** | `echo-mode` in a profile, single-hop peers only (UDP 3785) | RFC 5880 §3.2 makes Echo optional; a peer that advertises `Required Min Echo RX = 0` gets no echoes. |
+| **Default timers** | `transmit-interval 300`, `receive-interval 300`, `detect-multiplier 3` | Asymmetric negotiation (RFC 5880 §6.8.3) lets routers with different defaults interoperate. |
+| **Slow start** | A session that isn't Up sends about once a second | RFC 5880 §6.8.3 requires at least 1 s while not Up. |
+<!-- /only -->
 
 ## Summary
 
@@ -934,9 +1441,16 @@ When Echo is running, the Control packets no longer carry the fast detection, so
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check routing-bfd
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check routing-bfd-frr
+```
+<!-- /only -->
 
 ## Further consideration
 
@@ -951,7 +1465,12 @@ labctl check routing-bfd
 
 ## Reference
 
+<!-- only: srl -->
 - [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html): Bidirectional Forwarding Detection (BFD) — §3.2 Asynchronous vs Echo mode, §6.2 state machine, §6.8.3–§6.8.4 timer negotiation and detection time, §6.8.7 jitter (Parts 1–4)
+<!-- /only -->
+<!-- only: frr -->
+- [RFC 5880](https://www.rfc-editor.org/rfc/rfc5880.html): Bidirectional Forwarding Detection (BFD) — §3.2 Asynchronous vs Echo mode, §6.2 state machine, §6.8.3–§6.8.4 timer negotiation, the 1 s rate while not Up, and detection time, §6.8.7 jitter (Parts 1–4)
+<!-- /only -->
 - [RFC 5881](https://www.rfc-editor.org/rfc/rfc5881.html): BFD for IPv4 and IPv6 (Single Hop) — UDP port 3784, Echo port 3785, source ports 49152–65535 (§4), the TTL = 255 check and its authentication exception (§5), the security statement (§9), and ingress filtering versus Echo (§2) (Parts 1, 4)
 - [RFC 5882 §2](https://www.rfc-editor.org/rfc/rfc5882.html#section-2): Generic Application of BFD — one session per data path shared by several clients (§2, §4.4), AdminDown handling (§3.2) (Part 3 fold)
 - [RFC 5883](https://www.rfc-editor.org/rfc/rfc5883.html): BFD for Multihop Paths — UDP port 4784 and the TTL = 255 check not working across hops (§3, §5), Echo must not be used over multiple hops (§3) (Part 4, Further consideration)
@@ -959,10 +1478,21 @@ labctl check routing-bfd
 - [RFC 2328 §10.5](https://www.rfc-editor.org/rfc/rfc2328.html#section-10.5): OSPF Hello packets must match HelloInterval and RouterDeadInterval (Part 2)
 - [RFC 1812 §5.2.7.2](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.7.2): when a router may send an ICMP Redirect (Echo fold)
 - FRR [OSPF](https://docs.frrouting.org/en/stable-10.4/ospfd.html) (ip ospf dead-interval default 40 s) and [BGP](https://docs.frrouting.org/en/stable-10.4/bgp.html) (default hold time 180 s, keepalive 60 s) documentation (Concepts, Part 1)
+<!-- only: srl -->
 - [Nokia SR Linux BFD Configuration](https://documentation.nokia.com/srlinux/22-3/SR_Linux_Book_Files/Configuration_Basics_Guide/configb-bfd.html) (22.3 page; timer values are in microseconds; the lab's 25.10 behavior is from its own output): `/bfd subinterface` timers in microseconds and `next-hop-groups` `enable-bfd` (Parts 1–2, Implementation notes)
+<!-- /only -->
+<!-- only: frr -->
+- [FRRouting 10.4 Static Routing](https://docs.frrouting.org/en/latest/static.html): `ip route ... bfd [profile]` (Parts 1, 3)
+<!-- /only -->
 - [RFC 5880 §2, §5, §6.2, §6.8.1, §6.8.3–§6.8.7, §6.8.12](https://www.rfc-editor.org/rfc/rfc5880.html#section-6.8.3): state transitions and diagnostics, Poll-sequence timer rules, one-second rate while not Up, Echo-mode Required Min RX, detection time, Echo failure (diag 2), jitter, Detect Mult changes without a Poll (state, Poll, timeline and Echo folds)
 - [RFC 5881 §4](https://www.rfc-editor.org/rfc/rfc5881.html#section-4): Echo packet addressing and the source-address rule that avoids Redirects (Echo fold)
 - [FRRouting 10.4 BFD (`bfdd`)](https://docs.frrouting.org/en/latest/bfd.html): BFD profiles, `ip route ... bfd`, `echo-mode`, and `show bfd peer` (Parts 1–4, Implementation notes); default 300 ms intervals and multiplier 3, and BFD static route monitoring (timeline fold); [FRR source, `bfdd/ptm_adapter.c`](https://github.com/FRRouting/frr/blob/stable/10.4/bfdd/ptm_adapter.c): sessions disabled only when the interface is deleted (timeline fold)
 - [Cisco IOS: Bidirectional Forwarding Detection](https://www.cisco.com/en/US/docs/ios-xml/ios/iproute_bfd/configuration/15-1s/irb-bi-fwd-det.html): echo mode and uRPF together make sessions flap (Part 4)
+<!-- only: frr -->
+- Other vendors in the implementation table: [Cisco IOS BFD](https://www.cisco.com/en/US/docs/ios-xml/ios/iproute_bfd/configuration/15-1s/irb-bi-fwd-det.html) (bfd interval in milliseconds, ip route static bfd); [Junos bfd-liveness-detection for static routes](https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/bfd-liveness-detection-edit-routing-options.html) (minimum-interval in milliseconds); [Nokia SR Linux 22.3 BFD](https://documentation.nokia.com/srlinux/22-3/SR_Linux_Book_Files/Configuration_Basics_Guide/configb-bfd.html) (timer values in microseconds)
+- [FRR source, bfdd/ptm_adapter.c](https://github.com/FRRouting/frr/blob/stable/10.4/bfdd/ptm_adapter.c): a session whose reference count reaches zero is deleted, so removing a route's only BFD client removes the session (Part 2)
+- Live output from this lab (FRR 10.4.1, Dec 2026): `show bfd peers` on `r1` after Task 1 and on `r4` after Task 4, with the `Echo` lines before and after `echo-mode`
+- [RFC 5880 §4.1](https://www.rfc-editor.org/rfc/rfc5880.html#section-4.1): Required Min Echo RX Interval, the minimum interval between received Echo packets a system supports
+<!-- /only -->
 - D. Katz and D. Ward, [draft-katz-ward-bfd-00](https://www.ietf.org/archive/id/draft-katz-ward-bfd-00.txt), IETF Internet-Draft, June 2003: the first BFD proposal, authors and companies (Background)
 - D. Katz and D. Ward, [RFC 5880 §1](https://www.rfc-editor.org/rfc/rfc5880.html#section-1), June 2010: detection times no better than a second, and one mechanism to avoid a proliferation of methods (Concepts; Background)

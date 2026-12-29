@@ -2,12 +2,22 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `bgp-ipv6-mpbgp-extended-nexthop`: Request for Comments (RFC) 2545 IPv6 next hops and RFC 8950 Extended Next Hop on `r1–r2`.
+<!-- /only -->
+<!-- only: frr -->
+- `bgp-ipv6-mpbgp-extended-nexthop-frr`: Request for Comments (RFC) 2545 IPv6 next hops and RFC 8950 Extended Next Hop on `r1–r2`.
+<!-- /only -->
 - Traceroute and Time to Live (TTL): each router lowers a packet's TTL by one, and the router that brings it to zero sends an error back.
 
 ## Scenario
 
+<!-- only: srl -->
 `r1` (Nokia SR Linux, Autonomous System (AS) 65001) and `r2` (FRRouting (FRR), AS 65002) now exchange Internet Protocol version 4 (IPv4) prefixes with Internet Protocol version 6 (IPv6) next hops, using RFC 8950. So `r2` knows `192.168.1.0/24` via `2001:db8:0:1::`. But `r2–r3` still runs IPv6 unicast only, so `h1` cannot reach `h2` (`192.168.2.10`) over IPv4 yet. In this lab you enable RFC 8950 on `r2–r3`, then verify unencapsulated IPv4 forwarding across the IPv6-only core.
+<!-- /only -->
+<!-- only: frr -->
+`r1` (Autonomous System (AS) 65001) and `r2` (AS 65002), both FRRouting (FRR), now exchange Internet Protocol version 4 (IPv4) prefixes with Internet Protocol version 6 (IPv6) next hops, using RFC 8950. So `r2` knows `192.168.1.0/24` via `2001:db8:0:1::`. But `r2–r3` still runs IPv6 unicast only, so `h1` cannot reach `h2` (`192.168.2.10`) over IPv4 yet. In this lab you enable RFC 8950 on `r2–r3`, then verify unencapsulated IPv4 forwarding across the IPv6-only core.
+<!-- /only -->
 
 | Node | Platform | Role / AS | Transit link (`r2–r3`) | IPv4 loopback / Local Area Network (LAN) |
 |---|---|---|---|---|
@@ -17,17 +27,28 @@
 
 ## Concepts for this lab
 
+<!-- only: srl -->
 In the previous lab (`bgp-ipv6-mpbgp-extended-nexthop`), `r1` and `r2` negotiated RFC 8950 Capability `5` (`EXT_NH_ENCODING`). That let them exchange IPv4 prefixes with IPv6 next hops over their IPv6 Border Gateway Protocol (BGP) session. Extending RFC 8950 across `r2–r3` completes an **IPv4-over-IPv6-only core**: zero IPv4 transit subnets and zero tunnel headers. The reading lesson `bgp-reading-mpbgp-and-convergence` covers it in more depth.
+<!-- /only -->
+<!-- only: frr -->
+In the previous lab (`bgp-ipv6-mpbgp-extended-nexthop-frr`), `r1` and `r2` negotiated RFC 8950 Capability `5` (`EXT_NH_ENCODING`). That let them exchange IPv4 prefixes with IPv6 next hops over their IPv6 Border Gateway Protocol (BGP) session. Extending RFC 8950 across `r2–r3` completes an **IPv4-over-IPv6-only core**: zero IPv4 transit subnets and zero tunnel headers. The reading lesson `bgp-reading-mpbgp-and-convergence` covers it in more depth.
+<!-- /only -->
 
 ### One packet, hop by hop
 
 Trace an IPv4 packet from `h1` (`192.168.1.10`) to `h2` (`192.168.2.10`) across the IPv6-only core:
 
 1. **`h1 → r1`:** `h1` sends an ordinary IPv4 packet to its default gateway `192.168.1.1`.
+<!-- only: srl -->
 2. **`r1 → r2`:** `r1` looks up `192.168.2.0/24` in its IPv4 Forwarding Information Base (FIB) and finds IPv6 next hop `2001:db8:0:1::1` on `e1-1`. It resolves `r2`'s Media Access Control (MAC) address with IPv6 Neighbor Discovery (ND), and sends a plain Ethernet (`0x0800`) + IPv4 frame.
 3. **`r2 → r3`:** Linux/FRR accepts the incoming IPv4 packet on IPv6-only `eth1` automatically once `net.ipv4.ip_forward=1` is enabled. (SR Linux needed `ipv4 unnumbered` for this in the previous lab.) `r2`'s IPv4 FIB points `192.168.2.0/24` straight at `r3`'s RFC 2545 link-local next hop (`via inet6 fe80::... dev eth2`). `r2` resolves `r3`'s MAC with IPv6 ND and forwards plain Ethernet + IPv4 to `r3`.
 
    The two neighbors name their next hops differently. FRR on `r3` sends a global and a link-local address, and `r2` uses the link-local one. SR Linux on `r1` sends only its global address, so `r2` reaches `192.168.1.0/24` `via inet6 2001:db8:0:1::`.
+<!-- /only -->
+<!-- only: frr -->
+2. **`r1 → r2`:** `r1` looks up `192.168.2.0/24` in its IPv4 Forwarding Information Base (FIB). It finds an IPv6 next hop on `eth1`: `r2`'s link-local address, learned with RFC 2545. It resolves `r2`'s Media Access Control (MAC) address with IPv6 Neighbor Discovery (ND), and sends a plain Ethernet (`0x0800`) + IPv4 frame.
+3. **`r2 → r3`:** Linux/FRR accepts the incoming IPv4 packet on IPv6-only `eth1` automatically once `net.ipv4.ip_forward=1` is enabled. The interface needs no IPv4 address of its own. `r2`'s IPv4 FIB points `192.168.2.0/24` straight at `r3`'s RFC 2545 link-local next hop (`via inet6 fe80::... dev eth2`). `r2` resolves `r3`'s MAC with IPv6 ND and forwards plain Ethernet + IPv4 to `r3`.
+<!-- /only -->
 4. **`r3 → h2`:** `r3` delivers the packet to `h2` over `192.168.2.0/24`.
 
 ### Who answers with an ICMP error?
@@ -51,7 +72,14 @@ This lab uses the same kind of announcement but skips the tunnel. The framework 
 
 A tunneled core keeps customer routes out of its interior routers and pays with an extra header on every packet. A native core adds no header, but its routers must hold the IPv4 routes themselves.
 
+<!-- only: srl -->
 In the task you'll verify both halves: `r2`'s FIB and `r1`'s `route-table ipv4-unicast` for `192.168.2.0/24`, then `h1`'s IPv4 `traceroute`.
+<!-- /only -->
+<!-- only: frr -->
+In the task you'll verify both halves: `show ip route 192.168.2.0/24` on `r2` and on `r1`, then `h1`'s IPv4 `traceroute`.
+
+Before Task 1, that traceroute stops at the first hop: `1  192.168.1.1  0.982 ms !N`. The `!N` means `r1` itself answered with ICMP Destination Unreachable, network unreachable. It has no route for `192.168.2.0/24` yet, because `r3` hasn't announced it to anyone over IPv4.
+<!-- /only -->
 
 ## Native IPv4 across an IPv6-only core
 
@@ -90,6 +118,7 @@ exit
 end
 ```
 
+<!-- only: srl -->
 ```vendors
 junos:
   cmd: set protocols bgp group ebgp family inet unicast extended-nexthop
@@ -100,6 +129,16 @@ sros:
     /configure router "Base" bgp group "ebgp" advertise-ipv6-next-hops ipv4 true
   doc: https://documentation.nokia.com/acg/23-7-2/books/md-cli-part-i/m1225-ipv4-nlri-ipv6-nh-md-cli.html
 ```
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+junos:
+  cmd: |
+    # IPv4 unicast over the IPv6 session, with IPv6 next hops (RFC 8950)
+    set protocols bgp group ebgp family inet unicast extended-nexthop
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/autogen-protocols-bgp-group-family-inet-unicast-extended-nexthop.html
+```
+<!-- /only -->
 
 ```on:r3
 configure terminal
@@ -122,6 +161,7 @@ show bgp ipv4 unicast
 show ip route 192.168.2.0/24
 ```
 
+<!-- only: srl -->
 ```vendors
 ios-xe:
   cmd: show bgp ipv4 unicast 192.168.2.0/24
@@ -130,16 +170,54 @@ junos:
   cmd: show route 192.168.2.0/24 detail
   doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route-detail.html
 ```
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: show ip bgp
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: show route 192.168.2.0/24 detail
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+sros:
+  cmd: show router bgp routes 192.168.2.0/24 detail
+  doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-r-commands.html
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r1
 show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+show ip route 192.168.2.0/24
+```
+
+```vendors
+ios-xe:
+  cmd: show ip route 192.168.2.0
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-multi-load-0.html
+junos:
+  cmd: show route 192.168.2.0/24
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-route.html
+sros:
+  cmd: show router route-table 192.168.2.0/24
+  doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-r-commands.html
+```
+
+```sh on:r1
+ip route show 192.168.2.0/24
+```
+<!-- /only -->
 
 ```bash on:h1
 ping -c3 -W1 192.168.2.10
 traceroute -n -q1 -w1 192.168.2.10
 ```
 
+<!-- only: srl -->
 ```text
      Network          Next Hop            Metric LocPrf Weight Path
  *>  192.168.1.0/24   2001:db8:0:1::                         0 65001 i
@@ -150,19 +228,55 @@ Routing entry for 192.168.2.0/24
   Known via "bgp", distance 20, metric 0, best
   * fe80::a8c1:abff:fe8b:96a, via eth2, weight 1
 ```
+<!-- /only -->
+<!-- only: frr -->
+`r1`'s IPv4 route points at an IPv6 address, and the kernel shows how Linux stores it, with `via inet6`:
+<!-- /only -->
 
+<!-- only: srl -->
 (Header lines cut. The link-local address is built from `r3`'s MAC, so yours differs.) Two IPv4 prefixes, two IPv6 next hops: `r1`'s global `2001:db8:0:1::` and `r3`'s link-local.
+<!-- /only -->
+<!-- only: frr -->
+```text
+Routing entry for 192.168.2.0/24
+  Known via "bgp", distance 20, metric 0, best
+  * fe80::a8c1:abff:fe1e:1576, via eth1, weight 1
 
+192.168.2.0/24 nhid 23 via inet6 fe80::a8c1:abff:fe1e:1576 dev eth1 proto bgp metric 20
+```
+<!-- /only -->
+
+<!-- only: srl -->
 - `show bgp ipv4 unicast 192.168.2.0/24` shows that `r3` sent both kinds: `2001:db8:0:2::1 from 2001:db8:0:2::1`, and on the next line `(fe80::a8c1:abff:fe8b:96a) (used)`. FRR prefers the link-local one when the peer is on the same link.
 - `show bgp neighbors 2001:db8:0:2::1` confirms the negotiation with `Extended nexthop: advertised and received`.
+<!-- /only -->
+<!-- only: frr -->
+`r2`'s route looks the same one hop on (`* fe80::..., via eth2`, toward `r3`). Your link-local addresses will differ, since they come from random MAC addresses. `show bgp ipv4 unicast 192.168.2.0/24` on `r1` shows where the link-local comes from:
+<!-- /only -->
 
+<!-- only: srl -->
 Here is the Linux FIB, as the check reads it:
+<!-- /only -->
+<!-- only: frr -->
+```text
+  65002 65003
+    2001:db8:0:1::1 from 2001:db8:0:1::1 (10.255.0.2)
+    (fe80::a8c1:abff:fe1e:1576) (used)
+      Origin IGP, valid, external, best (First path received)
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```bash on:r2
 ip route show 192.168.2.0/24
 ip nexthop show
 ```
+<!-- /only -->
+<!-- only: frr -->
+`r2` sent two IPv6 next hops in one `UPDATE`, its global `2001:db8:0:1::1` and its link-local, as RFC 2545 §3 allows when the peer shares the link. FRR uses the link-local one, marked `(used)`. `r2`'s entry from `r3` reads the same way, with `2001:db8:0:2::1` and `r3`'s link-local. `show bgp neighbors 2001:db8:0:1::1` on `r1` confirms what made it possible: `Extended nexthop: advertised and received`.
+<!-- /only -->
 
+<!-- only: srl -->
 ```text
 192.168.2.0/24 nhid 21 via inet6 fe80::a8c1:abff:fe8b:96a dev eth2 proto bgp metric 20
 id 21 via fe80::a8c1:abff:fe8b:96a dev eth2 scope link proto zebra
@@ -176,6 +290,10 @@ The route points at kernel next-hop object `21`, whose gateway is an IPv6 addres
 ```
 
 Then `h1`'s IPv4 traceroute:
+<!-- /only -->
+<!-- only: frr -->
+Now `h1`'s IPv4 traceroute:
+<!-- /only -->
 
 ```text
 traceroute to 192.168.2.10 (192.168.2.10), 30 hops max, 60 byte packets
@@ -207,6 +325,7 @@ simulate:
     send: [{path: [h1, r1, r2, r3, h2], label: "probe TTL 4", color: "#e8590c"}]
 ```
 
+<!-- only: srl -->
 The same trace next to r2's forwarding table, in the routers' own words:
 
 ```show
@@ -261,15 +380,57 @@ live:
 
 So `r1` still forwarded IPv4 out of the unaddressed subinterface, but dropped the IPv4 replies arriving on it. Putting the two `unnumbered` lines back restored the ping. If you try it, restore them the same way.
 
+<!-- /only -->
 ### What happened
 
+<!-- only: srl -->
 `r3` advertised `192.168.2.0/24` to `r2` with its RFC 2545 IPv6 link-local next hop (`fe80::...`). FRR programmed a Linux `via inet6` route (`192.168.2.0/24 via inet6 fe80::... dev eth2`). `r2` re-advertised `192.168.2.0/24` to `r1` with `2001:db8:0:1::1`, and SR Linux installed it over IPv6 link `2001:db8:0:1::/127`.
+<!-- /only -->
+<!-- only: frr -->
+`r3` advertised `192.168.2.0/24` to `r2` with its global and link-local IPv6 next hops (RFC 2545). FRR programmed a Linux `via inet6` route (`192.168.2.0/24 via inet6 fe80::... dev eth2`). `r2` re-advertised `192.168.2.0/24` to `r1` with `2001:db8:0:1::1` plus its own link-local address. `r1` installed it the same way over `eth1`.
+<!-- /only -->
 
+<!-- only: srl -->
 When `h1` ran `traceroute`, `r2` and `r3` had no IPv4 addresses on their transit links. So Linux sourced the ICMP Time Exceeded replies from their `/32` IPv4 loopbacks (`10.255.0.2` and `10.255.0.3`). Giving every core router a `/32` loopback makes that source predictable, for traceroute and for PMTUD alike. On the wire, every data packet is plain Ethernet (`0x0800`) + IPv4 — zero tunnel overhead.
+<!-- /only -->
+<!-- only: frr -->
+When `h1` ran `traceroute`, `r2` and `r3` had no IPv4 addresses on their transit links. So Linux sourced the ICMP Time Exceeded replies from their `/32` IPv4 loopbacks (`10.255.0.2` and `10.255.0.3`). Giving every core router a `/32` loopback makes that source predictable, for traceroute and for PMTUD alike. On the wire, every data packet is plain Ethernet (`0x0800`) + IPv4, with zero tunnel overhead. `tcpdump -e` on `r2`'s `eth1` during one ping from `h1` showed exactly two frames:
+<!-- /only -->
 
+<!-- only: srl -->
 <details class="deeper"><summary>Going deeper: Linux vs SR Linux IPv4 ingress on IPv6-only interfaces</summary>
+<!-- /only -->
+<!-- only: frr -->
+```text
+aa:c1:ab:97:58:52 > aa:c1:ab:1e:15:76, ethertype IPv4 (0x0800), length 98: 192.168.1.10 > 192.168.2.10: ICMP echo request
+aa:c1:ab:1e:15:76 > aa:c1:ab:97:58:52, ethertype IPv4 (0x0800), length 98: 192.168.2.10 > 192.168.1.10: ICMP echo reply
+```
+<!-- /only -->
 
+<!-- only: srl -->
 Linux/FRR forwards IPv4 packets arriving on IPv6-only interfaces automatically once `net.ipv4.ip_forward=1` is enabled. SR Linux 25.10 drops incoming IPv4 packets on an unaddressed IPv6-only subinterface unless `ipv4 unnumbered` is enabled (borrowing `system0.0`; you configured it in the previous lab).
+<!-- /only -->
+<!-- only: frr -->
+98 bytes is 14 of Ethernet, 20 of IPv4, 8 of ICMP and 56 of ping data: not one byte of IPv6.
+
+**What if `r2` had no IPv4 loopback?** We removed it for a moment (`ip addr del 10.255.0.2/32 dev lo` on `r2`) and traced again. Hop 2 became `172.20.20.11`. That is `r2`'s address on `eth0`, the lab's management network, and the only IPv4 address it had left.
+
+The trace still completed, but it showed an address that has nothing to do with the data path. In a real network, such an address might not be routable back to the sender at all. Then the Time Exceeded and Fragmentation Needed messages that traceroute and PMTUD depend on could be lost. With the loopback back, hop 2 read `10.255.0.2` again.
+
+```show
+title: The core link, live
+text: Live. Keep this card active and ping h2 from h1 (or run the Tests traceroute); the IPv4 packets cross r2's eth1, an interface with no IPv4 address.
+live:
+  link: r2:eth1
+  filter: icmp
+  label: IPv4 ICMP
+  color: "#e8590c"
+```
+
+<details class="deeper"><summary>Going deeper: IPv4 ingress on IPv6-only interfaces</summary>
+
+Linux/FRR forwards IPv4 packets arriving on IPv6-only interfaces automatically once `net.ipv4.ip_forward=1` is enabled. Forwarding is a per-router setting, and the kernel doesn't require an IPv4 address on the incoming interface. Not every router agrees. In the Nokia SR Linux version of this lab (SR Linux 25.10), incoming IPv4 was dropped on a subinterface with no IPv4 configuration until `ipv4 unnumbered` (borrowing the loopback's address) was set. That is what that lab observed; check your vendor's documentation for other routers. If an RFC 8950 core shows routes but drops traffic, check that first.
+<!-- /only -->
 
 </details>
 
@@ -281,11 +442,26 @@ A normal IPv4 route names an IPv4 gateway, and Address Resolution Protocol (ARP)
 2. The kernel looks up `fe80::…` in the IPv6 neighbor table (Neighbor Discovery), not the ARP table, and gets `r3`'s MAC address.
 3. It decrements the IPv4 TTL, recomputes the IPv4 header checksum, and sends an Ethernet frame with EtherType `0x0800`. Nothing on the wire mentions IPv6.
 
+<!-- only: srl -->
 So `ip -6 neigh show dev eth2` on `r2` lists `r3`'s link-local address with its MAC. `ip -4 neigh` holds a surprise: `169.254.0.1 dev eth2 lladdr aa:c1:ab:8b:09:6a PERMANENT proto zebra`, `r3`'s MAC under a made-up IPv4 address. FRR's zebra, the daemon that writes routes to the kernel, adds that entry for a BGP peer's link-local address (`if_nbr_ipv6ll_to_ipv4ll_neigh_update` in `zebra/interface.c`).
+<!-- /only -->
+<!-- only: frr -->
+So `ip -6 neigh` on `r2` shows `r3`'s link-local entry with its MAC. `ip -4 neigh` holds a surprise: `169.254.0.1 dev eth2 lladdr aa:c1:ab:ad:48:70 PERMANENT proto zebra`, `r3`'s MAC under a made-up IPv4 address, and the same for `r1` on `eth1`. FRR's zebra, the daemon that writes routes to the kernel, adds that entry for a BGP peer's link-local address (`if_nbr_ipv6ll_to_ipv4ll_neigh_update` in `zebra/interface.c`).
+<!-- /only -->
 
+<!-- only: srl -->
 It is the gateway zebra writes when it installs an RFC 5549-style route as a plain route without a kernel next-hop object (`zebra/rt_netlink.c`, "used for all 5549 additions to the kernel"). Here the routes use next-hop objects with a real IPv6 gateway, so the entry sits unused. Nobody sent ARP for it: `proto zebra` means zebra wrote it.
+<!-- /only -->
+<!-- only: frr -->
+It is the gateway zebra writes when it installs an RFC 5549-style route as a plain route without a kernel next-hop object (`zebra/rt_netlink.c`, "used for all 5549 additions to the kernel"). Here the routes use next-hop objects with a real IPv6 gateway (`ip nexthop` on `r1`: `id 23 via fe80::a8c1:abff:fe1e:1576 dev eth1`), so the entry sits unused. Nobody sent ARP for it: `proto zebra` means zebra wrote it.
+<!-- /only -->
 
+<!-- only: srl -->
 **ICMP errors.** By default Linux sends an ICMP error from the primary address of the exiting interface; the sysctl `net.ipv4.icmp_errors_use_inbound_ifaddr` switches that to the receiving interface (Linux ip-sysctl documentation). On an IPv6-only core link neither has an IPv4 address, and the lab's traceroute shows the routers' loopback addresses instead.
+<!-- /only -->
+<!-- only: frr -->
+**ICMP errors.** By default, Linux sends an ICMP error from the primary address of the exiting interface. The sysctl `net.ipv4.icmp_errors_use_inbound_ifaddr`, `0` on these routers, switches that to the receiving interface (Linux ip-sysctl documentation). On an IPv6-only core link neither has an IPv4 address, and the lab's traceroute shows the routers' loopback addresses instead, or, with the loopback removed, the management address.
+<!-- /only -->
 
 **MTU.** RFC 8950 adds no headers, so the IPv4 MTU across the core is the plain link MTU. Tunneling IPv4 inside IPv6 would instead add at least the 40-byte IPv6 header (RFC 8200 §3) to every packet.
 
@@ -319,7 +495,12 @@ choices:
 
 - With RFC 8950 on every core link, IPv4 crosses a core that has no IPv4 subnets on its links and no tunnels.
 - Each router looks up the IPv4 destination, finds an IPv6 next hop, resolves its MAC address with Neighbor Discovery and sends a plain IPv4 frame.
+<!-- only: srl -->
 - Linux accepts IPv4 on an interface with no IPv4 address once forwarding is on. SR Linux needs unnumbered mode, and without it the replies were dropped at r1.
+<!-- /only -->
+<!-- only: frr -->
+- Linux accepts IPv4 on an interface with no IPv4 address once forwarding is on. Not every router does.
+<!-- /only -->
 - An ICMP error for an IPv4 packet needs an IPv4 source address. A router with none on its links answers from another address it owns, so a loopback on every core router keeps that source predictable.
 - A native core adds no header but must hold the IPv4 routes in every router. A tunneled core keeps them out and pays with an extra header on every packet.
 - You completed the path on r2 and r3. h1 reached h2 over IPv4, and hops 2 and 3 of the traceroute answered from the routers' loopbacks.
@@ -332,26 +513,48 @@ choices:
 | Native forwarding | Every router on the path reads the packet's own header; no tunnel | Why build a core this way |
 | Tunneled core | The edge wraps each IPv4 packet, so interior routers need no IPv4 routes | Why build a core this way |
 | Time Exceeded | The ICMP error sent when a packet's TTL runs out; traceroute relies on it | Who answers with an ICMP error? |
+<!-- only: srl -->
 | Fragmentation Needed | The ICMP error sent when a packet is too big for the next link | Who answers with an ICMP error? |
+<!-- /only -->
+<!-- only: frr -->
+| Fragmentation Needed | The ICMP error sent when a packet marked Don't Fragment is too big for the next link | Who answers with an ICMP error? |
+<!-- /only -->
 | Path MTU Discovery (PMTUD) | Learning the largest packet a path can carry from Fragmentation Needed errors | Who answers with an ICMP error? |
 
 ## Verify
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check bgp-ipv6-mpbgp-ipv4-over-ipv6-core
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check bgp-ipv6-mpbgp-ipv4-over-ipv6-core-frr
+```
+<!-- /only -->
 
 ## Security lens
 
 - The risk: when core routers have no IPv4 transit addresses, operators sometimes leave IPv4 Access Control Lists (ACLs) off the IPv6-only core links. But unencapsulated IPv4 packets still cross those links.
+<!-- only: srl -->
 - Notice it: inspect IPv4 routes resolving over IPv6 next hops with `ip route show 192.168.2.0/24` on `r2` and `show network-instance default route-table ipv4-unicast prefix 192.168.2.0/24` on `r1`.
+<!-- /only -->
+<!-- only: frr -->
+- Notice it: inspect IPv4 routes resolving over IPv6 next hops with `ip route show 192.168.2.0/24` on `r2` and `show ip route 192.168.2.0/24` on `r1`.
+<!-- /only -->
 - Stop it: apply IPv4 ingress filters and reverse-path checks on RFC 8950 links, just as on dual-stack links. Keep a dedicated IPv4 loopback for ICMP error sourcing.
 
 ## Further consideration
 
+<!-- only: srl -->
 1. What would happen to `h1`'s IPv4 `traceroute`, and to MTU feedback via PMTUD, if `r2` did **not** even have an IPv4 loopback `10.255.0.2/32`?
+<!-- /only -->
+<!-- only: frr -->
+1. Without its loopback, `r2` answered traceroute from its management address. Suppose a production core router had no IPv4 address at all. What would `h1`'s traceroute show for that hop, and what would happen to a large packet that needed PMTUD feedback from it?
+<!-- /only -->
 2. RFC 8950 carries IPv4 over an IPv6-only core without encapsulation. Why does the reverse, carrying **IPv6** over an **IPv4-only** core, require MPLS labels (IPv6 Provider Edge (6PE), RFC 4798) or tunneling instead?
 
 ## Background
@@ -364,10 +567,20 @@ labctl check bgp-ipv6-mpbgp-ipv4-over-ipv6-core
 - [RFC 4925](https://www.rfc-editor.org/rfc/rfc4925.html): Softwire Problem Statement, July 2007 (Background)
 - [RFC 5565 §1](https://www.rfc-editor.org/rfc/rfc5565.html#section-1): Softwire Mesh Framework, June 2009; native and tunneled forwarding, and an IPv6-only interior that must tunnel IPv4
 - [RFC 2545 §3](https://www.rfc-editor.org/rfc/rfc2545.html#section-3): Global + Link-Local IPv6 next-hop encoding
+<!-- only: srl -->
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `capability extended-nexthop`
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): `ipv4 unnumbered`
+<!-- /only -->
+<!-- only: frr -->
+- [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `capability extended-nexthop` and IPv6 next hops
+<!-- /only -->
 - [Linux ip-sysctl: icmp_errors_use_inbound_ifaddr](https://docs.kernel.org/networking/ip-sysctl.html): ICMP error source selection
 - [Kernel Newbies: Linux 5.2](https://kernelnewbies.org/Linux_5.2): IPv6 gateway with IPv4 routes
 - [RFC 8200 §3](https://www.rfc-editor.org/rfc/rfc8200.html#section-3): IPv6 header format (40 bytes)
 - [FRR 10.4 source, zebra/interface.c and zebra/rt_netlink.c](https://github.com/FRRouting/frr/tree/stable/10.4/zebra): the 169.254.0.1 neighbor entry and the RFC 5549 gateway
+<!-- only: srl -->
 - Live output from this lab (SR Linux 25.10, FRR 10.4, Linux 6.8): r2's BGP table and FIB with a global and a link-local next hop, `ip nexthop show`, `Extended nexthop: advertised and received`, r1's route table, the traceroute, `ip -4 neigh` on r2, and the `ipv4 unnumbered` removal test with its capture
+<!-- /only -->
+<!-- only: frr -->
+- Live output from this lab (FRR 10.4.1, Linux 6.8): the `!N` before Task 1, both next hops with `(used)`, the neighbor tables, the two-frame capture, and the traceroute without `r2`'s loopback
+<!-- /only -->

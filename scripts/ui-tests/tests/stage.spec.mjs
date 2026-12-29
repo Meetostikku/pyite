@@ -1,6 +1,6 @@
 // Stage cards (ICD §6.1 "Stages"): a show card in a reading lesson draws its own small topology and
 // plays its captioned steps on it; "Open large" opens the same card in its own window.
-import { test, expect, openLab } from "./fixtures.mjs";
+import { test, expect, openLab, showInWorkbook } from "./fixtures.mjs";
 
 const LESSON = "ospf-reading-lsas-lsdb-and-spf";
 
@@ -8,7 +8,7 @@ test("a stage card draws at rest, steps through its frames, chips and tables, an
   await page.goto(`/#${LESSON}`);
   await expect(page.locator("#labTitle")).not.toHaveText("Pick a lab");
   const card = page.locator(".panel.md .stagecard").filter({ has: page.locator(".t", { hasText: "One changed LSA floods across the area" }) });
-  await card.scrollIntoViewIfNeeded();
+  await showInWorkbook(card);
   await expect(card.locator("svg.stage .st-node")).toHaveCount(4);
   await expect(card.locator("svg.stage .st-link")).toHaveCount(4);
   await expect(card.locator(".stagenote")).toContainText("Simulated, not real packets.");
@@ -36,7 +36,7 @@ test("a stage card draws at rest, steps through its frames, chips and tables, an
 test("Open large shows the same card in its own window", async ({ page, context }) => {
   await page.goto(`/#${LESSON}`);
   const card = page.locator(".panel.md .stagecard").filter({ has: page.locator(".t", { hasText: "One changed LSA floods across the area" }) });
-  await card.scrollIntoViewIfNeeded();
+  await showInWorkbook(card);
   const [win] = await Promise.all([context.waitForEvent("page"), card.locator(".stagebig").click()]);
   const errors = [];
   win.on("pageerror", e => errors.push(e.message));
@@ -58,7 +58,7 @@ for (const [lesson, title] of [["qos-primer", "The trust boundary at the edge ro
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.goto(`/#${lesson}`);
     const card = page.locator(".panel.md .stagecard").filter({ has: page.locator(".t", { hasText: title }) });
-    await card.locator("svg.stage").scrollIntoViewIfNeeded();
+    await showInWorkbook(card.locator("svg.stage"));
     const hits = await card.evaluate(c => {
       const spec = SHOW_SPECS[+c.dataset.show], box = c.querySelector(".stagebox"), st = STAGE.parse(spec.stage), out = [];
       const ov = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
@@ -79,7 +79,7 @@ test("a stage chip is as wide as its text and keeps off the nodes", async ({ pag
   await page.setViewportSize({ width: 1920, height: 1080 });
   await openLab(page, "hostnet-linux-namespaces");
   const card = page.locator(".panel.md .stagecard").filter({ has: page.locator(".t", { hasText: "A veth pair is a cable with two plugs" }) });
-  await card.locator("svg.stage").scrollIntoViewIfNeeded();
+  await showInWorkbook(card.locator("svg.stage"));
   const bad = await card.evaluate(c => {
     const spec = SHOW_SPECS[+c.dataset.show], box = c.querySelector(".stagebox"), st = STAGE.parse(spec.stage), out = [];
     const ov = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;

@@ -669,7 +669,7 @@ stage:                     # the stage rules above, plus:
   both ways), areas and the Overload bit: say which of these matter in `simplifies:`.
 
 **`engine: bestpath`**: one router's paths for one prefix, run through the BGP decision process in
-FRR's order (FRR 10.4 docs "Route Selection"; `bgpd/bgp_route.c`), numbered as the 08-bgp lessons
+FRR's order (FRR 10.4 docs "Route Selection"; `bgpd/bgp_route.c`), numbered as the bgp lessons
 number it: 0 Weight, 1 `LOCAL_PREF`, 2 locally originated, 3 `AS_PATH` length, 4 `ORIGIN`, 5 MED
 (only between paths whose `AS_PATH` starts with the same AS, unless `always_compare_med`), 6 eBGP over
 iBGP, 7 IGP cost, 9a the oldest eBGP path (unless `compare_routerid`), 9b Router ID (the
@@ -1115,7 +1115,7 @@ Rules:
   the result, or hold it with `until:`, not on the step that applies the fix (a check run 2 s after a
   solve shows a FAIL).
 * **Recorded narration** (`scripts/dev/narrate.py`): a step's `say:` text can be pre-rendered with a local
-  open-source voice (Kokoro-82M, one voice: am_michael, so animations are timed to one narration); a step
+  open-source voice (Kokoro-82M, one voice: af_heart, so animations are timed to one narration); a step
   without a clip shows its captions only (the browser voice was removed on 2026-12-22). Write `say:` lines for listening: whole sentences, numbers and
   addresses as they appear in the captions (the pronunciation pass reads them), no Markdown tables.
   `scripts/dev/record-lab.mjs` turns a played lab into a video. narrate.py runs Kokoro natively on the Mac by

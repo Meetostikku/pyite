@@ -89,25 +89,4 @@ function pduStepHtml(items, sel = 0) {
   return `<div class="pdubox tabs"><div class="pdutabs">${tabs}</div>${pduTableHtml(items[i].n, items[i].note, items[i].bad)}</div>`;
 }
 
-// The tag under a moving dot on the topology: a small muted label on its own node that follows the
-// dot (cytoscape emits "position" while it animates) and goes when the dot goes.
-function pduAttachTag(dot, text) {
-  if (typeof cy === "undefined" || !cy || !text || !dot || dot.removed()) return;
-  if (cy.scratch("_pduHooked") !== true) {
-    cy.scratch("_pduHooked", true);
-    const tagOf = n => cy.getElementById("pkttag:" + n.id());
-    cy.on("position", "node.pkt", ev => { const t = tagOf(ev.target); if (t.nonempty()) t.position({...ev.target.position()}); });
-    cy.on("remove", "node.pkt", ev => { const t = tagOf(ev.target); if (t.nonempty() && !t.removed()) cy.remove(t); });
-  }
-  cy.add({group: "nodes", classes: "pkttag", data: {id: "pkttag:" + dot.id(), label: text}, position: {...dot.position()}});
-}
-// Its style, merged into the topology's (sim.js's simGraphStyle). Small, muted, below the dot, so the
-// dot's own label stays on top and the tag covers as little of the map as it can.
-function pduGraphStyle(s) {
-  const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-  return [{selector: "node.pkttag", style: {"width": 1, "height": 1, "background-opacity": 0, "border-width": 0,
-    "label": "data(label)", "font-size": 9 * s, "font-weight": 500, "color": css("--ink"), "text-valign": "bottom",
-    "text-halign": "center", "text-margin-y": 6 * s, "text-background-color": css("--bg"), "text-background-opacity": 0.92,
-    "text-background-shape": "roundrectangle", "text-background-padding": 2 * s, "text-border-width": 1,
-    "text-border-color": css("--line"), "text-border-opacity": 0.9, "events": "no", "z-index": 98}}];
-}
+// The tag under a moving dot on the topology is drawn by the map's renderer (topo-svg.js).

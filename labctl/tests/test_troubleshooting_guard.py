@@ -24,6 +24,6 @@ def test_readings_and_other_labs_are_not():
 def test_no_troubleshooting_lab_has_quizzes_or_play_steps():
     for lab in _labs().values():
         if core.is_troubleshooting(lab):
-            text = (lab.path / "README.md").read_text()
+            text = lab.workbook() or ""   # an FRR version's comes from its base lab
             if not core.is_drill(lab):      # an incident drill may keep quizzes on the process (#1854, ICD §6.7)
                 assert "```quiz" not in text, lab.id

@@ -1,0 +1,6 @@
+#!/bin/sh
+# nx <node> <cmd> [args…]: run a command inside lab node <node>: its network namespace (ip netns, which also
+# binds /etc/netns/<node>/* over /etc), its own hostname, /root and FRR run directory.
+n=$1; shift
+[ -d "/var/lib/pyite/nodes/$n" ] || { echo "nx: no node $n" >&2; exit 2; }
+exec ip netns exec "$n" unshare -u /usr/local/lib/pyite/enter "$n" "$@"

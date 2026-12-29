@@ -2,14 +2,24 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `bgp-policy-communities-customer-signaling`: Border Gateway Protocol (BGP) policy and communities.
+<!-- /only -->
+<!-- only: frr -->
+- `bgp-policy-communities-customer-signaling-frr`: Border Gateway Protocol (BGP) policy and communities.
+<!-- /only -->
 - `routing-bfd`: Bidirectional Forwarding Detection (BFD) control packets and detection timers.
 - How an External BGP (eBGP) session starts and ends: the Hold Timer, KEEPALIVE messages, and the withdrawal of a lost neighbor's routes.
 - What a route reflector does: it passes routes between the internal BGP routers of one network.
 
 ## Scenario
 
+<!-- only: srl -->
 Backbone **Autonomous System (AS) 65000** connects west Provider Edge (PE) `pe1` (Nokia SR Linux) to dual-homed Customer Edge (CE) `ce` (AS 65100, FRRouting (FRR)). It has two equal-cost exits, `pe2` (north) and `pe3` (south), and Route Reflector (RR) `rr1` (FRR) reflects routes between them. Everything is up and `h1` can ping `h2`. Yet if the `pe2–ce` path fails silently, `pe2` waits up to **180 seconds** for FRR's BGP Hold Timer to expire. Your job is to attach BFD to both External Border Gateway Protocol (eBGP) sessions, so a failure is noticed in under a second.
+<!-- /only -->
+<!-- only: frr -->
+Backbone **Autonomous System (AS) 65000** connects west Provider Edge (PE) `pe1` to dual-homed Customer Edge (CE) `ce` (AS 65100). It has two equal-cost exits, `pe2` (north) and `pe3` (south), and Route Reflector (RR) `rr1` reflects routes between them. Every router runs FRRouting (FRR). Everything is up and `h1` can ping `h2`. Yet if the `pe2–ce` path fails silently, `pe2` waits up to **180 seconds** for FRR's BGP Hold Timer to expire. Your job is to attach BFD to both External Border Gateway Protocol (eBGP) sessions, so a failure is noticed in under a second.
+<!-- /only -->
 
 | Node | Platform | Role / AS | Customer eBGP link |
 |---|---|---|---|
@@ -106,6 +116,7 @@ simulate:
       - {path: [h1, pe1, pe3, ce, h2], label: "dst 192.168.2.10", color: "#e8590c", at: 0.8}
 ```
 
+<!-- only: srl -->
 Here is the same failure measured in a run of this lab: first with BGP alone, then after Task 1.
 
 ```show
@@ -132,6 +143,7 @@ simulate:
     mark: {nobfd.t3: {text: Hold Timer Expired, tone: bad}, bfd.t3: {text: "long done, via pe3", tone: ok}}
 ```
 
+<!-- /only -->
 Task 1 sets up this steady state on both customer links:
 
 ```show
@@ -168,6 +180,21 @@ exit
 end
 ```
 
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: |
+    router bgp 65000
+     neighbor 10.0.6.1 fall-over bfd
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irb-bi-fwd-det-0.html
+junos:
+  cmd: |
+    set protocols bgp group ce neighbor 10.0.6.1 bfd-liveness-detection minimum-interval 300
+    set protocols bgp group ce neighbor 10.0.6.1 bfd-liveness-detection multiplier 3
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/bfd-liveness-detection-edit-protocols-bgp.html
+```
+
+<!-- /only -->
 ```on:pe3
 configure terminal
 router bgp 65000
@@ -187,6 +214,7 @@ router bgp 65100
 exit
 end
 ```
+<!-- only: srl -->
 
 ```vendors
 ios-xe:
@@ -200,12 +228,18 @@ junos:
   cmd: set protocols bgp group ebgp neighbor 10.0.6.0 bfd-liveness-detection minimum-interval 300
   doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/bfd-liveness-detection-edit-protocols-bgp.html
 ```
+<!-- /only -->
 
 **Why `timers 60 180`?** Those are the keepalive and hold time these sessions already use, so BGP's own timers don't change. The line is there because of FRR 10.4.1, the version in this lab.
 
 When a neighbor has no hold time of its own configured, `bgpd` doesn't close the session when BFD goes down. It starts a 30-second "BFD hold" timer first: `show bgp neighbors 10.0.6.1` prints `BFD Hold Time (interval 30)`.
 
+<!-- only: srl -->
 In a run of this lab without the line, BFD went down within about a second of a silent failure, but the BGP session stayed up for 30 more seconds. With `neighbor … timers 60 180` the same failure closed the session at once.
+<!-- /only -->
+<!-- only: frr -->
+In a run of this lab without the line, BFD went down about 1 s after a silent failure on `pe2–ce`, but the BGP session stayed up until +31 s. With `neighbor … timers 60 180` the same failure closed the session together with BFD, at about +1 s.
+<!-- /only -->
 
 FRR has since changed this (commit `ed8692b6` on its `stable/10.4` branch, after 10.4.1): the timer now starts only when the BGP hold time is configured as zero, and `neighbor … bfd strict hold-time` sets how long it runs (FRR source, file bgp_bfd.c).
 
@@ -216,6 +250,7 @@ show bfd peers brief
 show bfd peer 10.0.6.1
 ```
 
+<!-- only: srl -->
 ```vendors
 ios-xe:
   cmd: show bfd neighbors detail
@@ -224,6 +259,20 @@ junos:
   cmd: show bfd session
   doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/ref/command/show-bfd-session.html
 ```
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: show bfd neighbors detail
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irb-bi-fwd-det-0.html
+junos:
+  cmd: show bfd session detail
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/high-availability/topics/topic-map/bfd-configuring.html
+sros:
+  cmd: show router bfd session
+  doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-s-commands-serv-2.html
+```
+<!-- /only -->
 
 ```on:pe3
 show bfd peers brief
@@ -343,9 +392,16 @@ This tests the neighbor's forwarding path rather than its BFD software, and lets
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check bgp-convergence-bfd
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check bgp-convergence-bfd-frr
+```
+<!-- /only -->
 
 ## Security lens
 
@@ -372,4 +428,7 @@ labctl check bgp-convergence-bfd
 - [RFC 4271 §4.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-4.2), [§10](https://www.rfc-editor.org/rfc/rfc4271.html#section-10) and [SR Linux 25.10 YANG, srl_nokia-bgp.yang](https://github.com/nokia/srlinux-yang-models): suggested and SR Linux hold time 90 s
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `neighbor <ip> bfd`
 - [FRR BFD documentation](https://docs.frrouting.org/en/latest/bfd.html): `echo-mode` and timer defaults
+<!-- only: frr -->
+- [FRR 10.4.1 `bgpd/bgp_bfd.c`](https://github.com/FRRouting/frr/blob/frr-10.4.1/bgpd/bgp_bfd.c) and [commit ed8692b6](https://github.com/FRRouting/frr/commit/ed8692b6fd): in 10.4.1 a BFD Down starts the 30 s BFD hold timer when the neighbor has no configured hold time; the later commit starts it only when the hold time is configured as zero (Part 1)
+<!-- /only -->
 - Live output from this lab (Dec 2026, FRR 10.4): `show bfd peer 10.0.6.1` (and `counters`) on `pe2`, and BFD Control packets captured on `pe2:eth3`, whose last four bytes are `00 00 c3 50` (Required Min Echo RX Interval 50000 µs) with `Echo transmission interval: disabled`

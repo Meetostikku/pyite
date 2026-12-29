@@ -25,6 +25,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import builder, checkins, conditions, conversations, core, exchanges, faults, flows, history, levers, measure, packs, peers, probes, progress, protocols, resources, routing, runs, search, streams, videos
+from .vblocks import workbook_of
 from .core import LabError
 from . import webproxy   # lab web pages (own listener, own origin)
 from . import pdu        # compact protocol fields of live packets (show cards)
@@ -194,8 +195,7 @@ def search_snippets(query: str, ids: list[str]) -> dict:
             lab = labs.get(lid)
             if lab and n.isdigit():
                 if lid not in readmes:
-                    f = lab.path / "README.md"
-                    readmes[lid] = f.read_text() if f.is_file() else ""
+                    readmes[lid] = workbook_of(lab) or ""
                 part = search.part_text(readmes[lid], int(n))
                 text = part and part[1]
         elif kind == "l" and ref in labs:
@@ -217,8 +217,9 @@ def _warm_search():
 
 
 def lab_detail(lab: core.Lab) -> dict:
-    from . import tabs
-    kinds = core.kinds()
+    from . import nodeviews, tabs
+    track = (core.tree_context(lab.path) or {}).get("track")
+    views = nodeviews.for_lab(lab, track)   # the node window's buttons in their order (#2783)
     return {
         **lab.summary(),
         # image sets this install leaves out (Gitea #1487): the command that adds them, for the workbook's note
@@ -238,7 +239,8 @@ def lab_detail(lab: core.Lab) -> dict:
         "series_at": core.series_step(lab) if lab.series else None,
         "job": JOBS.get(lab.id),
         "nodes": [{"id": n, "kind": s["kind"], "family": core.family(s["kind"]), "label": s.get("label", ""), "level": s.get("level", 1),
-                   "pos": s.get("pos"), "views": list(kinds[s["kind"]].get("views", {})), "role": s.get("role"),
+                   "pos": s.get("pos"), "views": views[n]["views"], "views_focus": views[n]["focus"],
+                   "views_main": views[n]["main"], "role": s.get("role"),
                    "radios": radios.radio_nodes({n: s}).get(n, [])}   # simulated Wi-Fi radios, capture points (ADR-0018)
                   for n, s in lab.nodes.items()],
         "links": [{"id": l.id, "a": l.a, "a_if": l.a_if, "b": l.b, "b_if": l.b_if} for l in lab.links],
@@ -249,7 +251,7 @@ def lab_detail(lab: core.Lab) -> dict:
         "tests": lab.data.get("tests") or [],
         "features": core.lab_features(lab),
         # the big-lab viewer: its track, the flows it plays and the boxes it draws
-        "track": (core.tree_context(lab.path) or {}).get("track"),
+        "track": track,
         "flows": lab.data.get("flows") or [],
         "groups": lab.data.get("groups") or [],
         "video": lab.data.get("video"),   # the narrated video's chapters (viewer ?video=1, core.validate_video)
@@ -361,10 +363,22 @@ class Handler(BaseHTTPRequestHandler):
         if STATIC not in f.parents or not f.is_file():
             return self._json({"error": "not found"}, 404)
         ctype = STATIC_TYPES.get(f.suffix[1:], "application/octet-stream")
+        # The browser keeps each file and asks again on every load (no-cache) with the ETag it has: an unchanged
+        # file costs a 304 and no body, a changed one has a new ETag and comes whole. That is the cache-busting,
+        # so the pages carry no hand-kept ?v=N any more (the workspace sent 5 MB on every load before).
+        st = f.stat()
+        etag = f'"{st.st_size:x}-{st.st_mtime_ns:x}"'
+        if etag in [t.strip() for t in (self.headers.get("If-None-Match") or "").split(",")]:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            return
         body = f.read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", ctype + ("; charset=utf-8" if ctype.startswith("text/") or ctype.endswith("+xml") else ""))
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("ETag", etag)
         self.send_header("Cache-Control", "no-cache")   # revalidate, so UI updates show up without a hard reload
         self.end_headers()
         self.wfile.write(body)

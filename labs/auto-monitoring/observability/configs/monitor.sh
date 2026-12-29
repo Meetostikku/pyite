@@ -2,9 +2,12 @@ ip addr add 192.168.1.10/24 dev eth1
 ip route replace 10.0.0.0/8 via 192.168.1.1
 ip -6 route del default dev eth0 2>/dev/null
 
-# Grafana and Alertmanager are Alpine packages (Prometheus is already in the image). Until the
-# host image ships them, install the pinned versions when the lab starts (about 15 seconds).
-apk info -e grafana >/dev/null 2>&1 || apk add -q --no-cache 'grafana~11.0' 'alertmanager~0.27'
+# Grafana and Alertmanager come baked into the host image (images/host), with Prometheus: the lab
+# never downloads at start (no internet at runtime). An image built before them says so and stops.
+apk info -e grafana >/dev/null 2>&1 && apk info -e alertmanager >/dev/null 2>&1 || {
+  echo "monitor.sh: grafana or alertmanager is missing from this pyite/host image; rebuild it (images/host)" >&2
+  exit 1
+}
 mkdir -p /etc/prometheus/rules /var/lib/prometheus /etc/alertmanager /var/lib/alertmanager \
   /etc/grafana/provisioning/datasources /etc/grafana/provisioning/dashboards \
   /var/lib/grafana/dashboards /var/log/grafana

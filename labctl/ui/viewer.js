@@ -8,9 +8,9 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
-const SVGNS = "http://www.w3.org/2000/svg";
+const SVGNS = PyiteTopo.svg.NS;   // the map's SVG helpers are the topology renderer's (topo-svg.js)
 // a node's label without its own name ("pc3 · Sales" next to "pc3"), as on the lab page (app.js, #342)
-const labelRest = (id, label) => { const s = String(label ?? ""); return s === id ? "" : s.startsWith(id + " · ") ? s.slice(id.length + 3) : s; };
+const labelRest = PyiteTopo.layers.labelRest;   // topo-layers.js
 const store = {
   get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
@@ -124,21 +124,12 @@ function anchorOf(node) {
   const g = closedHolder(node);
   return g ? {key: "g:" + g.id, pt: center(g.box), group: g} : {key: "n:" + node, pt: V.nodes[node].pos || [0, 0]};
 }
-function worldBounds(items) {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const [x, y, w = 0, h = 0] of items) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + w); y1 = Math.max(y1, y + h); }
-  return [x0, y0, x1 - x0, y1 - y0];
-}
+const worldBounds = PyiteTopo.svg.bounds;
 
 // =====================================================================================
 // Map drawing (SVG). Redrawn whole on a box toggle; the packet and the path are redrawn per frame.
 // =====================================================================================
-const el = (tag, attrs = {}, parent) => {
-  const e = document.createElementNS(SVGNS, tag);
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-  if (parent) parent.appendChild(e);
-  return e;
-};
+const el = PyiteTopo.svg.el;
 function hopNodes() { return V.flow ? V.flow.hops.map(h => h.at) : []; }
 
 function drawMap() {
@@ -194,7 +185,7 @@ function drawMap() {
     const cut = s.ids.filter(id => down.has(id)).length;
     el("line", {class: "lk" + (s.n > 1 ? " bundle" : "") + (cut ? cut === s.n ? " cut" : " partcut" : ""), x1: s.a.pt[0], y1: s.a.pt[1], x2: s.b.pt[0], y2: s.b.pt[1]}, gLinks);
     // a wide invisible line on top: click it to pull one of its cables
-    el("line", {class: "lkhit", "data-seg": k, x1: s.a.pt[0], y1: s.a.pt[1], x2: s.b.pt[0], y2: s.b.pt[1]}, gLinks);
+    el("line", {class: "lkhit", "data-seg": k, "data-link": s.n === 1 ? s.ids[0] : null, x1: s.a.pt[0], y1: s.a.pt[1], x2: s.b.pt[0], y2: s.b.pt[1]}, gLinks);
     if (cut) {
       const t = el("text", {class: "cutmark", x: (s.a.pt[0] + s.b.pt[0]) / 2, y: (s.a.pt[1] + s.b.pt[1]) / 2 + 5, "text-anchor": "middle"}, gLinks);
       t.textContent = "✂";
@@ -206,7 +197,7 @@ function drawMap() {
     if (closedHolder(id) || !n.pos) continue;
     const up = !V.startup || !V.startup.topo_up || V.startup.nodes_up.includes(id);
     const lost = V.faults.find(f => f.kind === "node" && f.target === id);
-    const G = el("g", {class: `nd ${n.kind === "host" ? "host" : n.kind === "srl" ? "srl" : "frr"} ${onPath.has(id) ? "onpath" : ""} ${up ? "" : "down"} ${small ? "small" : ""} ${lost ? "lost " + lost.mode : ""}`, "data-n": id}, gNodes);
+    const G = el("g", {class: `nd ${n.kind === "host" ? "host" : n.kind === "srl" ? "srl" : "frr"} ${onPath.has(id) ? "onpath" : ""} ${up ? "" : "down"} ${small ? "small" : ""} ${lost ? "lost " + lost.mode : ""}`, "data-n": id, "data-node": id}, gNodes);
     el("circle", {cx: n.pos[0], cy: n.pos[1], r: n.kind === "host" ? 9 : 11}, G);
     const t = el("text", {x: n.pos[0], y: n.pos[1] + 24, "text-anchor": "middle"}, G);
     t.textContent = shortName(id);
@@ -215,7 +206,14 @@ function drawMap() {
   drawPath();
   drawFx();
   EXT.map.forEach(fn => { try { fn(W); } catch (e) { console.warn("viewer map layer", e); } });
+  if (V.lab) mapDrawn();
 }
+// The map's test surface (scripts/ui-tests), as on the lab page (app.js): ready() resolves once the map is drawn;
+// the nodes carry data-node, a link that isn't bundled data-link.
+let mapDrawn = () => {};
+const MAP_READY = new Promise(ok => { mapDrawn = () => { mapDrawn = () => {}; ok({lab: LAB_ID, renderer: "svg", nodes: Object.keys(V.nodes).length}); }; });
+window.pyite = window.pyite || {};
+window.pyite.topo = {renderer: "svg", ready: () => MAP_READY, nodes: () => Object.keys(V.nodes), links: () => V.links.map(l => l.id)};
 function shortName(id) {
   // inside an open DC box the DC prefix is noise: "dc2-p1-leaf1" reads as "p1-leaf1"
   const g = groupsOf(id).filter(g => V.open[g.id]).pop();
@@ -314,7 +312,7 @@ function drawLive() {
 function applyView(ease = false) {
   const W = $("#vWorld");
   W.classList.toggle("ease", ease);
-  W.style.transform = `translate(${V.view.x}px, ${V.view.y}px) scale(${V.view.k})`;
+  W.style.transform = PyiteTopo.svg.viewTransform(V.view);
   document.documentElement.style.setProperty("--k", (1 / V.view.k).toFixed(4));
   const small = V.view.k < 0.55;
   $$(".nd").forEach(n => n.classList.toggle("small", small));
@@ -322,9 +320,7 @@ function applyView(ease = false) {
 function fitTo(b, ease = true) {
   const r = $("#vSvg").getBoundingClientRect();
   if (!r.width || !r.height) return;
-  const pad = 30;
-  const k = Math.min((r.width - 2 * pad) / b[2], (r.height - 2 * pad - 30) / b[3], 1.6);
-  V.view = {k, x: (r.width - b[2] * k) / 2 - b[0] * k, y: (r.height - b[3] * k) / 2 - b[1] * k + 15};
+  V.view = PyiteTopo.svg.fitView(b, r.width, r.height, {pad: 30, max: 1.6, extraH: 30, dy: 15});
   applyView(ease);
 }
 function fit() {

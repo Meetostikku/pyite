@@ -2,22 +2,48 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `ospf-multi-area-virtual-links`: what an Area Border Router (ABR) does, why each area has its own Link-State Database (LSDB), and how a Type 3 Summary-LSA carries a prefix and its cost into the next area, on SR Linux and FRRouting (FRR).
+<!-- /only -->
+<!-- only: frr -->
+- `ospf-multi-area-virtual-links-frr`: what an Area Border Router (ABR) does, why each area has its own Link-State Database (LSDB), and how a Type 3 Summary-LSA carries a prefix and its cost into the next area.
+<!-- /only -->
 
 ## Scenario
 
+<!-- only: srl -->
 Five routers span three normal Open Shortest Path First (OSPF) areas, and all adjacencies are `Full`:
+<!-- /only -->
+<!-- only: frr -->
+Five routers, all running FRRouting (FRR), span three normal Open Shortest Path First (OSPF) areas, and all adjacencies are `Full`:
+<!-- /only -->
 
+<!-- only: srl -->
 - Area 1: `r1–r2`, Nokia SR Linux.
+<!-- /only -->
+<!-- only: frr -->
+- Area 1: `r1–r2`.
+<!-- /only -->
 - Area 0, the backbone: `r2–r3–r4`.
+<!-- only: srl -->
 - Area 2: `r4–r5`, FRR.
+<!-- /only -->
+<!-- only: frr -->
+- Area 2: `r4–r5`.
+<!-- /only -->
 
 In Area 0, `r3` holds two static routes to networks outside OSPF: `203.0.113.0/24` and `198.51.100.0/24`. OSPF doesn't know about them yet. In this lab you redistribute them on `r3`, which makes `r3` an Autonomous System Boundary Router (ASBR). Then you inspect the Type 4 and Type 5 Link-State Advertisements (LSAs) this creates. Finally you compare how routers count the cost of an External Type 1 (E1) and an External Type 2 (E2) route.
 
 | Node | Platform | Role | Loopback (Router ID) | Area(s) |
 |------|----------|------|----------------------|---------|
+<!-- only: srl -->
 | `r1` | SR Linux | Area 1 internal | `10.255.0.1/32` | Area 1 |
 | `r2` | SR Linux | ABR | `10.255.0.2/32` | Area 1 ↔ Area 0 |
+<!-- /only -->
+<!-- only: frr -->
+| `r1` | FRR | Area 1 internal | `10.255.0.1/32` | Area 1 |
+| `r2` | FRR | ABR | `10.255.0.2/32` | Area 1 ↔ Area 0 |
+<!-- /only -->
 | `r3` | FRR | Area 0 ASBR | `10.255.0.3/32` | Area 0 (`203.0.113.0/24`, `198.51.100.0/24`) |
 | `r4` | FRR | ABR | `10.255.0.4/32` | Area 0 ↔ Area 2 |
 | `r5` | FRR | Area 2 internal | `10.255.0.5/32` | Area 2 |
@@ -215,13 +241,27 @@ exit
 end
 ```
 
+<!-- only: srl -->
 Inspect the Type 4 and Type 5 LSAs and computed metrics on `r1` (SR Linux) and `r5` (FRR):
+<!-- /only -->
+<!-- only: frr -->
+Inspect the Type 4 and Type 5 LSAs and computed metrics on `r1` and `r5`:
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r1
 show network-instance default protocols ospf database
 show network-instance default route-table ipv4-unicast prefix 203.0.113.0/24
 show network-instance default route-table ipv4-unicast prefix 198.51.100.0/24
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+show ip ospf database
+show ip route 203.0.113.0/24
+show ip route 198.51.100.0/24
+```
+<!-- /only -->
 
 ```on:r5
 show ip ospf database asbr-summary
@@ -257,6 +297,7 @@ N E2 203.0.113.0/24        [20/50] tag: 0
 - `N E1` shows one combined total, `[70]` (`20 + 50`).
 - `N E2` shows `[internal/external]` = `[20/50]`. You see both the tie-breaking internal cost and the external metric, alongside `tag: 0`.
 
+<!-- only: srl -->
 On SR Linux, `show network-instance default route-table ipv4-unicast prefix <prefix>` shows `Pref 150` (`external-preference`) and the winning metric.
 
 Step through the lookups `r5` makes, from the two Type 5s to the routes it installs:
@@ -297,6 +338,10 @@ simulate:
     tables: {"r5: routing table": {set: [[203.0.113.0/24, "20/50 (E2)", 10.0.4.0 (r4)]]}}
     mark: {"r5: routing table": {203.0.113.0/24: ok}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+In `show ip route <prefix>`, both kinds appear as `Known via "ospf", distance 110`. FRR keeps one administrative distance for every OSPF route unless you set `distance ospf external`. Inside OSPF itself, it orders E1 ahead of E2.
+<!-- /only -->
 
 ### What happened
 
@@ -310,6 +355,7 @@ simulate:
 
 Step through how both external routes reached `r1` and `r5`, and how each added up its metric:
 
+<!-- only: srl -->
 ```show
 title: "AS-wide Type 5 flooding and per-area Type 4 ASBR-Summary origination"
 text: "Live mode captures LS Updates on r2:e1-2 during Task 1. Simulate steps through r3's two Type 5 LSAs crossing all three areas, the Type 4 LSAs the ABRs add, and the sums r1 and r5 work out."
@@ -332,6 +378,31 @@ simulate:
   - caption: "r1 and r5 each reach their ABR at cost 10, plus the Type 4's 10, so ASBR r3 is 20 away. E1 adds that to the external metric: 20 + 50 = 70. E2 uses the external metric alone, 50, and keeps the 20 only to break ties."
     tables: {"r1 and r5: external routes": {set: [[198.51.100.0/24, E1, "70"], [203.0.113.0/24, E2, "50 (internal 20)"]]}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: "AS-wide Type 5 flooding and per-area Type 4 ASBR-Summary origination"
+text: "Live mode captures LS Updates on r2:eth2 during Task 1. Simulate steps through r3's two Type 5 LSAs crossing all three areas, the Type 4 LSAs the ABRs add, and the sums r1 and r5 work out."
+live: {link: "r2:eth2", filter: "proto 89", match: "LS Update", label: "Type 5 LSU", color: "#2b8a3e"}
+tables:
+  "r1 and r5: external routes":
+    columns: [prefix, type, metric]
+    rows:
+      - [198.51.100.0/24, E1, "–"]
+      - [203.0.113.0/24, E2, "–"]
+simulate:
+  - caption: "r3 redistributes its two static routes and becomes an ASBR. It floods two Type 5 AS-External LSAs into Area 0: 203.0.113.0/24 as E2 and 198.51.100.0/24 as E1, both metric 50, Advertising Router 10.255.0.3, Forwarding Address 0.0.0.0."
+    send:
+      - {from: r3, to: r2, label: "Type 5 (E1/E2, Adv=r3, FA=0.0.0.0)", color: "#2b8a3e", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.3, LSAs: "203.0.113.0 E2 50, 198.51.100.0 E1 50", Adv Router: 10.255.0.3, Fwd Address: 0.0.0.0}, tag: [Adv Router, Fwd Address]}
+      - {from: r3, to: r4, label: "Type 5 (E1/E2, Adv=r3, FA=0.0.0.0)", color: "#2b8a3e", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.3, LSAs: "203.0.113.0 E2 50, 198.51.100.0 E1 50", Adv Router: 10.255.0.3, Fwd Address: 0.0.0.0}, tag: [Adv Router, Fwd Address]}
+  - caption: "Type 5 LSAs flood AS-wide, so ABRs r2 and r4 pass them into Areas 1 and 2 unchanged, still naming r3. r3's Router-LSA stays in Area 0, so each ABR adds a Type 4 ASBR-Summary: 'I reach ASBR 10.255.0.3 at cost 10'."
+    send:
+      - {from: r2, to: r1, label: "Type 5 (unchanged) + Type 4 (r3)", color: "#e8590c", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.2, Area: 0.0.0.1, LSAs: "Type 5 ×2 (Adv 10.255.0.3), Type 4", ASBR-Summary: 10.255.0.3 at 10, Adv Router: 10.255.0.2}, tag: [LSAs, ASBR-Summary]}
+      - {from: r4, to: r5, label: "Type 5 (unchanged) + Type 4 (r3)", color: "#e8590c", pdu: {proto: OSPF LS Update, Router ID: 10.255.0.4, Area: 0.0.0.2, LSAs: "Type 5 ×2 (Adv 10.255.0.3), Type 4", ASBR-Summary: 10.255.0.3 at 10, Adv Router: 10.255.0.4}, tag: [LSAs, ASBR-Summary]}
+  - caption: "r1 and r5 each reach their ABR at cost 10, plus the Type 4's 10, so ASBR r3 is 20 away. E1 adds that to the external metric: 20 + 50 = 70. E2 uses the external metric alone, 50, and keeps the 20 only to break ties."
+    tables: {"r1 and r5: external routes": {set: [[198.51.100.0/24, E1, "70"], [203.0.113.0/24, E2, "50 (internal 20)"]]}}
+```
+<!-- /only -->
 
 <details class="deeper"><summary>Going deeper: Type 4 and Type 5 byte layouts</summary>
 
@@ -364,11 +435,26 @@ When several paths lead to the same ASBR, §16.4.1 prefers paths through non-bac
 
 </details>
 
+<!-- only: srl -->
 <details class="deeper"><summary>Going deeper: SR Linux vs FRR external route preference</summary>
+<!-- /only -->
+<!-- only: frr -->
+<details class="deeper"><summary>Going deeper: external route preference across implementations</summary>
+<!-- /only -->
 
+<!-- only: srl -->
 SR Linux 25.10 installs OSPF Type 5/7 external routes at `external-preference` **`150`** (versus `10` for internal OSPF). FRR 10.4 assigns administrative distance **`110`** to all OSPF routes and orders them inside OSPF by path type: intra-area (`O`), then inter-area (`O IA`), then type 1 externals, then type 2 externals.
+<!-- /only -->
+<!-- only: frr -->
+FRR 10.4 assigns administrative distance **`110`** to all OSPF routes and orders them inside OSPF by path type (RFC 2328 §11): intra-area (`O`), then inter-area (`O IA`), then type 1 externals, then type 2 externals.
+<!-- /only -->
 
+<!-- only: srl -->
 NSSA routes (`N1`, `N2`, next lab) share the tiers of `E1` and `E2`: an `N1` and an `E1` for the same prefix are compared by cost, and RFC 3101 §2.5 breaks an exact tie. `distance ospf external <n>` under `router ospf` gives externals their own distance.
+<!-- /only -->
+<!-- only: frr -->
+NSSA routes (`N1`, `N2`, next lab) share the tiers of `E1` and `E2`: an `N1` and an `E1` for the same prefix are compared by cost, and RFC 3101 §2.5 breaks an exact tie. `distance ospf external <n>` under `router ospf` can give externals their own distance. Other implementations set it apart by default (Nokia uses preference `10` for internal OSPF and `150` for externals), which matters when the same prefix also arrives by another protocol.
+<!-- /only -->
 
 </details>
 
@@ -441,15 +527,27 @@ choices:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check ospf-external-stub-nssa-asbr-external
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check ospf-external-stub-nssa-asbr-external-frr
+```
+<!-- /only -->
 
 ## Security lens
 
 - Unfiltered redistribution (`redistribute bgp` or `redistribute static` without a route-map) can inject thousands of external routes as Type 5 LSAs across the entire OSPF domain, exhausting router memory and causing global flapping.
 - Because Type 5 LSAs flood unchanged across every normal area, a rogue ASBR in one corner can inject more-specific prefixes to hijack traffic domain-wide.
+<!-- only: srl -->
 - Notice it: `show ip ospf database external` (FRR) or `show network-instance default protocols ospf database` (SR Linux) shows every external prefix and its `Advertising Router`.
+<!-- /only -->
+<!-- only: frr -->
+- Notice it: `show ip ospf database external` shows every external prefix and its `Advertising Router`.
+<!-- /only -->
 - Stop it: always attach a strict prefix-list or route-map to `redistribute`. Use a database overflow limit where the implementation has one (RFC 1765; FRR 10.4 has none, so the route-map is your filter). Shield edge areas by making them stub areas or NSSAs (the next two labs).
 
 ## Further consideration
@@ -466,13 +564,18 @@ The tag was in use by then too. A science network run by the National Aeronautic
 ## Reference
 
 - [RFC 2328 §12.4.3–§12.4.4](https://www.rfc-editor.org/rfc/rfc2328.html#section-12): Type 4 ASBR-Summary LSAs, Type 5 AS-External LSAs, and Forwarding Address
+<!-- only: frr -->
+- [Nokia SR Linux 25.10 YANG, srl_nokia-ospf.yang](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): external-preference defaults to 150, preference to 10
+<!-- /only -->
 - [FRRouting 10.4 Zebra documentation](https://docs.frrouting.org/en/stable-10.4/zebra.html): the administrative distance table (OSPF 110)
 - [RFC 2328 §2.3 and §16.4](https://www.rfc-editor.org/rfc/rfc2328.html#section-16): the two external metric types (§2.3), external route calculation and E1 vs E2 precedence (§16.4)
 - [RFC 2328 Appendix A.4.5 and Appendix E](https://www.rfc-editor.org/rfc/rfc2328.html#appendix-A): AS-External LSA format and Link State ID choice
 - [RFC 3101 §2.5](https://www.rfc-editor.org/rfc/rfc3101.html#section-2.5): NSSA and external route tie-breaking
 - [FRR `ospfd/ospf_lsa.h`](https://github.com/FRRouting/frr/blob/stable/10.4/ospfd/ospf_lsa.h): default external metric 20, type 2
+<!-- only: srl -->
 - [Nokia SR Linux 25.10 YANG, srl_nokia-ospf.yang](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): `external-preference` defaults to 150, preference to 10; the external-db-overflow container
 - [Nokia SR Linux 25.10 OSPF Configuration Guide](https://documentation.nokia.com/srlinux/): external-preference and OSPF database inspection
+<!-- /only -->
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/stable-10.4/ospfd.html): `redistribute`, `route-map` and `distance ospf`
 - [RFC 2328 §11 and §16.4.1](https://www.rfc-editor.org/rfc/rfc2328.html#section-16): path-type order and RFC 1583 compatibility
 - [RFC 1765](https://www.rfc-editor.org/rfc/rfc1765.html): OSPF database overflow

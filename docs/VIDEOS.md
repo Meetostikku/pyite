@@ -22,7 +22,7 @@ flowchart LR
    `say:` text and what the screen shows while it's said (`zoom:`, `show:` with `card:`, `mark:`,
    `view:`). The rules are in ICD §6.5; the short version is below.
 2. **Voice.** `scripts/dev/narrate.py` turns every `say:` line into a clip with Kokoro-82M (Apache-2.0),
-   locally, in one voice (`am_michael`), so the videos sound the same and their timing holds.
+   locally, in one voice (`af_heart`), so the videos sound the same and their timing holds.
 3. **Record.** `scripts/dev/record-lab.mjs` plays the lesson in the UI's video mode (`?video=1`) at
    1920x1080, as the demo learner Fluffhead, and writes an MP4 and its captions (`.vtt`).
 4. **Check.** Watch it with the script open. At every sentence the screen shows what the sentence is about,

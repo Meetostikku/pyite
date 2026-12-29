@@ -61,7 +61,24 @@ def cmd_show(a):
         print(text)
 
 
+def _at_source(lab):
+    """For an FRR version whose workbook is rendered from its base lab's README (vblocks.py): turn 'README line N'
+    in its messages into the base file's line. Other labs: messages as they are."""
+    if lab.readme_path == lab.path / "README.md" or not lab.readme_path.is_file():
+        return lambda msgs: msgs
+    from . import vblocks
+    src, where = lab.readme_path.read_text(), lab.data.get("variant_of") or str(lab.readme_path.parent)
+    return lambda msgs: vblocks.point_at_source(msgs, src, "frr", where)
+
+
 def cmd_validate(a):
+    # one check of the lab files for the whole run: without it each lab lookup stat-walked the whole tree
+    # again, 795 walks and ~70% of a full validate (Gitea #2028)
+    with core.one_scan():
+        return _validate(a)
+
+
+def _validate(a):
     labs = []
     for x in a.labs:
         if x == "checkins" or x.startswith("checkin:"):
@@ -72,10 +89,14 @@ def cmd_validate(a):
     bad = warned = 0
     by_id = {l.id: l for l in core.all_labs(include_off=True)}   # the FRR twins, for twin_lint
     glossary = core.yaml.load(core.GLOSSARY.read_text(), Loader=core._FAST) or {}
-    from . import resources
+    from . import lite, resources
     fp = resources._footprint()
     for lab in labs:
-        errs = core.validate(lab)
+        # an unknown lab.yaml key is an error here (every lab was clean, Dec 28), not at lab start: an
+        # older pack with a stray key still runs
+        errs = core.validate(lab) + core.keys_lint(lab)
+        at_source = _at_source(lab)
+        errs = at_source(errs)
         mark = f"{C['ok']}ok{C['x']}" if not errs else f"{C['bad']}FAIL{C['x']}"
         sz = resources.lab_size(lab, fp) if lab.nodes else None
         size = (f"  {C['dim']}size {sz['size']} (~{sz['need_mb'] / 1024:.1f} GB of nodes"
@@ -83,7 +104,8 @@ def cmd_validate(a):
         print(f"{mark:>12}  {lab.id}{size}")
         for e in errs:
             print(f"              - {e}")
-        warns = core.glossary_lint(lab, glossary) + core.restart_lint(lab) + core.twin_lint(lab, by_id) + core.link_lint(lab) + core.part_show_lint(lab) + core.preset_lint(lab) + core.scene_lint(lab) + ([] if core.SUMMARY_IS_ERROR else core.summary_lint(lab)) + resources.size_lint(lab, fp)
+        warns = core.glossary_lint(lab, glossary) + core.restart_lint(lab) + core.twin_lint(lab, by_id) + core.link_lint(lab) + core.part_show_lint(lab) + core.preset_lint(lab) + core.scene_lint(lab) + ([] if core.SUMMARY_IS_ERROR else core.summary_lint(lab)) + resources.size_lint(lab, fp) + lite.warnings(lab)
+        warns = at_source(warns)
         for w in warns:   # warnings: they don't fail the lab, unless --strict
             print(f"              {C['dim']}warn: {w}{C['x']}")
         warned += len(warns)

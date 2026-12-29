@@ -4,12 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PYITE Lab Builder</title>
-<script src="vendor/cytoscape-3.30.2/cytoscape.min.js"></script>
 <script src="vendor/js-yaml-4.1.0/js-yaml.min.js"></script>
 <script src="vendor/dockview-core-8.8.3/dockview-core.min.js"></script>
-<link rel="stylesheet" href="style.css?v=96">
-<script src="prefs.js?v=45"></script>
-<script src="hints.js?v=41"></script>
+<link rel="stylesheet" href="style.css">
+<script src="prefs.js"></script>
+<script src="hints.js"></script>
 <style>
 header input.lid { width: 190px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
 header input.ltitle { width: 220px; }
@@ -62,6 +61,9 @@ table.ipam input:hover, table.ipam input:focus { border-color: var(--line); back
   <div class="banner" id="banner"></div>
   <div id="dv"></div>
 </div>
-<script src="builder.js?v=42"></script>
+<script src="topo-layers.js"></script>
+<script src="place.js"></script>
+<script src="topo-svg.js"></script>
+<script src="builder.js"></script>
 </body>
 </html>

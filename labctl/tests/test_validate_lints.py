@@ -105,3 +105,32 @@ def test_a_part_with_no_show_card_warns(tmp_path):   # #690
     lab = types.SimpleNamespace(path=tmp_path, reading=False)
     assert core.part_show_lint(lab) == ["Part 'Part 2 — Has none' has no ```show card (ICD §4.2, §6: at least one per Part)"]
     assert core.part_show_lint(types.SimpleNamespace(path=tmp_path, reading=True)) == []
+
+
+def test_unknown_lab_yaml_keys_warn(tmp_path):
+    # a key labctl doesn't read is ignored without a word: validate says so (audit Dec 26, finding 11)
+    (tmp_path / "lab.yaml").write_text("title: T\nuid: 01J\nsummery: one line\nprereqs: [x]\nrequires: [x]\n")
+    lab = core.load_lab_data(tmp_path, core._read_mapping(tmp_path / "lab.yaml") | {"id": "t"})
+    lab.data["_yaml_keys"] = list(core._read_mapping(tmp_path / "lab.yaml"))
+    w = core.keys_lint(lab)
+    assert len(w) == 2
+    assert "'prereqs'" in w[0] and "'summery'" in w[1] and "did you mean 'summary'" in w[1]
+    lab.data["_yaml_keys"] = ["title", "uid", "requires", "checks"]
+    assert core.keys_lint(lab) == []
+
+
+def test_load_records_the_keys_as_written():
+    lab = next(l for l in core.all_labs(include_off=True) if l.series)   # a series step and a plain lab
+    plain = next(l for l in core.all_labs(include_off=True) if not l.series)
+    for l in (lab, plain):
+        assert "title" in l.data["_yaml_keys"] and "module" not in l.data["_yaml_keys"]
+
+
+def test_an_unknown_lab_yaml_key_fails_validate(monkeypatch, capsys):
+    # an error in `labctl validate` since every lab was clean (Dec 28, #2753); lab start doesn't check it
+    import argparse
+    from pyite import cli
+    lab = core.all_labs(include_off=True)[0]
+    monkeypatch.setattr(core, "keys_lint", lambda l: ["lab.yaml: unknown key 'summery'"])
+    assert cli.cmd_validate(argparse.Namespace(labs=[lab.id], strict=False)) == 1
+    assert "unknown key 'summery'" in capsys.readouterr().out

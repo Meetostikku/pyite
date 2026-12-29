@@ -45,7 +45,7 @@ test("export a series, import it, open it, import it again under another name, r
   await page.locator(".imp a.btn.primary").click();
   await expect(page).toHaveURL(/#spanningtree\.switching-spanning-tree-root$/);
   await expect(page.locator("#labTitle")).toHaveText("Electing the root bridge");
-  await page.waitForFunction(() => cy && cy.nodes(":not(.pkt):not(.peerchip)").length === 5);
+  await page.waitForFunction(() => window.pyite.topo.nodes().length === 5);
 
   // the same file again: it's already installed, so it goes in under another name
   await openImport(page);

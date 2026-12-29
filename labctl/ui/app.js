@@ -14,11 +14,16 @@ const store = {
 };
 const dark = () => NF_PREFS.isDark();
 const S = () => NF_PREFS.scale;
-const FLOW_COLORS = ["#e8590c", "#1c7ed6", "#2b8a3e", "#c2255c", "#7048e8", "#0c8599", "#e67700", "#5c940d"];
+// the topology's Layers and History parts that the viewer shares (topo-layers.js, topo-history.js)
+const TOPO_L = PyiteTopo.layers, TOPO_H = PyiteTopo.history;
+const FLOW_COLORS = TOPO_L.FLOW_COLORS;
 const TOP_LANES = 6;
 const KIND_COLOR = k => css(k === "srl" ? "--srl" : k === "host" ? "--host" : "--frr");
+// what a page that embeds this one registered (hooks.js: VS Code's webviews); nothing registered = the usual
+const HOOKS = window.pyite.hooks, hook = name => HOOKS._host(name);
 
-let lab = null, cy = null, dv = null, pollTimer = null, topoEl = null;
+// TOPO: the map's renderer (drawGraph, topo-svg.js)
+let lab = null, TOPO = null, dv = null, pollTimer = null, topoEl = null;
 let flowData = [], selectedFlow = null, addrMap = null, prevCounters = null;
 
 async function api(path, opts = {}) {
@@ -92,6 +97,11 @@ function anchor(...ids) {
   return null;
 }
 function openPanel(id, component, title, params, ...anchors) {
+  const place = hook("placePanel");
+  if (place) return place({id, component, title, params, anchors, dv}, () => openPanelHere(id, component, title, params, ...anchors));
+  return openPanelHere(id, component, title, params, ...anchors);
+}
+function openPanelHere(id, component, title, params, ...anchors) {
   const existing = panel(id);
   if (existing) { existing.api.setActive(); return existing; }
   const ref = anchor(...anchors);
@@ -147,7 +157,7 @@ function sizeGroup(id, size) { try { panel(id).group.api.setSize(size); } catch 
 function applyPreset(name) {
   restoring = true;
   dv.clear();
-  PRESETS[name].build();
+  if (PRESETS[name]) PRESETS[name].build(); else HOOKS._preset(name)(dv);   // or the embedding page's own (hooks.js)
   restoring = false;
   store.set(LAYOUT_KEY + lab.id, JSON.stringify(dv.toJSON()));
 }
@@ -160,6 +170,8 @@ function unpopout(layout) {
   return layout;
 }
 function restoreLayout() {
+  const chosen = hook("chooseLayout") && hook("chooseLayout")({id: lab.id, type: lab.type});
+  if (chosen) return applyPreset(chosen);
   if (lab.type === "reading") return applyPreset("read");
   const saved = store.get(LAYOUT_KEY + lab.id);
   restoring = true;
@@ -280,23 +292,23 @@ $("#btnPanels").onclick = e => {
 };
 
 // Right-click a link: capture on it, or pull / reconnect its "cable" for failure drills.
-function linkMenu(x, y, edge, doc = document) {
-  const l = lab.links.find(v => `${v.a}:${v.a_if}--${v.b}:${v.b_if}` === edge.id());
+function linkMenu(x, y, linkId, doc = document) {
+  const l = lab.links.find(v => `${v.a}:${v.a_if}--${v.b}:${v.b_if}` === linkId);
   if (!l) return;
-  const isDown = edge.hasClass("down");
+  const isDown = !!TOPO && TOPO.link(linkId).get().state === "down";
   const setLink = async up => {
     if (!lab.running) return alert("Start the lab first.");
     try {
-      await post(`/labs/${lab.id}/link`, {link: edge.id(), up});
-      const ls = await api(`/labs/${lab.id}/links`).catch(() => null); if (ls && cy) applyLinkStates(ls);
+      await post(`/labs/${lab.id}/link`, {link: linkId, up});
+      const ls = await api(`/labs/${lab.id}/links`).catch(() => null); if (ls && TOPO) applyLinkStates(ls);
     } catch (e) { alert(e.message); }
   };
   menu(x, y, [
     {hdr: `${l.a}:${l.a_if}  ↔  ${l.b}:${l.b_if}`},
-    {label: "Capture on this link", fn: () => openCapture(edge.id())},
+    {label: "Capture on this link", fn: () => openCapture(linkId)},
     "-",
     // delay, loss, rate… (#810); not in a troubleshooting lab, where it could hide or mimic the fault
-    ...(lab.troubleshooting ? [] : [{label: "Impair this link (delay, loss, rate…)", fn: () => openImpair(edge.id())}]),
+    ...(lab.troubleshooting ? [] : [{label: "Impair this link (delay, loss, rate…)", fn: () => openImpair(linkId)}]),
     isDown ? {label: "Bring link up (reconnect)", fn: () => setLink(true)}
            : {label: "Take link down (pull the cable)", fn: () => setLink(false)},
   ], doc);
@@ -545,6 +557,20 @@ async function loadProgress() {
   catch (e) {   // forget the stored learner only when the server says it's gone, not on a slow or failed request (#1042)
     if (e.status === 400 && /no such profile/.test(e.message)) { PROFILE = null; store.del(PROFILE_KEY); renderProfileChip(); }
   }
+}
+// A page that picks the learner itself (hooks.js profile.onChoose; VS Code hides the 👤 chip): a progress footer
+// names the learner, or its "Choose who's learning" is a link to the page's picker
+function learnerNote(f) {
+  const choose = hook("chooseLearner"); if (!choose) return;
+  if (PROFILE) {
+    const s = document.createElement("span"); s.className = "host-who muted"; s.textContent = `👤 ${PROFILE.name} ·`; s.style.marginRight = "6px";
+    s.title = HOOKS._opts("chooseLearner").title || ""; f.insertBefore(s, f.firstChild); return;
+  }
+  const m = $(".muted", f);
+  if (!m || !/Choose who's learning/.test(m.textContent)) return;
+  m.innerHTML = m.innerHTML.replace(/Choose who's learning \(👤, top right\)/, `<a href="#" class="host-choose">Choose who's learning</a>`);
+  const a = $(".host-choose", m);
+  if (a) a.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); choose(); }, true);
 }
 function renderProfileChip() { $("#btnProfile").textContent = PROFILE ? `👤 ${PROFILE.name} ▾` : "👤 Who's learning? ▾"; }
 function refreshProgressViews() { if (homeShown()) renderHome(); progressHooks.forEach(fn => fn()); loadNav(); }
@@ -887,6 +913,7 @@ async function openLab(id) {
   // until this lab has loaded, the header buttons would act on the one before it (updateState re-enables them)
   ["#btnStart", "#btnPlay", "#btnStartSolved", "#btnSolve", "#btnReset", "#btnStop"].forEach(s => $(s).disabled = true);
   $("#state").className = "pill"; $("#state").textContent = "loading…";
+  HOOKS._changed();
   setupPill(null);   // the lab before's setup state isn't this one's
   const d = await api("/labs/" + id);
   if (location.hash.slice(1) !== id) return;   // left (home, or another lab) while this one was loading
@@ -944,13 +971,14 @@ async function updateState() {
   $("#btnPlay").title = lab.troubleshooting ? "Troubleshooting labs aren't played: it would give the tickets away"
     : d.running ? "Watch the lab played on the running topology: narrated, step by step" : "Start the lab and watch it played: narrated, step by step";
   $("#btnReset").disabled = busy || !d.running;
+  HOOKS._changed();
   const resetDone = lab._wasBusy && !busy && d.job && d.job.action === "reset";
   lab._wasBusy = busy;
   if (was !== d.running || resetDone) { addrMap = null; Object.values(terms).forEach(t => t.reconnect && t.reconnect()); }
   const hint = T(".hint");
   if (hint) hint.textContent = busy ? ({start: "Deploying the lab… the map comes alive when it is up", reset: "Resetting the lab…"}[d.job.action] || "Stopping the lab…")
     : d.running ? "Click a node for its page and CLI · click a link to capture · right-click a node or link for more" : d.series && d.topo_up ? `The series is running at lab ${d.series_at || "?"} — press Move here to bring it to this lab` : "Lab is stopped — press Start to deploy it";
-  if (!d.running && cy) cy.edges(".link").removeClass("up down load fwd rev");
+  if (!d.running && TOPO) TOPO.links().forEach(id => TOPO.link(id).style({state: null, load: null}));
   clearTimeout(pollTimer);
   pollTimer = setTimeout(updateState, STOPPING ? 1500 : busy || w ? 3000 : 10000);
   if (d.job && d.job.state === "error" && !lab._shownErr) { lab._shownErr = true; alert(d.job.action + " failed:\n\n" + d.job.log.slice(-2000)); }
@@ -960,6 +988,7 @@ async function updateState() {
 // Next lab ▶ in a series: the server applies this lab's solution on the way (marked "seen" if not done)
 const nextLabId = () => lab && lab.series && lab.series.labs[lab.series.step];
 async function nextLab() {
+  if (hook("onNextLab")) return hook("onNextLab")(nextLabId() || null);
   const nid = nextLabId(); if (!nid) return;
   if (lab.topo_up) {
     const others = await othersChoice(lab); if (!others) return;
@@ -1224,6 +1253,7 @@ async function act(action, body) {
   if (action === "stop") {   // feedback right away, before the server answers
     STOPPING = lab.id; const b = $("#btnStop");
     b.textContent = "Stopping…"; b.classList.add("pending"); b.disabled = true;
+    HOOKS._changed();
   }
   try { await post(`/labs/${lab.id}/${action}`, withProfile(body)); }
   catch (e) { if (action === "stop") STOPPING = null; alert(e.message); }
@@ -1275,15 +1305,10 @@ function ipamTable(rows) {
        e.source !== "plan" && h.live === false ? ' <span class="pill" title="planned but not configured on the node">not configured</span>' : ""}</div>`).join("")}</td></tr>`).join("") + "</table>";
 }
 function highlightIpam(e) {
-  if (!cy) return;
-  cy.elements().removeClass("path");
+  if (!TOPO) return;
   const nodes = new Set((e.hosts || []).map(h => h.node));
-  nodes.forEach(n => cy.$id(n).addClass("path"));
   const ifs = new Set((e.hosts || []).map(h => h.node + ":" + h.iface));
-  cy.edges(".link").forEach(ed => {
-    const d = ed.data();
-    if (ifs.has(ed.source().id() + ":" + d.sl) && ifs.has(ed.target().id() + ":" + d.tl)) ed.addClass("path");
-  });
+  TOPO.path({nodes: [...nodes], links: lab.links.filter(l => ifs.has(l.a + ":" + l.a_if) && ifs.has(l.b + ":" + l.b_if)).map(l => ({id: l.id}))});
 }
 
 // =====================================================================================
@@ -1319,8 +1344,8 @@ components.topology = (params, el, api) => {
   });
   $(".clearSel", el).onclick = clearSelection;
   // Draw once the panel has a real size (it may start in a background tab or a hidden window), then refit on resize.
-  // Cytoscape binds its mouse handlers to the window it was created in, so when the panel moves to a pop-out
-  // window (or back) the graph is rebuilt there; otherwise it would ignore every click.
+  // The map binds its drag handlers to the window it was created in, so when the panel moves to a pop-out
+  // window (or back) it is rebuilt there; otherwise a drag would stop at the old window.
   const box = $(".cy", el);
   let drawnIn = null, ro = null;
   const watch = () => {
@@ -1331,12 +1356,12 @@ components.topology = (params, el, api) => {
   };
   const fit = () => {
     if (!box.clientWidth || !box.clientHeight) return;
-    if (drawnIn !== box.ownerDocument || !cy || cy.container() !== box) {
+    if (drawnIn !== box.ownerDocument || !TOPO || TOPO.container() !== box) {
       if (drawnIn && drawnIn !== box.ownerDocument) watch();
       drawnIn = box.ownerDocument; drawGraph(box); prevCounters = null; overlayTick();
       return;
     }
-    cy.resize(); cy.fit(cy.nodes().not(LBL_ITEMS), 50); placeFlowbox();
+    TOPO.resize(); TOPO.fit({padding: 50}); placeFlowbox();
   };
   watch();
   const moved = api && api.onDidLocationChange ? api.onDidLocationChange(() => setTimeout(() => { watch(); fit(); }, 50)) : null;
@@ -1345,7 +1370,7 @@ components.topology = (params, el, api) => {
     dispose: () => {
       ro.disconnect(); if (moved) moved.dispose();
       if (topoEl === el) topoEl = null;
-      if (cy && cy.container() && el.contains(cy.container())) { cy.destroy(); cy = null; }
+      if (TOPO && TOPO.container() && el.contains(TOPO.container())) destroyTopo();
     },
   };
 };
@@ -1354,156 +1379,31 @@ const T = sel => topoEl && (topoEl.querySelector(sel) || document.querySelector(
 // ---------------------------------------------------------------- topology layers (what the graph shows)
 // One menu, each layer chosen on its own and remembered in this browser. "links" colours the links, so its
 // choices are exclusive; everything else stacks.
-const LAYERS_KEY = "pyite.layers";
+const LAYERS_KEY = TOPO_L.KEY;
 const LAYERS_DEFAULT = {links: "flows", cp: false, ifnames: true, peer: {ospf: true, ospf6: true, isis: true, bgp: true, ldp: true,
   msdp: true, pim: true, bfd: true, lacp: true, vrrp: true, ptp: true, ntp: true}};
-const LAYERS = (() => { try { const v = JSON.parse(localStorage.getItem(LAYERS_KEY) || "{}");
-  return {...LAYERS_DEFAULT, ...v, peer: {...LAYERS_DEFAULT.peer, ...(v.peer || {})}}; } catch { return structuredClone(LAYERS_DEFAULT); } })();
-const saveLayers = () => { try { localStorage.setItem(LAYERS_KEY, JSON.stringify(LAYERS)); } catch {} };
-function layersMenuHtml() {
-  const radio = (v, t, tip) => `<label class="item" title="${tip}"><input type="radio" name="links" value="${v}"${LAYERS.links === v ? " checked" : ""}> ${t}</label>`;
-  const box = (attr, on, t, tip) => `<label class="item" title="${tip}"><input type="checkbox" ${attr}${on ? " checked" : ""}> ${t}</label>`;
-  return `<div class="hdr">Links show</div>
-    ${radio("flows", "Traffic flows", "Animated lanes for the traffic crossing each link")}
-    ${radio("load", "Link load", "Link width and dash speed follow the packet rate")}
-    ${radio("vlans", "VLANs", "Color switch ports and links by VLAN")}
-    ${radio("off", "Nothing", "Plain links")}
-    ${box('data-k="cp"', LAYERS.cp, "Control-plane flows too", "Include routing-protocol, LLDP and ARP/ND flows")}
-    <div class="sep"></div><div class="hdr">Peering (live)</div>
-    <div class="seg">${box('data-peer="ospf"', LAYERS.peer.ospf, "OSPF", "Each router's OSPF neighbor states and its own DR/BDR role on the link")}
-    ${box('data-peer="ospf6"', LAYERS.peer.ospf6, "OSPFv3", "Each router's OSPFv3 (IPv6) neighbor states, with the neighbor's DR/BDR role")}
-    ${box('data-peer="bgp"', LAYERS.peer.bgp, "BGP", "BGP session state on each router")}</div>
-    <div class="seg">${box('data-peer="isis"', LAYERS.peer.isis, "IS-IS", "Each router's IS-IS adjacencies, with their level (L1 or L2)")}
-    ${box('data-peer="ldp"', LAYERS.peer.ldp, "LDP", "LDP sessions: on the link to a directly connected router, or a line of their own (targeted LDP)")}
-    ${box('data-peer="msdp"', LAYERS.peer.msdp, "MSDP", "MSDP sessions between rendezvous points")}</div>
-    <div class="seg">${box('data-peer="pim"', LAYERS.peer.pim, "PIM", "PIM neighbors on each router interface")}
-    ${box('data-peer="bfd"', LAYERS.peer.bfd, "BFD", "BFD sessions: the fast failure detector under OSPF, IS-IS or BGP")}
-    ${box('data-peer="lacp"', LAYERS.peer.lacp, "LACP", "LACP on each member port of a link aggregation (bond or LAG)")}</div>
-    <div class="sep"></div><div class="hdr">Redundancy and timing (live)</div>
-    <div class="seg">${box('data-peer="vrrp"', LAYERS.peer.vrrp, "VRRP", "Each router's VRRP role (Master or Backup) on the LAN, with the VRID")}
-    ${box('data-peer="ptp"', LAYERS.peer.ptp, "PTP", "Each PTP port's state, and a follower's offset from its master")}
-    ${box('data-peer="ntp"', LAYERS.peer.ntp, "NTP", "A line from each NTP client to its server, with each end's stratum")}</div>
-    <div class="sep"></div><div class="hdr">Labels</div>
-    ${box('data-k="ifnames"', LAYERS.ifnames, "Interface names", "Port names at each end of a link")}
-    ${box('data-k="legend"', LAYERS.legend === true, "Legend", "A key to every color, dot and line this lab's diagram can show")}`;
-}
+const LAYERS = TOPO_L.load(LAYERS_DEFAULT);
+const saveLayers = () => TOPO_L.save(LAYERS);
+function layersMenuHtml() { return TOPO_L.menuHtml(LAYERS, {peering: [["ospf", "ospf6", "bgp"], ["isis", "ldp", "msdp"], ["pim", "bfd", "lacp"]]}); }
 const ovlMode = () => LAYERS.links;
 const showCp = () => LAYERS.cp;
 const showPeers = () => Object.values(LAYERS.peer).some(Boolean);
-const applyIfNames = () => {
-  if (!cy) return;
-  const was = cy.edges(".link.hideif").length;
-  cy.edges(".link").toggleClass("hideif", !LAYERS.ifnames);
-  if (cy.edges(".link.hideif").length !== was) placeAll();   // port names on or off: the other labels can use their room
-};
+const applyIfNames = () => { if (TOPO) TOPO.ifnames(LAYERS.ifnames); };   // port names on or off: the other labels can use their room
 
-// Graph styles read theme colors and the UI size at call time, so a Display change can re-apply them.
-function graphStyle() {
-  const s = S();
-  return [
-      {selector: "node", style: {"shape": "round-rectangle", "width": 34 * s, "height": 22 * s, "background-color": css("--frr"),
-        "label": "data(label)", "color": css("--ink"), "text-valign": "bottom", "text-halign": "center", "text-margin-y": 4 * s,
-        "font-size": 10 * s, "font-weight": 600, "text-wrap": "wrap", "line-height": 1.15, "border-width": 0,
-        "text-background-color": css("--graph-bg"), "text-background-opacity": 0.85, "text-background-padding": 1}},
-      {selector: 'node[kind="srl"]', style: {"background-color": css("--srl")}},
-      {selector: 'node[kind="host"]', style: {"background-color": css("--host"), "shape": "ellipse", "width": 20 * s, "height": 20 * s}},
-      // the test node (security track): red, a little bigger, so it's never mistaken for a user's host
-      {selector: 'node[role="tester"]', style: {"background-color": css("--defense"), "shape": "diamond", "width": 26 * s, "height": 26 * s, "color": css("--defense")}},
-      // a node's name and description go on the side its links don't use (placeLabels), so they never
-      // sit on the STP dots, port names or peering chips at the node's end of a link
-      {selector: "node.lbl-top", style: {"text-valign": "top", "text-margin-y": -4 * s}},
-      {selector: "node.lbl-right", style: {"text-valign": "center", "text-halign": "right", "text-margin-x": 6 * s, "text-margin-y": 0, "text-justification": "left"}},
-      {selector: "node.lbl-left", style: {"text-valign": "center", "text-halign": "left", "text-margin-x": -6 * s, "text-margin-y": 0, "text-justification": "right"}},
-      {selector: "node:selected", style: {"border-width": 3, "border-color": css("--accent")}},
-      {selector: "edge.link", style: {"width": 2.5 * s, "line-color": css("--edge"), "curve-style": "bezier",
-        "source-label": "data(sl)", "target-label": "data(tl)", "source-text-offset": 36 * s, "target-text-offset": 36 * s,
-        "font-size": 9 * s, "color": css("--muted"), "text-background-color": css("--graph-bg"), "text-background-opacity": 1, "text-background-padding": 1}},
-      {selector: "edge.link.up", style: {"line-color": css("--ok")}},
-      // switch port states (ICD §8.9): a dot at the switch end, coloured by STP state
-      {selector: "edge.link[sp]", style: {"source-arrow-shape": "circle", "source-arrow-color": "data(sp)", "arrow-scale": 1.1}},
-      {selector: "edge.link[tp]", style: {"target-arrow-shape": "circle", "target-arrow-color": "data(tp)", "arrow-scale": 1.1}},
-      {selector: "edge.link.stpblock", style: {"line-style": "dotted", "line-color": css("--warn")}},
-      {selector: "edge.link.stppulse", style: {"width": 7 * s, "line-color": css("--accent")}},
-      {selector: "node.stproot", style: {"border-width": 3, "border-color": "#f2b705"}},
-      {selector: "edge.link.vlan", style: {"line-color": "data(vc)", "width": 4 * s}},
-      {selector: "edge.link.vtrunk", style: {"line-fill": "linear-gradient", "line-gradient-stop-colors": "data(vstops)",
-        "line-gradient-stop-positions": "data(vpos)", "width": 6 * s, "label": "data(vlabel)", "font-size": 10 * s, "color": css("--ink"),
-        "text-rotation": "autorotate", "text-margin-y": -10 * s, "text-background-color": css("--graph-bg"), "text-background-opacity": 0.9}},
-      {selector: "node.flooding", style: {"border-width": 4, "border-color": css("--warn"), "border-style": "dashed",
-        "label": n => `${n.data("label")}\n⇶ flooding`, "text-wrap": "wrap"}},
-      {selector: "edge.link.down", style: {"line-color": css("--bad"), "line-style": "dashed"}},
-      {selector: "edge.link.load", style: {"line-color": css("--flow"), "line-style": "dashed", "line-dash-pattern": [8, 6],
-        "label": "data(rate)", "font-size": 10 * s, "color": css("--ink"), "text-rotation": "autorotate", "width": "data(w)"}},
-      {selector: "edge.link.load.fwd", style: {"target-arrow-shape": "triangle", "target-arrow-color": css("--flow")}},
-      {selector: "edge.link.load.rev", style: {"source-arrow-shape": "triangle", "source-arrow-color": css("--flow")}},
-      {selector: "edge.link.path", style: {"line-color": css("--accent"), "width": 5 * s}},
-      // only edges that carry a hop number get the label (Gitea #121: a data(hop) mapping on edges without it warns)
-      {selector: "edge.link.path[hop]", style: {"label": "data(hop)", "font-size": 10.5 * s,
-        "font-weight": 600, "color": css("--accent"), "text-rotation": "autorotate", "text-margin-y": -10 * s,
-        "text-background-color": css("--graph-bg"), "text-background-opacity": 0.9}},
-      {selector: "node.path", style: {"border-width": 3, "border-color": css("--accent")}},
-      {selector: "node.playfocus", style: {"border-width": 4, "border-color": css("--accent"), "underlay-color": css("--accent"), "underlay-opacity": 0.18, "underlay-padding": 8}},
-      {selector: "edge.lane", style: {"curve-style": "unbundled-bezier", "control-point-distances": "data(off)",
-        "control-point-weights": 0.5, "width": "data(w)", "line-color": "data(color)", "line-style": "dashed",
-        "line-dash-pattern": [6, 4], "target-arrow-shape": "triangle", "target-arrow-color": "data(color)",
-        "arrow-scale": 0.8, "events": "no", "opacity": 0.95}},
-      {selector: "edge.lane.dim", style: {"opacity": 0.12}},
-      // live peering state: a chip at each router's end of a link, coloured by the worst state on it
-      {selector: "node.peerchip", style: {"shape": "round-rectangle", "width": "label", "height": "label", "padding": 3 * s,
-        "label": "data(label)", "font-size": 8.5 * s, "font-weight": 700, "color": "#fff", "text-valign": "center", "text-halign": "center",
-        "text-margin-y": 0, "text-background-opacity": 0, "text-wrap": "wrap", "line-height": 1.2, "background-color": css("--muted"), "border-width": 0, "events": "no", "z-index": 60}},
-      {selector: "node.peerchip.up", style: {"background-color": css("--ok")}},
-      {selector: "node.peerchip.steady", style: {"background-color": css("--accent")}},
-      {selector: "node.peerchip.progress", style: {"background-color": css("--warn")}},
-      {selector: "node.peerchip.simhid", style: {"display": "none"}},   // a step card's chip is on this port (placeAll)
-      {selector: "node.peerchip.flash", style: {"border-width": 3 * s, "border-color": css("--ink"), "underlay-color": css("--warn"), "underlay-opacity": 0.35, "underlay-padding": 6 * s}},
-      {selector: "edge.sess", style: {"curve-style": "unbundled-bezier", "control-point-distances": e => e.data("bow") ?? 40 * s, "control-point-weights": 0.5,
-        "width": 2 * s, "line-style": "dashed", "line-dash-pattern": [3, 4], "line-color": css("--muted"), "events": "no",
-        "source-label": "data(sl)", "target-label": "data(tl)", "source-text-offset": 30 * s, "target-text-offset": 30 * s,
-        "font-size": 8.5 * s, "font-weight": 700, "color": css("--ink"), "text-background-color": css("--graph-bg"), "text-background-opacity": 0.9}},
-      {selector: "edge.sess.up", style: {"line-color": css("--ok")}},
-      {selector: "edge.sess.progress", style: {"line-color": css("--warn")}},
-      {selector: "edge.link.hideif", style: {"source-label": "", "target-label": ""}},
-      {selector: "edge.link:selected", style: {"width": 5 * s, "line-color": css("--accent")}},
-      {selector: "node.pkt", style: {"shape": "ellipse", "width": 11 * s, "height": 11 * s, "background-color": "data(color)",
-        "border-width": 2, "border-color": css("--graph-bg"), "label": "data(label)", "font-size": 10 * s, "font-weight": 700,
-        "color": "data(color)", "text-valign": "top", "text-margin-y": -3 * s, "text-background-color": css("--graph-bg"),
-        "text-background-opacity": 0.9, "text-background-padding": 1, "events": "no", "z-index": 55}},   // under the chips (60, 70): a stream of frames slides beneath them (#548)
-      {selector: "node.pkt.underport", style: {"background-opacity": 0.15, "border-opacity": 0.15}},   // over a port name, which an edge label can't be drawn above (#548)
-      ...(typeof simGraphStyle === "function" ? simGraphStyle(s) : []),   // step animations (sim.js)
-  ];
-}
-
+// The map is drawn by its renderer (topo-svg.js, the interface described at its top): app.js keeps the lab's
+// state and tells it what to show.
+function destroyTopo() { if (TOPO) { TOPO.destroy(); TOPO = null; } }
 function drawGraph(container) {
   if (!lab) return;
-  const hasPos = lab.nodes.every(n => n.pos);
-  const els = [
-    ...lab.nodes.map(n => ({data: {id: n.id, label: labelRest(n.id, n.label) ? `${n.id}\n${labelRest(n.id, n.label)}` : n.id, kind: n.kind, ...(n.role ? {role: n.role} : {})},
-      position: n.pos ? {x: n.pos[0], y: n.pos[1]} : undefined})),
-    ...lab.links.map(l => ({data: {id: l.id, source: l.a, target: l.b, sl: l.a_if, tl: l.b_if}, classes: "link"})),
-  ];
-  if (cy) cy.destroy();
-  cy = cytoscape({
-    container, elements: els, wheelSensitivity: 0.3, minZoom: 0.3, maxZoom: 3,
-    layout: hasPos ? {name: "preset", fit: true, padding: 50} : {name: "cose", animate: false, padding: 50, nodeRepulsion: 9000, idealEdgeLength: 150},
-    style: graphStyle(),
-  });
-  cy.on("tap", "node", e => !e.target.hasClass("pkt") && !e.target.hasClass("peerchip") && openNode(e.target.id()));
+  destroyTopo();
+  TOPO = PyiteTopo.svg.create(container, {nodes: lab.nodes, links: lab.links, scale: S, css});
+  TOPO.on("nodeClick", id => openNode(id))
+    .on("linkClick", id => openCapture(id))
+    .on("linkMenu", (id, x, y, doc) => linkMenu(x, y, id, doc))
+    .on("nodeMenu", (id, x, y, doc) => nodeMenu(x, y, id, doc))
+    .on("viewport", placeFlowbox);
   wireHover(); legendLast = null; drawLegend();
-  cy.on("position", "node", e => { if (!e.target.is(LBL_ITEMS)) { placeLabels(); schedulePlace(); } });
-  cy.on("position", "node.pkt", e => placeMoving(e.target));             // a frame's label and tag (placeMoving)
-  cy.on("remove", "node.pkt", e => LBL.moving.delete(e.target.id()));
-  cy.on("viewport", () => { if (!LBL.vq) { LBL.vq = true; requestAnimationFrame(() => { LBL.vq = false; placeFlowbox(); }); } });
-  placeLabels(); placeAll();
-  cy.on("tap", "edge.link", e => openCapture(e.target.id()));
-  cy.on("cxttap", "edge.link", e => {
-    const r = cy.container().getBoundingClientRect(), p = e.renderedPosition;
-    linkMenu(r.left + p.x, r.top + p.y, e.target, cy.container().ownerDocument);
-  });
-  cy.on("cxttap", "node", e => {
-    const r = cy.container().getBoundingClientRect(), p = e.renderedPosition;
-    nodeMenu(r.left + p.x, r.top + p.y, e.target.id(), cy.container().ownerDocument);
-  });
+  topoDrawn(TOPO);
   updateState();
 }
 
@@ -1513,28 +1413,23 @@ function drawGraph(container) {
 // when a port changes state, and the Switch view in the node window.
 let SWITCHES = {}, switchTimer = null, prevPortStates = {};
 const switchViews = new Set();
-const STP_COLORS = () => ({forwarding: css("--ok"), blocking: css("--warn"), listening: css("--accent"), learning: css("--accent"), disabled: css("--muted")});
+const STP_COLORS = TOPO_L.STP_COLORS;
 function applySwitchStates(sw) {
   SWITCHES = sw || {};
-  if (!cy) return;
-  const colors = STP_COLORS(), changed = [];
-  cy.edges(".link").forEach(e => { e.removeData("sp tp spn tpn"); e.removeClass("stpblock"); });
-  cy.nodes().not(LBL_ITEMS).forEach(n => {
-    const s = SWITCHES[n.id()]; n.toggleClass("stproot", !!s?.bridges?.some(b => b.stp && b.is_root));
-    const base = n.data("label0") ?? n.data("label"); n.data("label0", base);
-    n.data("label", n.hasClass("stproot") ? `👑 ${base}` : base);
-  });
+  if (!TOPO) return;
+  const R = TOPO, colors = STP_COLORS(), changed = [], stp = {}, blocked = new Set();
+  lab.nodes.forEach(n => { const s = SWITCHES[n.id]; R.node(n.id).style({root: !!s?.bridges?.some(b => b.stp && b.is_root)}); });
   for (const [node, s] of Object.entries(SWITCHES)) for (const b of s.bridges) for (const p of b.ports) {
     const l = lab.links.find(x => (x.a === node && x.a_if === p.ifname) || (x.b === node && x.b_if === p.ifname));
     if (!l) continue;
-    const e = cy.getElementById(l.id); if (!e.length) continue;
-    if (b.stp) e.data(l.a === node ? {sp: colors[p.state] || colors.disabled, spn: p.state} : {tp: colors[p.state] || colors.disabled, tpn: p.state});
-    if (b.stp && p.state === "blocking") e.addClass("stpblock");
+    if (b.stp) (stp[l.id] ||= {})[l.a === node ? "a" : "b"] = {color: colors[p.state] || colors.disabled, state: p.state};
+    if (b.stp && p.state === "blocking") blocked.add(l.id);
     const key = `${node}:${p.ifname}`;
-    if (prevPortStates[key] && prevPortStates[key] !== p.state) changed.push(e);
+    if (prevPortStates[key] && prevPortStates[key] !== p.state) changed.push(l.id);
     prevPortStates[key] = p.state;
   }
-  for (const e of changed) { e.addClass("stppulse"); setTimeout(() => e.removeClass("stppulse"), 900); }
+  lab.links.forEach(l => R.link(l.id).style({stp: stp[l.id] || null, blocked: blocked.has(l.id)}));
+  for (const id of changed) { R.link(id).style({pulse: true}); setTimeout(() => R.link(id).style({pulse: false}), 900); }
   applyVlans();
   switchViews.forEach(v => v());
   schedulePlace();   // a crown widens the root bridge's caption
@@ -1545,48 +1440,27 @@ function applySwitchStates(sw) {
 // now, so the key doesn't change under the learner. Sections a lab can never show are left out. ✕ folds it to a small
 // button; Layers ▸ Legend does the same. Hovering a node or link explains that one thing.
 let VLAN_LEGEND = "";
-const KIND_KEY = {srl: ["SR Linux", "--srl", ""], frr: ["FRR", "--frr", ""], host: ["Host", "--host", "round"]};
+const KIND_KEY = TOPO_L.KIND_KEY;
 const STP_WHY = {forwarding: "forwarding: passing traffic", blocking: "blocking: STP turned it off so the network has no loop",
   listening: "listening: STP is deciding (no traffic yet)", learning: "learning: filling the MAC table (no traffic yet)", disabled: "disabled"};
-const sw = (color, cls = "") => `<i class="${cls}" style="background:${color}"></i>`;
-const ln = (cls, color) => `<i class="ln ${cls}" style="border-color:${color}"></i>`;
+const sw = TOPO_L.sw, ln = TOPO_L.ln;
 function legendHtml() {
   if (!lab) return "";
-  const rows = [], kinds = [...new Set(lab.nodes.map(n => n.kind))];
-  const f = lab.features || {switches: [], vlans: false};
-  const hasSwitches = f.switches.length > 0 || Object.keys(SWITCHES).length > 0;
-  const hasRouters = lab.nodes.some(n => n.kind !== "host");
-  rows.push(["Nodes", kinds.map(k => KIND_KEY[k] ? `<span>${sw(`var(${KIND_KEY[k][1]})`, KIND_KEY[k][2])}${KIND_KEY[k][0]}</span>` : `<span>${sw("var(--frr)")}${esc(k)}</span>`).join("")
-    + (lab.nodes.some(n => n.role === "tester") ? `<span>${sw("var(--defense)", "diamond")}Test node</span>` : "")
-    + (hasSwitches ? `<span>👑 STP root bridge</span>` : "")]);
-  rows.push(["Links", `<span>${ln("", "var(--ok)")}up</span><span>${ln("dashed", "var(--bad)")}down</span>`
-    + `<span>${ln("thick", "var(--accent)")}selected path</span>`
-    + `<span>${ln("dashed", "var(--flow)")}▸ traffic flow (one lane each; Flows names them)</span>`
-    + `<span>${ln("dashed", "var(--flow)")}▸ link load (faster = busier)</span>`]);
-  if (hasSwitches) {
-    const c = STP_COLORS();
-    rows.push(["STP ports", `<span class="muted">dot at the switch's end:</span><span>${sw(c.forwarding, "round")}forwarding</span><span>${sw(c.blocking, "round")}blocking</span>`
-      + `<span>${sw(c.learning, "round")}listening / learning</span><span>${sw(c.disabled, "round")}disabled</span>`
-      + `<span>${ln("dotted", "var(--warn)")}blocked link</span>`]);
-  }
-  if (VLAN_LEGEND) rows.push(["VLANs", VLAN_LEGEND]);
-  else if (f.vlans) rows.push(["VLANs", `<span class="muted">Layers ▸ VLANs: one color per VLAN on an access link; striped = trunk</span>`]);
-  if (hasRouters) {
-    const names = ["OSPF", f.ospf6 && "OSPFv3", f.isis && "IS-IS (L1/L2)", "BGP", f.ldp && "LDP", f.msdp && "MSDP", f.pim && "PIM",
-      f.bfd && "BFD", f.lacp && "LACP"].filter(Boolean).join(", ");
-    const far = ["iBGP", f.ldp && "targeted LDP", f.msdp && "MSDP"].filter(Boolean).join(", ");
-    rows.push(["Peering", `<span class="muted">${names}: chip at each router's end:</span><span>${sw("var(--ok)")}up (Full, Established, Up, Bundled)</span>`
-      + `<span>${sw("var(--accent)")}steady (e.g. 2-Way)</span><span>${sw("var(--warn)")}coming up</span><span>${sw("var(--muted)")}down</span>`
-      + `<span>${ln("dashed", "var(--ok)")}session between routers that aren't neighbors (${far}), colored like the chips</span>`]);
-  }
-  if (f.vrrp) rows.push(["Redundancy", `<span class="muted">VRRP chip on the LAN end, with the VRID:</span><span>${sw("var(--ok)")}Master (owns the virtual IP)</span>`
-    + `<span>${sw("var(--accent)")}Backup</span><span>${sw("var(--muted)")}Initialize</span>`]);
-  if (f.ptp || f.ntp) rows.push(["Timing", (f.ptp ? `<span class="muted">PTP chip per port:</span><span>${sw("var(--ok)")}MASTER / SLAVE (with offset)</span>`
-    + `<span>${sw("var(--accent)")}PASSIVE</span><span>${sw("var(--warn)")}LISTENING / UNCALIBRATED</span><span>${sw("var(--muted)")}FAULTY / DISABLED</span>` : "")
-    + (f.ntp ? `<span>${ln("dashed", "var(--ok)")}NTP client → server (green = synced), sN = stratum at each end</span>` : "")]);
-  if (SHOW_SPECS.length) rows.push(["Step card", `<span>${sw("var(--flow)", "round")}frame</span>`
-    + `<span><b style="color:var(--bad)">✕</b> dropped (with why)</span><span>${ln("dotted", "var(--warn)")}blocked</span><span>${ln("dashed", "var(--bad)")}down</span>`]);
-  return rows.map(([h, body]) => `<div class="lrow"><b>${h}</b><div>${body}</div></div>`).join("");
+  return TOPO_L.legendHtml({nodes: lab.nodes, features: lab.features, switches: SWITCHES, vlanLegend: VLAN_LEGEND,
+    linksRow: `<span>${ln("", "var(--ok)")}up</span><span>${ln("dashed", "var(--bad)")}down</span>`
+      + `<span>${ln("thick", "var(--accent)")}selected path</span>`
+      + `<span>${ln("dashed", "var(--flow)")}▸ traffic flow (one lane each; Flows names them)</span>`
+      + `<span>${ln("dashed", "var(--flow)")}▸ link load (faster = busier)</span>`,
+    peeringRow: f => {
+      const names = ["OSPF", f.ospf6 && "OSPFv3", f.isis && "IS-IS (L1/L2)", "BGP", f.ldp && "LDP", f.msdp && "MSDP", f.pim && "PIM",
+        f.bfd && "BFD", f.lacp && "LACP"].filter(Boolean).join(", ");
+      const far = ["iBGP", f.ldp && "targeted LDP", f.msdp && "MSDP"].filter(Boolean).join(", ");
+      return `<span class="muted">${names}: chip at each router's end:</span><span>${sw("var(--ok)")}up (Full, Established, Up, Bundled)</span>`
+        + `<span>${sw("var(--accent)")}steady (e.g. 2-Way)</span><span>${sw("var(--warn)")}coming up</span><span>${sw("var(--muted)")}down</span>`
+        + `<span>${ln("dashed", "var(--ok)")}session between routers that aren't neighbors (${far}), colored like the chips</span>`;
+    },
+    extraRows: SHOW_SPECS.length ? [["Step card", `<span>${sw("var(--flow)", "round")}frame</span>`
+      + `<span><b style="color:var(--bad)">✕</b> dropped (with why)</span><span>${ln("dotted", "var(--warn)")}blocked</span><span>${ln("dashed", "var(--bad)")}down</span>`]] : []});
 }
 let legendLast = null;
 function drawLegend() {
@@ -1605,90 +1479,51 @@ function drawLegend() {
   if (o) o.onclick = () => set(true);
 }
 setInterval(drawLegend, 1000);   // cheap: redrawn only when what it would show changes
+// t: what the pointer is on, as the renderer reports it ({kind: "link" | "node" | "drop" | "other", id, label})
 function hoverNote(t) {
-  if (t.isEdge() && t.hasClass("link")) {
-    const l = lab.links.find(x => x.id === t.id()); if (!l) return "";
-    const end = (n, i, st) => `<div><b>${esc(n)}</b> ${esc(i)}${st ? `: ${esc(STP_WHY[st] || st)}` : ""}</div>`;
-    const v = t.data("vlabel") ? `<div class="muted">trunk: VLANs ${esc(t.data("vlabel"))}</div>` : t.hasClass("vlan") ? `<div class="muted">access link (one VLAN)</div>` : "";
-    const state = t.hasClass("down") ? "down" : t.hasClass("stpblock") ? "blocked by STP" : t.hasClass("up") ? "up" : "";
-    return `<div><b>Link</b>${state ? ` · ${state}` : ""}</div>${end(l.a, l.a_if, t.data("spn"))}${end(l.b, l.b_if, t.data("tpn"))}${v}`;
+  if (t.kind === "link") {
+    const l = lab.links.find(x => x.id === t.id); if (!l) return "";
+    const st = TOPO.link(t.id).get(), stp = st.stp || {};
+    const end = (n, i, s) => `<div><b>${esc(n)}</b> ${esc(i)}${s ? `: ${esc(STP_WHY[s] || s)}` : ""}</div>`;
+    const v = st.vlan && st.vlan.kind !== "access" ? `<div class="muted">trunk: VLANs ${esc(st.vlan.label)}</div>` : st.vlan ? `<div class="muted">access link (one VLAN)</div>` : "";
+    const state = st.state === "down" ? "down" : st.blocked ? "blocked by STP" : st.state === "up" ? "up" : "";
+    return `<div><b>Link</b>${state ? ` · ${state}` : ""}</div>${end(l.a, l.a_if, stp.a && stp.a.state)}${end(l.b, l.b_if, stp.b && stp.b.state)}${v}`;
   }
-  if (t.isNode() && t.hasClass("simdrop")) return `<b>Dropped here</b><div>${esc(String(t.data("label")).replace(/^✕\s*/, ""))}</div>`;
-  if (t.isNode() && !t.hasClass("pkt") && !t.hasClass("peerchip") && !t.hasClass("simchip")) {
-    const n = lab.nodes.find(x => x.id === t.id()); if (!n) return "";
+  if (t.kind === "drop") return `<b>Dropped here</b><div>${esc(String(t.label).replace(/^✕\s*/, ""))}</div>`;
+  if (t.kind === "node") {
+    const n = lab.nodes.find(x => x.id === t.id); if (!n) return "";
     const kind = n.role === "tester" ? "test node (a host that runs the defense tests)"
       : n.kind === "host" && SWITCHES[n.id] ? "switch (a Linux bridge)" : (KIND_KEY[n.kind] || [n.kind])[0];
     return `<div><b>${esc(n.id)}</b> · ${esc(kind)}</div>${labelRest(n.id, n.label) ? `<div class="muted">${esc(labelRest(n.id, n.label))}</div>` : ""}`
-      + (t.hasClass("stproot") ? `<div>👑 STP root bridge: the other switches' paths lead here</div>` : "")
+      + (TOPO.node(n.id).get().root ? `<div>👑 STP root bridge: the other switches' paths lead here</div>` : "")
       + `<div class="muted">Click for its page and CLI</div>`;
   }
   return "";
 }
-// Hover notes sit beside what they explain, never on top of it: try right, left, below and above
-// the node (with its label) or the pointer on a link, and take the spot that covers the fewest other
-// nodes, chips, labels and floating boxes (legend, top flows, Layers) while staying inside the view.
-function placeTip(tip, target, pointer) {
-  const W = cy.width(), H = cy.height(), w = tip.offsetWidth, h = tip.offsetHeight, gap = 12;
-  const bb = target.isNode() ? target.renderedBoundingBox({includeLabels: true})
-    : {x1: pointer.x - 6, x2: pointer.x + 6, y1: pointer.y - 6, y2: pointer.y + 6};
-  const cx = (bb.x1 + bb.x2) / 2, cyy = (bb.y1 + bb.y2) / 2;
-  const spots = [[bb.x2 + gap, cyy - h / 2], [bb.x1 - gap - w, cyy - h / 2], [cx - w / 2, bb.y2 + gap], [cx - w / 2, bb.y1 - gap - h]];
-  const box = cy.container().getBoundingClientRect();
-  const obstacles = cy.elements(":visible").filter(x => x !== target && (x.isNode() || x.hasClass("link")))
-    .map(x => x.renderedBoundingBox({includeLabels: true}))
-    .concat([...topoEl.querySelectorAll(".float")].filter(f => f !== tip && f.offsetParent).map(f => {
-      const r = f.getBoundingClientRect(); return {x1: r.left - box.left, x2: r.right - box.left, y1: r.top - box.top, y2: r.bottom - box.top}; }));
-  const overlap = (x, y) => obstacles.reduce((a, o) =>
-    a + Math.max(0, Math.min(x + w, o.x2) - Math.max(x, o.x1)) * Math.max(0, Math.min(y + h, o.y2) - Math.max(y, o.y1)), 0);
-  let best = null;
-  spots.forEach(([x, y], i) => {
-    const fx = Math.max(4, Math.min(x, W - w - 4)), fy = Math.max(4, Math.min(y, H - h - 4));
-    // moving it back inside the view may push it onto the target itself: that costs the most
-    const onTarget = Math.max(0, Math.min(fx + w, bb.x2) - Math.max(fx, bb.x1)) * Math.max(0, Math.min(fy + h, bb.y2) - Math.max(fy, bb.y1));
-    const score = overlap(fx, fy) + onTarget * 50 + i;   // i: prefer right, then left, below, above
-    if (!best || score < best.score) best = {x: fx, y: fy, score};
-  });
-  tip.style.left = `${best.x}px`; tip.style.top = `${best.y}px`;
-}
+// Hover notes sit beside what they explain, never on top of it (the renderer's tip(): right, left, below or
+// above, wherever it covers least of the map and the floating boxes).
 function wireHover() {
-  const tip = topoEl && $(".cytip", topoEl); if (!cy || !tip) return;
-  cy.on("mouseover", "node, edge", e => { const h = hoverNote(e.target); if (!h) return;
-    tip.innerHTML = h; tip.hidden = false; placeTip(tip, e.target, e.renderedPosition || {x: 0, y: 0}); });
-  cy.on("mouseout", "node, edge", () => { tip.hidden = true; });
-  cy.on("viewport tapstart", () => { tip.hidden = true; });
+  const tip = topoEl && $(".cytip", topoEl), R = TOPO; if (!R || !tip) return;
+  R.on("hover", (t, p) => { const h = hoverNote(t); if (!h) return;
+    tip.innerHTML = h; tip.hidden = false; R.tip(tip, t, p, [...topoEl.querySelectorAll(".float")]); });
+  R.on("hoverOut", () => { tip.hidden = true; });
 }
 
 // VLANs overlay: an access link takes its VLAN's colour, a trunk is striped with the VLANs it carries
 // and labelled with them and its native VLAN. Colours follow VLAN order, so a lab keeps the same ones.
-const VLAN_PALETTE = ["#1c7ed6", "#e8590c", "#2b8a3e", "#c2255c", "#7048e8", "#0c8599", "#e67700", "#5c940d"];
+const VLAN_PALETTE = TOPO_L.VLAN_PALETTE;
 let vlanColor = () => "#888";
 function applyVlans() {
-  if (!cy) return;
-  cy.edges(".link").removeClass("vlan vtrunk");
+  if (!TOPO) return;
   const leg = topoEl && $(".vlegend", topoEl);
-  if (ovlMode() !== "vlans") { if (leg) leg.hidden = true; VLAN_LEGEND = ""; return; }
-  const ports = [];
-  for (const [node, sw] of Object.entries(SWITCHES)) for (const b of sw.bridges) if (b.vlan_filtering) for (const p of b.ports) ports.push({node, ...p});
-  const vids = [...new Set(ports.flatMap(p => p.vlans.map(v => v.vid)))].sort((a, b) => a - b);
-  const used = vids.filter(v => ports.some(p => p.vlans.length === 1 && p.vlans[0].vid === v) || v !== 1);
-  vlanColor = v => VLAN_PALETTE[used.indexOf(v) % VLAN_PALETTE.length] || "#888";
-  const done = new Set();
-  for (const p of ports) {
-    const l = lab.links.find(x => (x.a === p.node && x.a_if === p.ifname) || (x.b === p.node && x.b_if === p.ifname));
-    if (!l || done.has(l.id)) continue;
-    const e = cy.getElementById(l.id); if (!e.length || !p.vlans.length) continue;
-    done.add(l.id);
-    const tagged = p.vlans.filter(v => !v.untagged).map(v => v.vid), native = (p.vlans.find(v => v.pvid) || {}).vid;
-    if (!tagged.length) { e.data("vc", vlanColor(p.vlans[0].vid)); e.addClass("vlan"); continue; }
-    const cs = tagged.map(vlanColor), n = Math.max(2, cs.length) * 3, stops = [], pos = [];
-    for (let i = 0; i < n; i++) { const c = cs[i % cs.length]; stops.push(c, c); pos.push(`${(100 * i / n).toFixed(1)}%`, `${(100 * (i + 1) / n).toFixed(1)}%`); }
-    e.data({vstops: stops.join(" "), vpos: pos.join(" "), vlabel: `${tagged.join(",")}${native ? ` · native ${native}` : ""}`});
-    e.addClass("vtrunk");
-  }
+  if (ovlMode() !== "vlans") { lab.links.forEach(l => TOPO.link(l.id).style({vlan: null})); if (leg) leg.hidden = true; VLAN_LEGEND = ""; return; }
+  const {ports, used, color, byLink} = TOPO_L.vlanAssign(SWITCHES, lab.links);
+  vlanColor = color;
+  lab.links.forEach(l => TOPO.link(l.id).style({vlan: byLink.get(l.id) || null}));   // access: its color; trunk: striped, with its VLANs
   if (leg) {
     leg.hidden = !used.length;
     leg.hidden = true;   // shown in the legend box now
-    VLAN_LEGEND = used.length ? `${used.map(v => `<span>${sw(vlanColor(v))}${v}</span>`).join("")}<span class="muted">one color = access link; striped = trunk</span>` : "";
+    VLAN_LEGEND = TOPO_L.vlanLegend(used, vlanColor);
     leg.innerHTML = used.length ? `<b>VLANs</b> ${used.map(v => `<span><i style="background:${vlanColor(v)}"></i>${v}</span>`).join("")}<span class="muted">striped = trunk</span>`
       : "";
     if (!used.length && ports.length) { leg.hidden = false; leg.innerHTML = `<span class="muted">No VLANs on these switches yet: every port is in the default VLAN.</span>`; }
@@ -1698,20 +1533,21 @@ function applyVlans() {
 // Live flooding (ICD §8.9): when a switch sends one frame out of several ports (broadcast, multicast or
 // unknown unicast), dots fan out of it along every egress port and the switch shows a flooding badge.
 let floodSince = 0, floodBusy = false;
+const floodTimers = {};
 async function floodTick() {
-  if (floodBusy || !cy || !lab?.running || !Object.keys(SWITCHES).length || ovlMode() === "off") return;
+  if (floodBusy || !TOPO || !lab?.running || !Object.keys(SWITCHES).length || ovlMode() === "off") return;
   floodBusy = true;
   try {
-    const r = await api(`/labs/${lab.id}/floods?since=${floodSince || 0}`);
+    const r = await TOPO_L.fetchFloods(api, `/labs/${lab.id}`, floodSince);
     const fresh = floodSince ? r.floods : [];   // first call only sets the clock: don't replay old floods
     floodSince = r.now;
-    const seen = new Set();
-    for (const f of fresh.slice(-6)) {
-      const key = `${f.node}|${f.src}|${f.dst}`; if (seen.has(key)) continue; seen.add(key);
-      const color = f.vlan ? vlanColor(+f.vlan) : f.kind === "broadcast" ? css("--warn") : css("--flow");
-      const label = f.kind === "unknown unicast" ? "flood" : f.kind;
-      const n = cy.getElementById(f.node);
-      if (n.length) { n.addClass("flooding"); clearTimeout(n.scratch("floodT")); n.scratch("floodT", setTimeout(() => n.removeClass("flooding"), 1800)); }
+    for (const f of TOPO_L.recentFloods(fresh)) {
+      const {color, label} = TOPO_L.floodStyle(f, vlanColor);
+      const R = TOPO;
+      if (R && lab.nodes.some(n => n.id === f.node)) {
+        R.node(f.node).style({flooding: true});
+        clearTimeout(floodTimers[f.node]); floodTimers[f.node] = setTimeout(() => R.node(f.node).style({flooding: false}), 1800);
+      }
       const fan = () => f.to.forEach(t => sendPacket([f.node, t], label, color, 600));
       if (f.from) { sendPacket([f.from, f.node], f.proto || label, color, 600); setTimeout(fan, 600 * ANIM.k); } else fan();
     }
@@ -1722,7 +1558,7 @@ setInterval(floodTick, 1000);
 async function switchTick() {
   clearTimeout(switchTimer);
   if (lab?.running && lab.nodes.some(n => n.kind === "host")) {
-    const sw = await api(`/labs/${lab.id}/switches`).catch(() => null);
+    const sw = await TOPO_L.fetchSwitches(api, `/labs/${lab.id}`);
     if (sw) applySwitchStates(sw);
   } else if (Object.keys(SWITCHES).length) applySwitchStates({});
   switchTimer = setTimeout(switchTick, Math.max(Object.keys(SWITCHES).length ? 2000 : 3000, NF_PREFS.refresh * 1000));
@@ -1759,22 +1595,20 @@ function switchHtml(id) {
 }
 
 // ---------------------------------------------------------------- overlay loop
-let dashOffset = 0, overlayTimer = null;
+let overlayTimer = null;
 function applyLinkStates(ls) {
   const now = performance.now(), mode = ovlMode();
-  cy.edges(".link").forEach(e => {
-    const s = ls[e.id()]; if (!s) return;
-    e.removeClass("up down load fwd rev"); e.addClass(s.up ? "up" : "down");
-    const prev = prevCounters && prevCounters.data[e.id()];
-    if (!prev || mode !== "load") return;
-    const dt = (now - prevCounters.t) / 1000;
-    const ab = Math.max(0, (s.a_tx - prev.a_tx) / dt), ba = Math.max(0, (s.b_tx - prev.b_tx) / dt);
-    if (ab + ba >= 2) {
-      e.addClass("load"); if (ab >= 1) e.addClass("fwd"); if (ba >= 1) e.addClass("rev");
-      e.data("rate", `${ab.toFixed(0)} → · ← ${ba.toFixed(0)} pps`);
-      e.data("w", 2.5 + Math.min(8, Math.log2(1 + ab + ba) * 1.3));
-      e.data("dir", ab >= ba ? -1 : 1);
+  TOPO.links().forEach(id => {
+    const s = ls[id]; if (!s) return;
+    const prev = prevCounters && prevCounters.data[id];
+    let load = null;
+    if (prev && mode === "load") {
+      const dt = (now - prevCounters.t) / 1000;
+      const ab = Math.max(0, (s.a_tx - prev.a_tx) / dt), ba = Math.max(0, (s.b_tx - prev.b_tx) / dt);
+      if (ab + ba >= 2) load = {fwd: ab >= 1, rev: ba >= 1, rate: `${ab.toFixed(0)} → · ← ${ba.toFixed(0)} pps`,
+        w: 2.5 + Math.min(8, Math.log2(1 + ab + ba) * 1.3), dir: ab >= ba ? -1 : 1};
     }
+    TOPO.link(id).style({state: s.up ? "up" : "down", load});
   });
   prevCounters = {t: now, data: ls};
 }
@@ -1784,23 +1618,17 @@ async function overlayTick() {
   const wantFlows = mode === "flows" || panel("flows") || dv.panels.some(p => p.id.startsWith("node:"));
   if (lab && lab.running) {
     // links and peers in parallel: peers reads every router and can be slow on a busy VM
-    const [ls, pd] = await Promise.all([cy ? api(`/labs/${lab.id}/links`).catch(() => null) : null,
-      cy && showPeers() ? api(`/labs/${lab.id}/peers`).catch(() => null) : null]);
-    if (ls && cy) applyLinkStates(ls);
+    const [ls, pd] = await TOPO_L.poll(api, `/labs/${lab.id}`, {links: !!TOPO, peers: TOPO && showPeers()});
+    if (ls && TOPO) applyLinkStates(ls);
     applyIfNames();
-    if (pd && cy && showPeers()) try { drawPeers(pd); } catch (e) { console.warn("peers", e); }
-    if (wantFlows) flowData = await api(`/labs/${lab.id}/flows`).catch(() => flowData);
+    if (pd && TOPO && showPeers()) try { drawPeers(pd); } catch (e) { console.warn("peers", e); }
+    if (wantFlows) flowData = await TOPO_L.get(api, `/labs/${lab.id}`, "flows", flowData);
     drawFlows();
     refreshFlowViews();
   } else { clearLanes(); clearPeers(); }
   overlayTimer = setTimeout(overlayTick, NF_PREFS.refresh * 1000);   // Display ▸ Live refresh
   if (!switchTimer) switchTick();
 }
-setInterval(() => {
-  if (!cy) return; dashOffset = (dashOffset + 1.5) % 1000;
-  cy.edges(".link.load").forEach(e => e.style("line-dash-offset", dashOffset * (e.data("dir") || -1)));
-  cy.edges(".lane").style("line-dash-offset", -dashOffset);
-}, 50);
 
 // ---------------------------------------------------------------- flows (overlay + panel)
 const linkById = id => lab.links.find(l => l.id === id);
@@ -1814,10 +1642,10 @@ const capLink = id => {
 };
 // A node's label without its own name: most labels start with it ("pc3 · Sales"), and the name is already
 // shown next to them, so "pc3 / pc3 · Sales" read twice (#342). "pc3" alone adds nothing.
-const labelRest = (id, label) => { const s = String(label ?? ""); return s === id ? "" : s.startsWith(id + " · ") ? s.slice(id.length + 3) : s; };
+const labelRest = TOPO_L.labelRest;
 const hopEnds = h => { const l = linkById(h.link); return h.dir === "ab" ? [l.a, l.b, l.a_if, l.b_if] : [l.b, l.a, l.b_if, l.a_if]; };
-const visibleFlows = () => flowData.filter(f => showCp() || !f.control);
-function flowColor(f) { const i = visibleFlows().findIndex(x => x.id === f.id); return FLOW_COLORS[(i < 0 ? 0 : i) % FLOW_COLORS.length]; }
+const visibleFlows = () => TOPO_L.visibleFlows(flowData, showCp());
+function flowColor(f) { return TOPO_L.flowColor(f, visibleFlows()); }
 function orderHops(f) {
   const hops = f.hops.map(h => ({...h, ends: hopEnds(h)}));
   const recv = new Set(hops.map(h => h.ends[1]));
@@ -1826,21 +1654,16 @@ function orderHops(f) {
   while (cur && !out.includes(cur)) { out.push(cur); const at = cur.ends[1]; cur = hops.find(h => h.ends[0] === at && !out.includes(h)); }
   return out.concat(hops.filter(h => !out.includes(h)));
 }
-function clearLanes() { if (cy) cy.remove(".lane"); }
+function clearLanes() { if (TOPO) TOPO.lanes(); }
 
 // ---------------------------------------------------------------- live peering state chips
 // Each router's own view of its neighbors (labctl/pyite/peers.py), on its end of the link it uses.
 const PEERS = {prev: {}, ends: {}};
-const LEVEL_ORDER = ["down", "progress", "steady", "up"];
 const PROTO_NAME = {ospf6: "OSPFv3", isis: "IS-IS"};
 const protoName = p => PROTO_NAME[p] || p.toUpperCase();
-const worst = lvls => lvls.reduce((a, b) => LEVEL_ORDER.indexOf(b) < LEVEL_ORDER.indexOf(a) ? b : a, "up");
-function chipText(proto, list) {
-  const name = protoName(proto), me = list.find(e => e.self_role)?.self_role;
-  const by = {}; list.forEach(e => by[e.state] = (by[e.state] || 0) + 1);
-  return `${name} ${me ? me + " · " : ""}` + Object.entries(by).map(([st, n]) => n > 1 ? `${st} ×${n}` : st).join(", ");
-}
-function clearPeers() { if (cy) cy.remove(".peerchip, .sess"); PEERS.ends = {}; }
+const worst = TOPO_L.worst;
+function chipText(proto, list) { return TOPO_L.chipText(proto, list, protoName); }
+function clearPeers() { if (TOPO) { TOPO.chips(); TOPO.sessions(null); } PEERS.ends = {}; }
 function drawPeers(pd) {
   PEERS.last = pd;
   const want = {};
@@ -1849,249 +1672,48 @@ function drawPeers(pd) {
     const l = lab.links.find(x => (x.a === e.node && x.a_if === e.if) || (x.b === e.node && x.b_if === e.if));
     if (!l) continue;
     const key = `${l.id}|${l.a === e.node && l.a_if === e.if ? "a" : "b"}`;
-    (want[key] ||= {link: l.id, node: e.node, list: []}).list.push(e);
+    (want[key] ||= {link: l.id, node: e.node, end: key.slice(-1), list: []}).list.push(e);
   }
+  const chips = [];
   for (const [key, w] of Object.entries(want)) {
     const protos = {}; w.list.forEach(e => (protos[e.proto] ||= []).push(e));
     const label = Object.entries(protos).map(([p, l]) => chipText(p, l)).join("\n");
     const lvl = worst(w.list.map(e => e.level));
     const tip = w.list.map(e => `${protoName(e.proto)}${e.peer ? " " + e.peer : ""}${e.addr && e.addr !== e.peer ? " (" + e.addr + ")" : ""}: ${e.state}${e.role ? " " + e.role : ""}`).join("\n");
     const id = "chip:" + key;
-    let n = cy.getElementById(id);
-    if (!n.length) n = cy.add({group: "nodes", data: {id, label, link: w.link, end: w.node}, classes: "peerchip"});
-    n.data({label, tip}); LEVEL_ORDER.forEach(c => n.toggleClass(c, c === lvl));
-    if (PEERS.prev[id] !== undefined && PEERS.prev[id] !== label) { n.addClass("flash"); setTimeout(() => n.removeClass("flash"), 1500); }
+    chips.push({node: w.node, link: w.link, end: w.end, text: label, level: lvl, tip, flash: PEERS.prev[id] !== undefined && PEERS.prev[id] !== label});
     PEERS.prev[id] = label;
   }
-  cy.nodes(".peerchip").forEach(n => { if (!want[n.id().slice(5)]) { n.remove(); delete PEERS.prev[n.id()]; } });
+  for (const id of Object.keys(PEERS.prev)) if (!want[id.slice(5)]) delete PEERS.prev[id];
+  TOPO.chips(chips);
   // sessions between routers that aren't directly linked (iBGP between loopbacks): a dashed line of their own,
   // one per protocol, bowed apart when two routers share several (iBGP and targeted LDP between the same PEs)
   const sess = {}, pairN = {};
   for (const s of pd.sessions || []) {
     if (!LAYERS.peer[s.proto]) continue;
     const [a, b] = [s.a, s.b].sort(), k = `sess:${s.proto}:${a}:${b}`;
-    const v = sess[k] ||= {a, b, proto: s.proto, sl: "", tl: "", lv: [], n: (pairN[`${a}:${b}`] = (pairN[`${a}:${b}`] ?? -1) + 1)};
+    const v = sess[k] ||= {a, b, proto: s.proto, aText: "", bText: "", lv: [], n: (pairN[`${a}:${b}`] = (pairN[`${a}:${b}`] ?? -1) + 1)};
     const txt = `${protoName(s.proto)} ${s.state}`;
-    if (s.a === a) v.sl = txt; else v.tl = txt;
+    if (s.a === a) v.aText = txt; else v.bText = txt;
     v.lv.push(s.level);
   }
-  for (const [id, v] of Object.entries(sess)) {
-    let e = cy.getElementById(id);
-    if (!e.length) e = cy.add({group: "edges", data: {id, source: v.a, target: v.b}, classes: "sess"});
-    e.data({sl: v.sl, tl: v.tl, bow: (v.n % 2 ? -1 : 1) * 40 * (1 + Math.floor(v.n / 2)) * S()}); const lvl = worst(v.lv); ["up", "progress"].forEach(c => e.toggleClass(c, c === lvl));
-  }
-  cy.edges(".sess").forEach(e => { if (!sess[e.id()]) e.remove(); });
+  TOPO.sessions(Object.values(sess).map(({lv, ...v}) => ({...v, level: worst(lv)})));
   placeAll();
 }
-// Each node's label goes below it, unless a link leaves that way: then right, left or above, whichever
-// is furthest from its links (below wins a tie, so most labels stay where people expect them).
-const LABEL_SIDES = [["bottom", Math.PI / 2], ["right", 0], ["left", Math.PI], ["top", -Math.PI / 2]];
-function placeLabels() {
-  if (!cy) return;
-  cy.nodes().not(LBL_ITEMS).forEach(n => {
-    const p = n.position();
-    const angles = n.connectedEdges(".link").map(e => { const o = (e.source() === n ? e.target() : e.source()).position();
-      return Math.atan2(o.y - p.y, o.x - p.x); });
-    const gap = a => angles.length ? Math.min(...angles.map(b => { const d = Math.abs(a - b) % (2 * Math.PI); return Math.min(d, 2 * Math.PI - d); })) : Math.PI;
-    let best = LABEL_SIDES[0], bestGap = gap(best[1]) + 0.35;   // a head start for below
-    for (const side of LABEL_SIDES.slice(1)) { const g = gap(side[1]); if (g > bestGap) { best = side; bestGap = g; } }
-    for (const [s] of LABEL_SIDES) n.toggleClass("lbl-" + s, s === best[0] && s !== "bottom");
-  });
-}
-// ---------------------------------------------------------------- label placement (place.js)
-// Every label that can move goes through one pass (PLACE.settle) after anything on the topology changes
-// (a node moves, the peering chips or a step card's chips and drops change), against the boxes that never
-// move: the node bodies, their captions and the links' own labels. In order, so the earlier keep the better
-// spots: port names, a step card's port chips, live peering chips, session labels, drop marks. Each slides
-// along its own link (the chips and drop marks may also step a little off it) to the nearest spot that
-// covers nothing (user, Dec 8; #100 did this for stage cards). Port names are "soft": a later label may
-// sit on one when nothing else is free, never on a node or its caption; a chip first looks further off its
-// link than the others do (chipItem, Q73), so on a short link it stacks clear of the port names. A frame's label and tag find their
-// spot around the moving dot as it goes (placeMoving). cytoscape keeps each label's last drawn box in
-// _private.labelBounds; that is what is measured here (labelBox).
-const LBL = {taken: {hard: [], soft: []}, moving: new Map(), queued: false};
-const LBL_ITEMS = ".pkt, .pkttag, .peerchip, .simchip, .simdrop";
-function labelBox(el, which = "main") {
-  el.boundingBox();   // fills _private.labelBounds
-  const lb = el._private.labelBounds && el._private.labelBounds[which];
-  return lb && lb.w > 0 ? {x1: lb.x1, y1: lb.y1, x2: lb.x2, y2: lb.y2} : null;
-}
-const bbox = el => { const b = el.boundingBox(); return {x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2}; };
-const midOf = b => ({x: (b.x1 + b.x2) / 2, y: (b.y1 + b.y2) / 2});
-function schedulePlace() {
-  if (LBL.queued) return;
-  LBL.queued = true;
-  requestAnimationFrame(() => { LBL.queued = false; placeAll(); });
-}
-// What never moves: node bodies and captions, and link labels (VLAN trunks, hop numbers, link load).
-function fixedBoxes() {
-  const out = [];
-  cy.nodes().not(LBL_ITEMS).forEach(n => {
-    if (n.isParent() || !n.visible()) return;
-    const b = n.boundingBox({includeLabels: false}); out.push({x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2});
-    if (String(n.style("label") || "")) { const c = labelBox(n); if (c) out.push(c); }
-  });
-  cy.edges(".link").forEach(e => { if (e.visible() && e.pstyle("label").strValue) { const c = labelBox(e); if (c) out.push(c); } });
-  return out;
-}
-// A port name (an edge's source or target label) slides along its link, away from its node, by changing
-// its text offset: from where the style puts it to just short of the link's middle; failing that, a few
-// pixels up or down as well (a wide caption beside a short link).
-function endLabelItem(e, end) {
-  const prop = end + "-text-offset", my = end + "-text-margin-y";
-  e.removeStyle(prop + " " + my);
-  if (!e.pstyle(end + "-label").strValue) return null;
-  const b0 = labelBox(e, end); if (!b0) return null;
-  const d0 = e.pstyle(prop).pfValue, c0 = midOf(b0), w = b0.x2 - b0.x1, h = b0.y2 - b0.y1;
-  const from = end === "source" ? e.sourceEndpoint() : e.targetEndpoint(), m = e.midpoint();
-  const len = Math.hypot(m.x - from.x, m.y - from.y) || 1, ux = (m.x - from.x) / len, uy = (m.y - from.y) / len;
-  const room = Math.max(d0, len - Math.abs(ux) * w / 2 - Math.abs(uy) * h / 2 - 2), step = 4 * S(), spots = [];
-  for (let d = d0; d <= room + 1e-9; d += step)
-    for (const dy of [0, 5, -5, 10, -10].map(v => v * S()))
-      spots.push({x: c0.x + ux * (d - d0), y: c0.y + uy * (d - d0) + dy, d, dy, cost: d - d0 + 1.5 * Math.abs(dy)});
-  spots.sort((p, q) => p.cost - q.cost);
-  return {w, h, spots, soft: true, set: s => { if (s.d !== d0) e.style(prop, s.d); if (s.dy) e.style(my, s.dy); }};
-}
-// A chip (a step card's or a live peering chip) on its link, near the router it belongs to. It never covers
-// a port name when a spot that covers nothing is in reach (user, Dec 11, Q73: a chip on eth1 crowds it):
-// on a short link the chip slides along towards the middle, then steps off the link, far enough to clear
-// a caption beside it or to stack past the other end's chip, before it
-// settles for a spot on a port name (choose() takes any clear spot before a soft-only one).
-function chipItem(n, me, other, {off0 = 0, normal = null, flip = true, out = null} = {}) {
-  if (!me.length || !other.length) return null;
-  const p = me.position(), q = other.position(), d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
-  const t0 = Math.min(0.42, 62 * S() / d);
-  n.position({x: p.x + (q.x - p.x) * t0, y: p.y + (q.y - p.y) * t0});
-  const b = bbox(n), w = b.x2 - b.x1, h = b.y2 - b.y1, c = midOf(b), np = n.position();
-  // how far it may step off: twice its height (past a caption, or stacked past the other end's chip), or
-  // its width beside an upright link, where it has to clear the port names sideways
-  const nn = normal || {x: -(q.y - p.y) / d, y: (q.x - p.x) / d}, across = Math.abs(nn.x) * w + Math.abs(nn.y) * h;
-  const o = out ?? (h / 2 + 3 * S()), outs = Math.max(2, Math.ceil((Math.max(2 * h, across) + 8 * S()) / o));
-  const spots = PLACE.along(p, q, {t0, tMax: 0.5, step: 4 * S(), off0, n: normal, out: o, outs, flip});
-  return {w, h, cx: c.x - np.x, cy: c.y - np.y, spots, set: s => n.position({x: s.x, y: s.y})};
-}
-function placeAll() {
-  if (!cy || !lab) return;
-  const s = S(), fixed = fixedBoxes(), items = [];
-  cy.edges(".link").forEach(e => { if (e.visible()) items.push(endLabelItem(e, "source"), endLabelItem(e, "target")); });
-  const drops = [];   // placed last: the chips keep their spots, the marks fit around them
-  cy.nodes(".simchip").forEach(n => items.push(chipItem(n, cy.getElementById(n.data("end")), cy.getElementById(n.data("other")))));
-  // a live peering chip keeps to its side of the link: the a-end chip on one side, the b-end chip on the
-  // other, so the two can't cover each other however short the link is (#117; user, Dec 7: "always two,
-  // staggered"). "One side" is above the link where it can be (left of a vertical one).
-  // while a step card shows a chip on a port, that port's live chip steps aside (#119): the card is
-  // telling the story of that port, and two chips on one port end can't both be read
-  const stepEnds = new Set(cy.nodes(".simchip").map(n => n.data("link") + "|" + n.data("end")));
-  cy.nodes(".peerchip").forEach(n => n.toggleClass("simhid", stepEnds.has(n.data("link") + "|" + n.data("end"))));
-  cy.nodes(".peerchip").not(".simhid").forEach(n => {
-    const l = lab.links.find(x => x.id === n.data("link")); if (!l) return;
-    const A = cy.getElementById(l.a).position(), B = cy.getElementById(l.b).position();
-    let nx = -(B.y - A.y), ny = B.x - A.x; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
-    if (ny > 0 || (ny === 0 && nx > 0)) { nx = -nx; ny = -ny; }
-    const side = l.a === n.data("end") ? 1 : -1, off0 = ((n.outerHeight() || 14 * s) / 2 + 3 * s) * side;
-    items.push(chipItem(n, cy.getElementById(n.data("end")), cy.getElementById(l.a === n.data("end") ? l.b : l.a),
-      {off0, normal: {x: nx, y: ny}, out: 4 * s}));
-  });
-  cy.edges(".sess").forEach(e => items.push(endLabelItem(e, "source"), endLabelItem(e, "target")));
-  // a drop mark (the red dot where a frame stopped, its reason above it) slides back towards the sender,
-  // its reason going above or below the dot, and only then a little off the link. Only when none of those
-  // is free (a chip holds a short link, #223): between the chip and the receiving node, then further off
-  // the link (up to 64 px)
-  cy.nodes(".simdrop").forEach(n => {
-    const to = cy.getElementById(n.data("to")), from = cy.getElementById(n.data("from"));
-    if (!to.length || !from.length) return;
-    const p = to.position(), q = from.position();
-    n.removeClass("below");
-    n.position({x: p.x + (q.x - p.x) * n.data("t"), y: p.y + (q.y - p.y) * n.data("t")});
-    const np = n.position(), dot = n.boundingBox({includeLabels: false}), lb = labelBox(n) || {x1: np.x, y1: np.y, x2: np.x, y2: np.y};
-    const dotPart = {cx: 0, cy: 0, w: dot.w, h: dot.h}, lw = lb.x2 - lb.x1, lh = lb.y2 - lb.y1, lx = midOf(lb).x - np.x, ly = midOf(lb).y - np.y;
-    const spots = [];
-    // its reason above the dot, or mirrored under it; on the link first, then a little off it
-    const add = (sp, extra) => { for (const below of [false, true]) spots.push({...sp, below, cost: sp.cost + extra + (below ? 2 : 0) + (sp.off ? 60 : 0),
-      parts: [dotPart, {cx: lx, cy: below ? -ly : ly, w: lw, h: lh}]}); };
-    for (const sp of PLACE.along(p, q, {t0: n.data("t"), tMax: Math.max(n.data("t"), 0.65), step: 4 * s, out: 8 * s, outs: 8}))
-      add(sp, Math.abs(sp.off) > 24.5 * s ? 2e4 : 0);
-    for (const sp of PLACE.along(p, q, {t0: n.data("t"), tMax: Math.min(n.data("t"), 0.1), step: 4 * s, out: 8 * s, outs: 3}))
-      if (sp.t < n.data("t")) add(sp, 1e4);
-    spots.sort((u, v) => u.cost - v.cost);
-    drops.push({w: dot.w, h: dot.h, spots, set: sp => { n.position({x: sp.x, y: sp.y}); n.toggleClass("below", sp.below); }});
-  });
-  LBL.taken = PLACE.settle([...items, ...drops], fixed, 1);
-  cy.nodes(".pkt").forEach(placeMoving);
-}
-// A moving frame's label (above its dot) and its tag (pdu.js, under the dot): each keeps its usual place
-// while that covers nothing, else moves around the dot (further out, to the other side, or beside it);
-// where nothing is clear (a crowded node) it hides, so the names under it stay readable (#135, #548).
-// The spot is planned once per hop (PLACE.plan over points along the hop, #308): re-choosing it on every
-// animation frame made the label and tag jump from side to side as the dot passed chips and captions. A
-// part moves mid-hop at most once, and then glides; it glides to the next hop's spot as well. The hop is
-// what sendPacket()/simFrame() put in the dot's scratch ("_hop": {a, b}) before they animate it.
-function movingParts(dot) {
-  let m = LBL.moving.get(dot.id());
-  if (m) return m;
-  const parts = [], p = dot.position(), r = dot.outerWidth() / 2 || 6;
-  const part = (el, my0) => {
-    const b = labelBox(el); if (!b) return;
-    const w = b.x2 - b.x1, h = b.y2 - b.y1, c = midOf(b), by = c.y - p.y;
-    parts.push({el, my0, w, h, cx: c.x - p.x, cy: by, at: null, from: null, to: null, t0: 0,
-      offs: PLACE.around({by, w, h, r: r + 2 * S(), step: 6 * S(), steps: 3})});
-  };
-  part(dot, dot.pstyle("text-margin-y").pfValue);
-  const tag = cy.getElementById("pkttag:" + dot.id());
-  if (tag.nonempty()) part(tag, tag.pstyle("text-margin-y").pfValue);
-  m = {parts, hop: null, plans: []}; LBL.moving.set(dot.id(), m);
-  return m;
-}
-// Plan each part's spot for the hop a -> b, against the labels that stay put (LBL.taken) and the edges of
-// the panel (a spot past them is cut off, #337). The tag keeps off the label too.
-function outsideBoxes() {
-  const e = cy.extent(), F = 1e6;
-  if (!isFinite(e.x1) || !(e.w > 0)) return [];
-  return [{x1: -F, y1: -F, x2: e.x1, y2: F}, {x1: e.x2, y1: -F, x2: F, y2: F}, {x1: -F, y1: -F, x2: F, y2: e.y1}, {x1: -F, y1: e.y2, x2: F, y2: F}];
-}
-function planHop(m, a, b) {
-  // port names count as taken here (#548): a frame's label or tag sitting on eth1 reads as the port's name
-  const samples = PLACE.samplesOf(a, b, 4 * S()), hard = [...LBL.taken.hard, ...LBL.taken.soft, ...outsideBoxes()];
-  m.plans = [];
-  m.parts.forEach(pt => {
-    const prev = m.plans.map((pl, j) => [pl, m.parts[j]]);
-    const smp = !prev.length ? samples : samples.map((s, k) => ({...s, also: prev.map(([pl, q]) => {
-      const o = pl.spots[k < pl.at ? 0 : 1];
-      return PLACE.box(s.x + o.dx + q.cx, s.y + o.dy + q.cy, q.w, q.h);
-    })}));
-    m.plans.push(PLACE.plan(smp, pt.offs, pt.w, pt.h, hard, {cx: pt.cx, cy: pt.cy, pad: 1}));
-  });
-}
-function placeMoving(dot) {
-  if (!cy || dot.removed() || !dot.hasClass("pkt")) return;
-  const m = movingParts(dot), p = dot.position(), now = performance.now();
-  const hop = dot.scratch("_hop") || m.still || (m.still = {a: {...p}, b: {...p}});   // no hop given: plan where it is
-  if (m.hop !== hop) { m.hop = hop; planHop(m, hop.a, hop.b); }
-  const along = PLACE.progress(hop.a, hop.b, p);
-  const bb = dot.boundingBox({includeLabels: false}), body = {x1: bb.x1, y1: bb.y1, x2: bb.x2, y2: bb.y2}, under = LBL.taken.soft.some(t => PLACE.hit(body, t));
-  if (under !== dot.hasClass("underport")) dot.toggleClass("underport", under);
-  m.parts.forEach((pt, i) => {
-    if (pt.el.removed() || !m.plans[i]) return;
-    const {o: want, clear} = PLACE.planAt(m.plans[i], along);
-    if (want !== pt.to) { pt.from = pt.at; pt.to = want; pt.t0 = now; }
-    const o = PLACE.glide(pt.from, pt.to, now - pt.t0);
-    if (!pt.at || o.dx !== pt.at.dx || o.dy !== pt.at.dy) pt.el.style({"text-margin-x": o.dx, "text-margin-y": pt.my0 + o.dy});
-    pt.at = o;
-    const fade = clear ? 1 : 0;   // nowhere clear: hidden, not dimmed (#548: a dimmed label read as a stray chip text); the card's table keeps it
-    if (pt.fade !== fade) { pt.fade = fade; pt.el.style({"text-opacity": fade, "text-background-opacity": 0.9 * fade, "text-border-opacity": 0.9 * fade}); }
-  });
-}
+// Label placement is the renderer's (topo-svg.js): one pass over every label that can move, after
+// anything on the topology changes. sim.js calls placeAll after it changes a step card's chips and drops.
+function placeAll() { if (TOPO && lab) TOPO.place(); }
+function schedulePlace() { if (TOPO) TOPO.schedulePlace(); }
 // The Top flows box goes in a corner of the topology where it covers no node, caption or chip (#161):
 // top left as before, else top right (under the toolbar), bottom right, or bottom left (above the legend).
 function placeFlowbox() {
   const box = T(".flowbox");
-  if (!cy || !box || box.style.display === "none" || !cy.container()) return;
-  const cr = cy.container().getBoundingClientRect(), W = cr.width, H = cr.height, w = box.offsetWidth, h = box.offsetHeight;
+  if (!TOPO || !box || box.style.display === "none" || !TOPO.container()) return;
+  const cr = TOPO.container().getBoundingClientRect(), W = cr.width, H = cr.height, w = box.offsetWidth, h = box.offsetHeight;
   if (!W || !H || !w) return;
   const rel = el => { if (!el || el.hidden || el.style.display === "none" || !el.offsetWidth) return null;
     const r = el.getBoundingClientRect(); return {x1: r.left - cr.left, y1: r.top - cr.top, x2: r.right - cr.left, y2: r.bottom - cr.top}; };
-  const taken = [];
-  cy.nodes().not(".pkt, .pkttag").forEach(n => { if (n.visible() && !n.isParent()) { const b = n.renderedBoundingBox(); taken.push({x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2}); } });
+  const taken = TOPO.boxes();
   const bar = rel(T(".toolbar")), leg = rel(T(".legend")), vleg = rel(T(".vlegend"));
   [bar, leg, vleg].forEach(b => b && taken.push(b));
   const m = 8, spots = [{x: m, y: m}, {x: W - m - w, y: (bar ? bar.y2 : 0) + 6}, {x: W - m - w, y: H - m - h},
@@ -2100,7 +1722,7 @@ function placeFlowbox() {
   if (c) { box.style.left = c.left + "px"; box.style.top = Math.max(m, c.top) + "px"; }
 }
 function drawFlows() {
-  if (!cy || !lab) return;
+  if (!TOPO || !lab) return;
   clearLanes();
   const box = T(".flowbox");
   if (ovlMode() !== "flows" || !lab.running) { if (box) box.style.display = "none"; return; }
@@ -2111,16 +1733,17 @@ function drawFlows() {
     : `<div class="muted">No ${showCp() ? "" : "data-plane "}traffic right now.</div>`);
   $$(".flowrow", box).forEach(r => r.onclick = () => selectFlow(r.dataset.id));
   placeFlowbox();
-  const perLink = {};
+  const perLink = {}, lanes = [];
   vis.slice(0, TOP_LANES).forEach(f => {
     const color = flowColor(f);
     for (const h of f.hops) {
       const [src, dst] = hopEnds(h);
       const idx = perLink[h.link] = (perLink[h.link] ?? -1) + 1;
-      cy.add({group: "edges", classes: "lane" + (selectedFlow && selectedFlow !== f.id ? " dim" : ""),
-        data: {id: `lane|${f.id}|${h.link}|${h.dir}`, source: src, target: dst, color, off: 10 + idx * 7, w: 1.5 + Math.min(4, Math.log2(1 + h.pps))}});
+      lanes.push({id: `lane|${f.id}|${h.link}|${h.dir}`, link: h.link, src, dst, color, off: 10 + idx * 7, w: 1.5 + Math.min(4, Math.log2(1 + h.pps)),
+        dim: !!(selectedFlow && selectedFlow !== f.id)});
     }
   });
+  TOPO.lanes(lanes);
   if (selectedFlow) markFlowPath();
 }
 function selectFlow(id) {
@@ -2132,17 +1755,14 @@ function selectFlow(id) {
 function clearSelection() {
   selectedFlow = null;
   const b = T(".clearSel"); if (b) b.style.display = "none";
-  if (cy) cy.elements().removeClass("path");
+  if (TOPO) TOPO.path(null);
   drawFlows(); refreshFlowViews();
 }
 function markFlowPath() {
   const f = flowData.find(x => x.id === selectedFlow);
-  cy.elements(".link, node").removeClass("path");
-  if (!f) return;
-  orderHops(f).forEach((h, i) => {
-    const e = cy.getElementById(h.link); e.addClass("path"); e.data("hop", `${i + 1} · ${h.encap}`);
-    cy.getElementById(h.ends[0]).addClass("path"); cy.getElementById(h.ends[1]).addClass("path");
-  });
+  if (!f) { TOPO.path(null); return; }
+  const hops = orderHops(f);
+  TOPO.path({nodes: hops.flatMap(h => [h.ends[0], h.ends[1]]), links: hops.map((h, i) => ({id: h.link, hop: `${i + 1} · ${h.encap}`}))});
 }
 const flowViews = new Set();   // render functions of open panels that show flows
 function refreshFlowViews() { flowViews.forEach(fn => fn()); }
@@ -2153,39 +1773,22 @@ function refreshFlowViews() { flowViews.forEach(fn => fn()); }
 // an event, or replaying, sends that packet across the topology.
 const HIST = {mode: "live", data: null, sel: -1, proto: "", link: "", kind: "all", playing: null, timer: null,
   speed: 1, zoom: null, group: true, open: new Set(), dec: null};
-const PROTO_COLORS = ["#1c7ed6", "#2b8a3e", "#e8590c", "#ae3ec9", "#0c8599", "#d6336c", "#5c940d", "#f08c00"];
-const protoColor = p => { let h = 0; for (const c of p.split(" ")[0]) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PROTO_COLORS[h % PROTO_COLORS.length]; };
+const PROTO_COLORS = TOPO_H.PROTO_COLORS;
+const protoColor = TOPO_H.protoColor;
 const parseDur = d => { const m = String(d ?? "").match(/^(\d+)\s*(s|m)?$/); return m ? +m[1] * (m[2] === "m" ? 60 : 1) : 0; };
-const fmtAgo = s => { s = Math.max(0, s); return `-${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`; };
-const linkShort = id => { const [a, b] = id.split("--"); return `${a.split(":")[0]}–${b.split(":")[0]}`; };
+const fmtAgo = TOPO_H.fmtAgo;
+const linkShort = TOPO_H.linkShort;
 async function recordData(seconds) {
   if (!lab?.running) return alert("Start the lab first.");
-  const r = await post(`/labs/${lab.id}/record`, {seconds});
-  HIST.recUntil = r.until * 1000; flowViews.forEach(v => v(true));
+  await TOPO_H.recordData(post, `/labs/${lab.id}`, HIST, seconds);
+  flowViews.forEach(v => v(true));
 }
-const histEvents = () => (HIST.data?.events || []).filter(e =>
-  (!HIST.proto || e.proto === HIST.proto) && (!HIST.link || e.link === HIST.link) &&
-  (HIST.kind === "all" || (HIST.kind === "control") === e.control) &&
-  (!HIST.zoom || (e.t >= HIST.zoom[0] && e.t <= HIST.zoom[1])));
-// One exchange: consecutive packets of the same protocol, each within 1 s of the last (an OSPF
-// adjacency coming up, a DHCP handshake, an ARP request and its reply). Returns [[first, last], …].
-function histExchanges(evs) {
-  const out = [];
-  evs.forEach((e, i) => {
-    const g = out[out.length - 1];
-    if (g && evs[g[1]].proto === e.proto && e.t - evs[g[1]].t <= 1) g[1] = i; else out.push([i, i]);
-  });
-  return out;
-}
-const exKey = e => `${e.t}|${e.proto}`;
-// the same frame seen on several links within a few ms: one flooded or forwarded frame
-function histGroup(all, i) {
-  const e = all[i], out = [i];
-  for (let j = i + 1; j < all.length && all[j].t - e.t < 0.005; j++) if (all[j].info === e.info && all[j].proto === e.proto) out.push(j);
-  return out;
-}
+const histEvents = () => TOPO_H.histEvents(HIST);
+const histExchanges = TOPO_H.histExchanges;   // one exchange: [[first, last], …] (topo-history.js)
+const exKey = TOPO_H.exKey;
+const histGroup = TOPO_H.histGroup;           // one flooded or forwarded frame seen on several links
 function histSend(e) {
-  if (lab.links.some(l => l.id === e.link || `${l.a}:${l.a_if}--${l.b}:${l.b_if}` === e.link))
+  if (TOPO_H.onLinks(lab.links, e))
     sendPacket([e.from, e.to], e.proto, protoColor(e.proto), 600);
 }
 function histStop() { clearTimeout(HIST.playing); HIST.playing = null; }
@@ -2209,8 +1812,7 @@ components.flows = (params, el) => {
   };
   const loadHist = async () => {
     if (!lab) return;
-    try { HIST.data = await api(`/labs/${lab.id}/history`); HIST.recUntil = (HIST.data.recording_until || 0) * 1000; }
-    catch (e) { HIST.data = {events: [], error: e.message}; }
+    await TOPO_H.fetchHistory(api, `/labs/${lab.id}`, HIST);
     if (HIST.mode === "history") drawHist();
   };
   const drawHist = () => {
@@ -2255,13 +1857,8 @@ components.flows = (params, el) => {
       ${decode}
     </div>`;
     wireHeader();
-    const loadDecode = e => {
-      if (!e?.pk || HIST.playing || (HIST.dec && HIST.dec.pk === e.pk)) return;
-      HIST.dec = {pk: e.pk};
-      api(`/labs/${lab.id}/decode?pk=${encodeURIComponent(e.pk)}&t=${e.t}`)
-        .then(r => { HIST.dec = {pk: e.pk, text: r.text}; }, err => { HIST.dec = {pk: e.pk, err: err.message}; })
-        .then(() => { if (HIST.mode === "history" && histEvents()[HIST.sel]?.pk === e.pk) drawHist(); });
-    };
+    const loadDecode = e => TOPO_H.loadDecode(api, `/labs/${lab.id}`, HIST, e,
+      () => { if (HIST.mode === "history" && histEvents()[HIST.sel]?.pk === e.pk) drawHist(); });
     const select = (i, send = true) => {
       HIST.sel = i; const e = histEvents()[i]; if (!e) return;
       loadDecode(e); drawHist(); if (send) histSend(e);
@@ -2353,12 +1950,25 @@ components.flows = (params, el) => {
 // Node window: CLI / Shell terminal tabs beside the views and a command box
 // =====================================================================================
 const nodeViews = {};   // node id -> setView of its open node window
-function openNode(id, view = null) {
+function openNode(id, view = null) {   // a node clicked on the map or in a menu: its window, or a host's terminal
+  const term = hook("onNodeOpen") && hook("onNodeOpen")(id, view);
+  if (term) { openTerm(id, term); return null; }
+  return openNodeWindow(id, view);
+}
+function openNodeWindow(id, view = null) {
   const p = openPanel(`node:${id}`, "node", id, {node: id, view}, ...WORK);
   if (view && nodeViews[id]) nodeViews[id](view);
   return p;
 }
-function openTerm(id, mode = "cli") { return openNode(id, mode === "shell" ? "__shell" : "__cli"); }
+function openTerm(id, mode = "cli") {
+  const host = hook("onTerminal");
+  if (!host) return openNode(id, mode === "shell" ? "__shell" : "__cli");
+  // the embedding page's terminal: a paste button waits for terms["<node>:<mode>"], which forwards the text to it
+  mode = mode || "cli";
+  if (!terms[`${id}:${mode}`]) terms[`${id}:${mode}`] = {paste: text => host(id, mode, text), host: true};
+  host(id, mode, "");
+  return null;
+}
 
 function nodeFlowsHtml(id) {
   const rows = [];
@@ -2385,6 +1995,16 @@ function cmdHint(kind) {
   const hit = CMD_HINTS.find(([re]) => re.test(`${lab.id} ${lab.track || ""}`));
   return hit ? hit[kind === "srl" ? 1 : 2] : "show interface brief";
 }
+// The node's views in the server's order (nodeviews.py, #2783): the lab's focus protocols and the ones this node
+// runs, a separator, the basics, then the rest under ▾more. An older answer without the counts shows them all.
+function viewButtonsHtml(n) {
+  const b = v => `<button data-v="${esc(v)}">${esc(v)}</button>`, views = n.views || [];
+  const focus = n.views_focus ?? 0, main = n.views_main ?? views.length;
+  const more = views.slice(main);
+  return (focus ? views.slice(0, focus).map(b).join("") + '<span class="sep"></span>' : "") + views.slice(focus, main).map(b).join("")
+    + (more.length ? `<span class="vmore"><button class="morebtn" aria-haspopup="true" title="More views of this node">▾more</button>`
+      + `<div class="menu vmenu" hidden>${more.map(b).join("")}</div></span>` : "");
+}
 components.node = (params, el, panelApi) => {
   const id = params.node, n = lab.nodes.find(x => x.id === id);
   if (!n) { el.innerHTML = `<div class="empty">No node ${esc(id)} in this lab.</div>`; return; }
@@ -2394,7 +2014,7 @@ components.node = (params, el, panelApi) => {
     ${webPages(id).length ? `<div class="webpages"><span class="muted">Web pages</span>${webPages(id).map(w => webButton(w)).join("")}</div>` : ""}
     <div class="subtabs views">
       <button data-v="__cli" title="${host ? "bash on this host" : `The node CLI (${n.kind === "srl" ? "sr_cli" : "vtysh"})`}">&gt;_ ${host ? "Terminal" : "CLI"}</button>${host ? "" : '<button data-v="__shell" title="Linux shell in the node container">$ Shell</button>'}
-      <span class="sep"></span>${host ? '<button data-v="__switch" class="swbtn" style="display:none">Switch</button>' : ""}<button data-v="__flows">Flows</button>${n.views.map(v => `<button data-v="${esc(v)}">${esc(v)}</button>`).join("")}</div>
+      <span class="sep"></span>${host ? '<button data-v="__switch" class="swbtn" style="display:none">Switch</button>' : ""}<button data-v="__flows">Flows</button>${viewButtonsHtml(n)}</div>
     <div class="viewpane"><div class="out"></div>
       <div class="row"><input class="cmd" style="flex:1" placeholder="${esc(cmdHint(n.kind))}">
         <label class="muted"><input type="checkbox" class="sh"> shell</label><button class="run">Run</button></div></div>
@@ -2405,6 +2025,7 @@ components.node = (params, el, panelApi) => {
   const setView = async name => {
     current = name;
     $$(".views button", el).forEach(b => b.classList.toggle("on", b.dataset.v === name));
+    const mb = $(".morebtn", el); if (mb) mb.classList.toggle("on", !!$(`.vmenu button[data-v="${CSS.escape(name)}"]`, el));
     if (drawFlowsHere) { flowViews.delete(drawFlowsHere); switchViews.delete(drawFlowsHere); drawFlowsHere = null; }
     const mode = name === "__cli" ? "cli" : name === "__shell" ? "shell" : null;
     viewpane.style.display = mode ? "none" : "";
@@ -2436,7 +2057,15 @@ components.node = (params, el, panelApi) => {
     try { const r = await post(`/labs/${lab.id}/exec`, {node: id, cmd, shell: $(".sh", el).checked}); out.innerHTML = `<pre># ${esc(cmd)}\n\n${esc(r.out)}</pre>`; }
     catch (e) { out.innerHTML = `<pre>${esc(e.message)}</pre>`; }
   };
-  $(".views", el).onclick = e => { const b = e.target.closest("button"); b && b.dataset.v && setView(b.dataset.v); };
+  const vmenu = $(".vmenu", el);
+  if (vmenu) el.addEventListener("click", e => { if (!e.target.closest(".vmore")) vmenu.hidden = true; });
+  $(".views", el).onclick = e => { const b = e.target.closest("button");
+    if (b && b.classList.contains("morebtn")) { vmenu.hidden = !vmenu.hidden; return; }
+    if (vmenu) vmenu.hidden = true;
+    if (!b || !b.dataset.v) return;
+    const host = hook("onTerminal");   // the CLI and Shell tabs open the embedding page's terminal
+    if (host && (b.dataset.v === "__cli" || b.dataset.v === "__shell")) return void host(id, b.dataset.v === "__shell" ? "shell" : "cli", "");
+    setView(b.dataset.v); };
   $(".run", el).onclick = run;
   $(".cmd", el).onkeydown = e => e.key === "Enter" && run();
   nodeViews[id] = setView;
@@ -2571,9 +2200,9 @@ components.capture = (params, el) => {
       <button class="wshark" aria-haspopup="true" title="Watch this link live in Wireshark on your computer">Wireshark ▾</button></div>
     <div class="pkts" style="flex:1;height:auto"><div class="empty">Pick a preset and press Capture. Click a packet to expand the decoded protocol.</div></div></div>`;
   let ctl = null, count = 0, cid = null, cidEnd = null;
-  const q = pcap => { const [node, iface] = $(".ep", el).value.split("|");
+  const q = (pcap, secs = $(".secs", el).value) => { const [node, iface] = $(".ep", el).value.split("|");
     return `/api/labs/${lab.id}/capture?node=${encodeURIComponent(node)}&iface=${encodeURIComponent(iface)}&filter=${encodeURIComponent($(".filter", el).value)}` +
-      (pcap ? "&format=pcap&seconds=" + $(".secs", el).value : "&detail=" + $(".detail", el).value + (cid ? "&save=" + cid : "")); };
+      (pcap ? "&format=pcap&seconds=" + secs : "&detail=" + $(".detail", el).value + (cid ? "&save=" + cid : "")); };
   // "Export these packets" (#817): the server writes each capture's packets to a pcapng as tshark prints them
   const exportLink = () => {
     const a = $(".export", el); a.hidden = !cid || !count;
@@ -2684,13 +2313,22 @@ components.capture = (params, el) => {
   $(".stop", el).onclick = stop;
   if (params.filter !== undefined) { $(".filter", el).value = params.filter; litPreset(); }
   if (params.go) start();
-  $(".pcap", el).onclick = () => { if (!lab.running) return alert("Start the lab first."); window.location = q(true); };
+  $(".pcap", el).onclick = () => {
+    if (!lab.running) return alert("Start the lab first.");
+    if (!hook("onDownload")) { window.location = q(true); return; }
+    const [node, iface] = $(".ep", el).value.split("|"), secs = $(".secs", el).value || "30";   // the embedding page saves it
+    hook("onDownload")({url: q(true, encodeURIComponent(secs)), name: `${lab.id}-${node}-${iface}.pcap`, seconds: +secs});
+  };
   // Wireshark ▾ (#817): the packetflix link only works with Wireshark and Edgeshark's plugin installed, and a
   // browser can't tell whether they are, so the popover says what each way needs and offers the other.
   let wsMenu = null;
   const closeWs = () => { if (wsMenu) { wsMenu.remove(); wsMenu = null; document.removeEventListener("mousedown", wsOutside, true); } };
   const wsOutside = e => { if (wsMenu && !wsMenu.contains(e.target) && !e.target.closest(".wshark")) closeWs(); };
+  const wsHost = hook("onWireshark");   // the embedding page starts Wireshark itself
+  if (wsHost) { const b = $(".wshark", el), o = HOOKS._opts("onWireshark");
+    if (o.label) b.textContent = o.label; if (o.title) b.title = o.title; b.removeAttribute("aria-haspopup"); }
   $(".wshark", el).onclick = async e => {
+    if (wsHost) { const [node, iface] = $(".ep", el).value.split("|"); return wsHost({node, iface}); }
     if (wsMenu) return closeWs();
     const btn = e.currentTarget, [node, iface] = $(".ep", el).value.split("|");
     let r = null; try { r = await api(`/labs/${lab.id}/wireshark?node=${encodeURIComponent(node)}&iface=${encodeURIComponent(iface)}`); } catch { /* lab not loaded on the server */ }
@@ -2726,7 +2364,7 @@ components.checks = (params, el) => {
   const foot = () => {
     const f = $(".ckfoot", el); if (!f || !lab) return;
     if (!PROFILE) { f.innerHTML = `<span class="muted">Choose who's learning (👤, top right) to keep track of your progress.</span><span class="spacer"></span>${nextLabBtn()}`;
-      const nx = $(".nextlab", f); if (nx) nx.onclick = nextLab; return; }
+      const nx = $(".nextlab", f); if (nx) nx.onclick = nextLab; learnerNote(f); return; }
     const r = labRec(lab.id), sum = LABS.find(l => l.id === lab.id) || {id: lab.id, tasks: 0}, st = labStatus(sum);
     const total = r.total ?? sum.tasks ?? 0;
     f.innerHTML = `<b>${st.k === "done" ? "✓ Done" : total ? `Progress: ${Math.min((r.tasks || []).length, total)}/${total} tasks` : "Progress"}</b>
@@ -2736,6 +2374,7 @@ components.checks = (params, el) => {
     if (nx) nx.onclick = nextLab;
     if (m) m.onclick = () => setLabDone(true);
     if (u) u.onclick = () => setLabDone(false);
+    learnerNote(f);
   };
   const shell = body => { el.innerHTML = `<div class="panel">${body}<div class="ckfoot row"></div></div>`; foot(); };
   const intro = () => {
@@ -2750,8 +2389,9 @@ components.checks = (params, el) => {
     el.innerHTML = `<div class="panel"><div class="empty">Running checks…${slow ? ` A check that fails at first is tried again for up to ${slow} s, while the routers converge.` : ""}</div></div>`;
     try {
       const out = await post(`/labs/${lab.id}/check`, withProfile());
-      const res = out.results;
+      const res = out.results, fold = WBFOLD.cur, before = fold && fold.snapshot();
       if (out.progress) { PROGRESS.labs[pkey(lab.id)] = out.progress; refreshProgressViews(); }
+      if (fold && fold === WBFOLD.cur) fold.checksRan(res, before);   // wbfold.js: a finished Part folds, the next opens
       const passed = res.filter(r => r.ok).length;
       shell(`<div class="row" style="margin-top:0"><button class="primary go">Run again</button><b>${passed}/${res.length} passed</b></div>` +
         res.map((r, i) => `<div class="check"><b class="${r.ok ? "ok" : "bad"}">${r.ok ? "PASS" : "FAIL"}</b> [${esc(r.node)}] ${esc(r.name)}${(lab.checks[i] || {}).defense_test ? `<span class="dtag" title="The defense test ran again first: ${r.ok ? "your defense held" : "it still gets through"}">${r.ok ? "⚠ defense test: held" : "⚠ defense test: got through"}</span>` : ""}
@@ -2766,7 +2406,7 @@ components.checks = (params, el) => {
 };
 
 async function highlightPath(src, text) {
-  if (!cy) return false;
+  if (!TOPO) return false;
   if (!addrMap) addrMap = await api(`/labs/${lab.id}/addrs`).catch(() => ({}));
   const hops = [];
   for (const line of text.split("\n")) {
@@ -2775,17 +2415,18 @@ async function highlightPath(src, text) {
   }
   const seq = [{node: src}];
   for (const h of hops) if (h.node !== seq[seq.length - 1].node) seq.push(h);
-  cy.elements().removeClass("path");
+  TOPO.path(null);
   if (seq.length < 2) return false;
-  cy.getElementById(src).addClass("path");
+  const nodes = [src], hl = [];
   for (let i = 1; i < seq.length; i++) {
     const a = seq[i - 1].node, b = seq[i].node, norm = (seq[i].iface || "").replace("ethernet-", "e").replace("/", "-").replace(/\.\d+$/, "");
-    const edges = cy.edges(".link").filter(e => [e.source().id(), e.target().id()].sort().join() === [a, b].sort().join());
-    const exact = edges.filter(e => (e.source().id() === b ? e.data("sl") : e.data("tl")) === norm);
-    const e = (exact.length ? exact : edges)[0];
-    cy.getElementById(b).addClass("path");
-    if (e) { e.addClass("path"); e.data("hop", `hop ${i}`); }
+    const edges = lab.links.filter(l => [l.a, l.b].sort().join() === [a, b].sort().join());
+    const exact = edges.filter(l => (l.a === b ? l.a_if : l.b_if) === norm);
+    const l = (exact.length ? exact : edges)[0];
+    nodes.push(b);
+    if (l) hl.push({id: l.id, hop: `hop ${i}`});
   }
+  TOPO.path({nodes, links: hl});
   const b = T(".clearSel"); if (b) b.style.display = "";
   return true;
 }
@@ -3065,7 +2706,7 @@ const renderDiagrams = async root => {
 // glossary.yaml explains each acronym for a first-timer. Terms in workbook prose get a dotted
 // underline, and hovering (or focusing) one shows its entry. Code, links, headings and diagrams are left alone.
 let KNOWN_LABS = new Map(), GLOSSARY = {}, GLOSSARY_RE = null;
-const glossaryReady = fetch("glossary.yaml?v=3").then(r => r.ok ? r.text() : "").then(txt => {
+const glossaryReady = fetch("glossary.yaml").then(r => r.ok ? r.text() : "").then(txt => {
   GLOSSARY = (txt && jsyaml.load(txt)) || {};
   const terms = Object.keys(GLOSSARY).sort((a, b) => b.length - a.length).map(x => x.replace(/[-.]/g, "\\$&"));
   if (terms.length) GLOSSARY_RE = new RegExp(`(?<![\\w-])(${terms.join("|")})(s?)(?![\\w-])`, "g");
@@ -3161,6 +2802,7 @@ components.workbook = (params, el) => {
   const nid = nextLabId(), nt = nid && (KNOWN_LABS.get(nid) || nid);
   el.innerHTML = `<div class="panel md">${installNote()}${versionNote()}${safetyLine()}${marked.parse(lab.readme)}${nid ? `<div class="wbnext"><span class="muted">Next in this series: <b>${esc(nt)}</b></span>${nextLabBtn()}</div>` : ""}${lab.type === "reading" ? '<div class="wbnext readfoot"></div>' : ""}</div>`;
   const wn = $(".wbnext .nextlab", el); if (wn) wn.onclick = nextLab;
+  const fold = WBFOLD.mount(el, $(".panel.md", el), lab);   // wbfold.js: every ## section folds (user, Dec 28)
   const nc = $(".ninote .copy", el);
   if (nc) nc.onclick = () => navigator.clipboard.writeText(nc.dataset.t).then(() => { nc.textContent = "Copied"; setTimeout(() => { nc.textContent = "Copy"; }, 1500); }, () => {});
   // what the learner will be able to do (lab.yaml objectives, ICD §4.1), under the title (user, Dec 27)
@@ -3168,7 +2810,7 @@ components.workbook = (params, el) => {
     // not in troubleshooting labs: an objective can name the fault (depth-check-1, Dec 27), like play steps would
     const o = lab.troubleshooting ? [] : lab.objectives || [], md = $(".panel.md", el); if (!md || !o.length) return;
     const box = document.createElement("div"); box.className = "objectives"; box.setAttribute("role", "note");
-    box.innerHTML = `<div class="oh">In this ${lab.type === "reading" ? "lesson" : "lab"} you will</div><ul>`
+    box.innerHTML = `<div class="oh">In this ${lab.type === "reading" ? "lesson" : "lab"} you will<span class="wbsum">${o.length} goal${o.length === 1 ? "" : "s"}</span></div><ul>`
       + o.map(t => `<li>${marked.parseInline(String(t))}</li>`).join("") + "</ul>";
     const h1 = $("h1", md); if (h1) h1.after(box); else md.prepend(box);
   };
@@ -3180,7 +2822,8 @@ components.workbook = (params, el) => {
     if (!box) { box = document.createElement("div"); box.className = "prereqs"; box.setAttribute("role", "note");
       const h = $$("h2", md).find(x => /^Before you start\b/i.test(x.textContent.trim())), h1 = $("h1", md);
       const ob = $(".objectives", md);
-      if (h) h.after(box); else if (ob) ob.after(box); else if (h1) h1.after(box); else md.prepend(box); }
+      const hb = h && wbBodyOf(h);   // wbfold.js: inside the section, so it folds with it
+      if (hb) hb.prepend(box); else if (h) h.after(box); else if (ob) ob.after(box); else if (h1) h1.after(box); else md.prepend(box); }
     const own = $$("h2", md).some(x => /^Before you start\b/i.test(x.textContent.trim()));
     box.innerHTML = (own ? "" : '<div class="ph">Before you start</div>') + reqs.map(t => { const p = prereqInfo(t);
       const mark = !PROFILE ? '<span class="pm muted">·</span>' : p.met ? '<span class="pm ok" aria-label="met">✓</span>' : '<span class="pm todo" aria-label="not yet">○</span>';
@@ -3190,6 +2833,7 @@ components.workbook = (params, el) => {
     $$(".pmod", box).forEach(b => b.onclick = () => showModuleInNav(b.dataset.m));
   };
   prereqBox(); progressHooks.add(prereqBox);
+  const foldSums = () => { if (fold) fold.refresh(); }; progressHooks.add(foldSums);
   const vn = $(".vnote", el);
   if (vn) { const via = lab.via;
     $(".vx", vn).onclick = () => { vn.remove(); lab.via = null; };
@@ -3198,13 +2842,14 @@ components.workbook = (params, el) => {
     const f = $(".readfoot", el); if (!f || !lab || lab.type !== "reading") return;
     const i = LABS.findIndex(l => l.id === lab.id), nx = i >= 0 ? LABS[i + 1] : null;
     const next = nx ? `<a class="btn primary" href="#${nx.id}">Next: ${esc(nx.title)} ▶</a>` : "";
-    if (!PROFILE) { f.innerHTML = `<span class="muted">Choose who's learning (👤, top right) to keep track of what you've read.</span><span class="spacer"></span>${next}`; return; }
+    if (!PROFILE) { f.innerHTML = `<span class="muted">Choose who's learning (👤, top right) to keep track of what you've read.</span><span class="spacer"></span>${next}`; learnerNote(f); return; }
     const done = labRec(lab.id).done;
     f.innerHTML = done ? `<b class="ok">✓ Read</b><button class="undo">Not read yet</button><span class="spacer"></span>${next}`
       : `<button class="primary mark">Mark as read</button><span class="spacer"></span>${next}`;
     const m = $(".mark", f), u = $(".undo", f);
     if (m) m.onclick = () => setLabDone(true);
     if (u) u.onclick = () => setLabDone(false);
+    learnerNote(f);
   };
   readFoot(); progressHooks.add(readFoot);
   if (typeof lessonVideos === "function") lessonVideos(el);   // videos.js: a Watch button per Part
@@ -3222,7 +2867,9 @@ components.workbook = (params, el) => {
   $$(".codeblock", el).forEach(cb => {
     if (cb.dataset.nopaste || !lab.nodes.length) return;   // a reading lesson has no nodes to paste into (#331)
     let guess = cb.dataset.pin;
-    for (let p = cb.previousElementSibling, k = 0; !guess && p && k < 3; p = p.previousElementSibling, k++) {
+    // the paragraphs before it, back to its section's heading (wbfold.js)
+    const prev = p => p.previousElementSibling || (p.parentElement.classList.contains("wbbody") ? $(".wbhead > h2", p.parentElement.parentElement) : null);
+    for (let p = prev(cb), k = 0; !guess && p && k < 3; p = p.tagName === "H2" ? null : prev(p), k++) {
       const m = (p.textContent || "").match(nodeRe); if (m) guess = m[m.length - 1];
     }
     cb.dataset.node = guess || (lab.nodes.find(n => n.kind !== "host") || lab.nodes[0]).id;
@@ -3260,7 +2907,8 @@ components.workbook = (params, el) => {
   SCENEDRAW.mountAll(el, SHOW_SPECS, lab.id);   // and scene cards (scene.js)
   engineCardsMount(el, SHOW_SPECS, lab.type === "reading" ? lab.id : null);   // engine cards (engine-card.js)
   if (typeof searchJump === "function") searchJump(el);   // search.js: a search hit named a Part of this workbook
-  return {dispose: () => { stopShow(); prefsHooks.delete(redraw); progressHooks.delete(readFoot); progressHooks.delete(prereqBox); webHooks.delete(webState); }};
+  return {dispose: () => { stopShow(); prefsHooks.delete(redraw); progressHooks.delete(readFoot); progressHooks.delete(prereqBox); progressHooks.delete(foldSums); webHooks.delete(webState);
+    if (WBFOLD.cur === fold) WBFOLD.cur = null; }};
 };
 
 // Tabs over a command block: this lab's platform first (runnable), then other vendors (not run here)
@@ -3315,12 +2963,13 @@ function stopShow() {
   const s = show.card.querySelector('[data-mode="stop"]'); if (s) s.disabled = true;
   show.card.querySelectorAll('[data-mode="live"],[data-mode="sim"]').forEach(b => b.disabled = false);
   show.card.querySelector(".status").textContent = "";
-  if (cy) { cy.remove(".pkt"); cy.elements().removeClass("path"); }
+  if (TOPO) { TOPO.packets.clear(); TOPO.path(null); }
   show = null;
 }
 function beginShow(card, status) {
   stopShow();
   if (!card.matches(".stagecard, .scenecard") && !panel("topology")) openPanel("topology", "topology", "Topology", {}, "workbook");   // a stage card draws on itself
+  wbReveal(card);   // wbfold.js: a card in a folded section opens it
   show = {card, timers: [], ctl: null};
   card.classList.add("active");
   card.querySelector('[data-mode="stop"]').disabled = false;
@@ -3329,27 +2978,7 @@ function beginShow(card, status) {
 }
 let pktSeq = 0;
 function sendPacket(path, label, color, speed = 700, tag = "") {   // tag: the packet's key fields, under the dot (pdu.js)
-  if (!cy || path.length < 2 || path.some(n => cy.getElementById(n).empty())) return;
-  const id = "pkt" + (pktSeq++);
-  cy.add({group: "nodes", classes: "pkt", data: {id, label, color: color || css("--flow")}, position: {...cy.getElementById(path[0]).position()}});
-  const dot = cy.getElementById(id);
-  if (tag) pduAttachTag(dot, tag);
-  for (let i = 1; i < path.length; i++) {
-    const e = cy.edges(".link").filter(x => [x.source().id(), x.target().id()].sort().join() === [path[i - 1], path[i]].sort().join())[0];
-    if (e) e.addClass("path");
-  }
-  let hop = 1;
-  const step = () => {
-    if (!cy || hop >= path.length || dot.removed()) {
-      setTimeout(() => { if (!cy) return; cy.remove(dot); if (!cy.nodes(".pkt").nonempty()) cy.edges(".link").removeClass("path"); }, 250);
-      return;
-    }
-    const to = {...cy.getElementById(path[hop]).position()};
-    dot.scratch("_hop", {a: {...dot.position()}, b: to});   // placeMoving plans the label for this hop
-    dot.animate({position: to}, {duration: speed * ANIM.k, easing: "ease-in-out-sine", complete: () => { hop++; step(); }});
-  };
-  step();
-  return id;
+  return TOPO ? TOPO.packet(path, {label, color, duration: speed * ANIM.k, tag, id: "pkt" + (pktSeq++)}) : undefined;   // one count with sim.js's frames
 }
 function showSim(card, spec, opts) {
   if (SIMSTEPS.isSteps(spec)) return simStart(card, spec, opts);   // captioned steps (sim.js)
@@ -3381,7 +3010,7 @@ async function showLive(card, spec) {
   // before the last has arrived, and their labels and tags would pile up on each other and on the chips.
   // A frame that starts while another is still crossing goes as a bare dot; the table and status keep
   // every frame.
-  const bare = () => { const d = named && cy && cy.getElementById(named); return !!(d && d.nonempty() && !d.removed()); };
+  const bare = () => !!(named && TOPO && TOPO.packets.has(named));
   // The last decoded packet's fields, as a table under the controls (user, Dec 6). Hovering holds it,
   // so it can be read while packets keep coming; leaving shows the newest again.
   let box = card.querySelector(".pdulive"), latest = null;
@@ -3438,7 +3067,7 @@ $("#btnSearch").onclick = () => searchDialog();
 createDv();
 NF_PREFS.onChange(() => {
   dv.updateOptions({theme: dark() ? DV.themeDark : DV.themeLight});
-  if (cy) { cy.style(graphStyle()); cy.resize(); placeAll(); }
+  if (TOPO) TOPO.restyle();
   prefsHooks.forEach(fn => fn());
 });
 $("#btnDisplay").onclick = e => { const r = e.target.getBoundingClientRect(); NF_PREFS.menu(r.left, r.bottom + 4); };
@@ -3448,3 +3077,61 @@ initProfile().then(loadNav).then(() => {
   else showHome();
 });
 overlayTick();
+
+// what hooks.js answers for an embedding page (VS Code): the lab's state, the learner, panels, the map
+const headBtn = s => { const b = $(s); return {disabled: b.disabled, text: b.textContent, title: b.title || ""}; };
+HOOKS._provide({
+  labState: {
+    get: () => ({id: lab ? lab.id : null, type: lab ? lab.type : null, running: !!(lab && lab.running),
+      state: {text: $("#state").textContent.trim(), className: $("#state").className},
+      buttons: {start: headBtn("#btnStart"), startSolved: headBtn("#btnStartSolved"), reset: headBtn("#btnReset"), stop: headBtn("#btnStop")}}),
+    refresh: () => { if (lab) updateState(); },
+    openAsPicked: id => { if (id) AS_LINKED.add(id); },
+  },
+  profile: {
+    get: () => PROFILE ? {id: PROFILE.id, name: PROFILE.name} : null,
+    use: id => api("/profiles").then(all => useProfile(all.find(p => p.id === id) || null)),
+  },
+  panels: {
+    open: id => {
+      const T = {checks: "Checks", tests: "Tests", flows: "Flows", ipam: "IPAM"};
+      if (!T[id] || !dv) return null;
+      const p = openPanel(id, id, T[id], {}); try { p && p.api.setActive(); } catch { /* closed */ }
+      return p;
+    },
+    openNode: (id, view = null) => { const p = openNodeWindow(id, view); try { p && p.api.setActive(); } catch { /* closed */ } return p; },
+    openCapture: linkId => openCapture(linkId),
+    list: () => dv ? dv.panels.map(p => p.id) : [],
+  },
+  topology: {links: () => TOPO ? TOPO.links() : []},
+});
+
+// The map's test surface (scripts/ui-tests): the same for both renderers. ready(id) resolves once the topology
+// (of lab id, when given) is drawn, with {lab, renderer, nodes}; the rest answers what is drawn now. The SVG
+// renderer's elements carry data-node, data-link, data-chip and data-packet too.
+const TOPO_WAIT = [];
+function topoDrawn(R) {
+  R.ready().then(() => {
+    if (R !== TOPO) return;
+    for (const w of TOPO_WAIT.splice(0)) if (!w.id || w.id === lab.id) w.ok({lab: lab.id, renderer: R.kind, nodes: R.nodes().length}); else TOPO_WAIT.push(w);
+  });
+}
+window.pyite.topo = {
+  get renderer() { return TOPO ? TOPO.kind : "svg"; },
+  ready: (id = null) => new Promise(ok => {
+    const now = TOPO && lab && (!id || lab.id === id) && TOPO.container().isConnected;
+    if (now) TOPO.ready().then(() => ok({lab: lab.id, renderer: TOPO.kind, nodes: TOPO.nodes().length})); else TOPO_WAIT.push({id, ok});
+  }),
+  nodes: () => TOPO ? TOPO.nodes() : [],
+  links: () => TOPO ? TOPO.links() : [],
+  label: id => TOPO ? TOPO.label(id) : null,
+  labelSide: id => TOPO ? TOPO.labelSide(id) : null,
+  clientPos: id => TOPO ? TOPO.clientPos(id) : null,
+  chips: () => TOPO ? TOPO.chipsShown() : [],
+  packets: () => TOPO ? TOPO.packets.list() : [],
+  linkState: id => TOPO ? TOPO.link(id).get() : null,
+  pos: id => TOPO ? TOPO.pos(id) : null,                 // a node's place on the map (map units)
+  view: () => TOPO ? TOPO.view() : null,                 // the map's zoom and pan: {k, x, y}
+  drops: () => TOPO ? TOPO.drops.list() : [],            // a step card's drop marks
+  click: id => { if (TOPO) TOPO.click(id); },            // what a click on this node or link does
+};

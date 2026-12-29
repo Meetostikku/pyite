@@ -56,7 +56,7 @@ exports.run = async function () {
     await vscode.commands.executeCommand("pyite.openLab", LAB);   // opening never starts it (Gitea #741)
     let r = await topo;
     say("topology: " + JSON.stringify(r.stats));
-    assert.ok(r.stats.cy > 0, "the topology draws");
+    assert.ok(r.stats.topology > 0, "the topology draws");
     const bar = async click => { const w = waitEvent(api, e => e.type === "probe" && e.what === "labbar", 10000, "the lab bar"); api.probe("topology", "labbar", click ? {click} : undefined); return w; };
     if (!before.running) {
       await sleep(1500);

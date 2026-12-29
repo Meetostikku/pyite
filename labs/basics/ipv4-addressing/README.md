@@ -2,7 +2,12 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `basics-packets`: the layers of a packet, Media Access Control (MAC) and Internet Protocol (IP) addresses, reading a capture.
+<!-- /only -->
+<!-- only: frr -->
+- `basics-packets-frr`: the layers of a packet, Media Access Control (MAC) and Internet Protocol (IP) addresses, reading a capture.
+<!-- /only -->
 
 You'll configure the hosts with three Linux commands:
 
@@ -29,7 +34,12 @@ You'll fix all of it, and learn how a computer decides where to send every packe
 |---|---|---|
 | `pc1`, `pc2`, `pc3` | PCs on LAN A | `192.168.10.11`, `.12`, `.13` (pc3 not set up yet) |
 | `sw1` | a switch: connects LAN A's four cables into one LAN | none needed |
+<!-- only: srl -->
 | `r1` | router (SR Linux) | e1-1 `192.168.10.1/24` (LAN A); e1-2 `192.168.20.1/24` (server LAN); e1-3 `192.168.30.1/26` (LAN C) |
+<!-- /only -->
+<!-- only: frr -->
+| `r1` | router (FRR) | eth1 `192.168.10.1/24` (LAN A); eth2 `192.168.20.1/24` (server LAN); eth3 `192.168.30.1/26` (LAN C) |
+<!-- /only -->
 | `server` | a server on its own LAN | `192.168.20.10/24` |
 | `labc` | the first host on LAN C | not set up yet |
 
@@ -351,7 +361,12 @@ flowchart TD
   D --> F["Send the frame to the gateway's MAC"]
 ```
 
+<!-- only: srl -->
 Either way, the frame needs a MAC address (`basics-packets`). To find it, the host uses **ARP**. It
+<!-- /only -->
+<!-- only: frr -->
+Either way, the frame needs a MAC address (`basics-packets-frr`). To find it, the host uses **ARP**. It
+<!-- /only -->
 broadcasts "who has 192.168.10.12? tell 192.168.10.11", and the owner replies with its MAC. The
 host caches the answer in its neighbor table, so the next packet goes straight out.
 
@@ -422,10 +437,22 @@ but nothing else does" points straight at the gateway.
 
 #### Measured: how long a host keeps asking
 
+<!-- only: srl -->
 We timed it in this lab (Dec 2026) with one `ping -c1 -W6 192.168.20.10` on `pc1`, the gateway
 still wrong. Linux sent exactly **three** ARP requests for `192.168.10.254`, about 1.02 s apart.
 `ip neigh` showed the entry `INCOMPLETE` the whole time. About 3 s after the ping started, the entry
 turned `FAILED` and `ping` printed:
+<!-- /only -->
+<!-- only: frr -->
+The retry count and timing below are set by `pc1`'s Linux kernel, not by the router. Nobody
+answers, so `r1` never gets a say.
+
+We timed it in the SR Linux version of this lab (Dec 2026). There, `pc1` is the same Linux host with
+the same configuration as here. We ran one `ping -c1 -W6 192.168.20.10` on `pc1`, the gateway still
+wrong. Linux sent exactly **three** ARP requests for `192.168.10.254`, about 1.02 s apart. `ip neigh`
+showed the entry `INCOMPLETE` the whole time. About 3 s after the ping started, the entry turned
+`FAILED` and `ping` printed:
+<!-- /only -->
 
 ```text
 From 192.168.10.11 icmp_seq=1 Destination Host Unreachable
@@ -473,7 +500,14 @@ simulate:
     tables: {"pc1: ip neigh 192.168.10.254": {set: [["3 s", FAILED]]}}
 ```
 
+<!-- only: srl -->
 Every one of those requests had the same 28 bytes after the 14-byte Ethernet header:
+<!-- /only -->
+<!-- only: frr -->
+Every one of those requests had the same 28 bytes after the 14-byte Ethernet header. They were
+recorded in that same run. The source MAC `aa:c1:ab:a7:95:67` is `pc1`'s from that deployment. Yours
+will differ, since the container's MAC changes from one deployment to the next:
+<!-- /only -->
 
 ```text
 0x0000:  ffff ffff ffff aac1 aba7 9567 0806 0001
@@ -496,21 +530,61 @@ fields:
   - {name: Target IP, bits: 32, value: "192.168.10.254", highlight: true, about: "c0a8 0afe, the wrong gateway"}
 ```
 
+<!-- only: srl -->
 After Task 2, the same capture showed the request for `192.168.10.1` and, 2 ms later, `r1`'s reply:
+<!-- /only -->
+<!-- only: frr -->
+After Task 2, the same capture shows the request for `192.168.10.1` and then `r1`'s reply:
+<!-- /only -->
 
 | Field | Value |
 |---|---|
 | Operation | `2` (reply) |
+<!-- only: srl -->
 | Sender | `1a:aa:04:ff:00:01` / `192.168.10.1` (`r1`) |
+<!-- /only -->
+<!-- only: frr -->
+| Sender | `r1`'s `eth1` MAC and `192.168.10.1` |
+<!-- /only -->
 | Target | `pc1`'s MAC and address |
 
+<!-- only: srl -->
 The reply arrived as a 60-byte frame, not 42. That's the 28-byte ARP message plus 18 zero bytes of
 padding, up to Ethernet's 46-byte minimum payload (RFC 894). `pc1`'s requests show up as 42 bytes
 because the capture runs on `pc1` itself, before anything pads them.
+<!-- /only -->
+<!-- only: frr -->
+Here it is, measured in this lab with `ping -c1 192.168.20.10` on `pc1` and the capture running on
+`pc1`'s `eth1`. Your MAC addresses will differ, since they are assigned at each start:
+<!-- /only -->
 
+<!-- only: srl -->
 The first echo reply came back with `ttl=63`. The server sent it with 64 and `r1` subtracted 1:
 one router on the way.
+<!-- /only -->
+<!-- only: frr -->
+```
+pc1# tcpdump -lnni eth1 -e arp or icmp
+04:24:25.887030 aa:c1:ab:88:72:fa > ff:ff:ff:ff:ff:ff, ethertype ARP (0x0806), length 42: Request who-has 192.168.10.1 tell 192.168.10.11, length 28
+04:24:25.887093 aa:c1:ab:ce:c1:46 > aa:c1:ab:88:72:fa, ethertype ARP (0x0806), length 42: Reply 192.168.10.1 is-at aa:c1:ab:ce:c1:46, length 28
+04:24:25.887096 aa:c1:ab:88:72:fa > aa:c1:ab:ce:c1:46, ethertype IPv4 (0x0800), length 98: 192.168.10.11 > 192.168.20.10: ICMP echo request, id 5231, seq 1, length 64
+04:24:25.887152 aa:c1:ab:ce:c1:46 > aa:c1:ab:88:72:fa, ethertype IPv4 (0x0800), length 98: 192.168.20.10 > 192.168.10.11: ICMP echo reply, id 5231, seq 1, length 64
+pc1# ping -c1 192.168.20.10
+64 bytes from 192.168.20.10: icmp_seq=1 ttl=63 time=0.154 ms
+```
+<!-- /only -->
 
+<!-- only: frr -->
+`r1`'s reply came back 63 microseconds after the request (`.887030` to `.887093`), from `r1`'s
+`eth1` MAC `aa:c1:ab:ce:c1:46`. The echo request went to that MAC straight after.
+
+Ethernet requires at least 46 bytes of payload, and the 28-byte ARP message is shorter. So a sender
+on a real wire pads the frame with zero bytes (RFC 894). On this lab's virtual links nothing pads
+it. Both the request and `r1`'s reply show as bare 42-byte frames: 14 bytes of Ethernet header plus
+28 of ARP. (The capture leaves out the 4-byte frame check sequence.)
+
+The echo reply's `ttl=63` is the server's 64 minus one for `r1`, the single router on the path.
+<!-- /only -->
 
 ```show
 title: pc1's gateway before and after Task 2
@@ -577,12 +651,22 @@ ip -br addr show eth1
 ip route
 ```
 
+<!-- only: srl -->
 ```text
 eth1@if10051     UP             192.168.10.12/16 fe80::a8c1:abff:fe61:93a2/64 
 default via 192.168.10.1 dev eth1 
 172.20.20.0/24 dev eth0 proto kernel scope link src 172.20.20.4 
 192.168.0.0/16 dev eth1 proto kernel scope link src 192.168.10.12
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+eth1@if10592     UP             192.168.10.12/16 fe80::a8c1:abff:feb4:d29a/64 
+default via 192.168.10.1 dev eth1 
+172.20.20.0/24 dev eth0 proto kernel scope link src 172.20.20.23 
+192.168.0.0/16 dev eth1 proto kernel scope link src 192.168.10.12
+```
+<!-- /only -->
 
 Capture `arp` on the `pc2`–`sw1` link and run **pc2 pings the server** from the Tests panel.
 
@@ -603,6 +687,7 @@ The server is on a different LAN, so it never heard the question. Compare the tw
 - `pc2` asked for the **server** and got no answer.
 
 That one difference tells you which setting is wrong.
+<!-- only: srl -->
 
 `ip route get` shows the same decision without sending anything. On `pc2`, before and after Task 3:
 
@@ -617,6 +702,7 @@ second, with `/24`, hands it to the gateway.
 With `/16`, `ping` printed `Destination Host Unreachable` from `192.168.10.12`, `pc2` itself. Then
 `ip neigh` listed `192.168.20.10 FAILED`. A neighbor entry for an address on another LAN is the
 giveaway.
+<!-- /only -->
 
 <details class="deeper"><summary>Going deeper: a mask that's too long</summary>
 
@@ -760,6 +846,7 @@ is `.0`, the broadcast is `.63`, and the hosts are `.1` to `.62`. `r1` took the 
 The next `/26`, `192.168.30.64/26`, starts right after. Laying subnets end to end like this is how a
 network plan fits many LANs into one block without overlap.
 
+<!-- only: srl -->
 ```show
 title: Working out LAN C, and labc using it
 text: The four steps on 192.168.30.0/26, then labc on the last usable address.
@@ -781,6 +868,30 @@ simulate:
       - {path: [labc, r1, server], label: "echo dst .20.10", color: "#e8590c"}
       - {path: [server, r1, labc], label: echo reply, color: "#c2255c", at: 1.4}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Working out LAN C, and labc using it
+text: The four steps on 192.168.30.0/26, then labc on the last usable address.
+simplifies: The steps are slowed down; labc's ARP for its gateway is left out.
+tables:
+  "LAN C, 192.168.30.0/26":
+    columns: [step, result]
+    rows: []
+simulate:
+  - caption: "Block size: 32 − 26 = 6 host bits, 2⁶ = 64 addresses."
+    tables: {"LAN C, 192.168.30.0/26": {set: [[block, 64 addresses]]}}
+  - caption: "The block starts at .0, so it ends at .63. The network is .0 and the broadcast .63."
+    tables: {"LAN C, 192.168.30.0/26": {set: [[network, 192.168.30.0], [broadcast, 192.168.30.63]]}}
+  - caption: "Usable hosts are .1 to .62. r1 has the first (.1); labc takes the last (.62) with /26 and gateway .1."
+    tables: {"LAN C, 192.168.30.0/26": {set: [[usable, .1 to .62]]}}
+    ports: {labc:eth1: {text: .62/26, tone: ok}, r1:eth3: {text: .1/26, tone: ok}}
+  - caption: The server is far for labc, so the ping goes to r1 and on to the server LAN.
+    send:
+      - {path: [labc, r1, server], label: "echo dst .20.10", color: "#e8590c"}
+      - {path: [server, r1, labc], label: echo reply, color: "#c2255c", at: 1.4}
+```
+<!-- /only -->
 
 ```quiz
 question: "Why can't labc use 192.168.30.63?"
@@ -819,8 +930,14 @@ Dynamic Host Configuration Protocol (DHCP) clients are told to make the same che
 address they're offered (RFC 2131 §3.1, step 5). Servers are advised to check too (§3.1, step 2), and
 dnsmasq, for one, pings an address before offering it by default.
 
+<!-- only: srl -->
 The next lab (`basics-ethernet-arp`) looks inside Ethernet frames and ARP in
 detail, and `basics-dhcp` hands out addresses automatically.
+<!-- /only -->
+<!-- only: frr -->
+The next lab (`basics-ethernet-arp-frr`) looks inside Ethernet frames and ARP in
+detail, and `basics-dhcp-frr` hands out addresses automatically.
+<!-- /only -->
 
 <details class="deeper"><summary>Going deeper: Address Conflict Detection step by step</summary>
 
@@ -862,6 +979,7 @@ simulate:
     ports: {pc3:eth1: {text: ".99 free", tone: ok}}
 ```
 
+<!-- only: srl -->
 ```show
 title: What arping -D prints
 text: The same two checks on pc3, as arping reports them.
@@ -882,6 +1000,7 @@ simulate:
       hl: {"Received 0 response(s)": ok}
 ```
 
+<!-- /only -->
 ```quiz
 question: "Why does an ARP Probe use 0.0.0.0 as its sender address?"
 choices:
@@ -903,7 +1022,14 @@ choices:
   print`) and macOS (`ifconfig`, `netstat -rn`) show the same two facts: address with prefix, and
   default gateway.
 - `r1` replies to ARP only for its own addresses. Some routers can answer for addresses behind
+<!-- only: srl -->
   them ("proxy ARP"), which can hide a wrong mask. r1 isn't configured to do so here.
+<!-- /only -->
+<!-- only: frr -->
+  them ("proxy ARP"), which can hide a wrong mask. `r1` runs FRR, which leaves ARP to the Linux
+  kernel, and the kernel only does that when `net.ipv4.conf.<interface>.proxy_arp` is `1`. It's `0`
+  here, the default.
+<!-- /only -->
 
 ## Summary
 
@@ -944,9 +1070,16 @@ choices:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check basics-ipv4-addressing
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check basics-ipv4-addressing-frr
+```
+<!-- /only -->
 
 ## Further consideration
 
@@ -985,7 +1118,12 @@ enterprise never needed to reach the Internet directly ([RFC 1918
 - [RFC 791 §2.3](https://www.rfc-editor.org/rfc/rfc791.html#section-2.3): IPv4 addresses (Part 1)
 - [RFC 4632](https://www.rfc-editor.org/rfc/rfc4632.html): CIDR, prefix lengths and aggregation (Concepts, Parts 1 and 4)
 - [RFC 1918](https://www.rfc-editor.org/rfc/rfc1918.html): private address space (Concepts, Part 1)
+<!-- only: srl -->
 - [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html): ARP (Concepts, Parts 2 and 3); packet fields and opcodes 1 (request) and 2 (reply) (Part 2 figure)
+<!-- /only -->
+<!-- only: frr -->
+- [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html): ARP (Concepts, Parts 2 and 3)
+<!-- /only -->
 - [RFC 1122](https://www.rfc-editor.org/rfc/rfc1122.html#section-3.3.1.1): §3.3.1.1 and §3.3.1.2: how a host chooses between direct delivery and a default gateway (Concepts, Parts 2 and 3); §3.2.2.2: ICMP Redirect received by hosts (mask fold)
 - [RFC 5227](https://www.rfc-editor.org/rfc/rfc5227.html#section-1.1): IPv4 address conflict detection (Concepts, Part 4); §1.1 and §2: the constants and the probe, announce and defend steps (Part 4 fold)
 - [RFC 3021](https://www.rfc-editor.org/rfc/rfc3021.html): /31 prefixes on point-to-point links (Concepts, Further consideration)
@@ -993,11 +1131,18 @@ enterprise never needed to reach the Internet directly ([RFC 1918
 - [RFC 4862 §5.4](https://www.rfc-editor.org/rfc/rfc4862.html#section-5.4): IPv6 Duplicate Address Detection (Part 4)
 - [RFC 1812 §5.2.7.2](https://www.rfc-editor.org/rfc/rfc1812.html#section-5.2.7.2): when a router sends ICMP Redirect (Part 3)
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): `ip route get`, `onlink`, `src` (Part 1)
+<!-- only: srl -->
 - [dnsmasq(8), `--no-ping`](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html): dnsmasq pings an address before offering it, by default (Part 4)
+<!-- /only -->
 - [arp(7)](https://man7.org/linux/man-pages/man7/arp.7.html): `mcast_solicit` (default 3) and `retrans_time_ms` (default 1000) (Part 2)
 - [Linux `net/ipv4/arp.c` and `net/ipv4/route.c`](https://github.com/torvalds/linux/blob/master/net/ipv4/arp.c): `arp_error_report()` calls `dst_link_failure()`; `ipv4_link_failure()` sends ICMP Host Unreachable to the local sender (Part 2)
 - [RFC 894](https://www.rfc-editor.org/rfc/rfc894.html): Ethernet data padded with zero octets to the 46-octet minimum (Part 2)
+<!-- only: srl -->
 - Live output from this lab (Dec 2026): ARP and ICMP captures on `pc1:eth1` before and after Task 2; `ip neigh` every 0.5 s during a ping; neighbor sysctls on `pc1`; `ip route get` and ping on `pc2` before and after Task 3
+<!-- /only -->
+<!-- only: frr -->
+- [dnsmasq(8), `--no-ping`](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html): dnsmasq pings an address before offering it, by default (Part 4)
+<!-- /only -->
 - V. Fuller, T. Li, J. Yu and K. Varadhan, ["Classless Inter-Domain Routing (CIDR): an Address Assignment and Aggregation Strategy"](https://www.rfc-editor.org/rfc/rfc1519.html), RFC 1519, September 1993: the first CIDR specification, its authors and date (Background)
 - [RFC 4632 §2, §3 and §4.1](https://www.rfc-editor.org/rfc/rfc4632.html#section-2): the history of classful addressing, the Routing and Addressing group (November 1991) and its three problems; classless prefixes that follow the topology, meant to last three to five years (Background)
 - Y. Rekhter, B. Moskowitz, D. Karrenberg, G. J. de Groot and E. Lear, ["Address Allocation for Private Internets"](https://www.rfc-editor.org/rfc/rfc1918.html), RFC 1918, February 1996: §1, the cost of renumbering between private and public; §2, the motivation, registries asking for more justification and hosts that don't need outside connectivity (Concepts, Background)

@@ -128,7 +128,7 @@ function checkCard(card, debug) {
 
 for (let shard = 0; shard < SHARDS; shard++) {
   test(`no labels overlap on any stage card in reading lessons, part ${shard + 1} of ${SHARDS}`, async ({ page, request }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(240_000 + 180_000);   // and room for one stuck lesson's reload (#2724)
     await page.setViewportSize({ width: 1920, height: 1080 });
     // STAGE_IDS=lab-a,lab-b checks those labs or lessons instead (a lab's stage cards, which CI doesn't walk)
     const only = (process.env.STAGE_IDS || "").split(",").filter(Boolean);
@@ -138,13 +138,21 @@ for (let shard = 0; shard < SHARDS; shard++) {
     const problems = [];
     let cards = 0;
     await page.goto("/");
+    // AS_LINKED: open an FRR version as it is. Under Lab versions = Mixed (the default) its hash opens the SR Linux
+    // original instead, so lab.id never became the FRR id once a lab was open (Gitea #1648); scene-overlap does the same
+    const open = id => page.evaluate(id => { const p = document.querySelector(".panel.md"); if (p) p.dataset.old = "1";
+      AS_LINKED.add(id); location.hash = id; }, id);
+    const opened = (id, timeout) => page.waitForFunction(id => typeof lab !== "undefined" && lab && lab.id === id
+      && document.querySelector(".panel.md:not([data-old])"), id, { timeout });
+    const stuck = [];
     for (const id of mine) {
-      // AS_LINKED: open an FRR version as it is. Under Lab versions = Mixed (the default) its hash opens the SR Linux
-      // original instead, so lab.id never became the FRR id once a lab was open (Gitea #1648); scene-overlap does the same
-      await page.evaluate(id => { const p = document.querySelector(".panel.md"); if (p) p.dataset.old = "1";
-        AS_LINKED.add(id); location.hash = id; }, id);
-      await page.waitForFunction(id => typeof lab !== "undefined" && lab && lab.id === id
-        && document.querySelector(".panel.md:not([data-old])"), id);
+      await open(id);
+      // a lesson that sits at "loading…" on a busy machine gets one fresh page load, as in scene-overlap (#2724):
+      // 45 s, then 90 s; stuck twice fails as before. Each stuck lesson is logged.
+      try { await opened(id, 45_000); } catch {
+        stuck.push(id);
+        await page.goto("/"); await open(id); await opened(id, 90_000);
+      }
       // all of a lesson's cards in one go: the workbook can be drawn again between two calls (a learner's
       // progress loading), and nothing here needs the card on screen
       const res = await page.evaluate(([src, debug]) => {
@@ -158,7 +166,8 @@ for (let shard = 0; shard < SHARDS; shard++) {
         if (!ALLOW.some(a => line.startsWith(a.split(" #")[0].trim()))) problems.push(line);
       }
     }
-    console.log(`part ${shard + 1}: ${mine.length} lessons, ${cards} stage cards, ${problems.length} overlaps`);
+    console.log(`part ${shard + 1}: ${mine.length} lessons, ${cards} stage cards, ${problems.length} overlaps` +
+      (stuck.length ? `; stuck at loading, opened again: ${stuck.join(", ")}` : ""));
     expect(problems).toEqual([]);
   });
 }

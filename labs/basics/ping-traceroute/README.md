@@ -2,16 +2,28 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `basics-packets`: layers, the time to live (TTL) and what a router changes in a packet.
 - `basics-ipv4-addressing`: subnets, gateways and Address Resolution Protocol (ARP).
+<!-- /only -->
+<!-- only: frr -->
+- `basics-packets-frr`: layers, the time to live (TTL) and what a router changes in a packet.
+- `basics-ipv4-addressing-frr`: subnets, gateways and Address Resolution Protocol (ARP).
+<!-- /only -->
 
 Two tasks ask you to write an answer into a file under `/root/answers/` on `client`; the checks
 read it. Every host also has an `eth0` on the `172.20.20.x` management network. Ignore it.
 
 ## Scenario
 
+<!-- only: srl -->
 `client` can't reach `server`. Between them are three routers: `r1` (SR Linux, the client's
 gateway), `r2` and `r3` (both FRR). Traffic to the server is meant to go the long way, through
+<!-- /only -->
+<!-- only: frr -->
+`client` can't reach `server`. Between them are three routers: `r1` (the client's gateway),
+`r2` and `r3`, all running FRR. Traffic to the server is meant to go the long way, through
+<!-- /only -->
 `r2`. There's also a direct cable from `r3` back to `r1`, meant for traffic coming back.
 
 Ping and traceroute are the first two tools anyone reaches for when "it doesn't work". You'll learn
@@ -22,7 +34,12 @@ messages it sends you.
 | Node | Role | Addresses |
 |---|---|---|
 | `client` | a PC | `192.168.1.10/24`, gateway `192.168.1.1` |
+<!-- only: srl -->
 | `r1` | gateway router (SR Linux) | e1-1 `192.168.1.1/24` → client; e1-2 `10.0.1.0/31` → r2; e1-3 `10.0.3.0/31` → r3 |
+<!-- /only -->
+<!-- only: frr -->
+| `r1` | gateway router (FRR) | eth1 `192.168.1.1/24` → client; eth2 `10.0.1.0/31` → r2; eth3 `10.0.3.0/31` → r3 |
+<!-- /only -->
 | `r2` | router (FRR) | eth1 `10.0.1.1/31` → r1; eth2 `10.0.2.0/31` → r3 |
 | `r3` | router (FRR) | eth1 `10.0.2.1/31` → r2; eth2 `192.168.2.1/24` → server; eth3 `10.0.3.1/31` → r1 |
 | `server` | a server | `192.168.2.10/24`, gateway `192.168.2.1` |
@@ -223,6 +240,7 @@ answers), and the **sequence number** counts the requests, so a missing reply sh
 ping -c3 192.168.1.1
 ```
 
+<!-- only: srl -->
 ```text
 64 bytes from 192.168.1.1: icmp_seq=1 ttl=64 time=1.83 ms
 64 bytes from 192.168.1.1: icmp_seq=2 ttl=64 time=1.66 ms
@@ -230,13 +248,28 @@ ping -c3 192.168.1.1
 --- 192.168.1.1 ping statistics ---
 3 packets transmitted, 3 received, 0% packet loss, time 2003ms
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+64 bytes from 192.168.1.1: icmp_seq=1 ttl=64 time=0.522 ms
+64 bytes from 192.168.1.1: icmp_seq=2 ttl=64 time=0.127 ms
+64 bytes from 192.168.1.1: icmp_seq=3 ttl=64 time=0.061 ms
+--- 192.168.1.1 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time 2064ms
+```
+<!-- /only -->
 
 | Part of the line | Means |
 |---|---|
 | `64 bytes` | the size of the reply's ICMP message (56 bytes of data plus an 8-byte header) |
 | `icmp_seq=1` | the sequence number this reply matches |
 | `ttl=64` | the TTL left in the *reply* when it arrived; Part 3 uses this |
+<!-- only: srl -->
 | `time=1.83 ms` | the round trip: request out, reply back |
+<!-- /only -->
+<!-- only: frr -->
+| `time=0.522 ms` | the round trip: request out, reply back |
+<!-- /only -->
 | `0% packet loss` | how many requests got no reply |
 
 **Predict:** an echo request and an echo reply are both ICMP. What tells `r1` that one needs
@@ -306,7 +339,12 @@ does, by misusing a safety feature.
 
 Every IP packet carries a TTL. Each router takes one off, and a router that takes it to zero
 throws the packet away and sends the sender an ICMP **time exceeded** message (type 11) from its
+<!-- only: srl -->
 own address (`basics-packets`). Traceroute sends packets with TTL 1, then 2, then 3, so each one
+<!-- /only -->
+<!-- only: frr -->
+own address (`basics-packets-frr`). Traceroute sends packets with TTL 1, then 2, then 3, so each one
+<!-- /only -->
 dies one router further along, and each router that kills one tells you its address.
 
 It's like finding out how far a letter gets by paying for one stop, then two, then three, and
@@ -377,12 +415,22 @@ echo <the address on line 2> > /root/answers/hop2
 
 ### What happened
 
+<!-- only: srl -->
 ```text
  1  192.168.1.1  1.835 ms
  2  10.0.1.1  1.597 ms
  3  *
  4  *
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+ 1  192.168.1.1  0.430 ms
+ 2  10.0.1.1  0.058 ms
+ 3  *
+ 4  *
+```
+<!-- /only -->
 
 Line 2 is `10.0.1.1`, `r2`'s side of the `r1`–`r2` link. Each line is one TTL: the address that
 sent "time exceeded", and how long that took. The trace never reaches the server, and from hop 3
@@ -411,6 +459,7 @@ simulate:
     tables: {"client: traceroute 192.168.2.10": {set: [[3, "*"]]}}
     ports: {client:eth1: {text: "line 3: *", tone: warn}}
 ```
+<!-- only: srl -->
 
 ```show
 title: The same trace as traceroute prints it
@@ -434,6 +483,7 @@ simulate:
          4  *
       hl: {"*": warn}
 ```
+<!-- /only -->
 
 ```quiz
 question: "Line 2 of the trace is 10.0.1.1. Whose address is that, and why that one?"
@@ -510,9 +560,16 @@ Ask the same question from the other end. Run **Trace the path back (from the se
 traceroute -n -q1 -w1 -m6 192.168.1.10
 ```
 
+<!-- only: srl -->
 ```text
  1  192.168.2.1  0.145 ms !N
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+ 1  192.168.2.1  0.083 ms !N
+```
+<!-- /only -->
 
 (Only stars? Wait a few seconds and run it again: routers limit how fast they send these
 messages, as you'll see at the end of this Part.)
@@ -541,7 +598,12 @@ Read FRR's `show ip route` output left to right:
 
 | Part of the line | Means |
 |---|---|
+<!-- only: srl -->
 | the leading letter | where the route came from: `C` = the subnet of a connected interface, `S` = a static route |
+<!-- /only -->
+<!-- only: frr -->
+| the leading letter | where the route came from: `C` = the subnet of a connected interface, `L` = local, the router's own address on that subnet, `S` = a static route |
+<!-- /only -->
 | `>` | the route is selected as best |
 | `*` | the route is installed in the kernel's forwarding table |
 | `[AD/metric]` | the Administrative Distance and metric (`[1/0]` for a static route) |
@@ -594,6 +656,7 @@ traceroute -n -q1 -w1 192.168.2.10
 
 ### What happened
 
+<!-- only: srl -->
 ```text
 64 bytes from 192.168.2.10: icmp_seq=1 ttl=62 time=0.315 ms
 ...
@@ -602,6 +665,17 @@ traceroute -n -q1 -w1 192.168.2.10
  3  10.0.3.1  0.827 ms
  4  192.168.2.10  0.964 ms
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+64 bytes from 192.168.2.10: icmp_seq=1 ttl=62 time=0.156 ms
+...
+ 1  192.168.1.1  0.024 ms
+ 2  10.0.1.1  0.017 ms
+ 3  10.0.3.1  1.403 ms
+ 4  192.168.2.10  0.048 ms
+```
+<!-- /only -->
 
 Two clues show the way back is different from the way there:
 
@@ -704,13 +778,28 @@ the router limiting its answers, not packets being dropped.
 
 ### What if you trace with the defaults?
 
+<!-- only: srl -->
 Run a plain traceroute, with three probes per hop and the usual timeout, straight after another
 trace (Task 3's, say):
+<!-- /only -->
+<!-- only: frr -->
+Run a plain traceroute, with three probes per hop and the usual timeout. Then run the quick one and
+the plain one again, straight after each other:
+<!-- /only -->
 
+<!-- only: srl -->
 ```bash on:client
 traceroute -n 192.168.2.10
 ```
+<!-- /only -->
+<!-- only: frr -->
+```bash on:client
+traceroute -n 192.168.2.10
+traceroute -n -q1 -w1 192.168.2.10; traceroute -n 192.168.2.10
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```text
  3  10.0.3.1  0.152 ms  0.159 ms  0.175 ms
  4  * * *
@@ -718,13 +807,41 @@ traceroute -n 192.168.2.10
  ...
  9  * 192.168.2.10  0.417 ms  0.394 ms
 ```
+<!-- /only -->
+<!-- only: frr -->
+The first plain trace may well come out clean. The last one, run hard on the heels of another, looks
+like this:
+<!-- /only -->
 
+<!-- only: srl -->
 Now the server appears to be at hop 9, with stars in between. Wait ten seconds and run it again: the
 trace comes back clean, with the server at hop 4.
+<!-- /only -->
+<!-- only: frr -->
+```text
+ 1  192.168.1.1  0.014 ms  0.006 ms *
+ 2  10.0.1.1  0.015 ms  0.007 ms *
+ 3  10.0.3.1  0.010 ms  0.005 ms *
+ 4  * * *
+ 5  * * *
+ ...
+ 9  * 192.168.2.10  0.273 ms  0.045 ms
+```
+<!-- /only -->
 
+<!-- only: srl -->
 Traceroute sends many probes at once to save time. The server answers each one with an ICMP error,
 and Linux limits how fast it sends those to any one destination: a small burst, then about one per
 second. The trace just before used up the burst, so most answers were dropped.
+<!-- /only -->
+<!-- only: frr -->
+Now the server appears to be at hop 9, with stars in between.
+
+Traceroute sends many probes at once to save time. The server answers each one with an ICMP error, and Linux limits how fast it sends
+those to any one destination: a small burst, then about one per second. The trace just before used
+up the burst, so most answers were dropped. The routers' third answers went missing for the same
+reason.
+<!-- /only -->
 
 Routers do the same, so answering probes can't keep them from forwarding traffic. Stars on hops
 *after* a working one can mean "too busy to answer", not "broken": if the last line reaches the
@@ -749,7 +866,12 @@ Port Unreachable, and the rest of that burst gets stars.
 
 Traceroute stops at the first TTL that got
 an answer from the destination itself, which is why the server seems to be farther away than it is.
+<!-- only: srl -->
 `-N 1` sends one probe at a time and puts the server back at hop 4, slowly.
+<!-- /only -->
+<!-- only: frr -->
+`-N 1` sends one probe at a time and gives a clean trace, slowly.
+<!-- /only -->
 
 Hardware routers can protect their control processor the same way, with a policy called
 control-plane policing. Forwarding and answering are separate jobs: on routers that forward in
@@ -924,8 +1046,15 @@ viewer draws each ping and each traceroute as a ladder, one lane per node. On th
 
 2. Pick **traceroute client → server**. The lanes are `client`, then each router in the order of the TTL
    it answered for, then `server`. Each blue arrow is a probe, drawn to the node where its TTL ran out;
+<!-- only: srl -->
    each green arrow is that node's answer. Three probes per TTL leave at once, so they cross: in our runs
    `r2` and `r3` answered first, and `r1` (SR Linux) last, about a millisecond after its probes.
+<!-- /only -->
+<!-- only: frr -->
+   each green arrow is that node's answer. traceroute sends its probes without waiting for the answers,
+   but here each answer came back within tens of microseconds, before the next probe left, so in our
+   runs the arrows don't cross. On a slower path they would.
+<!-- /only -->
 3. Click a probe with TTL 3, then `r3`'s answer to it. The probe was recorded on 3 links (`client`–`r1`,
    `r1`–`r2`, `r2`–`r3`); the answer on 2 (`r1`–`r3`, `client`–`r1`). That is Part 3's way back, for one
    packet: the answer's source, 10.0.3.1, is `r3`'s address on the `r1`–`r3` link.
@@ -933,9 +1062,19 @@ viewer draws each ping and each traceroute as a ladder, one lane per node. On th
    the first answer from `server` came back. In both of our runs `server` answered exactly 6 probes and
    then no more, Linux's burst of ICMP errors before its rate limit (Part 3). traceroute has stopped by then.
 5. Pick **ping client → server**: request and reply per sequence number, and the round trip measured on
+<!-- only: srl -->
    `client`'s link (366 µs in our run; it varies from run to run). Then ping the unplugged printer,
+<!-- /only -->
+<!-- only: frr -->
+   `client`'s link (65 and 84 µs in our two runs; it varies from run to run). Then ping the unplugged printer,
+<!-- /only -->
    `ping -c1 192.168.2.99`: its ladder ends at `r3`, which sent **host unreachable** about 3 s later (3.07
+<!-- only: srl -->
    s in both of our runs), the time it spent asking for 192.168.2.99 with ARP (Part 4).
+<!-- /only -->
+<!-- only: frr -->
+   to 3.09 s in our runs), the time it spent asking for 192.168.2.99 with ARP (Part 4).
+<!-- /only -->
 
 Click any message for its fields and what it does; **Full decode** shows it as Wireshark decodes it.
 
@@ -945,15 +1084,27 @@ Click any message for its fields and what it does; **Full decode** shows it as W
   requests instead, and Windows `tracert` always does. The TTL trick and the "time exceeded"
   answers are the same; only the way the trace ends differs (an echo reply instead of port
   unreachable).
+<!-- only: srl -->
 - **Source address.** `r1` (SR Linux), `r2` and `r3` (FRR, which leaves this to the Linux kernel)
+<!-- /only -->
+<!-- only: frr -->
+- **Source address.** All three routers run FRR, which leaves ICMP to the Linux kernel, so they
+<!-- /only -->
   all sign their ICMP errors with the address of the interface they send them out of. That's why
   a trace from `server` shows `r1` as `10.0.1.0`: `r1` sends its answers to the server out of its
   `r2` link.
 - **Rate limits.** Linux limits ICMP errors to about one per second per destination
   (`/proc/sys/net/ipv4/icmp_ratelimit`, 1000 ms), after a short burst. Big routers limit them too,
   because every answer is work their control software has to do.
+<!-- only: srl -->
 - **The management network.** `r2` and `r3` delete their default route to the lab's management
   network when they start, so a packet with no route gets a real "net unreachable".
+<!-- /only -->
+<!-- only: frr -->
+- **The management network.** All three routers delete their default route to the lab's management
+  network (`eth0`) when they start. On `r1` that lets its own default route to `r2` win; on `r2`
+  and `r3` it means a packet with no route gets a real "net unreachable".
+<!-- /only -->
 
 ## Summary
 
@@ -992,9 +1143,16 @@ Click any message for its fields and what it does; **Full decode** shows it as W
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check basics-ping-traceroute
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check basics-ping-traceroute-frr
+```
+<!-- /only -->
 
 ## Further consideration
 
@@ -1003,7 +1161,12 @@ labctl check basics-ping-traceroute
 2. Your ping replies arrive with `ttl=52` but the trace shows 14 routers on the way there. What can
    you say about the way back?
 3. A firewall team wants to drop all ICMP at the network edge. Which useful things break? (Think
+<!-- only: srl -->
    about "time exceeded", "unreachable", and `basics-packets` Part 4.)
+<!-- /only -->
+<!-- only: frr -->
+   about "time exceeded", "unreachable", and `basics-packets-frr` Part 4.)
+<!-- /only -->
 4. If routers signed "time exceeded" with the address the probe *arrived on*, would traceroute's
    output be easier or harder to read? What would you lose?
 

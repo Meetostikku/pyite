@@ -35,7 +35,7 @@ the PYITE viewer (topology, flows, levers) and node terminals, all in VS Code.
 
 No telemetry, and no internet needed (only the server's narrated lesson videos stream, unless you
 downloaded them into the VM). Every request goes to the PYITE server you connect to; the workbook's
-libraries (marked, KaTeX and its fonts, mermaid, dockview, cytoscape, js-yaml) come from that server too,
+libraries (marked, KaTeX and its fonts, mermaid, dockview, js-yaml) come from that server too,
 which ships them under `labctl/ui/vendor/`, and are kept in the extension's cache.
 
 Install: PYITE's installer builds and installs it when VS Code is found (`./vm/up.sh --vscode` from the

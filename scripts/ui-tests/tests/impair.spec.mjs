@@ -11,10 +11,11 @@ async function asRunning(page, id) {
   await page.route(new RegExp(`/api/labs/${id}$`), r => r.fulfill({ json: up }));
   return up;
 }
+// the link menu of the map's first link, where a right-click on it opens it (the map's test surface, app.js)
 const rightClickFirstLink = page => page.evaluate(() => {
-  const e = cy.edges(".link").first(), p = e.renderedMidpoint(), r = cy.container().getBoundingClientRect();
-  linkMenu(r.left + p.x, r.top + p.y, e, document);
-  return e.id();
+  const id = window.pyite.topo.links()[0], p = window.pyite.topo.clientPos(id);
+  linkMenu(p.x, p.y, id, document);
+  return id;
 });
 
 test("impair: the link menu opens the panel; Apply sends the values and shows the tc commands; Reset (#810)", async ({ page }) => {

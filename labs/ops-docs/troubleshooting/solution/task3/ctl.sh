@@ -29,5 +29,18 @@ sleep 10
 now=$(newest)
 [ "$now" -gt "$before" ] || gitea-api POST /repos/netops/docs/actions/workflows/docs.yaml/dispatches '{"ref":"main"}' >/dev/null
 echo "solution: Ticket 3, step 3/3, the run (docs-check waits for it if it takes longer)"
+# joblog: the failed run's job log, so a test log says which step failed and why (#2750)
+joblog() { id=$(newest); j=$(gitea-api GET "/repos/netops/docs/actions/runs/$id/jobs" | jq -r '.jobs[0].id // empty') || return 0
+  [ -n "$j" ] && gitea-api GET "/repos/netops/docs/actions/jobs/$j/logs" | sed -E 's/^[0-9T:.-]+Z //' | tail -40 | sed 's/^/    run log: /'
+  return 0; }
 rc=0; docs-wait-run "$before" 80 || rc=$?
+if [ "$rc" -eq 1 ]; then
+  # a failed run on a busy machine: show why, then run the workflow once more, as anyone would (#2750)
+  joblog
+  before=$(newest)
+  echo "solution: Ticket 3, the run failed: start it once more"
+  gitea-api POST /repos/netops/docs/actions/workflows/docs.yaml/dispatches '{"ref":"main"}' >/dev/null
+  rc=0; docs-wait-run "$before" 120 || rc=$?
+  [ "$rc" -ne 1 ] || joblog
+fi
 [ "$rc" -ne 1 ]

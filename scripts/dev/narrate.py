@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Pre-render a lab's Play narration (ICD §6.5) with a local open-source voice (Kokoro), for the narrated videos.
 
-    scripts/dev/narrate.py LAB-DIR [--voice am_michael] [--vm-root /pyite]
+    scripts/dev/narrate.py LAB-DIR [--voice af_heart] [--vm-root /pyite]
     scripts/dev/narrate.py --say "text" --voice am_adam --out DIR   # one clip, for trials
     scripts/dev/narrate.py --spoken "text"               # print what the voice will be given
 
 Each ```play step with a `say:` line becomes one clip, and so does each text a big lab's `video:` chapters speak
 (video_says). The text goes through a pronunciation pass
 (addresses, router IDs, MACs, glossary acronyms, command names; captions keep the original text),
-then Kokoro-82M (Apache-2.0) renders it offline in one voice (am_michael; the videos' animations are
+then Kokoro-82M (Apache-2.0) renders it offline in one voice (af_heart; the videos' animations are
 timed to it). By default Kokoro runs natively here (faster than Docker in the VM: 0.24 s per second of
 audio against 0.32 on an M3 Max, Dec 20), from ~/.cache/pyite-tts: a Python 3.12 venv with the exact pins of
 scripts/dev/tts/requirements.lock and the model files copied out of the pyite/tts image, their sha256
@@ -230,7 +230,7 @@ def video_says(lab_dir: Path) -> list[str]:
     return [str(t).strip() for t in out if t]
 
 
-VOICE = "am_michael"   # the one Kokoro voice: the videos' animations are timed to it
+VOICE = "af_heart"   # the one Kokoro voice: the videos' animations are timed to it
 
 
 def clip_name(text: str, voice: str, speed: float) -> str:

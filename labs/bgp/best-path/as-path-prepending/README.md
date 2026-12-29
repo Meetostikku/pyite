@@ -2,29 +2,54 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `bgp-best-path-decision-localpref`: the Border Gateway Protocol (BGP) decision waterfall and `LOCAL_PREF`.
+<!-- /only -->
+<!-- only: frr -->
+- `bgp-best-path-decision-localpref-frr`: the Border Gateway Protocol (BGP) decision waterfall and `LOCAL_PREF`.
+<!-- /only -->
 
 You should know the order of the first steps: highest LOCAL_PREF (step 1), locally originated (step 2), shortest AS_PATH (step 3), then lowest BGP ORIGIN Path Attribute (ORIGIN, step 4). The first step where two paths differ decides.
 
 ## Scenario
 
+<!-- only: srl -->
 `edge1` (Nokia SR Linux) and `edge2` (FRRouting (FRR)) are the two border routers of Autonomous System (AS) 65001. After the previous lab, they steer `198.51.100.0/24` via `isp1` using `LOCAL_PREF`. `198.51.101.0/24` is still untouched. It arrives from both `isp1` (AS 65100) and `isp2` (AS 65200) with paths of equal length, so `edge1` picks `isp1` by Router ID. In this lab you make `isp1` prepend its own AS number to what it sends `edge1`, and watch `edge1` shift to `isp2`.
+<!-- /only -->
+<!-- only: frr -->
+`edge1` and `edge2` are the two border routers of Autonomous System (AS) 65001. Both run FRRouting (FRR). After the previous lab, they steer `198.51.100.0/24` via `isp1` using `LOCAL_PREF`. `198.51.101.0/24` is still untouched. It arrives from both `isp1` (AS 65100) and `isp2` (AS 65200) with paths of equal length, so `edge1` picks `isp1` by Router ID. In this lab you make `isp1` prepend its own AS number to what it sends `edge1`, and watch `edge1` shift to `isp2`.
+<!-- /only -->
 
 | Node | Platform | Role / AS | Key link |
 |---|---|---|---|
+<!-- only: srl -->
 | `edge1` | SR Linux | Primary border, AS 65001 | `e1-1` `10.0.1.0/31` → `isp1`, `e1-2` `10.0.2.0/31` → `isp2` |
+<!-- /only -->
+<!-- only: frr -->
+| `edge1` | FRR | Primary border, AS 65001 | `eth1` `10.0.1.0/31` → `isp1`, `eth2` `10.0.2.0/31` → `isp2` |
+<!-- /only -->
 | `isp1` | FRR | Transit A, AS 65100 | `eth1` `10.0.1.1/31` → `edge1` (outbound route-map `TO-EDGE1`) |
 | `isp2` | FRR | Transit B, AS 65200 | `eth1` `10.0.2.1/31` → `edge1` |
 
 ## Concepts for this lab
 
+<!-- only: srl -->
 **The problem.** In the previous lab (`bgp-best-path-decision-localpref`), `LOCAL_PREF` steered **outbound** traffic, leaving AS `65001`. It can't steer **inbound** traffic, arriving from remote networks. Border routers strip `LOCAL_PREF` before they send External Border Gateway Protocol (eBGP) updates, so outside networks never see it ([Request for Comments (RFC) 4271 §5.1.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5)).
+<!-- /only -->
+<!-- only: frr -->
+**The problem.** In the previous lab (`bgp-best-path-decision-localpref-frr`), `LOCAL_PREF` steered **outbound** traffic, leaving AS `65001`. It can't steer **inbound** traffic, arriving from remote networks. Border routers strip `LOCAL_PREF` before they send External Border Gateway Protocol (eBGP) updates, so outside networks never see it ([Request for Comments (RFC) 4271 §5.1.5](https://www.rfc-editor.org/rfc/rfc4271.html#section-5.1.5)).
+<!-- /only -->
 
 **The gist.** To influence how outside ASes reach your prefixes, you change something they do see and compare. Operators turn to Steps 3 and 4 of the BGP decision waterfall (RFC 4271 §9.1.2.2(a–b)):
 
 - **`AS_PATH` length (Step 3).** `AS_PATH` is attribute type `2`, well-known mandatory. Shorter total length wins. The path is built from segments. The common one is an ordered `AS_SEQUENCE` (segment type `2`), where every AS entry counts as one hop. Route aggregation, summarizing several routes into one, can create an unordered `AS_SET` (segment type `1`), which counts as one hop in total, however many ASes it holds.
 - **AS-path prepending.** On the eBGP updates it sends out of a backup link, a router repeats its **own** AS number extra times. The path then looks longer to downstream networks. Prepend only your own AS. Injecting a third party's AS makes that AS discard your prefix as a loop ([RFC 4271 §9.1.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2)). An Internet Engineering Task Force (IETF) draft on prepending adds that non-local AS numbers can lead to route rejection or AS-path validation failures (§5, linked below), such as with Autonomous System Provider Authorization (ASPA).
+<!-- only: srl -->
 - **`ORIGIN` (Step 4).** The BGP ORIGIN Path Attribute (`ORIGIN`) is attribute type `1`, well-known mandatory. It records how a prefix entered BGP, and the lowest wins. **`i`** (Interior Gateway Protocol (IGP)) comes from an explicit `network` statement or SR Linux policy origination. It beats **`e`** (the legacy Exterior Gateway Protocol (EGP), RFC 904), which beats **`?`** (incomplete), from redistribution.
+<!-- /only -->
+<!-- only: frr -->
+- **`ORIGIN` (Step 4).** The BGP ORIGIN Path Attribute (`ORIGIN`) is attribute type `1`, well-known mandatory. It records how a prefix entered BGP, and the lowest wins. **`i`** (Interior Gateway Protocol (IGP)) comes from an explicit `network` statement. It beats **`e`** (the legacy Exterior Gateway Protocol (EGP), RFC 904), which beats **`?`** (incomplete), from redistribution.
+<!-- /only -->
 
 **Two limits of prepending.** First, it is only a polite hint. `LOCAL_PREF` runs *before* `AS_PATH`, so any remote AS that sets a higher `LOCAL_PREF` on the prepended link ignores the extra hops completely. Second, excessive prepending (say, 10 copies) makes your legitimate route so long that an attacker advertising a short forged path can win over much of the Internet ([IETF draft, §3.2](https://datatracker.ietf.org/doc/draft-ietf-grow-as-path-prepending/)).
 
@@ -32,7 +57,12 @@ You should know the order of the first steps: highest LOCAL_PREF (step 1), local
 
 **The origin code can be overwritten.** RFC 4271 §5.1.1 says that only the router originating the information should set the code, but the attribute is still a knob: on 198.51.103.0/24, a route-map on the first provider overwrites it with incomplete.
 
+<!-- only: srl -->
 **Where to read the decision.** SR Linux's `show network-instance default protocols bgp routes ipv4 prefix <prefix> detail` prints each path's `Path`: the `ORIGIN` code, then the `AS_PATH`. Every path that lost also prints a `Tie Break Reason`, the step where it dropped out. `198.51.103.0/24` already shows Step 4 at work: its losing path prints `Tie Break Reason : origin` (`i` beating `?`). For the full decision waterfall, see `bgp-reading-ibgp-and-best-path`.
+<!-- /only -->
+<!-- only: frr -->
+**Where to read the decision.** In FRR's `show bgp ipv4 unicast <prefix>`, each path starts with its `AS_PATH` on a line of its own. The next line shows `Origin IGP` or `Origin incomplete`. The winner's `best (<reason>)` names the step that decided its **last** pairwise comparison. That isn't always the step where a given loser fell out (the previous lab explains why). So read the attributes as well as the label. For the full decision waterfall, see `bgp-reading-ibgp-and-best-path`.
+<!-- /only -->
 
 ## Influencing inbound traffic with `AS_PATH` prepending
 
@@ -42,6 +72,7 @@ For example, `isp1` normally advertises `198.51.101.0/24` with path `[65100, 653
 
 Step through how the extra hops change `edge1`'s choice:
 
+<!-- only: srl -->
 ```show
 title: Prepending makes isp1's path look longer
 text: Simulated. 198.51.101.0/24 before and after isp1 prepends 65100 twice.
@@ -65,9 +96,36 @@ simulate:
       - {from: edge1, to: edge2, label: "iBGP: best via isp2", color: "#1c7ed6"}
       - {path: [h1, edge1, isp2, dst], label: "dst 198.51.101.1", color: "#e8590c", at: 0.8}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Prepending makes isp1's path look longer
+text: Simulated. 198.51.101.0/24 before and after isp1 prepends 65100 twice.
+tables:
+  "edge1: 198.51.101.0/24":
+    columns: [via, AS_PATH, length, result]
+    rows:
+      - [isp1, "65100 65300", "2", best]
+      - [isp2, "65200 65300", "2", "-"]
+simulate:
+  - caption: Both eBGP paths tie on LOCAL_PREF, length, ORIGIN and MED, and isp1 wins on router ID. edge1 sends traffic through isp1.
+    ports: {edge1:eth1: {text: best, tone: ok}}
+  - caption: isp1's export policy prepends 65100 twice. edge1 receives an UPDATE with AS_PATH 65100 65100 65100 65300, length 4.
+    send: [{from: isp1, to: edge1, label: "65100 65100 65100 65300", color: "#2b8a3e"}]
+    tables: {"edge1: 198.51.101.0/24": {set: [[isp1, "65100 ×3 65300", "4", "-"]]}}
+  - caption: LOCAL_PREF still ties, so step 3 decides. Length 2 beats length 4, and isp2 wins.
+    ports: {edge1:eth1: {text: "lost: length", tone: muted}, edge1:eth2: {text: best, tone: ok}}
+    tables: {"edge1: 198.51.101.0/24": {set: [[isp1, "65100 ×3 65300", "4", "lost: AS_PATH length"], [isp2, "65200 65300", "2", best]]}}
+  - caption: edge1 tells edge2 about its new best path over iBGP, and traffic for 198.51.101.0/24 now leaves through isp2.
+    send:
+      - {from: edge1, to: edge2, label: "iBGP: best via isp2", color: "#1c7ed6"}
+      - {path: [h1, edge1, isp2, dst], label: "dst 198.51.101.1", color: "#e8590c", at: 0.8}
+```
+<!-- /only -->
 
 Remember the first limit from Concepts: a remote AS that raises `LOCAL_PREF` on the prepended path ignores the extra hops. The card below shows that as a what-if. And repeat only your **own** AS number: someone else's AS can trigger false loop detection, or fail AS-path validation built on the Resource Public Key Infrastructure (RPKI), the system of signed records about who may announce which prefixes.
 
+<!-- only: srl -->
 ```show
 title: LOCAL_PREF beats any amount of prepending
 text: Simulated. A what-if, not this lab's configuration. edge1's policy gives isp1 LOCAL_PREF 200 for 198.51.101.0/24.
@@ -84,8 +142,64 @@ simulate:
     ports: {edge1:e1-1: {text: "best: LP 200", tone: ok}}
     tables: {"edge1: 198.51.101.0/24": {set: [[isp1, "200", "4 (prepended)", best], [isp2, "100", "2", "lost: LP"]]}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: LOCAL_PREF beats any amount of prepending
+text: Simulated. A what-if, not this lab's configuration. edge1's policy gives isp1 LOCAL_PREF 200 for 198.51.101.0/24.
+tables:
+  "edge1: 198.51.101.0/24":
+    columns: [via, LocPrf, length, result]
+    rows:
+      - [isp1, "200", "4 (prepended)", "-"]
+      - [isp2, "100", "2", "-"]
+simulate:
+  - caption: isp1 prepends to push traffic away, and edge1 receives the long path.
+    send: [{from: isp1, to: edge1, label: "65100 65100 65100 65300", color: "#2b8a3e"}]
+  - caption: But edge1 compares LOCAL_PREF first. 200 beats 100, so isp1 still wins and the path length is never compared.
+    ports: {edge1:eth1: {text: "best: LP 200", tone: ok}}
+    tables: {"edge1: 198.51.101.0/24": {set: [[isp1, "200", "4 (prepended)", best], [isp2, "100", "2", "lost: LP"]]}}
+```
+<!-- /only -->
 
+<!-- only: srl -->
 **Predict:** The first card showed `isp1`'s prepended path losing at Step 3, AS_PATH length. `edge1` also holds a third path for `198.51.101.0/24`: `edge2`'s Internal Border Gateway Protocol (iBGP) copy, via `isp2`. Once `isp1` is out, will that copy win, and what `Tie Break Reason` will SR Linux print on it?
+<!-- /only -->
+<!-- only: frr -->
+Before you change anything, look at `198.51.101.0/24` on `edge1`:
+
+```on:edge1
+show bgp ipv4 unicast 198.51.101.0/24
+```
+
+```vendors
+ios-xe:
+  cmd: show ip bgp 198.51.101.0
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: show route 198.51.101.0/24 detail
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+sros:
+  cmd: show router bgp routes 198.51.101.0/24 detail
+  doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-r-commands.html
+```
+
+```text
+  65100 65300
+    10.0.1.1 from 10.0.1.1 (10.255.0.3)
+      Origin IGP, valid, external, best (Router ID)
+  65200 65300
+    10.0.2.1 from 10.0.2.1 (10.255.0.4)
+      Origin IGP, valid, external
+  65200 65300
+    10.255.0.2 (metric 20) from 10.255.0.2 (10.255.0.2)
+      Origin IGP, localpref 100, valid, internal
+```
+
+Both eBGP paths are two ASes long, with `ORIGIN` IGP and no `MED`. So they tie all the way down to Router ID (Step 9b), and `isp1` (`10.255.0.3`) beats `isp2` (`10.255.0.4`).
+
+**Predict:** The first card showed `isp1`'s prepended path losing at Step 3, AS_PATH length. After Task 1, which reason will FRR print in the winner's `best (...)` label for `198.51.101.0/24`? Remember that `edge1` holds three paths, not two.
+<!-- /only -->
 
 **Task 1.** On `isp1` (FRR), match `198.51.101.0/24` in `TO-EDGE1` (sequence `15`) and prepend `65100 65100` so `edge1` receives `[65100, 65100, 65100, 65300]`:
 
@@ -99,6 +213,7 @@ exit
 end
 ```
 
+<!-- only: srl -->
 ```vendors
 junos:
   cmd: |
@@ -115,16 +230,64 @@ sros:
     /configure policy-options policy-statement "to-edge1" entry 15 action as-path-prepend repeat 2
   doc: https://documentation.nokia.com/sr/26-7/7750-sr/books/md-cli-command-reference/policy-options-policy-options_0.html
 ```
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: |
+    route-map TO-EDGE1 permit 15
+     # match 198.51.101.0/24 here, as in the FRR config
+     set as-path prepend 65100 65100
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-external-sp-0.html
+junos:
+  cmd: |
+    # PFX-PREPEND: a policy-options prefix-list holding 198.51.101.0/24
+    set policy-options policy-statement TO-EDGE1 term prepend from prefix-list PFX-PREPEND
+    set policy-options policy-statement TO-EDGE1 term prepend then as-path-prepend "65100 65100"
+    set policy-options policy-statement TO-EDGE1 term prepend then accept
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/policy-configuring-actions-in-routing-policy-terms.html
+```
+<!-- /only -->
 
+<!-- only: srl -->
 Inspect `198.51.101.0/24` (and compare with `198.51.103.0/24`, where `ORIGIN` broke the tie) on `edge1`:
+<!-- /only -->
+<!-- only: frr -->
+Inspect `198.51.101.0/24` (and compare with `198.51.103.0/24`, where `ORIGIN` broke the tie) on `edge1`, along with the routing-table entry:
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:edge1
 show network-instance default protocols bgp routes ipv4 prefix 198.51.101.0/24 detail
 show network-instance default protocols bgp routes ipv4 prefix 198.51.103.0/24 detail
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:edge1
+show bgp ipv4 unicast 198.51.101.0/24
+show bgp ipv4 unicast 198.51.103.0/24
+show ip route 198.51.101.0/24
+```
+<!-- /only -->
 
+<!-- only: srl -->
 On `198.51.101.0/24`, `Path 1` (`10.0.1.1`, `isp1`) now shows `Path : i [65100, 65100, 65100, 65300]` with `Tie Break Reason : as-path-length`. `Path 2` (`10.0.2.1`, `isp2`) becomes `<Best,Valid,Used,>`:
+<!-- /only -->
+<!-- only: frr -->
+```vendors
+ios-xe:
+  cmd: show ip bgp 198.51.101.0
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-s1.html
+junos:
+  cmd: show route 198.51.101.0/24 detail
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
+sros:
+  cmd: show router bgp routes 198.51.101.0/24 detail
+  doc: https://documentation.nokia.com/sr/24-10/7750-sr/cli-books/clear-monitor-show-tools-commands/cmst-r-commands.html
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```text
   Path 1: <Valid,>
     Route source      : neighbor 10.0.1.1
@@ -137,16 +300,49 @@ On `198.51.101.0/24`, `Path 1` (`10.0.1.1`, `isp1`) now shows `Path : i [65100, 
     Path              :  i [65200, 65300]
     Tie Break Reason  : none
 ```
+<!-- /only -->
+<!-- only: frr -->
+On `198.51.101.0/24`, `isp1`'s path now carries the four-AS path and has dropped to the bottom of the list. `isp2` (`10.0.2.1`) is best:
+<!-- /only -->
 
+<!-- only: srl -->
 How to read SR Linux's `detail` block:
+<!-- /only -->
+<!-- only: frr -->
+```text
+  65200 65300
+    10.0.2.1 from 10.0.2.1 (10.255.0.4)
+      Origin IGP, valid, external, best (Peer Type)
+  65200 65300
+    10.255.0.2 (metric 20) from 10.255.0.2 (10.255.0.2)
+      Origin IGP, localpref 100, valid, internal
+  65100 65100 65100 65300
+    10.0.1.1 from 10.0.1.1 (10.255.0.3)
+      Origin IGP, valid, external
+```
+<!-- /only -->
 
+<!-- only: srl -->
 - `<Best,Valid,Used,>` means `Path 2` passed validation, won best-path selection, and is programmed into the Forwarding Information Base (FIB).
 - `Route source` identifies the advertising peer.
 - `Path` displays the `ORIGIN` code (`i`), followed by the `AS_PATH` sequence.
 - `Tie Break Reason : as-path-length` on `Path 1` names the exact waterfall step where `isp1` lost. The winner shows `none`.
+<!-- /only -->
+<!-- only: frr -->
+```text
+Routing entry for 198.51.101.0/24
+  Known via "bgp", distance 20, metric 0, best
+  * 10.0.2.1, via eth2, weight 1
+```
+
+Why `best (Peer Type)` and not "AS path"? FRR compared `isp2` with `isp1` first, and `isp2` won on `AS_PATH` length (`2 < 4`). Then it compared the winner with `edge2`'s Internal Border Gateway Protocol (iBGP) copy, which has the same `AS_PATH`, and `isp2` won that duel at Step 6 (`eBGP > iBGP`).
+
+The label reports that last duel. The `AS_PATH` lines are the evidence that Step 3 decided `isp1`'s fate. The routing table confirms the move: traffic for `198.51.101.0/24` now leaves on `eth2` toward `isp2`.
+<!-- /only -->
 
 Step through the UPDATE that caused the change, and where the traffic goes now:
 
+<!-- only: srl -->
 ```show
 title: AS_PATH prepending on isp1 shifts edge1's best path for 198.51.101.0/24 to isp2
 text: After Task 1 prepends 65100 twice on isp1, edge1 sees length 4 from isp1 vs length 2 from isp2 and switches to isp2.
@@ -169,11 +365,57 @@ simulate:
     send:
       - {path: [h1, edge1, isp2, dst], label: "dst 198.51.101.0", color: "#e8590c", pdu: {proto: ICMP Echo Request, Source IP: 192.168.1.10, Destination IP: 198.51.101.0}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: AS_PATH prepending on isp1 shifts edge1's best path for 198.51.101.0/24 to isp2
+text: After Task 1 prepends 65100 twice on isp1, edge1 sees length 4 from isp1 vs length 2 from isp2 and switches to isp2.
+live: {link: "edge1:eth1", filter: "tcp port 179", match: UPDATE, label: "UPDATE (prepended AS_PATH)", color: "#2b8a3e"}
+tables:
+  "edge1: 198.51.101.0/24":
+    columns: [via, AS_PATH, length, result]
+    rows:
+      - [isp1 10.0.1.1, 65100 65300, "2", best]
+      - [isp2 10.0.2.1, 65200 65300, "2", "-"]
+simulate:
+  - caption: isp1's outbound route-map now prepends its own AS twice, so it sends a fresh UPDATE for 198.51.101.0/24 with AS_PATH 65100 65100 65100 65300.
+    send:
+      - {from: isp1, to: edge1, label: "UPDATE [65100 65100 65100 65300]", color: "#1c7ed6", pdu: {proto: BGP UPDATE, NLRI: 198.51.101.0/24, AS_PATH: 65100 65100 65100 65300, NEXT_HOP: 10.0.1.1}, new: [AS_PATH], tag: [AS_PATH]}
+    tables: {"edge1: 198.51.101.0/24": {set: [[isp1 10.0.1.1, 65100 65100 65100 65300, "4", "-"]]}}
+  - caption: edge1 reruns best-path. LOCAL_PREF ties at 100, so step 3 decides. isp2's length 2 beats isp1's 4, and isp2 becomes best.
+    tables: {"edge1: 198.51.101.0/24": {set: [[isp1 10.0.1.1, 65100 65100 65100 65300, "4", "lost: AS_PATH"], [isp2 10.0.2.1, 65200 65300, "2", best]]}}
+    ports: {edge1:eth2: {text: "best: len 2", tone: ok}, edge1:eth1: {text: "len 4", tone: muted}}
+  - caption: AS 65001's traffic with a destination address in 198.51.101.0/24 now leaves edge1 out of egress interface eth2 to isp2, which is what isp1 wanted. AS 65300 still receives it, through the other provider.
+    send:
+      - {path: [h1, edge1, isp2, dst], label: "dst 198.51.101.0", color: "#e8590c", pdu: {proto: ICMP Echo Request, Source IP: 192.168.1.10, Destination IP: 198.51.101.0}}
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ### Measured: the UPDATE, the timing, and the three paths
+<!-- /only -->
+<!-- only: frr -->
+`198.51.103.0/24` shows the same pattern one step lower. All three paths are two ASes long. But `isp1`'s says `Origin incomplete` (its `TO-EDGE1` route-map sets `origin incomplete`), while `isp2`'s says `Origin IGP`. So Step 4 knocked `isp1` out:
+<!-- /only -->
 
+<!-- only: srl -->
 In this lab's run (Dec 2026), before Task 1, `edge1` held **three** paths for `198.51.101.0/24`, not two. Each `Tie Break Reason` names the step where that path lost:
+<!-- /only -->
+<!-- only: frr -->
+```text
+  65200 65300
+    10.0.2.1 from 10.0.2.1 (10.255.0.4)
+      Origin IGP, valid, external, best (Peer Type)
+  65200 65300
+    10.255.0.2 (metric 20) from 10.255.0.2 (10.255.0.2)
+      Origin IGP, localpref 100, valid, internal
+  65100 65300
+    10.0.1.1 from 10.0.1.1 (10.255.0.3)
+      Origin incomplete, valid, external
+```
+<!-- /only -->
 
+<!-- only: srl -->
 | Path | `Path` | `Tie Break Reason` | Step that decided |
 |---|---|---|---|
 | `isp1` `10.0.1.1` | `i [65100, 65300]` | `none` (best) | |
@@ -183,6 +425,10 @@ In this lab's run (Dec 2026), before Task 1, `edge1` held **three** paths for `1
 `traceroute -n -q1 -w1 -m5 198.51.101.1` from `h1` went `192.168.1.1` (`edge1`), then `10.0.1.1` (`isp1`), then stars. `dst` routes the `/24` to a blackhole, so nothing answers beyond the provider.
 
 **The UPDATE.** FRR did not send anything the moment Task 1's route-map changed. The first BGP message left `isp1` exactly **5.0 s** after the command: FRR waits `bgp route-map delay-timer` seconds (default 5, `RMAP_DEFAULT_UPDATE_TIMER` in `bgpd.h`) before it processes a route-map change.
+<!-- /only -->
+<!-- only: frr -->
+**The UPDATE, measured.** `isp1` is the same FRR router, with the same Task 1, in both versions of this lab. So this capture from the SR Linux version's run (Dec 2026) shows what `isp1` sends here too. FRR did not send anything the moment Task 1's route-map changed. The first BGP message left `isp1` exactly **5.0 s** after the command: FRR waits `bgp route-map delay-timer` seconds (default 5, `RMAP_DEFAULT_UPDATE_TIMER` in `bgpd.h`) before it processes a route-map change.
+<!-- /only -->
 
 FRR's help text says only that it is the time to wait before processing route-map changes. Batching several edits is the lesson's reading of the purpose.
 
@@ -218,6 +464,7 @@ Each AS number takes 4 bytes, even though `65100` would fit in 2. Both ends adve
 
 Before Task 1 the same attribute was `0202 0000 fe4c 0000 ff14`, 10 bytes. So each prepend adds 4 bytes to every UPDATE that carries the route. The whole message grew from 52 to 60 bytes: the 19-byte header, 2 + 2 length fields, 33 bytes of attributes and 4 bytes of prefix (`18 c6 33 65`: length 24, then `198.51.101`).
 
+<!-- only: srl -->
 **AS loop detection, live.** The same burst carried `192.168.1.0/24` with AS_PATH `65100 65001`: `isp1` advertised `edge1`'s own prefix straight back to it. `edge1` listed it under `received-routes` without the `*` valid flag (`6 received BGP routes : 3 used 5 valid`). Its own AS `65001` is in the path, and RFC 4271 §9.1.2 excludes such a route from selection. That is exactly what happens to a route if you prepend somebody else's AS: that AS discards it.
 
 Step through the UPDATE as the capture decoded it, next to what `edge1` made of it:
@@ -264,9 +511,15 @@ The route table entry for `198.51.101.0/24` moved to `ethernet-1/2.0`, resolved 
 
 About 4 s after `isp1`'s UPDATE, `edge2`'s copy from `edge1` (`show bgp ipv4 unicast 198.51.101.0/24`) changed to `65200 65300`. `edge2` itself was unaffected: it already preferred its own eBGP path from `isp2` (`best (Peer Type)`).
 
+<!-- /only -->
 ### What happened
 
+<!-- only: srl -->
 `isp1` sent an incremental eBGP `UPDATE` carrying the 4-hop `AS_PATH` (`65100` once normally, twice prepended, plus `65300`). `edge1` re-ran best-path selection and saw length `2 < 4` at Step 3. It demoted `isp1` (`Tie Break Reason : as-path-length`), promoted `isp2`, and replaced its iBGP advertisement to `edge2`.
+<!-- /only -->
+<!-- only: frr -->
+`isp1` sent an incremental eBGP `UPDATE` carrying the 4-hop `AS_PATH` (`65100` once normally, twice prepended, plus `65300`). `edge1` re-ran best-path selection and saw length `2 < 4` at Step 3. It demoted `isp1`, promoted `isp2`, and replaced its iBGP advertisement to `edge2`.
+<!-- /only -->
 
 Meanwhile on `198.51.103.0/24`, both paths had length `2`, so Step 4 (`ORIGIN`) picked `isp2`'s IGP (`i`) over `isp1`'s incomplete (`?`). Legacy EGP (`e`) sits in between.
 
@@ -356,6 +609,7 @@ choices:
     why: "Any AS may prepend itself several times; that's exactly what `isp1` did here."
 ```
 
+<!-- only: srl -->
 ```quiz
 question: "On `198.51.101.0/24`, SR Linux shows `Tie Break Reason : as-path-length` on `isp1`'s path. What does that tell you?"
 choices:
@@ -367,6 +621,20 @@ choices:
   - text: "isp1's path was rejected for a malformed AS_PATH"
     why: "The path is still `Valid`. It's a candidate that lost, not one that was refused."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```quiz
+question: "After Task 1, `isp2`'s path for `198.51.101.0/24` says `best (Peer Type)`, not AS path. Why?"
+choices:
+  - text: "FRR compares paths in pairs and labels the last duel: `isp2` beat `isp1` on AS_PATH length, then beat `edge2`'s iBGP copy on peer type"
+    correct: true
+    why: "The label names the step that decided the final comparison. The prepended `isp1` path had already lost on length."
+  - text: "AS_PATH length isn't a best-path step in FRR"
+    why: "It is, step 3. It's just not the step that decided the last comparison here."
+  - text: "`isp2` was chosen because it's an eBGP peer, whatever the path lengths"
+    why: "Peer type comes after AS_PATH length. Had `isp2`'s path been longer, it would have lost before peer type mattered."
+```
+<!-- /only -->
 
 ## Summary
 
@@ -376,35 +644,62 @@ choices:
 - Prepend only your own AS. Another network's number makes that network drop the route as a loop.
 - ORIGIN is step 4. A route from a network statement (i) beats one from redistribution (?).
 - You made isp1 prepend 65100 twice. edge1 saw length 4 against 2 and moved 198.51.101.0/24 to isp2.
+<!-- only: srl -->
 - SR Linux names the step on the path that lost: Tie Break Reason as-path-length for isp1's.
+<!-- /only -->
+<!-- only: frr -->
+- FRR's label names the winner's last comparison. Here it says Peer Type, although isp1's path had already lost on length.
+<!-- /only -->
 - Many copies make your real route easy to beat with a short forged path, and prepending to everyone gains nothing.
 
 ### Key terms
 
 | Term | Meaning | Taught in |
 |---|---|---|
+<!-- only: srl -->
 | AS-path prepending | Repeating your own AS number in AS_PATH to make a path look longer | Concepts for this lab |
+<!-- /only -->
+<!-- only: frr -->
+| AS-path prepending | Repeating your own Autonomous System (AS) number in AS_PATH to make a path look longer | Concepts for this lab |
+<!-- /only -->
 | AS_PATH length | The number of ASes a router counts in the path; the shortest wins at step 3 | Concepts for this lab |
 | AS_SEQUENCE | An ordered path segment; every entry counts as one hop | Concepts for this lab |
 | AS_SET | An unordered segment left by aggregation; it counts as one hop in total | Concepts for this lab |
 | ORIGIN | The attribute that records how a prefix entered BGP; the lowest wins at step 4 | Concepts for this lab |
 | AS loop | A path that contains the receiver's own AS; the receiver excludes it | Concepts for this lab |
 | Inbound traffic | Traffic arriving from other networks; they choose its path, not you | Concepts for this lab |
+<!-- only: srl -->
 | Tie Break Reason | SR Linux's note on a losing path: the step where it dropped out | Concepts for this lab |
+<!-- /only -->
+<!-- only: frr -->
+| best (reason) | FRR's label on the winner: the step that decided its last comparison | Concepts for this lab |
+<!-- /only -->
 
 ## Verify
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check bgp-best-path-as-path-prepending
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check bgp-best-path-as-path-prepending-frr
+```
+<!-- /only -->
 
 ## Security lens
 
 - Excessive `AS_PATH` prepending makes a legitimate route very long. An attacker announcing a forged 1-hop or 2-hop path (a path-shortening hijack) can then win across much of the Internet.
 - Prepending a third party's AS number causes that network to drop your legitimate prefix as a loop and can fail ASPA validation.
+<!-- only: srl -->
 - Notice it: inspect received `AS_PATH` lengths with `show network-instance default protocols bgp routes ipv4 prefix 198.51.101.0/24 detail`.
+<!-- /only -->
+<!-- only: frr -->
+- Notice it: inspect received `AS_PATH` lengths with `show bgp ipv4 unicast 198.51.101.0/24`, or list every route whose path repeats `65100` with `show bgp ipv4 unicast regexp _65100_65100_` (`_` matches the space or edge between AS numbers).
+<!-- /only -->
 - Stop it: cap outbound prepends at a small number of copies of your own AS (the IETF draft sees little benefit beyond five) and enforce maximum `AS_PATH` length filters inbound (covered in `bgp-policy-communities-ingress-filters`).
 
 ## Further consideration
@@ -426,13 +721,24 @@ labctl check bgp-best-path-as-path-prepending
 - [RFC 9774 §1 and §3](https://www.rfc-editor.org/rfc/rfc9774.html#section-3), May 2025: AS_SET and AS_CONFED_SET prohibited, and why (Going deeper)
 - D. Madory, [Excessive BGP AS-PATH prepending is a self-inflicted vulnerability](https://blog.apnic.net/2019/07/15/excessive-bgp-as-path-prepending-is-a-self-inflicted-vulnerability/), APNIC Blog, 15 July 2019: routes prepended to nearly every source (Going deeper)
 - M. McBride, D. Madory and others, [AS Path Prepending](https://datatracker.ietf.org/doc/draft-ietf-grow-as-path-prepending/), draft-ietf-grow-as-path-prepending-19, April 2026, expired Internet-Draft (no successor found on 27 December 2026), §3.2, §3.2.2, §3.3, §4 and §5: problems, memory and advice (Concepts, Going deeper)
+<!-- only: srl -->
 - [RFC 8195 §4](https://www.rfc-editor.org/rfc/rfc8195.html): action communities for selective prepending, selective NO_EXPORT and LOCAL_PREF changes (Going deeper)
 - [RFC 4271 §4.3, §9.1.2, §9.1.2.2 and §9.2.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2.2): UPDATE format, attribute flags (Transitive, Extended Length) and AS_PATH segments; routes with an AS loop are excluded; the `AS_PATH` length and `ORIGIN` tie-breakers, eBGP over iBGP, lowest BGP Identifier; AS_SET and ORIGIN of aggregated routes (Going deeper)
 - [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html): `set as-path prepend`
 - [Nokia SR Linux 25.10 BGP Documentation](https://documentation.nokia.com/srlinux/): BGP route detail and `Tie Break Reason`
+<!-- /only -->
 - [RFC 5065 §5.3](https://www.rfc-editor.org/rfc/rfc5065.html#section-5.3): confederation segments not counted in AS_PATH length
 - [L. Gao and J. Rexford, Stable Internet Routing Without Global Coordination, IEEE/ACM ToN 2001](https://www.cs.princeton.edu/~jrex/papers/ton01-stable.pdf), §V, Guideline A: prefer customer routes over peer and provider routes (Going deeper)
 - [APNIC, About APNIC](https://www.apnic.net/about-apnic/): the spelled-out name Asia Pacific Network Information Centre
+<!-- only: srl -->
 - [RFC 6793 §3](https://www.rfc-editor.org/rfc/rfc6793.html#section-3): four-octet AS numbers in AS_PATH between speakers that both support them
 - [FRR bgpd source, bgpd.h and bgp_vty.c (stable/10.4)](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgpd.h): `RMAP_DEFAULT_UPDATE_TIMER 5` and `bgp route-map delay-timer (0-600)`
 - Live output from this lab (Dec 2026): capture on `isp1:eth1` during Task 1; route detail, `received-routes` and route table on `edge1`; `show bgp ipv4 unicast 198.51.101.0/24` on `edge2`; traceroutes from `h1`
+<!-- /only -->
+<!-- only: frr -->
+- [RFC 6793 §3](https://www.rfc-editor.org/rfc/rfc6793.html#section-3): four-octet AS numbers in AS_PATH
+- [FRR source, `bgpd/bgpd.h`](https://github.com/FRRouting/frr/blob/stable/10.4/bgpd/bgpd.h): `RMAP_DEFAULT_UPDATE_TIMER` 5 s, the `bgp route-map delay-timer` default
+- [RFC 8195 §4](https://www.rfc-editor.org/rfc/rfc8195.html): action communities for selective prepending, selective NO_EXPORT and LOCAL_PREF changes (Going deeper)
+- [RFC 4271 §4.3, §9.1.2.2 and §9.2.2.2](https://www.rfc-editor.org/rfc/rfc4271.html#section-9.1.2.2): UPDATE format, attribute flags (Transitive, Extended Length) and AS_PATH segments; the `AS_PATH` length and `ORIGIN` tie-breakers; AS_SET and ORIGIN of aggregated routes (Going deeper)
+- [FRRouting 10.4 BGP Documentation](https://docs.frrouting.org/en/latest/bgp.html#bgp-best-path-selection): `set as-path prepend`; best-path selection and the reason it prints
+<!-- /only -->

@@ -2,23 +2,43 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `ospf-convergence-max-metric`: how a Request for Comments (RFC) 6987 stub router uses `max-metric` to move traffic off itself before maintenance.
+<!-- /only -->
+<!-- only: frr -->
+- `ospf-convergence-max-metric-frr`: how a Request for Comments (RFC) 6987 stub router uses `max-metric` to move traffic off itself before maintenance.
+<!-- /only -->
 - From the earlier labs on Open Shortest Path First (OSPF): what a Full adjacency is, how the dead interval removes a silent neighbor, and how Link-State Advertisements (LSAs) are flooded.
 
 ## Scenario
 
 In the last lab you drained transit traffic off `r2` with `max-metric` for a full router reboot. Sometimes, though, only the Open Shortest Path First (OSPF) software process (`ospfd`) needs to reload. The forwarding plane keeps passing packets untouched.
 
+<!-- only: srl -->
 In this lab you enable RFC 3623 **Graceful Restart** and **Helper Mode** with strict Link-State Advertisement (LSA) checking. You do it on all four routers: two Nokia SR Linux and two FRRouting (FRR).
+<!-- /only -->
+<!-- only: frr -->
+In this lab you enable RFC 3623 **Graceful Restart** and **Helper Mode** with strict Link-State Advertisement (LSA) checking on all four FRRouting (FRR) routers. `r1` and `r3` only help; `r2` and `r4` can also restart gracefully themselves.
+<!-- /only -->
 
 | Node | Platform | Graceful Restart Role |
 |------|----------|-----------------------|
+<!-- only: srl -->
 | `r1`, `r3` | SR Linux | Helper Mode + strict LSA checking |
+<!-- /only -->
+<!-- only: frr -->
+| `r1`, `r3` | FRR | Helper Mode + strict LSA checking + Opaque capability |
+<!-- /only -->
 | `r2`, `r4` | FRR | Restarting Router + Helper Mode + strict LSA checking + Opaque capability |
 
 ## Concepts for this lab
 
+<!-- only: srl -->
 In `ospf-convergence-max-metric` you drained transit traffic off `r2` for hardware maintenance. This lab adds four ideas: **RFC 3623 Graceful Restart**, **Type 9 Opaque Grace-LSAs**, **Helper Mode** and **Strict LSA Checking**. For the full convergence and operations overview, read `ospf-reading-convergence-and-operations`.
+<!-- /only -->
+<!-- only: frr -->
+In `ospf-convergence-max-metric-frr` you drained transit traffic off `r2` for hardware maintenance. This lab adds four ideas: **RFC 3623 Graceful Restart**, **Type 9 Opaque Grace-LSAs**, **Helper Mode** and **Strict LSA Checking**. For the full convergence and operations overview, read `ospf-reading-convergence-and-operations`.
+<!-- /only -->
 
 ### Control plane vs forwarding plane during a reload
 
@@ -42,6 +62,7 @@ RFC 6987 `max-metric` moves traffic *off* a router before hardware work. **OSPF 
 
 Step through a clean planned restart of `ospfd` on `r2`, with `r1` and `r4` as helpers:
 
+<!-- only: srl -->
 ```show
 title: Grace-LSA, helpers hold steady, resync, flush
 text: r2 is about to restart its OSPF daemon. Its kernel FIB keeps forwarding the whole time.
@@ -108,6 +129,38 @@ simulate:
   - caption: "r4 leaves Helper Mode. Its next reading says Last Helper exit Reason: Successful graceful restart."
     mark: {r4: {text: "restart done", tone: ok}, r1: {text: "r2 Full", tone: ok}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Grace-LSA, helpers hold steady, resync, flush
+text: r2 is about to restart its OSPF daemon. Its kernel FIB keeps forwarding the whole time.
+simplifies: The 120 s grace period and the database exchange are compressed into single steps; only r1's side is shown in detail.
+start:
+  ports:
+    r1:eth2: {text: r2 Full, tone: ok}
+    r4:eth1: {text: r2 Full, tone: ok}
+simulate:
+  - caption: Before stopping, r2 sends a Grace-LSA on each link. It is a Type 9 opaque LSA with link-local scope, so it reaches r1 and r4 and goes no further.
+    send:
+      - from: r2
+        to: r1
+        label: "Grace-LSA · 120 s"
+        color: "#2b8a3e"
+        pdu: {proto: OSPF LS Update, LSA: Grace-LSA (Type 9), Opaque Type: 3, Scope: link-local, Grace Period: 120 s, Reason: 1 software restart}
+        tag: [Grace Period, Reason]
+      - {from: r2, to: r4, label: "Grace-LSA · 120 s", color: "#2b8a3e", pdu: {proto: OSPF LS Update, LSA: Grace-LSA (Type 9), Grace Period: 120 s}, tag: [Grace Period]}
+  - caption: r1 and r4 check the request (r2 is Full, 120 s is within their 1800 s cap) and enter Helper Mode.
+    ports: {r1:eth2: {text: helping r2 · 120 s, tone: info}, r4:eth1: {text: helping r2 · 120 s, tone: info}}
+  - caption: ospfd on r2 restarts and sends no Hellos for a while. The helpers ignore their dead timers and keep listing r2 as Full in their Router-LSAs, so r3 sees no change. Traffic keeps crossing r2's FIB.
+    send: [{path: [h1, r1, r2, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}]
+    ports: {r2:eth1: {text: ospfd restarting, tone: warn}}
+  - caption: r2 comes back, forms Full again and resynchronizes its database. It then flushes the Grace-LSA by sending it with age 3600 (MaxAge).
+    send: [{from: r2, to: r1, label: "Grace-LSA · MaxAge", color: "#2b8a3e", pdu: {proto: OSPF LS Update, LSA: Grace-LSA (Type 9), LS Age: 3600 (MaxAge)}, new: [LS Age], tag: [LS Age]}]
+    ports: {r2:eth1: null}
+  - caption: The helpers exit Helper Mode cleanly. No LSA anywhere else in the area changed during the restart.
+    ports: {r1:eth2: {text: r2 Full, tone: ok}, r4:eth1: {text: r2 Full, tone: ok}}
+```
+<!-- /only -->
 
 Each of those three TLVs has the same layout: a type, a length, then a value padded to a multiple of four bytes.
 
@@ -150,6 +203,7 @@ fields:
 | `Helper supported for Planned and Unplanned Restarts` | which restart triggers the Helper accepts |
 | `Supported Graceful restart interval: 1800` | the longest grace period the Helper will honor |
 
+<!-- only: srl -->
 On SR Linux, `info from state network-instance default protocols ospf instance main graceful-restart` confirms `helper-mode true` and `strict-lsa-checking true`.
 
 Step through the same command on `r4`, once after Task 1 and once while `r2` restarts:
@@ -188,9 +242,14 @@ simulate:
            Graceful restart reason: Software restart.
       hl: {"Number of Active neighbours in graceful restart: 1": info, "Remaining GraceTime:109(in seconds).": warn}
 ```
+<!-- /only -->
+<!-- only: frr -->
+On a restarting-capable router (`r2`, `r4`), `show running-config` shows `graceful-restart` and `capability opaque` under `router ospf`. (The default grace period of `120` seconds is not printed.) Without `capability opaque` the router could not originate the Type 9 Grace-LSA at all.
+<!-- /only -->
 
 Step through the same restart before Task 1, when `r1` isn't a helper:
 
+<!-- only: srl -->
 ```show
 title: Without a helper, a restart is just a failure
 text: Before Task 1, r1 (SR Linux) has Helper Mode disabled. r2 restarts ospfd.
@@ -212,6 +271,30 @@ simulate:
   - caption: The whole area runs SPF and traffic moves south, even though r2's FIB could have kept forwarding. When r2 returns, everything reconverges a second time.
     send: [{path: [h1, r1, r3, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Without a helper, a restart is just a failure
+text: Before Task 1, r1 has Helper Mode disabled. r2 restarts ospfd.
+simplifies: Shown with r1 only; the dead-interval wait is compressed into one step.
+simulate:
+  - caption: r2's Grace-LSA reaches r1, but r1 isn't a helper, so it doesn't change r1's behavior at all.
+    send:
+      - from: r2
+        to: r1
+        label: "Grace-LSA · 120 s"
+        color: "#2b8a3e"
+        pdu: {proto: OSPF LS Update, LSA: Grace-LSA (Type 9), Grace Period: 120 s}
+        tag: [Grace Period]
+    ports: {r1:eth2: {text: helper disabled, tone: muted}}
+  - caption: r2's Hellos stop while ospfd restarts. When r1's dead interval expires, r1 drops r2 and floods a new Router-LSA without it.
+    ports: {r1:eth2: {text: r2 Down, tone: bad}}
+    send:
+      - {from: r1, to: r3, label: "LSU · r1 without r2", color: "#1c7ed6", pdu: {proto: OSPF LS Update, LSA: Router-LSA 10.255.0.1, Removed: r2 link}, tag: [Removed]}
+  - caption: The whole area runs SPF and traffic moves south, even though r2's FIB could have kept forwarding. When r2 returns, everything reconverges a second time.
+    send: [{path: [h1, r1, r3, r4, h2], label: "dst 192.168.2.10", color: "#e8590c"}]
+```
+<!-- /only -->
 
 ## Turn on Graceful Restart and Helper Mode
 
@@ -230,22 +313,54 @@ sequenceDiagram
 
 **Task 1.** Enable RFC 3623 Graceful Restart on all four routers:
 
+<!-- only: srl -->
 - On SR Linux (`r1`, `r3`): Helper Mode with strict LSA checking.
 - On FRR (`r2`, `r4`): Opaque LSA capability, Graceful Restart, and Helper Mode with strict LSA checking.
+<!-- /only -->
+<!-- only: frr -->
+- On `r1` and `r3`: Opaque LSA capability, and Helper Mode with strict LSA checking.
+- On `r2` and `r4`: Opaque LSA capability, Graceful Restart, and Helper Mode with strict LSA checking.
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r1
 enter candidate
 set / network-instance default protocols ospf instance main graceful-restart helper-mode true
 set / network-instance default protocols ospf instance main graceful-restart strict-lsa-checking true
 commit now
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+configure terminal
+router ospf
+ capability opaque
+ graceful-restart helper enable
+ graceful-restart helper strict-lsa-checking
+exit
+end
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r3
 enter candidate
 set / network-instance default protocols ospf instance main graceful-restart helper-mode true
 set / network-instance default protocols ospf instance main graceful-restart strict-lsa-checking true
 commit now
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r3
+configure terminal
+router ospf
+ capability opaque
+ graceful-restart helper enable
+ graceful-restart helper strict-lsa-checking
+exit
+end
+```
+<!-- /only -->
 
 ```on:r2
 configure terminal
@@ -281,17 +396,34 @@ exit
 end
 ```
 
+<!-- only: srl -->
 Verify Graceful Restart state on both SR Linux and FRR:
+<!-- /only -->
+<!-- only: frr -->
+Verify Graceful Restart state on a helper (`r1`) and a restart-capable router (`r4`):
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r1
 info from state network-instance default protocols ospf instance main graceful-restart
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+show ip ospf graceful-restart helper detail
+```
+<!-- /only -->
 
 ```on:r4
 show ip ospf graceful-restart helper detail
 ```
 
+<!-- only: srl -->
 On `r4`, you should see:
+<!-- /only -->
+<!-- only: frr -->
+Before Task 1, `r4` reports `Graceful restart helper support disabled.` Notice that its second line already says `Strict LSA check is enabled.` FRR turns strict checking on by default, so the `strict-lsa-checking` line in Task 1 states the default explicitly. After Task 1, `r4` shows:
+<!-- /only -->
 
 ```text
  Graceful restart helper support enabled.
@@ -302,13 +434,35 @@ On `r4`, you should see:
 
 ### What happened
 
+<!-- only: srl -->
 Every router in the diamond can now act as an RFC 3623 Helper with strict LSA checking. The FRR routers (`r2`, `r4`) also have Opaque LSA capability and Graceful Restart enabled, so they can originate Type 9 Grace-LSAs on a planned restart.
+<!-- /only -->
+<!-- only: frr -->
+Every router in the diamond can now act as an RFC 3623 Helper with strict LSA checking, and all four have Opaque LSA capability. `r1` and `r3` need it to *receive* the Grace-LSA. We left it off `r1` once: `r2`'s Grace-LSA never appeared on the `r1`–`r2` link, so `r1` dropped and re-formed the adjacency instead of helping. `r2` and `r4` also have Graceful Restart enabled, so they can originate Type 9 Grace-LSAs on a planned restart.
+<!-- /only -->
 
 Notice how Graceful Restart and RFC 6987 `max-metric` serve complementary goals. `max-metric` moves traffic *off* a router cleanly before you touch hardware. Graceful Restart keeps traffic *on* a router while only its control-plane daemon reloads.
 
+<!-- only: srl -->
 <details class="deeper"><summary>Going deeper: SR Linux vs FRR Graceful Restart roles</summary>
+<!-- /only -->
+<!-- only: frr -->
+<details class="deeper"><summary>Going deeper: restarting router versus helper</summary>
+<!-- /only -->
 
+<!-- only: srl -->
 SR Linux 25.10 implements RFC 3623 **Helper Mode** (`helper-mode` + `strict-lsa-checking`); FRR 10.4 implements both **Restarting Router** mode (`graceful-restart`, requiring `capability opaque`) and **Helper Mode** (`graceful-restart helper enable`).
+<!-- /only -->
+<!-- only: frr -->
+RFC 3623 gives a router two separate roles:
+
+- A **restarting router** (`graceful-restart` in FRR) announces its restart with a Type 9 Grace-LSA. That is an opaque LSA, so it needs `capability opaque`.
+- A **helper** (`graceful-restart helper enable`, plus `capability opaque` so it receives the Grace-LSA) keeps advertising the restarting neighbor as if nothing happened, for the grace period.
+
+FRR 10.4 can do both. Some platforms only help (Nokia SR Linux 25.10 implements Helper Mode only: its Yet Another Next Generation (YANG) model, srl_nokia-ospf.yang, has just helper-mode and `strict-lsa-checking`). This lab mirrors such a mixed network: `r1` and `r3` are configured as helpers only.
+
+With strict LSA checking, a helper aborts the grace period as soon as a topology change would change what it floods to the restarting router. The restarting router's frozen forwarding table may then be wrong.
+<!-- /only -->
 
 </details>
 
@@ -316,21 +470,50 @@ SR Linux 25.10 implements RFC 3623 **Helper Mode** (`helper-mode` + `strict-lsa-
 
 The checks only read configuration. To see Graceful Restart work, restart `r2`'s OSPF daemon yourself. This part is optional and has no check.
 
+<!-- only: srl -->
 **1. Turn off Bidirectional Forwarding Detection (BFD) for OSPF on the `r2` links.** The first lab of this series put `ip ospf bfd` on `r2` and `r4`, and `enable-bfd` on `r1`'s link to `r2`. Those lines are still here. When we kept them, the graceful restart failed every time. This is what happened:
+<!-- /only -->
+<!-- only: frr -->
+**1. Turn off Bidirectional Forwarding Detection (BFD) for OSPF on the `r2` links.** The first lab of this series put `ip ospf bfd` on both of `r2`'s links and on `r1`'s and `r4`'s links to `r2`. Those lines are still here. When we kept them, the restart was not graceful:
+<!-- /only -->
 
+<!-- only: srl -->
 1. Right after the Grace-LSA, `r2`'s BFD session to `r1` went down.
 2. `r2` dropped `r1` in the same second (`Full -> Deleted (InactivityTimer)`: FRR's `ospfd` turns a BFD Down into that event).
 3. `r2` flooded a new Router-LSA without its `r1` link.
 4. Strict LSA checking on `r4` saw a changed Router-LSA, so `r4` left Helper Mode at once with `Last Helper exit Reason :Topology Change`.
 5. When `ospfd` stopped, `r4`'s own BFD session went down too, and `r4` deleted `r2` as a neighbor.
+<!-- /only -->
+<!-- only: frr -->
+- As soon as `ospfd` stopped on `r2`, its BFD sessions went down too.
+- `r4` deleted `r2` as a neighbor instead of helping it.
+- `show ip ospf graceful-restart helper detail` on `r4` then printed `Number of Active neighbours in graceful restart: 1` with no `Neighbour 1` block. It never showed a helper exit, and the count went up by one with each further try (FRR 10.4.1).
+<!-- /only -->
 
+<!-- only: srl -->
 The *Think about it* box below asks why. Remove BFD from OSPF on the three routers:
+<!-- /only -->
+<!-- only: frr -->
+The *Think about it* box below asks why BFD and Graceful Restart clash. Remove BFD from OSPF on the three routers:
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r1
 enter candidate
 set / network-instance default protocols ospf instance main area 0.0.0.0 interface ethernet-1/2.0 failure-detection enable-bfd false
 commit now
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+configure terminal
+interface eth2
+ no ip ospf bfd
+ no ip ospf bfd profile north
+exit
+end
+```
+<!-- /only -->
 
 ```on:r2
 configure terminal
@@ -351,11 +534,28 @@ exit
 end
 ```
 
+<!-- only: srl -->
 **Then send traffic through `r2`, and save its configuration.** If you did the previous lab, `r2` still has `max-metric router-lsa administrative`, so `h1`→`h2` goes south through `r3`. Remove it, then save.
+<!-- /only -->
+<!-- only: frr -->
+Removing BFD resets the OSPF adjacencies once. Wait until `show ip ospf neighbor` on `r2` shows both neighbors `Full` again before you go on.
+<!-- /only -->
 
+<!-- only: srl -->
 Why save? FRR's `watchfrr` starts the new `ospfd` from the saved configuration. In our first try we skipped `write memory`. The new `ospfd` came back without the Task 1 lines (no `graceful-restart`, no `capability opaque`), so that restart wasn't graceful.
+<!-- /only -->
+<!-- only: frr -->
+**2. Send traffic through `r2`, and save its configuration.** If you did the previous lab, `r2` still has `max-metric router-lsa administrative`, so `h1`→`h2` goes south through `r3`. Remove it, then save.
+<!-- /only -->
 
+<!-- only: srl -->
 `write memory` may print `Error renaming /etc/frr/frr.conf to /etc/frr/frr.conf.sav: Resource busy` before `[OK]`. The lab mounts `frr.conf` into the container as a single file, so `vtysh` can't keep a backup copy. It still writes the configuration (`Integrated configuration saved to /etc/frr/frr.conf`).
+<!-- /only -->
+<!-- only: frr -->
+Why save? FRR's `watchfrr` starts the new `ospfd` from the saved configuration. In our first try we skipped `write memory`. The new `ospfd` came back without the Task 1 lines (no `graceful-restart`, no `capability opaque`), so that restart wasn't graceful. Saving also keeps step 1's BFD change in the new `ospfd`.
+
+`write memory` prints `Error renaming /etc/frr/frr.conf to /etc/frr/frr.conf.sav: Resource busy` before `[OK]`. The lab mounts `frr.conf` into the container as a single file, so `vtysh` can't keep a backup copy. It still writes the configuration (`Integrated configuration saved to /etc/frr/frr.conf`).
+<!-- /only -->
 
 ```on:r2
 configure terminal
@@ -370,9 +570,19 @@ write memory
 traceroute -n -q1 -w1 192.168.2.10
 ```
 
+<!-- only: srl -->
 The second and third hops should be `10.0.1.1` (`r2`) and `10.0.3.1` (`r4`). Wait until `show ip ospf neighbor` on `r2` shows both neighbors `Full` before you go on.
+<!-- /only -->
+<!-- only: frr -->
+The second and third hops should be `10.0.1.1` (`r2`) and `10.0.3.1` (`r4`).
+<!-- /only -->
 
+<!-- only: srl -->
 **2. Keep this card active:**
+<!-- /only -->
+<!-- only: frr -->
+**3. Keep this card active:**
+<!-- /only -->
 
 ```show
 title: Grace-LSA on the r2–r4 link
@@ -380,7 +590,12 @@ text: Live. Keep this card active, then announce the restart and stop ospfd on r
 live: {link: "r4:eth1", filter: "proto 89", match: "LS Update|LS Acknowledge|DB Description", label: "Grace-LSA", color: "#2b8a3e"}
 ```
 
+<!-- only: srl -->
 **3. Announce the restart, then stop `ospfd` within the 120 s grace period.** `graceful-restart prepare ip ospf` sends the Grace-LSAs. The FRR documentation says `ospfd` must then be restarted within the grace period, or the graceful restart fails.
+<!-- /only -->
+<!-- only: frr -->
+**4. Announce the restart, then stop `ospfd` within the 120 s grace period.** `graceful-restart prepare ip ospf` sends the Grace-LSAs. The FRR documentation says `ospfd` must then be restarted within the grace period, or the graceful restart fails.
+<!-- /only -->
 
 ```on:r2
 graceful-restart prepare ip ospf
@@ -390,7 +605,12 @@ graceful-restart prepare ip ospf
 kill -TERM $(pidof ospfd)
 ```
 
+<!-- only: srl -->
 **4. Within a few seconds, look at the helper on `r4`:**
+<!-- /only -->
+<!-- only: frr -->
+**5. Within a few seconds, look at the helper on `r4`:**
+<!-- /only -->
 
 ```on:r4
 show ip ospf graceful-restart helper detail
@@ -442,6 +662,7 @@ About 10 s after the Grace-LSA, `r4` was helping:
    Graceful restart reason: Software restart.
 ```
 
+<!-- only: srl -->
 `Last Helper exit Reason` describes the previous helper session. It can still say `Topology Change` from an earlier try while the new session is active. In our run with BFD removed, `r4` kept `r2` `Full` with its old uptime (3m12s) during the restart. After `r2` came back, the exit reason read `Successful graceful restart`.
 
 The SR Linux helper `r1` shows it differently, in `show network-instance default protocols ospf neighbor detail`:
@@ -454,6 +675,7 @@ The SR Linux helper `r1` shows it differently, in `show network-instance default
 
 **Trying again?** Wait a few minutes between restarts. `watchfrr` restarts a daemon at once the first time, but it backs off when the daemon keeps dying. `show watchfrr` on `r2` reports `Min Restart Interval: 60` and `Max Restart Interval: 600`. After several quick tries ours showed `ospfd Down, restarting in 4 seconds (120s backoff interval)`. A 120 s wait is as long as the whole grace period, so a restart like that can't be graceful.
 
+<!-- /only -->
 Times from the capture, measured from the Grace-LSA:
 
 | Time | What happened |
@@ -470,6 +692,7 @@ How long the new `ospfd` took to start varied: about 5 s in that run and about 1
 
 Step through the Predict scenario after Task 1: `r3`–`r4` fails 10 seconds into `r2`'s restart:
 
+<!-- only: srl -->
 ```show
 title: Strict LSA checking aborts Helper Mode on a topology change
 text: r1 and r4 are helping r2, which is restarting with a frozen FIB. Then the r3–r4 link fails.
@@ -492,6 +715,31 @@ simulate:
   - caption: "With both r2 and r3–r4 gone there is no path to h2 until r2 is Full again: a short, visible outage instead of traffic trusting a stale FIB."
     send: [{path: [h1, r1], label: "dst 192.168.2.10", color: "#e8590c", drop: no route}]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Strict LSA checking aborts Helper Mode on a topology change
+text: r1 and r4 are helping r2, which is restarting with a frozen FIB. Then the r3–r4 link fails.
+simplifies: Detection, flooding and SPF are compressed; only r1's decision is shown in detail.
+start:
+  ports:
+    r1:eth2: {text: helping r2, tone: info}
+    r4:eth1: {text: helping r2, tone: info}
+    r2:eth1: {text: ospfd restarting, tone: warn}
+simulate:
+  - caption: The r3–r4 link goes down. r4 originates a new Router-LSA without r3, a real topology change.
+    links: {r3:eth2: down}
+    send:
+      - {from: r4, to: r2, label: "LSU · r4 without r3", color: "#1c7ed6", pdu: {proto: OSPF LS Update, LSA: Router-LSA 10.255.0.4, Removed: r3 link}, tag: [Removed]}
+  - caption: r2's FIB was frozen before the change and cannot react to it, so forwarding through r2 might now loop or black-hole. With strict LSA checking, a changed topology LSA that r2 would have to receive ends Helper Mode.
+    ports: {r1:eth2: {text: helper aborted, tone: bad}, r4:eth1: {text: helper aborted, tone: bad}}
+  - caption: r1 stops pretending. It floods a Router-LSA without r2, and the area recomputes as if r2 had failed.
+    send:
+      - {from: r1, to: r3, label: "LSU · r1 without r2", color: "#1c7ed6", pdu: {proto: OSPF LS Update, LSA: Router-LSA 10.255.0.1, Removed: r2 link}, tag: [Removed]}
+  - caption: "With both r2 and r3–r4 gone there is no path to h2 until r2 is Full again: a short, visible outage instead of traffic trusting a stale FIB."
+    send: [{path: [h1, r1], label: "dst 192.168.2.10", color: "#e8590c", drop: no route}]
+```
+<!-- /only -->
 
 ```quiz
 question: "`r3`–`r4` fails 10 seconds into `r2`'s graceful restart. What do the helpers do with strict LSA checking enabled?"
@@ -505,6 +753,7 @@ choices:
     why: "r2's OSPF daemon is restarting and can't compute anything yet; the helpers can only stop covering for it."
 ```
 
+<!-- only: srl -->
 ```quiz
 question: "Why must `r2` and `r4` have `capability opaque` but `r1` and `r3` don't need `graceful-restart`?"
 choices:
@@ -516,6 +765,20 @@ choices:
   - text: "r1 and r3 are ABRs, which can't restart gracefully"
     why: "This lab is a single area. r1 and r3 run SR Linux, which implements Helper Mode only."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```quiz
+question: "Why do `r2` and `r4` need `graceful-restart` but `r1` and `r3` don't?"
+choices:
+  - text: "Only a restarting router originates the Grace-LSA; a helper only has to receive it"
+    correct: true
+    why: "graceful-restart lets a router announce its own restart. Helping needs graceful-restart helper enable, plus capability opaque so the opaque Grace-LSA is flooded to it at all (RFC 5250 §3)."
+  - text: "Opaque capability is what makes a router a helper"
+    why: "Helper Mode is its own switch. Opaque capability only lets the router send and receive opaque LSAs such as the Grace-LSA."
+  - text: "r1 and r3 are ABRs, which can't restart gracefully"
+    why: "This lab is a single area; r1 and r3 are simply configured as helpers only, like platforms that only help."
+```
+<!-- /only -->
 
 ```quiz
 question: "How far does `r2`'s Grace-LSA travel?"
@@ -564,15 +827,27 @@ choices:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check ospf-convergence-graceful-restart
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check ospf-convergence-graceful-restart-frr
+```
+<!-- /only -->
 
 ## Security lens
 
 - Without authentication, an attacker on a link can send a forged Type 9 Grace-LSA with a 1800-second grace period, right before killing a router. The Helpers can then keep a dead router in their Router-LSAs and black-hole traffic until the grace period ends, up to 30 minutes (RFC 3623, Security Considerations: a false Grace-LSA lets an attacker spoof a router that has been withdrawn from service).
 - Notice it: `show ip ospf graceful-restart helper detail` (FRR) shows active helper sessions, their remaining grace time, and exit reasons.
+<!-- only: srl -->
 - Stop it: authenticate OSPF packets, always keep `strict-lsa-checking` enabled, and cap the supported grace period to the shortest time your control plane actually needs to restart.
+<!-- /only -->
+<!-- only: frr -->
+- Stop it: authenticate OSPF packets, always keep strict-lsa-checking enabled, and cap the supported grace period to the shortest time your control plane actually needs to restart.
+<!-- /only -->
 
 ## Further consideration
 
@@ -589,8 +864,13 @@ labctl check ospf-convergence-graceful-restart
 - [RFC 3623 §5 and Security Considerations](https://www.rfc-editor.org/rfc/rfc3623.html#section-5): doubts about unplanned restarts; the risk of a false Grace-LSA; Appendix B: the suggested 120-second default
 - [RFC 5250 §3](https://www.rfc-editor.org/rfc/rfc5250.html#section-3): The OSPF Opaque LSA Option; opaque LSAs are flooded only to neighbors that set the O-bit in their Database Description packets
 - [RFC 5880 §4.1](https://www.rfc-editor.org/rfc/rfc5880.html#section-4.1): BFD Control Plane Independent (`C`) bit
+<!-- only: srl -->
 - [Nokia SR Linux 25.10 OSPF Configuration Guide](https://documentation.nokia.com/srlinux/): `graceful-restart`
 - [Nokia SR Linux 25.10 Yet Another Next Generation (YANG) model, srl_nokia-ospf.yang](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): the `graceful-restart` container has only helper-mode and strict-lsa-checking
+<!-- /only -->
+<!-- only: frr -->
+- [Nokia SR Linux 25.10 YANG, srl_nokia-ospf.yang](https://github.com/nokia/srlinux-yang-models/blob/v25.10.3/srlinux-yang-models/srl_nokia/models/network-instance/srl_nokia-ospf.yang): the `graceful-restart` container has only helper-mode and strict-lsa-checking
+<!-- /only -->
 - [FRRouting 10.4 OSPFv2 Documentation](https://docs.frrouting.org/en/stable-10.4/ospfd.html): graceful-restart, `capability opaque`, and `graceful-restart prepare ip ospf` (restart `ospfd` within the grace period; default grace period 120 s)
 - Live output from this lab series (Dec 2026): `r2`'s Grace-LSA captured on `r4:eth1`, `r4`'s helper detail during and after the restart, the 0-of-400 ping, and the missing `write memory` try
 - J. Moy, P. Pillay-Esnault and A. Lindem, ["Graceful OSPF Restart"](https://www.rfc-editor.org/rfc/rfc3623.html), RFC 3623, November 2003: why OSPF normally avoids a restarting router, and when it is safe not to (§1)

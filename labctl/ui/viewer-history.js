@@ -1,24 +1,12 @@
 // viewer-history.js: Flows History sidebar tab and SVG packet replay for the viewer.
-// Ported from components.flows (History mode) in app.js. Registers through EXT in viewer.js.
+// The History mode of components.flows in app.js, as a sidebar tab. Registers through EXT in viewer.js. The
+// parts the two share (colors, filters, grouping, recording, decoding) are in topo-history.js.
 "use strict";
 
 (() => {
-  const PROTO_COLORS = ["#1c7ed6", "#2b8a3e", "#e8590c", "#ae3ec9", "#0c8599", "#d6336c", "#5c940d", "#f08c00"];
-  const protoColor = p => {
-    let h = 0;
-    for (const c of String(p || "").split(" ")[0]) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-    return PROTO_COLORS[h % PROTO_COLORS.length];
-  };
-  const fmtAgo = s => {
-    s = Math.max(0, s);
-    return `-${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
-  };
-  const linkShort = id => {
-    const parts = String(id || "").split("--");
-    if (parts.length < 2) return String(id || "");
-    return `${parts[0].split(":")[0]}–${parts[1].split(":")[0]}`;
-  };
-  const exKey = e => `${e.t}|${e.proto}`;
+  const TH = PyiteTopo.history;
+  const {protoColor, fmtAgo, linkShort, exKey, histExchanges, histGroup} = TH;
+  const base = () => `/labs/${encodeURIComponent(LAB_ID)}`;
 
   const VH = {
     data: null,
@@ -47,34 +35,7 @@
 
   const isRunning = () => !!(V.startup && V.startup.running);
 
-  function histEvents() {
-    return (VH.data?.events || []).filter(e =>
-      (!VH.proto || e.proto === VH.proto) &&
-      (!VH.link || e.link === VH.link) &&
-      (VH.kind === "all" || (VH.kind === "control") === e.control) &&
-      (!VH.zoom || (e.t >= VH.zoom[0] && e.t <= VH.zoom[1]))
-    );
-  }
-
-  // Consecutive packets of the same protocol within 1 s (OSPF adjacency, DHCP handshake, ARP req/rep).
-  function histExchanges(evs) {
-    const out = [];
-    evs.forEach((e, i) => {
-      const g = out[out.length - 1];
-      if (g && evs[g[1]].proto === e.proto && e.t - evs[g[1]].t <= 1) g[1] = i;
-      else out.push([i, i]);
-    });
-    return out;
-  }
-
-  // Same frame seen on several links within 5 ms: one flooded or forwarded frame.
-  function histGroup(all, i) {
-    const e = all[i], out = [i];
-    for (let j = i + 1; j < all.length && all[j].t - e.t < 0.005; j++) {
-      if (all[j].info === e.info && all[j].proto === e.proto) out.push(j);
-    }
-    return out;
-  }
+  const histEvents = () => TH.histEvents(VH);
 
   function histStop() {
     clearTimeout(VH.playing);
@@ -127,11 +88,7 @@
     if (!LAB_ID || VH.loading) return;
     VH.loading = true;
     try {
-      VH.data = await api(`/labs/${encodeURIComponent(LAB_ID)}/history`);
-      VH.recUntil = (VH.data.recording_until || 0) * 1000;
-      ensureRecTimer();
-    } catch (e) {
-      VH.data = {events: [], error: e.message};
+      if (await TH.fetchHistory(api, base(), VH)) ensureRecTimer();
     } finally {
       VH.loading = false;
     }
@@ -140,20 +97,15 @@
 
   async function recordData(seconds) {
     if (!isRunning()) return alert("Start the lab first.");
-    const r = await post(`/labs/${encodeURIComponent(LAB_ID)}/record`, {seconds});
-    VH.recUntil = (r.until || 0) * 1000;
+    await TH.recordData(post, base(), VH, seconds);
     ensureRecTimer();
     redraw();
   }
 
   function loadDecode(e) {
-    if (!e?.pk || VH.playing || (VH.dec && VH.dec.pk === e.pk)) return;
-    VH.dec = {pk: e.pk};
-    api(`/labs/${encodeURIComponent(LAB_ID)}/decode?pk=${encodeURIComponent(e.pk)}&t=${e.t}`)
-      .then(r => { VH.dec = {pk: e.pk, text: r.text}; }, err => { VH.dec = {pk: e.pk, err: err.message}; })
-      .then(() => {
-        if (V.tab === "history" && histEvents()[VH.sel]?.pk === e.pk) redraw();
-      });
+    TH.loadDecode(api, base(), VH, e, () => {
+      if (V.tab === "history" && histEvents()[VH.sel]?.pk === e.pk) redraw();
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -238,7 +190,7 @@
 
   function histSend(e) {
     if (!e || !V.links || !V.nodes) return;
-    const hasLink = V.links.some(l => l.id === e.link || `${l.a}:${l.a_if}--${l.b}:${l.b_if}` === e.link);
+    const hasLink = TH.onLinks(V.links, e);
     if (!hasLink || !V.nodes[e.from] || !V.nodes[e.to]) return;
     PKTS.push({
       id: ++pktSeq,

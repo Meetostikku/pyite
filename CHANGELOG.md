@@ -7,6 +7,49 @@ the workbooks and the UI can still change between releases.
 
 ## [Unreleased]
 
+### Added
+
+- **Workbook sections fold.** Every section of a workbook or reading lesson folds from its heading. The
+  heading shows a summary on the right: tasks passed for a Part, key terms for the Summary, read time for
+  the others. Expand all and Collapse all buttons sit at the top. Of the Parts, only the next unfinished one
+  starts open. A Part whose checks all pass folds, and the next unfinished Part opens. The browser remembers what you opened and closed, for each lab.
+  Links and search hits open the section they point into. See [the user guide](docs/USER_GUIDE.md#folding-sections).
+
+- **Browser labs preview (`browser/`).** Three Networking 101 labs (Ethernet and ARP, VLAN access ports, ping and
+  traceroute) run entirely in the browser: v86 emulates Linux, and the nodes run real FRR in network namespaces. The
+  page uses the normal lab UI. This is a preview only: it isn't on the site yet.
+- **Lite browser copies of a lab (format only).** A lab can carry a smaller topology for the browser,
+  `<name>.browser.yml` beside its `<name>.clab.yml`. The README gains `<!-- only: browser -->` and `<!-- only: vm -->`
+  blocks, and checks gain `vm-only: <reason>`. `labctl validate` checks that a lite copy keeps a subset of the full
+  lab's nodes and addresses, and warns when the full topology changed since the lite copy was checked
+  (`scripts/dev/lite-sha.py`). No lab has a lite copy yet.
+- **Node window buttons fit the lab (#2783).** A router's view buttons now start with the protocols the lab teaches
+  and those the node runs (OSPF in an OSPF lab; MPLS, LDP and BGP on an MPLS PE router). Interfaces, Routes, LLDP
+  and Config follow, and the other views are under ▾more. New views: OSPF (FRR and SR Linux), and OSPFv3, LDP, PIM,
+  MSDP and BFD on FRR. A lab can set its own focus views with `node_views:` in lab.yaml (docs/LAB_FORMAT.md).
+
+### Changed
+
+- **The lab map and the lab builder's canvas are drawn as SVG.** One renderer (`labctl/ui/topo-svg.js`) draws the
+  workspace's topology and the builder's canvas. Labels, port names and peering chips sit where they did before,
+  and cytoscape (372 KB) is no longer shipped. A lab whose nodes have no saved positions is laid out by a spring
+  layout. In the builder, a new lab's view starts centred, captions go on the side their links don't use, and
+  Arrange uses the same spring layout.
+
+### Fixed
+
+- **IPAM view: error for labs with both IPv4 and IPv6 prefixes (#2773).** `/api/labs/<id>/ipam` sorted the two
+  families together and failed. IPv4 prefixes now come first, then IPv6.
+- **Browser labs: kernel oops on lab start (#2771).** v86 answered a 9p flush before the read it flushed, so the
+  guest freed a request that later got a reply. The page now holds the flush reply until the flushed request's own
+  reply has gone out.
+
+- **pyite/auto can be rebuilt while Ansible Galaxy is down (#2015).** The installer keeps the Ansible collection
+  tarballs in the VM (`/var/cache/pyite/galaxy`), checked by sha256, and downloads only the missing ones. Each line of
+  `images/auto/collections.txt` pins Galaxy's tarball and may give a second sha256: a tarball built with
+  `ansible-galaxy collection build` from the collection's GitHub tag, used while Galaxy was down on Dec 28, 2026. The
+  build accepts either hash and nothing else.
+
 ## [0.3.1] - 2026-12-28 (public beta)
 
 ### Highlights since 0.3.0

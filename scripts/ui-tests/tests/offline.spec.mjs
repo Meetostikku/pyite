@@ -3,16 +3,16 @@
 // diagrams and maths with KaTeX's own fonts, and asks nothing from outside.
 import { test, expect, STP, isLocal } from "./fixtures.mjs";
 
-const LIBS = ["cytoscape", "marked", "jsyaml", "dockview-core", "katex", "mermaid", "Terminal", "FitAddon"];
+const LIBS = ["marked", "jsyaml", "dockview-core", "katex", "mermaid", "Terminal", "FitAddon"];
 
 test("the workbook page loads every library from this server", async ({ page }) => {
   const asked = [];
   page.on("request", r => asked.push(r.url()));
   await page.goto(`/#${STP}`);
-  await page.waitForFunction(() => typeof cy !== "undefined" && cy && cy.nodes().length > 0);
+  await page.evaluate(() => window.pyite.topo.ready());
   const missing = await page.evaluate(libs => libs.filter(n => typeof window[n] === "undefined"), LIBS);
   expect(missing).toEqual([]);
-  expect(asked.filter(u => /\/vendor\//.test(u)).length).toBeGreaterThanOrEqual(10);
+  expect(asked.filter(u => /\/vendor\//.test(u)).length).toBeGreaterThanOrEqual(9);   // the scripts and stylesheets index.html names
   expect(asked.filter(u => !isLocal(u))).toEqual([]);
 });
 

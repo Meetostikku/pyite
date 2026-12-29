@@ -2,7 +2,7 @@ title: "Auditing a real server with auditd"
 uid: 01MAQDZYAHMMQGHW98Z3FC781P
 level: advanced
 duration: 60
-prereqs: [logs-reading-audit]
+requires: [logs-reading-audit]
 tags: [linux, audit, auditd, auditctl, augenrules, ausearch, aureport, auid, loginuid, sudoers, almalinux, rhel, virtual-machine, security, compliance]
 summary: Work on a real AlmaLinux 9.9 server, a virtual machine with its own kernel, where auditd runs. Read the audit system's status, add a file watch on /etc/sudoers and a system call rule for refused opens, make both permanent with augenrules, cause the events as the learner, find them with ausearch and read who did it, and sum them up with aureport.
 objectives:

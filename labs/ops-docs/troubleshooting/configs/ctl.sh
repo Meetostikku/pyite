@@ -462,11 +462,19 @@ hosts = [h for h in args.hosts.split(",") if h]
 
 
 def ssh(node, cmd):
-    r = subprocess.run(["ssh", "-n", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=accept-new",
-                        "-o", "LogLevel=ERROR", f"netops@{node}", cmd], capture_output=True, text=True, timeout=60)
-    if r.returncode != 0:
-        raise RuntimeError(f"{node}: {cmd}: {r.stderr.strip() or 'exit ' + str(r.returncode)}")
-    return json.loads(r.stdout or "null")
+    # two tries, 20 s to connect and 60 s to answer each: on a busy machine a login has taken over 5 s (#2750)
+    for attempt in (1, 2):
+        try:
+            r = subprocess.run(["ssh", "-n", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20",
+                                "-o", "StrictHostKeyChecking=accept-new", "-o", "LogLevel=ERROR", f"netops@{node}", cmd],
+                               capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            err = "no answer within 60 s"
+        else:
+            if r.returncode == 0:
+                return json.loads(r.stdout or "null")
+            err = r.stderr.strip() or "exit " + str(r.returncode)
+    raise RuntimeError(f"{node}: {cmd}: {err}")
 
 
 def lldp_neighbors(raw):
@@ -491,7 +499,7 @@ def lldp_neighbors(raw):
 raw, errors = {}, []
 for node in hosts:          # hosts first: their ping puts them in the routers' neighbor tables
     try:
-        ssh(node, "ping -c 1 -W 1 $(ip route show default | awk '{print $3; exit}') >/dev/null 2>&1; echo null")
+        ssh(node, "ping -c 1 -W 3 $(ip route show default | awk '{print $3; exit}') >/dev/null 2>&1; echo null")
         raw[node] = {"kind": "host", "addr": ssh(node, "ip -j addr show")}
     except Exception as e:
         errors.append(str(e))

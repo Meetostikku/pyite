@@ -7,14 +7,26 @@
 
 ## Scenario
 
+<!-- only: srl -->
 `sw1` (a Nokia SR Linux switch) and `sw2` (a Linux switch) are joined by two cables. Only one is in
 use: the second is shut on `sw1`, because two plain cables between two switches make a loop.
+<!-- /only -->
+<!-- only: frr -->
+`sw1` and `sw2` are two Linux switches, joined by two cables. (`sw1` is an FRR node, and its bridging
+is Linux's.) Only one cable is in use. `sw1` leaves the second out of its bridge, because two plain
+cables between two switches make a loop.
+<!-- /only -->
 Traffic between the PCs is growing, and you want both cables working, plus no outage when one is
 pulled. In this lab you bundle them into one logical link.
 
 | Node | Role | Ports |
 |---|---|---|
+<!-- only: srl -->
 | `sw1` | SR Linux switch, mac-vrf (SR Linux's bridge) `lan` | ethernet-1/1 and ethernet-1/2 → sw2 (1/2 shut), ethernet-1/3 → pc1 |
+<!-- /only -->
+<!-- only: frr -->
+| `sw1` | Linux switch on an FRR node, bridge `br0` | eth1 and eth2 → sw2 (eth2 up, not in `br0`), eth3 → pc1 |
+<!-- /only -->
 | `sw2` | Linux switch, bridge `br0` | eth1 and eth2 → sw1, eth3 → pc2 |
 | `pc1` | PC | `192.168.1.11/24` |
 | `pc2` | PC | `192.168.1.12/24` |
@@ -112,8 +124,15 @@ Say one cable is unplugged, shut at the
 far end, or plugged into a different switch. LACP keeps that cable out of the LAG, rather than
 black-holing traffic on it or making a loop.
 
+<!-- only: srl -->
 **What to look at in the output.** Each side shows the LAG its own way:
+<!-- /only -->
+<!-- only: frr -->
+**What to look at in the output.** Both switches here bond the Linux way, so one file,
+`cat /proc/net/bonding/bond0`, tells you everything on either side:
+<!-- /only -->
 
+<!-- only: srl -->
 | Where | Field | What it tells you |
 |---|---|---|
 | `sw2`: `cat /proc/net/bonding/bond0` | `Aggregator ID` | which aggregator a member joined; all active members share the same ID |
@@ -122,6 +141,15 @@ black-holing traffic on it or making a loop.
 | `sw1`: `show lag lag1 lacp-state` | `Synchronization` | `IN_SYNC` when the member is in the LAG |
 | | `Collecting`, `Distributing` | `true` when the member receives and sends user frames |
 | | `Partner Id` | must match `sw2`'s system MAC on every member |
+<!-- /only -->
+<!-- only: frr -->
+| Field | What it tells you |
+|---|---|
+| `Aggregator ID` | which aggregator a member joined; all active members share the same ID |
+| `Number of ports` | how many cables are bundled |
+| each member's `Partner Mac Address` | who answered on that cable; `00:00:00:00:00:00` means no LACP partner heard |
+| `port state` under `details actor lacp pdu` and `details partner lacp pdu` | the state byte; `63` (`0x3f`) is a healthy fast, active member that is in sync, collecting and distributing |
+<!-- /only -->
 
 ## Blocked, or bundled
 
@@ -137,6 +165,7 @@ switch, the LAG becomes a loop or a black hole.
 mode, saying "I'm system X, this LAG is key K, this is my port P". A cable joins the LAG only once
 both ends agree they're the same pair of systems and the same LAG.
 
+<!-- only: srl -->
 ```show
 title: LACP brings a member up
 text: Simulated, both members at once. Each side learns its partner, then both start using the cable.
@@ -170,6 +199,42 @@ simulate:
     send:
       - {path: [pc1, sw1, sw2, pc2], label: "frames on the LAG", color: "#e8590c"}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: LACP brings a member up
+text: Simulated, both members at once. Each side learns its partner, then both start using the cable.
+simulate:
+  - caption: "sw1 sends an LACP message on each member cable: its System ID (priority 65535, the Linux bond's default, and its MAC), the key of its bond0 (15 here), and its port state. It doesn't know a partner yet."
+    send:
+      - from: sw1
+        to: sw2
+        label: "LACP: sw1, prio 65535, key 15"
+        color: "#1c7ed6"
+        pdu: {proto: LACPDU, Actor priority: 65535, Actor system: sw1's MAC, Actor key: 15, Partner: not known yet}
+        tag: [Actor key, Partner]
+  - caption: "sw2 answers with its own System ID and its bond0 key, and echoes sw1's details back as its Partner. Each side now knows who is on the other end of the cable."
+    send:
+      - from: sw2
+        to: sw1
+        label: "LACP: sw2, sees sw1"
+        color: "#1c7ed6"
+        pdu: {proto: LACPDU, Actor system: 02:00:00:00:0b:21, Actor key: 15, Partner system: sw1's MAC}
+        tag: [Actor system, Partner system]
+  - caption: "sw1 sees itself echoed back and the same partner and key on both members, so both are in sync. Each side marks them Collecting and Distributing: the cables are in the LAG."
+    send:
+      - from: sw1
+        to: sw2
+        label: "LACP: in sync, distributing"
+        color: "#2b8a3e"
+        pdu: {proto: LACPDU, Actor system: sw1's MAC, Partner system: 02:00:00:00:0b:21, State: "Sync, Collecting, Distributing"}
+        new: [Partner system, State]
+        tag: [State]
+  - caption: "Frames between pc1 and pc2 now cross the LAG. Spanning tree and forwarding see one link, not two cables."
+    send:
+      - {path: [pc1, sw1, sw2, pc2], label: "frames on the LAG", color: "#e8590c"}
+```
+<!-- /only -->
 
 **Task 1.** On `sw2`, make a bond in 802.3ad (LACP) mode, move eth1 and eth2 into it, and put the
 bond in the bridge instead:
@@ -210,8 +275,14 @@ The file has three parts: the bond's settings, the aggregator in use, and one bl
 Two Linux details explain what you see. The bond builds its **operational key** from each member's
 speed and duplex, so a 1 Gb/s cable and a 10 Gb/s cable can never join the same aggregator. And
 with `ad_select stable`, the bond keeps the aggregator it chose until every member of it fails,
+<!-- only: srl -->
 which is why, in this lab, `sw2` stayed on eth1's aggregator even though that cable led to a shut
 port.
+<!-- /only -->
+<!-- only: frr -->
+which is why, in this lab, `sw2` stayed on eth1's aggregator even though that cable led to a port
+outside sw1's bridge.
+<!-- /only -->
 
 `port state 63` in a details block is `0x3f`: the healthy fast active member from the Concepts
 figure. `port state 71` (`0x47`: Activity, Timeout, Aggregation, Defaulted) is a member that has
@@ -219,21 +290,37 @@ never heard a partner.
 
 </details>
 
+<!-- only: srl -->
 **Predict.** `sw1` doesn't speak LACP yet, and its end of one cable is shut. What does `sw2` show
+<!-- /only -->
+<!-- only: frr -->
+**Predict.** `sw1` doesn't speak LACP yet, and its end of one cable isn't in its bridge. What does `sw2` show
+<!-- /only -->
 as its partner? Does **pc2 pings pc1** still work?
 
 `Partner Mac Address: 00:00:00:00:00:00` and `Number of ports: 1`: `sw2` has heard nobody, so it
 picks one cable and uses it on its own.
 
 Look at which one: the active `Aggregator ID` is eth1's, and
+<!-- only: srl -->
 eth1 leads to sw1's shut ethernet-1/2. The ping fails.
+<!-- /only -->
+<!-- only: frr -->
+eth1 leads to sw1's eth2, which isn't in sw1's bridge, so whatever arrives there goes nowhere. The ping fails.
+<!-- /only -->
 
 Without a partner, `sw2` can't tell a cable
 that works from one that goes nowhere: in this lab the link stays up at both ends either way. That's exactly
 the check LACP adds.
 
+<!-- only: srl -->
 Step through what sw2 did on its own, with one cable that works and one that leads to a shut port.
+<!-- /only -->
+<!-- only: frr -->
+Step through what sw2 did on its own, with one cable that works and one that leads to a port outside sw1's bridge.
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: A bond with no partner picks a cable blind
 text: Simulated. sw2 now runs LACP on eth1 and eth2; sw1 doesn't speak LACP yet, and its e1-2 is down.
@@ -256,10 +343,42 @@ simulate:
   - caption: pc2's ping leaves sw2 on eth1 and is lost at sw1's shut port. The good cable, eth2, sits unused.
     send: [{path: [pc2, sw2, sw1], label: "ping", color: "#c92a2a", drop: "e1-2 is down"}]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: A bond with no partner picks a cable blind
+text: Simulated. sw2 now runs LACP on eth1 and eth2; sw1 doesn't speak LACP yet, and its eth2 is up but not in its bridge.
+start:
+  ports:
+    sw1:eth2: {text: not bridged, tone: muted}
+tables:
+  "sw2: bond0 members":
+    columns: [member, partner MAC, aggregator]
+    rows:
+      - [eth1, "00:00:00:00:00:00", "1"]
+      - [eth2, "00:00:00:00:00:00", "2"]
+simulate:
+  - caption: sw2 sends LACP messages on both members, once a second in fast mode. sw1 isn't running LACP, so nothing answers on either cable.
+    send:
+      - {from: sw2, to: sw1, label: "LACP from sw2", color: "#1c7ed6"}
+    tables: {"sw2: bond0 members": {set: [[eth1, "00:00:00:00:00:00", "1 (active)"]]}}
+  - caption: With no partner heard, every member stays in its own aggregator, and the Linux bond picks one to use on its own. It picks eth1's, and eth1 leads to sw1's eth2, which isn't in sw1's bridge. Both ends still show link up in this lab, so sw2 can't tell.
+    ports: {sw2:eth1: {text: "active · no partner", tone: warn}}
+  - caption: pc2's ping leaves sw2 on eth1 and is lost at sw1's eth2, which isn't bridged. The good cable, eth2, sits unused.
+    send: [{path: [pc2, sw2, sw1], label: "ping", color: "#c92a2a", drop: "eth2 is not bridged"}]
+```
+<!-- /only -->
 
+<!-- only: srl -->
 **Task 2.** On `sw1`, take ethernet-1/1 out of the mac-vrf, make both cables members of `lag1` with
 LACP, and put `lag1` in the mac-vrf:
+<!-- /only -->
+<!-- only: frr -->
+**Task 2.** On `sw1`, build the same bond: both cables into `bond0` with LACP, and `bond0` into
+the bridge in place of eth1. Bring eth2 up as you go:
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:sw1
 enter candidate
 delete / network-instance lan interface ethernet-1/1.0
@@ -277,6 +396,27 @@ set / network-instance lan interface lag1.0
 commit now
 show lag lag1 lacp-state
 ```
+<!-- /only -->
+<!-- only: frr -->
+```bash on:sw1
+ip link add bond0 type bond mode 802.3ad lacp_rate fast miimon 100
+for i in eth1 eth2; do ip link set $i nomaster; ip link set $i down; ip link set $i master bond0; done
+ip link set bond0 master br0
+ip link set bond0 up
+ip link set eth1 up
+ip link set eth2 up
+cat /proc/net/bonding/bond0
+```
+
+Then label the cable you just brought into service, in FRR's configuration:
+
+```on:sw1
+configure terminal
+interface eth2
+ description sw2 eth2
+end
+```
+<!-- /only -->
 
 ```vendors
 ios-xe:
@@ -294,18 +434,31 @@ junos:
 
 ### What happened
 
+<!-- only: srl -->
 Both members show `IN_SYNC` on `sw1`, with sw2's system ID as `Partner Id`. On `sw2`, run
+<!-- /only -->
+<!-- only: frr -->
+On `sw1`, both members show sw2's MAC address as `Partner Mac Address`, and `Number of ports: 2`.
+On `sw2`, run
+<!-- /only -->
 **sw2: the bond and its partner**: `Number of ports: 2`, and each member's partner is `sw1`'s
 system MAC address. The two sides compared notes on every cable. They found the same partner and
 the same key at the other end. Only then did they set *collecting* and *distributing*: receive and
 send user frames.
 
+<!-- only: srl -->
 Each side has one port in its bridge now, `lag1.0` on `sw1` and `bond0` on `sw2`, so the second
 cable adds capacity without adding a loop. If you had cabled ethernet-1/2 to a third switch, LACP
+<!-- /only -->
+<!-- only: frr -->
+Each side has one port in its bridge now, `bond0` on both switches, so the second cable adds
+capacity without adding a loop. If you had cabled sw1's eth2 to a third switch, LACP
+<!-- /only -->
 would see a different partner there and keep that member out.
 
 Step through what Task 2 started: one LACP exchange on each cable, then the LAG at work.
 
+<!-- only: srl -->
 ```show
 title: Both members join the LAG
 text: Simulated. sw1's lag1 and sw2's bond0 both run LACP, active and fast, on both cables.
@@ -335,7 +488,40 @@ simulate:
   - caption: Each switch has a single bridge port toward the other, so spanning tree sees one link and no loop. pc2's ping crosses whichever member the hash picks.
     send: [{path: [pc2, sw2, sw1, pc1], label: "ping on the LAG", color: "#e8590c"}]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Both members join the LAG
+text: Simulated. sw1's bond0 and sw2's bond0 both run LACP, active and fast, on both cables.
+start:
+  ports:
+    sw1:eth1: {text: detached, tone: warn}
+    sw1:eth2: {text: detached, tone: warn}
+tables:
+  "sw2: bond0 members":
+    columns: [member, partner, state]
+    rows:
+      - [eth1, "none heard", "in use alone"]
+      - [eth2, "none heard", "not in use"]
+simulate:
+  - caption: sw1 sends LACP messages on both of its members, each saying who sw1 is (system priority and MAC) and which LAG (key) the port belongs to.
+    send:
+      - {from: sw1, to: sw2, label: "LACP: sw1, key", color: "#1c7ed6"}
+  - caption: sw2 now hears the same partner, sw1's system ID, on eth1 and on eth2, with the same key. Both cables lead to the same switch and the same LAG, so both may join one aggregator.
+    send:
+      - {from: sw2, to: sw1, label: "LACP: sw2, sees sw1", color: "#1c7ed6"}
+    tables: {"sw2: bond0 members": {set: [[eth1, "sw1's MAC", in sync], [eth2, "sw1's MAC", in sync]]}}
+  - caption: Each side marks both members in sync, then collecting and distributing; the state byte reaches 0x3f. Only now do user frames use the cables.
+    ports:
+      sw1:eth1: {text: "in sync · 0x3f", tone: ok}
+      sw1:eth2: {text: "in sync · 0x3f", tone: ok}
+    tables: {"sw2: bond0 members": {set: [[eth1, "sw1's MAC", "collecting + distributing"], [eth2, "sw1's MAC", "collecting + distributing"]]}}
+  - caption: Each switch has a single bridge port toward the other, so spanning tree sees one link and no loop. pc2's ping crosses whichever member the hash picks.
+    send: [{path: [pc2, sw2, sw1, pc1], label: "ping on the LAG", color: "#e8590c"}]
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```quiz
 question: "Before Task 2, why did sw2's bond send pc2's ping into a cable that led nowhere?"
 choices:
@@ -347,6 +533,20 @@ choices:
   - text: "LACP blocked the good cable"
     why: "LACP blocks nothing here; it had no partner to bundle with. A working partner is what lets it put good cables into use."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```quiz
+question: "Before Task 2, why did sw2's bond send pc2's ping into a cable that led nowhere?"
+choices:
+  - text: "With no LACP partner heard, sw2 couldn't check either cable, so it used one on its own and happened to pick the one to sw1's unbridged port"
+    correct: true
+    why: "LACP's check is that the far end answers on that cable. With nobody answering, the link-up signal was all sw2 had, and both cables looked up."
+  - text: "sw2 always uses the cable with the lowest port number"
+    why: "Which aggregator becomes active depends on the bonding driver's selection, not simply the port number. The problem is that it had no partner information to choose by."
+  - text: "LACP blocked the good cable"
+    why: "LACP blocks nothing here; it had no partner to bundle with. A working partner is what lets it put good cables into use."
+```
+<!-- /only -->
 
 ```quiz
 question: "After Task 2, what had to be true on each cable before it could carry user frames?"
@@ -400,16 +600,29 @@ choices:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check switching-lacp-lldp-lag
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check switching-lacp-lldp-lag-frr
+```
+<!-- /only -->
 
 ## Security lens
 
 - LACP trusts what it hears. A device on a member port that copies the partner's system ID and key
   can join the LAG and receive a share of the traffic.
+<!-- only: srl -->
 - Notice it: `show lag lag1 lacp-state` lists a `Partner Id` per member; every member should show
   the same one.
+<!-- /only -->
+<!-- only: frr -->
+- Notice it: `cat /proc/net/bonding/bond0` lists a `Partner Mac Address` per member; every member
+  should show the same one.
+<!-- /only -->
 - Stop it: LAG member ports belong in locked rooms.
 
 ## Further consideration
@@ -434,8 +647,14 @@ labctl check switching-lacp-lldp-lag
 - [IEEE 802.3ad task force page](https://www.ieee802.org/3/ad/): 802.3ad approved March 2000 as IEEE 802.3ad-2000 (Background)
 - [Linux include/net/bond_3ad.h and drivers/net/bonding/bond_3ad.c (v6.8)](https://github.com/torvalds/linux/blob/v6.8/drivers/net/bonding/bond_3ad.c): LACPDU layout (subtype 0x01, actor and partner blocks), multicast address 01:80:c2:00:00:02, 30 s slow and 1 s fast periodic times, 60 s churn detection, port key from speed and duplex
 - [Cisco: Troubleshoot EtherChannels on Catalyst 9000](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-9300-series-switches/220367-troubleshoot-etherchannels-on-catalyst-9.html): LACP flags (activity, timeout 3 x 30 s or 3 x 1 s) and system priority 32768
+<!-- only: srl -->
 - [Nokia SR Linux: LAG](https://documentation.nokia.com/srlinux/25-10/books/interfaces/lag.html):
   `aggregate-id`, `lag-type lacp`, `show lag … lacp-state`
+<!-- /only -->
+<!-- only: frr -->
+- [FRR: interface description](https://docs.frrouting.org/en/latest/zebra.html#interface-commands):
+  labeling ports in FRR's configuration
+<!-- /only -->
 - [Linux kernel: bonding driver](https://docs.kernel.org/networking/bonding.html): `mode 802.3ad`,
   `lacp_rate` (asks the partner's rate), `miimon`, `ad_select stable`, `ad_actor_sys_prio` default
   65535, `ad_actor_system` defaults to the bond's MAC, `/proc/net/bonding/bond0` (Task notes; Going

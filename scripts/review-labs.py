@@ -31,7 +31,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "labctl"))
-from pyite import core  # noqa: E402
+from pyite import core, vblocks  # noqa: E402
 
 import yaml  # noqa: E402
 
@@ -371,7 +371,7 @@ def static(lab_id: str, glossary: dict) -> dict:
         r["errors"] = [f"lab does not load: {e}"]
         return r
     path = lab.path
-    readme = (path / "README.md").read_text() if (path / "README.md").exists() else ""
+    readme = vblocks.workbook_of(lab) or ""
     parts = re.findall(r"^## Part \d+", readme, re.M)
     sol = path / "solution"
     tasks = sorted(int(m) for m in re.findall(r"\*\*Task (\d+)\.\*\*", readme))
@@ -462,7 +462,7 @@ def lint_only(ids: list[str]) -> int:
         lab = core.find_lab(lab_id)
         if not (TSHOOT.search(lab_id) or core.is_troubleshooting(lab)):
             continue
-        readme = (lab.path / "README.md").read_text() if (lab.path / "README.md").is_file() else ""
+        readme = vblocks.workbook_of(lab) or ""
         for w in leak_lint(lab, readme) + setup_print_lint(lab) + inline_bg_lint(lab):
             print(f"{lab_id}: {w}")
             n += 1

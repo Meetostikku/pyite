@@ -37,23 +37,40 @@ The tickets are independent: work them in any order.
 |---|---|---|
 | `pc1` | staff laptop, with `try-login` for password logins to r1 | `192.168.1.10/24` |
 | `guest` | a visitor on the guest Wi-Fi | `192.168.3.10/24` |
+<!-- only: srl -->
 | `r1` | site router (SR Linux): routing, the guest filter, logins | e1-1 `192.168.1.1/24`; e1-2 `10.0.1.0/31` → edge; e1-3 `192.168.3.1/24`; e1-4 `192.168.2.1/24` → sw1 |
+<!-- /only -->
+<!-- only: frr -->
+| `r1` | site router (FRR on Linux): routing, the guest filter (nftables), logins (OpenSSH with Pluggable Authentication Modules, PAM) | eth1 `192.168.1.1/24`; eth2 `10.0.1.0/31` → edge; eth3 `192.168.3.1/24`; eth4 `192.168.2.1/24` → sw1 |
+<!-- /only -->
 | `edge` | NAT to the Internet (FRR, nftables) | eth1 `10.0.1.1/31`; eth2 `203.0.113.2/24` and `203.0.113.20/32` |
 | `web` | the partner, on the Internet | `203.0.113.10/24`: port 8000 "what is my address?", port 8443 market data |
 | `sw1` | operations switch (Linux bridge) | — |
 | `noc` | RADIUS server and Precision Time Protocol (PTP) grandmaster | `192.168.2.10/24` |
 | `tick` | trading server, a PTP slave | `192.168.2.20/24` |
 
+<!-- only: srl -->
 The test accounts: `bob` / `bob-lab-pass` on RADIUS (role `viewer`), and the local `emergency` /
 `emergency-lab-pass` on r1.
+<!-- /only -->
+<!-- only: frr -->
+The test accounts: `bob` / `bob-lab-pass` on RADIUS (on r1 his login shell gives him the `viewer`
+role), and the local `emergency` / `emergency-lab-pass` on r1.
+<!-- /only -->
 
 Your design, from the earlier labs:
 
 | Policy | Where you met it |
 |---|---|
 | The office shares `203.0.113.2`; tick alone has `203.0.113.20`, both ways | `services-nat` |
+<!-- only: srl -->
 | Guests reach the Internet only (filter `guest-in` on r1 e1-3) | `services-acls` |
 | Logins go to RADIUS on noc; the local `emergency` account works only when RADIUS is down | `services-device-management` |
+<!-- /only -->
+<!-- only: frr -->
+| Guests reach the Internet only (chain `guest-in` on r1, for traffic in on eth3) | `services-acls-frr` |
+| Logins go to RADIUS on noc; the local `emergency` account works only when RADIUS is down | `services-device-management-frr` |
+<!-- /only -->
 | tick follows noc, the grandmaster, by PTP | `services-ptp` |
 
 You may change any device, but you may **not** close a ticket by switching a policy off: the
@@ -112,8 +129,14 @@ thing at a time (protocol, port, source) to map where the behavior changes.
 | Service | The list | How it's read | When it's read |
 |---|---|---|---|
 | NAT (nftables) | rules in a chain | top to bottom, first match decides | once, for a connection's first packet; later packets follow the connection's row |
+<!-- only: srl -->
 | filter (SR Linux Access Control List, ACL) | numbered entries | lowest number first, first match decides; no match means the default action | for every packet |
 | logins (Authentication, Authorization and Accounting, AAA) | authentication methods, and the settings around them | in order, as configured | for every login |
+<!-- /only -->
+<!-- only: frr -->
+| filter (an Access Control List, ACL, as an nftables chain) | rules in a chain | top to bottom, first match decides; no match means the chain's policy | for every packet |
+| logins (Authentication, Authorization and Accounting, AAA, through PAM) | the lines of a PAM file | top to bottom, each line's control word saying what its answer means | for every login |
+<!-- /only -->
 | PTP (Best Master Clock Algorithm, BMCA) | the fields of each Announce heard | field by field, first difference decides | as Announce messages arrive |
 
 So for a "wrong answer", don't ask "is the right line there?". Ask "which line decided?", and read
@@ -128,7 +151,13 @@ Each service leaves evidence of what it decided:
   connections. Old rows keep the old translation until they expire or are deleted.
 - **Filters:** a test from the right source, to the right destination and port. "Ping is blocked"
   says nothing about TCP port 80: test the traffic the policy is about.
+<!-- only: srl -->
 - **Logins:** the RADIUS server's log says whether it answered, and with what. The router's session list says which method let someone in.
+<!-- /only -->
+<!-- only: frr -->
+- **Logins:** the RADIUS server's log says whether it answered, and with what. r1's own
+  log, `/var/log/messages`, says whom `sshd` let in and how.
+<!-- /only -->
 - **Time:** an offset number is a measurement, and measurements have causes besides a wrong clock.
   A PTP offset can come from following an unexpected grandmaster, from timestamping noise, from a
   clock that isn't being steered, or from a path that isn't the same length both ways. Read who
@@ -166,15 +195,27 @@ flowchart TD
 |---|---|---|
 | Which address does the far end see? | any host | `curl -s http://203.0.113.10:8000/` |
 | What did edge translate, and how? | `edge` | `nft -a list table ip edge`, `conntrack -L` |
+<!-- only: srl -->
 | What does the guest filter say? | `r1` | `info / acl acl-filter guest-in type ipv4` |
+<!-- /only -->
+<!-- only: frr -->
+| What does the guest filter say? | `r1` | `nft -a list table inet acl` |
+<!-- /only -->
 | What did RADIUS answer? | `noc` | `tail /var/log/radius/radius.log` |
+<!-- only: srl -->
 | How are logins set up? | `r1` | `info / system aaa authentication` |
+<!-- /only -->
+<!-- only: frr -->
+| How are logins set up? | `r1` | `cat /etc/pam.d/sshd`, `cat /etc/pam_radius_auth.conf` |
+| Whom did r1 let in? | `r1` | `grep sshd /var/log/messages` |
+<!-- /only -->
 | What does PTP measure? | `tick` | `pmc -u -b 0 'GET CURRENT_DATA_SET'`, `/var/log/ptp4l.log` |
 | Does the packet arrive at all? | any node | `tcpdump -lni <iface> -c 5 <filter>` |
 
 **Predict:** for each ticket, before you look: is the cause more likely on the device the user
 complains about, or somewhere between?
 
+<!-- only: srl -->
 ```show
 title: Four services, four places a decision is made
 text: Simulated. One normal exchange per service, and where each one leaves its evidence.
@@ -226,6 +267,38 @@ simulate:
   - caption: "PTP: who tick follows, and what it measures. Read the offset and the delay together, and over time."
     tables: {"healthy evidence": {set: [["PTP on tick", "pmc CURRENT_DATA_SET", "offset 1990 ns, delay 18281 ns"]]}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Four services, four places a decision is made
+text: Simulated. One normal exchange per service, and where each one leaves its evidence.
+tables:
+  "Where each decision is recorded":
+    columns: [service, decides when, evidence]
+    rows: []
+simulate:
+  - caption: "Start from the user's side. tick asks web's port 8000 which address it sees; that answer is the translation really applied; compare it with the design."
+    send:
+      - {path: [tick, sw1, r1, edge, web], label: "GET :8000", color: "#e8590c"}
+      - {path: [web, edge, r1, sw1, tick], label: "your address is …", color: "#c2255c", at: 2.6}
+    tables: {"Where each decision is recorded": {set: [["NAT on edge", "a connection's 1st packet", "conntrack row, reply tuple"]]}}
+  - caption: "The guest filter on r1 reads chain guest-in for every packet that comes in on eth3. A test proves only the protocol, port and destination it used."
+    send:
+      - {path: [guest, r1, edge, web], label: "TCP to 203.0.113.10", color: "#e8590c"}
+    tables: {"Where each decision is recorded": {set: [["guest-in on r1", "every packet", "a test per kind of traffic"]]}}
+  - caption: "A normal login: bob signs in to r1, r1's PAM asks noc by RADIUS, and noc accepts him. noc's log records its answer; r1's /var/log/messages records whom sshd let in, and how."
+    send:
+      - {from: pc1, to: r1, label: "SSH login: bob", color: "#e8590c"}
+      - {path: [r1, sw1, noc], label: "Access-Request", color: "#1c7ed6", at: 0.9}
+      - {path: [noc, sw1, r1], label: "Access-Accept", color: "#2b8a3e", at: 2.4}
+    tables: {"Where each decision is recorded": {set: [["logins on r1", "every login", "radius.log + /var/log/messages"]]}}
+  - caption: "noc, the grandmaster, sends Announce messages; tick compares the fields of each one it hears and follows the best. Its data sets say whom it follows and what it measures."
+    send:
+      - {path: [noc, sw1, tick], label: "PTP Announce", color: "#1c7ed6"}
+    tables: {"Where each decision is recorded": {set: [["PTP on tick", "every Announce", "parent, offset, delay over time"]]}}
+  - caption: "The loop for every ticket: reproduce, find the device that decided, read its evidence, change one thing, and repeat the user's own test."
+```
+<!-- /only -->
 
 ## Part 2 — Ticket 1: the partner refuses tick
 
@@ -295,6 +368,7 @@ curl -s -m 3 http://192.168.2.10/ ; echo "curl exit $?"
 curl -s -m 3 http://203.0.113.10:8000/
 ```
 
+<!-- only: srl -->
 ```show
 title: Guest traffic at r1
 text: "Live on r1 e1-3. Everything guest sends, before the filter decides."
@@ -302,17 +376,39 @@ live:
   link: r1:e1-3
   filter: tcp or icmp
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Guest traffic at r1
+text: "Live on r1 eth3. Everything guest sends, before the filter decides."
+live:
+  link: r1:eth3
+  filter: tcp or icmp
+```
+<!-- /only -->
 
 **Predict:** ping is blocked but TCP gets through. What does that tell you about *which* entry
 each one matched?
 
+<!-- only: srl -->
 ```on:r1
 info / acl acl-filter guest-in type ipv4
 info / acl interface ethernet-1/3.0
 ```
+<!-- /only -->
+<!-- only: frr -->
+```bash on:r1
+nft -a list table inet acl
+```
+<!-- /only -->
 
 **Task 2.** Make the guest Wi-Fi reach the Internet and nothing on the internal networks, with
+<!-- only: srl -->
 `guest-in` still applied to r1 e1-3.
+<!-- /only -->
+<!-- only: frr -->
+`guest-in` still checking everything that arrives on r1's eth3.
+<!-- /only -->
 
 **Close the ticket:** one sentence for the auditor, and one for your team. Then answer: why was
 "ping is blocked" a misleading test?
@@ -330,6 +426,7 @@ simulate:
   - {from: sw1, to: r1, label: "Access-Reject", color: "#c92a2a", at: 3.8}
 ```
 
+<!-- only: srl -->
 ```show
 title: bob and emergency log in, RADIUS up, on a healthy run
 text: "tcpdump on noc during two logins from pc1, on the solved lab."
@@ -369,18 +466,28 @@ simulate:
     mark: {r1: "emergency refused"}
 ```
 
+<!-- /only -->
 Reproduce it: press **emergency logs in to r1** and **bob logs in to r1** in **Tests**, then
 **noc's RADIUS log**. Or:
 
+<!-- only: srl -->
 ```bash on:pc1
 try-login emergency emergency-lab-pass
 try-login bob bob-lab-pass "show system aaa authentication session"
 ```
+<!-- /only -->
+<!-- only: frr -->
+```bash on:pc1
+try-login emergency emergency-lab-pass
+try-login bob bob-lab-pass "show version"
+```
+<!-- /only -->
 
 ```bash on:noc
 tail -n 4 /var/log/radius/radius.log
 ```
 
+<!-- only: srl -->
 ```show
 title: RADIUS on the wire
 text: "Live on r1 e1-4. Access-Request and the answer for each login, on udp 1812."
@@ -388,13 +495,31 @@ live:
   link: r1:e1-4
   filter: udp port 1812 or udp port 1813
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: RADIUS on the wire
+text: "Live on r1 eth4. Access-Request and the answer for each login, on udp 1812."
+live:
+  link: r1:eth4
+  filter: udp port 1812 or udp port 1813
+```
+<!-- /only -->
 
 **Predict:** noc's log says it rejected emergency, and pc1 says emergency got in. Which device
 decided to let emergency in, and when?
 
+<!-- only: srl -->
 ```on:r1
 info / system aaa authentication
 ```
+<!-- /only -->
+<!-- only: frr -->
+```bash on:r1
+cat /etc/pam.d/sshd
+grep sshd /var/log/messages | tail -n 6
+```
+<!-- /only -->
 
 **Task 3.** Make r1 refuse the local accounts while RADIUS answers, and still accept them when it
 doesn't. bob must keep logging in through RADIUS.
@@ -413,6 +538,7 @@ simulate:
   - {path: [tick, sw1, noc], label: "Delay_Req · t3", color: "#e8590c", at: 2.6}
   - {path: [noc, sw1, tick], label: "Delay_Resp (t4)", color: "#c2255c", at: 3.8}
 ```
+<!-- only: srl -->
 
 ```show
 title: One healthy PTP exchange on tick's cable
@@ -436,6 +562,7 @@ simulate:
   - caption: "pmc: tick's parent is noc, stepsRemoved 1. This is the baseline to hold a measurement up against."
     mark: {noc: "grandmaster, p1 100"}
 ```
+<!-- /only -->
 
 Reproduce it with **tick's PTP state** in **Tests**, or:
 
@@ -484,11 +611,26 @@ PTP correct this by itself, however long it runs?
 
 - **One shared clock.** All the nodes run on one Linux kernel. `ptp4l` is a wrapper that measures
   and never steers the clock (`services-ptp` explains it). On a healthy path, tick's offset is
+<!-- only: srl -->
   software timestamp noise (in one run, 20 readings ranged from 0.2 to 41 µs).
+<!-- /only -->
+<!-- only: frr -->
+  software timestamp noise (in one run, readings ranged from 1 to 13 µs).
+<!-- /only -->
 - **Logins.** `try-login` on pc1 makes one non-interactive password login over Secure Shell (SSH). In a terminal, just
   type `ssh emergency@192.168.1.1`.
+<!-- only: srl -->
 - **SR Linux filter counters** stay at zero in the container, so judge the filter by what gets
   through, not by its statistics.
+<!-- /only -->
+<!-- only: frr -->
+- **r1's services.** OpenSSH's `sshd` (the PAM build), the `pam_radius` module from the
+  FreeRADIUS project, nftables and BusyBox `syslogd`, set up as in `services-device-management-frr`
+  and `services-acls-frr`. bob's `viewer` role is his login shell on r1
+  (`/usr/local/bin/vtysh-viewer`, made for these labs); RADIUS only checks his password.
+- **Filter counters.** r1's rules have none; add the word `counter` to a rule if you want to see
+  how many packets it matched. Judge the filter first by what gets through.
+<!-- /only -->
 - **Traffic** is a few `curl` requests, logins, pings and PTP's few messages a second.
 
 ## Summary
@@ -521,9 +663,16 @@ PTP correct this by itself, however long it runs?
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check services-troubleshooting
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check services-troubleshooting-frr
+```
+<!-- /only -->
 
 ## Further consideration
 
@@ -540,9 +689,20 @@ labctl check services-troubleshooting
 
 - [RFC 3022 §2 and §4](https://www.rfc-editor.org/rfc/rfc3022.html#section-2): NAT and NAPT operation (Ticket 1)
 - [nftables wiki: Performing Network Address Translation](https://wiki.nftables.org/wiki-nftables/index.php/Performing_Network_Address_Translation_(NAT)): snat, dnat and rule order (Ticket 1)
+<!-- only: srl -->
 - [SR Linux 25.7 ACL and policy-based routing guide](https://documentation.nokia.com/srlinux/25-7/books/acl-policy-based-routing/access-control-lists.html): ACL entries, sequence order and interface binding (Ticket 2)
+<!-- /only -->
+<!-- only: frr -->
+- [nftables wiki: Simple rule management](https://wiki.nftables.org/wiki-nftables/index.php/Simple_rule_management): listing rules with handles, inserting and deleting them (Ticket 2)
+<!-- /only -->
 - [RFC 2865 §4](https://www.rfc-editor.org/rfc/rfc2865.html#section-4): RADIUS Access-Request, Accept and Reject (Ticket 3)
+<!-- only: srl -->
 - [SR Linux 25.7 Configuration Basics: Securing access](https://documentation.nokia.com/srlinux/25-7/books/config-basics/secur-access.html): authentication methods and server groups (Ticket 3)
+<!-- /only -->
+<!-- only: frr -->
+- [pam.conf(5)](https://man7.org/linux/man-pages/man5/pam.conf.5.html): the format of PAM files (Ticket 3)
+- [pam_radius](https://github.com/FreeRADIUS/pam_radius): the RADIUS module for PAM and its configuration file (Ticket 3)
+<!-- /only -->
 - [Wikipedia, Precision Time Protocol](https://en.wikipedia.org/wiki/Precision_Time_Protocol): the best master clock comparison order (priority 1, class, accuracy, variance, priority 2, identity), the equal-transit-time assumption, and that the algorithm ignores link quality (Ticket 4, Concepts)
 - [Commission Delegated Regulation (EU) 2017/574](https://www.legislation.gov.uk/eur/2017/574): Annex Table 2, maximum divergence from UTC of 100 µs for members engaged in high-frequency algorithmic trading (Ticket 4); this is the retained UK text, and later EU rules may differ
 - [linuxptp ptp4l documentation](https://linuxptp.nwtime.org/documentation/ptp4l/): `ptp4l` and `pmc` (Ticket 4); the default delay request-response (E2E) mechanism and delayAsymmetry

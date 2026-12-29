@@ -5,7 +5,7 @@
 //
 // Steps come from ```play blocks when a lab has them; otherwise they're built from the workbook:
 // one step per section, and a "**Task N.**" paragraph starts a step that applies solution task N
-// and runs the checks. Shares app.js's globals (lab, cy, $, post, openPanel, …).
+// and runs the checks. Shares app.js's globals (lab, $, post, openPanel, …).
 // =====================================================================================
 const PLAY_SKIP = /^(Reference|Verify|Before you start)\b/i;
 // A Part, for one-video-per-Part (video mode's &part=N): the N-th ## section that teaches something (rollout plan §5.2)
@@ -25,7 +25,7 @@ function playSteps(md) {
     .map(e => { const t = e.textContent.replace(/\s+/g, " ").trim(); return /^H\d$/.test(e.tagName) && t && !/[.!?:]$/.test(t) ? t + "." : t; })
     .filter(Boolean).join(" ")
     .replace(/[`*_]/g, "").replace(/→/g, " to ").replace(/–/g, " to ");
-  const kids = [...md.children].filter(e => !e.classList.contains("wbnext"));
+  const kids = (typeof wbFlat === "function" ? wbFlat(md) : [...md.children]).filter(e => !e.classList.contains("wbnext"));   // wbfold.js sections, read through
 
   // Hand-written ```play blocks: each one closes the stretch of workbook before it.
   if (kids.some(e => e.classList.contains("playstep"))) {
@@ -146,6 +146,7 @@ async function playLab() {
   await new Promise(r => setTimeout(r, 300));
   const md = $(".panel.md");
   if (!md) return alert("Open the Workbook first.");
+  if (WBFOLD.cur) WBFOLD.cur.expandAll(false);   // wbfold.js: the whole workbook open while it plays (not kept)
   let steps = playSteps(md);
   if (VIDEO && PART) steps = steps.filter(s => s.part === +PART);   // one video per Part
   if (!steps.length) { playEvent("error", {text: `nothing to play${PART ? ` in Part ${PART}` : ""}`}); return alert("This lab has nothing to play."); }
@@ -244,6 +245,7 @@ function mark2(p) {   // show step p.i: bar, highlighted paragraphs, scroll, top
   $(".pscrub", bar).value = p.i + 1;
   document.querySelectorAll(".playing-now").forEach(e => e.classList.remove("playing-now"));
   steps[p.i].els.forEach(e => e.classList.add("playing-now"));
+  if (typeof wbReveal === "function" && steps[p.i].els[0]) wbReveal(steps[p.i].els[0]);   // a folded section opens for its step
   const first = steps[p.i].els.find(e => e.offsetParent); if (first) first.scrollIntoView({block: "start", behavior: "smooth"});
   focusNodes(steps[p.i].focus);
 }
@@ -520,7 +522,7 @@ function videoStage(bar) {
 function vreturn() {   // put the borrowed panels back where they were
   for (const [el, mark] of vborrowed.reverse()) { el.classList.remove("vlent"); el.style.zoom = ""; mark.replaceWith(el); }
   vborrowed = [];
-  if (cy) { cy.resize(); }
+  if (TOPO) TOPO.resize();
 }
 function vborrow(el, into) {
   const mark = document.createComment("video");
@@ -572,7 +574,7 @@ async function videoViewNow(s, p, phase, key) {
       const side = $("#vside"); side.hidden = false; $("#vstage").classList.add("vwithside");
       if (s.show) vborrow(s.show, side);
       await new Promise(r => requestAnimationFrame(r));
-      if (cy) { cy.resize(); cy.fit(cy.nodes().not(".pkt, .pkttag, .peerchip, .simchip, .simdrop"), 40); focusNodes(s.focus); }
+      if (TOPO) { TOPO.resize(); TOPO.fit({padding: 40}); focusNodes(s.focus); }
       p.vroot = main;
     } else if (p.vshown === "capture") {
       for (let i = 0; i < 40 && !document.querySelector(".dv-content-container .pkts"); i++) await new Promise(r => setTimeout(r, 100));
@@ -724,13 +726,12 @@ function markOne(root, m) {   // the smallest labelled thing whose text is m: a 
 }
 
 function focusNodes(ids) {
-  if (!cy) return;
-  cy.nodes().removeClass("playfocus");
-  const ns = cy.nodes().filter(n => (ids || []).includes(n.id()));
-  if (VIDEO) { ns.addClass("playfocus"); return; }   // the video's topology never zooms: the nodes stay put
-  if (!ns.length) { cy.animate({fit: {eles: cy.nodes().not(".pkt, .peerchip"), padding: 30}}, {duration: 500}); return; }
-  ns.addClass("playfocus");
-  cy.animate({fit: {eles: ns.closedNeighborhood("node"), padding: 50}}, {duration: 500});
+  if (!TOPO) return;
+  const ns = TOPO.nodes().filter(n => (ids || []).includes(n));
+  TOPO.focus(ns);
+  if (VIDEO) return;   // the video's topology never zooms: the nodes stay put
+  if (!ns.length) { TOPO.fit({padding: 30, animate: 500, withMarks: true}); return; }
+  TOPO.fit({ids: ns, padding: 50, animate: 500});
 }
 
 function finish(p) {
@@ -754,7 +755,7 @@ function stopPlay() {
   unzoom(); clearMarks(p);
   if (VIDEO) videoEnd();
   document.querySelectorAll(".playing-now").forEach(e => e.classList.remove("playing-now"));
-  if (cy) { cy.nodes().removeClass("playfocus"); cy.animate({fit: {eles: cy.nodes().not(".pkt, .peerchip"), padding: 30}}, {duration: 400}); }
+  if (TOPO) { TOPO.focus([]); TOPO.fit({padding: 30, animate: 400, withMarks: true}); }
   stopShow();
 }
 

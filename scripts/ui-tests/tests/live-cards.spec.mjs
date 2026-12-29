@@ -1,7 +1,7 @@
 // Live show cards (Live mode): real packets from the capture stream, animated on the topology. The test
 // server runs no containers, so the lab reads as running and the capture stream (detail=pdu, pdu.py) is
 // stood in for with lines shaped like real ones.
-import { test, expect, openLab } from "./fixtures.mjs";
+import { test, expect, openLab, showInWorkbook } from "./fixtures.mjs";
 
 // the lab page as if the lab were up, and the capture stream answering with `lines`
 async function liveLab(page, id, lines, addrs = {}) {
@@ -18,8 +18,7 @@ async function watchFrames(page) {
   await page.evaluate(() => {
     window.__fr = [];
     const tick = () => {
-      cy.nodes(".pkt").forEach(n => window.__fr.push({ id: n.id(), x: n.position().x, y: n.position().y, label: n.data("label"),
-        tag: cy.getElementById("pkttag:" + n.id()).nonempty() }));
+      window.pyite.topo.packets().forEach(p => window.__fr.push({ id: p.id, x: p.x, y: p.y, label: p.label, tag: !!p.tag }));
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -34,14 +33,14 @@ test("a live frame runs along the captured link, from the end that sent it (#337
   await liveLab(page, "basics-ethernet-arp", [{ src: "aa:c1:ab:9c:30:8a", dst: "", proto: "ARP", info: "Who has 192.168.10.1? Tell 192.168.10.11",
     egress: false, pdu: { proto: "ARP request", fields: [["Sender IP", "192.168.10.11"], ["Target IP", "192.168.10.1"]], tag: ["Sender IP", "Target IP"] } }]);
   const card = page.locator(".show:has(button[data-mode=live])").first();
-  await card.scrollIntoViewIfNeeded();
+  await showInWorkbook(card);
   await watchFrames(page);
   await card.locator("button[data-mode=live]").click();
   await expect(card.locator(".status")).toContainText("last: sw1 → pc3");
   await expect(card.locator(".pdulive")).toContainText("sw1 → pc3");
   await page.waitForFunction(() => window.__fr.length > 5);
-  await page.waitForFunction(() => cy.nodes(".pkt").empty(), null, { timeout: 15_000 });
-  const [a, b, fr] = await page.evaluate(() => [cy.getElementById("sw1").position(), cy.getElementById("pc3").position(), window.__fr]);
+  await page.waitForFunction(() => window.pyite.topo.packets().length === 0, null, { timeout: 15_000 });
+  const [a, b, fr] = await page.evaluate(() => [window.pyite.topo.pos("sw1"), window.pyite.topo.pos("pc3"), window.__fr]);
   expect(Math.max(...fr.map(p => off(p, a, b)))).toBeLessThan(2);
   expect(Math.hypot(fr[0].x - a.x, fr[0].y - a.y)).toBeLessThan(Math.hypot(fr[0].x - b.x, fr[0].y - b.y));   // starts at sw1
 });
@@ -56,7 +55,7 @@ test("without egress, a frame from a router behind the switch comes in from the 
     const l = lab.links.find(x => (x.a === n && x.a_if === i) || (x.b === n && x.b_if === i));
     return [n, l.a === n ? l.b : l.a];
   });
-  await card.scrollIntoViewIfNeeded();
+  await showInWorkbook(card);
   await card.locator("button[data-mode=live]").click();
   await expect(card.locator(".status")).toContainText(`last: ${peer} → ${node}`);
 });
@@ -67,12 +66,12 @@ test("at a high rate only one frame on the link shows its label and tag at a tim
     egress, pdu: { proto: "BFD Control · Up", fields: [["State", "Up"], ["My disc", `0x${i}`], ["Min TX", "300 ms"]], tag: ["State", "Min TX"] } });
   await liveLab(page, "ospf-convergence-bfd", Array.from({ length: 12 }, (_, i) => bfd(i % 2 === 0, i)));
   const card = page.locator(".show:has(button[data-mode=live])").first();
-  await card.scrollIntoViewIfNeeded();
+  await showInWorkbook(card);
   await watchFrames(page);
   await card.locator("button[data-mode=live]").click();
   await expect(card.locator(".status")).toContainText("12 matching packets");
   await page.waitForFunction(() => window.__fr.length > 5);
-  await page.waitForFunction(() => cy.nodes(".pkt").empty(), null, { timeout: 15_000 });
+  await page.waitForFunction(() => window.pyite.topo.packets().length === 0, null, { timeout: 15_000 });
   const fr = await page.evaluate(() => window.__fr);
   expect(new Set(fr.map(f => f.id)).size).toBe(12);                       // every frame is drawn
   const named = new Set(fr.filter(f => f.label || f.tag).map(f => f.id));

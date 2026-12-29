@@ -16,7 +16,7 @@ test("one lab from every module opens without errors", async ({ page, request })
     await expect(page.locator("#labTitle")).toHaveText(l.title);
     await expect(page.locator(".panel.md").first()).toBeVisible();
     if (l.type === "reading") await expect(page.locator("body")).toHaveClass(/reading/);
-    else await page.waitForFunction(id => typeof cy !== "undefined" && cy && lab && lab.id === id && cy.nodes().length > 0, l.id);
+    else await page.evaluate(id => window.pyite.topo.ready(id), l.id);
   });
 });
 

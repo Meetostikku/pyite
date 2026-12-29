@@ -23,10 +23,10 @@ test("a step card on the topology shows each step's PDU as a table and tags the 
   await expect(table.locator("tr.pduhead")).toContainText("client → server");
   await expect(table.locator("tr", { hasText: "Window" })).toContainText("64240");
   // the dot carries its tag: a small label that follows it along the path
-  await page.waitForFunction(() => cy.nodes(".pkttag").length > 0);
+  await page.waitForFunction(() => window.pyite.topo.packets().some(p => p.tag));
   const tag = await page.evaluate(() => {
-    const t = cy.nodes(".pkttag")[0], dot = cy.getElementById(t.id().replace("pkttag:", ""));
-    return {label: t.data("label"), same: Math.hypot(t.position().x - dot.position().x, t.position().y - dot.position().y) < 1};
+    const p = window.pyite.topo.packets().find(x => x.tag);
+    return {label: p.tag, same: Math.hypot(p.tagAt.x - p.x, p.tagAt.y - p.y) < 1};
   });
   expect(tag.label).toBe("Seq x (3767359610) · Window 64240");
   expect(tag.same).toBe(true);
@@ -39,7 +39,7 @@ test("a step card on the topology shows each step's PDU as a table and tags the 
 
   await card.locator('[data-mode="stop"]').click();
   await expect(card.locator("table.pdutab")).toHaveCount(0);
-  expect(await page.evaluate(() => cy.nodes(".pkttag").length)).toBe(0);
+  expect(await page.evaluate(() => window.pyite.topo.packets().filter(p => p.tag).length)).toBe(0);
 });
 
 test("a stage card shows tabs for three frames, two tables for two, and tags on its own drawing", async ({ page }) => {

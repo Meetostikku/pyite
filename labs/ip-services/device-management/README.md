@@ -15,14 +15,25 @@ change broke what last week. The clocks don't agree either. You'll put `r1` righ
 time: secure logins, a safe way to copy files off, central accounts with a record of who did what,
 and the correct time.
 
+<!-- only: srl -->
 `r1` is an SR Linux router. `noc` is the operations server: it runs FreeRADIUS, a Remote
+<!-- /only -->
+<!-- only: frr -->
+`r1` is a Linux router running FRR. Its management plane is the standard Linux one: OpenSSH, local accounts, Pluggable Authentication Modules (PAM) and chrony. `noc` is
+the operations server: it runs FreeRADIUS, a Remote
+<!-- /only -->
 Authentication Dial-In User Service (RADIUS) server, and chrony, a Network Time Protocol (NTP)
 server. `admin` is your laptop.
 
 | Node | Role | Interfaces |
 |---|---|---|
 | `admin` | engineer's laptop, user `alex` (Secure Shell (SSH) key in `/root/.ssh`) | eth1 `192.168.1.10/24`, gateway `.1` |
+<!-- only: srl -->
 | `r1` | the router you manage (SR Linux) | e1-1 `192.168.1.1/24` → admin; e1-2 `192.168.2.1/24` → noc |
+<!-- /only -->
+<!-- only: frr -->
+| `r1` | the router you manage (FRR on Linux) | eth1 `192.168.1.1/24` → admin; eth2 `192.168.2.1/24` → noc |
+<!-- /only -->
 | `noc` | RADIUS (udp 1812 and 1813) and NTP (udp 123) server | eth1 `192.168.2.10/24` |
 
 The test accounts in this lab: `alex` (an SSH key, made for this lab), `bob` with password
@@ -46,7 +57,12 @@ A router does three different kinds of work, and engineers call each a **plane**
 
 This lab is all management plane. Its traffic is few packets but high stakes: whoever controls it
 controls the router. A network can keep it on a separate **out-of-band** management network.
+<!-- only: srl -->
 SR Linux does the same with its `mgmt` network instance. Reaching the router over the networks it
+<!-- /only -->
+<!-- only: frr -->
+`r1`'s SSH server starts out listening only on eth0, the lab's management network. Reaching the router over the networks it
+<!-- /only -->
 routes, as you'll do from `admin`, is called **in-band** management.
 
 ### How an SSH connection is built
@@ -110,6 +126,7 @@ server: who are you, what may you do, what did you do? The router asks; the serv
 accounting (RFC 2866). Every packet has the same
 shape:
 
+<!-- only: srl -->
 ```figure
 type: header
 title: RADIUS packet
@@ -121,7 +138,22 @@ fields:
   - {name: Authenticator, bytes: 16, about: "Random in a request; in a reply, a hash proving the server knows the secret"}
   - {name: Attributes, bytes: var, highlight: true, about: "Zero or more attributes, each type, length, value"}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```figure
+type: header
+title: RADIUS packet
+note: "Layout from RFC 2865 §3."
+fields:
+  - {name: Code, bits: 8, highlight: true, about: "1 Access-Request, 2 Access-Accept, 3 Access-Reject"}
+  - {name: Identifier, short: ID, bits: 8, about: "Matches a reply to its request"}
+  - {name: Length, bits: 16, about: "Whole packet in bytes"}
+  - {name: Authenticator, bits: 128, about: "Random in a request; in a reply, an MD5 hash proving the server knows the shared secret"}
+  - {name: Attributes, bits: var, about: "User-Name, User-Password and others, each laid out as below"}
+```
+<!-- /only -->
 
+<!-- only: srl -->
 Each attribute inside that last field has its own small header (RFC 2865 §5):
 
 ```figure
@@ -133,6 +165,18 @@ fields:
   - {name: Length, bytes: 1, about: "Whole attribute in bytes, including type and length"}
   - {name: Value, bytes: var, about: "The attribute's data"}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```figure
+type: header
+title: One RADIUS attribute
+note: "Layout from RFC 2865 §5."
+fields:
+  - {name: Type, bits: 8, about: "1 User-Name, 2 User-Password, 4 NAS-IP-Address"}
+  - {name: Length, bits: 8, about: "Whole attribute in bytes, Type and Length included"}
+  - {name: Value, bits: var, highlight: true, about: "The data; User-Password is hidden with the shared secret"}
+```
+<!-- /only -->
 
 The Code values you'll meet, and the attributes:
 
@@ -157,8 +201,15 @@ The **shared secret** is never sent. It's mixed into two Message Digest 5 (MD5) 
 
 Only the password is hidden. The user name and every other attribute are readable on the wire. A reply can carry
 **vendor-specific attributes** (type 26, plus the vendor's number) such as Nokia's
+<!-- only: srl -->
 `Timetra-Profile`, which `r1` reads as the user's role.
+<!-- /only -->
+<!-- only: frr -->
+`Timetra-Profile`, which an SR Linux router reads as the user's role. `r1` doesn't use one: on a
+Linux router RADIUS checks the password, and the user's rights come from the account on the router.
+<!-- /only -->
 
+<!-- only: srl -->
 ```mermaid
 sequenceDiagram
   participant A as admin
@@ -171,10 +222,34 @@ sequenceDiagram
   R->>N: Accounting-Request: Start, command, bob
   N->>R: Accounting-Response
 ```
+<!-- /only -->
+<!-- only: frr -->
+```mermaid
+sequenceDiagram
+  participant A as admin
+  participant R as r1 (RADIUS client)
+  participant N as noc (RADIUS server)
+  A->>R: SSH login as bob, password
+  R->>N: Access-Request: User-Name bob, User-Password (hidden)
+  N->>R: Access-Accept
+  R->>A: logged in, with bob's local shell (viewer)
+  R->>N: Accounting-Request: Start, session, bob
+  N->>R: Accounting-Response
+```
+<!-- /only -->
 
+<!-- only: srl -->
 **Method lists** decide what happens when the server can't help. `[ noc local ]` means "ask noc;
 if it doesn't answer, use local accounts". A **reject** is an answer, not silence, and whether it
 ends the login is a separate choice: SR Linux's `exit-on-reject`, `false` by default.
+<!-- /only -->
+<!-- only: frr -->
+**Method lists** decide what happens when the server can't help: "ask noc; if it doesn't answer,
+use local accounts". A **reject** is an answer, not silence, and whether it ends the login is a
+separate choice. On Linux both choices live in the **PAM** stack (`/etc/pam.d/sshd`). It is a
+list of modules sshd runs in order, each line saying what the module's answer means for the
+login.
+<!-- /only -->
 
 <details class="deeper"><summary>Going deeper: hiding the password, retries, and dead servers</summary>
 
@@ -206,6 +281,7 @@ server answers each record it has stored with an Accounting-Response, and the cl
 NTP (RFC 5905) runs over UDP port 123. Each request and reply carries the same 48-byte header. The
 parts that matter here:
 
+<!-- only: srl -->
 ```figure
 type: header
 title: NTP header, 48 bytes
@@ -225,6 +301,28 @@ fields:
   - {name: Receive timestamp, bits: 64, about: "t2: when the server received it"}
   - {name: Transmit timestamp, bits: 64, about: "t3: when the server sent the reply"}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```figure
+type: header
+title: NTP header, 48 bytes
+note: "Layout from RFC 5905 §7.3."
+fields:
+  - {name: Leap Indicator, short: LI, bits: 2, about: "Warns of a leap second; 3 means the clock is not synchronized"}
+  - {name: Version Number, short: VN, bits: 3, value: 4, about: "NTP version 4"}
+  - {name: Mode, bits: 3, highlight: true, about: "3 client request, 4 server reply"}
+  - {name: Stratum, bits: 8, highlight: true, about: "Distance from a reference clock: 1 is attached to one, 16 unsynchronized"}
+  - {name: Poll, bits: 8, about: "Seconds between polls, as a power of 2"}
+  - {name: Precision, bits: 8, about: "The clock's precision, as a power of 2 seconds"}
+  - {name: Root Delay, bits: 32, about: "Round-trip time to the reference clock"}
+  - {name: Root Dispersion, bits: 32, about: "Error bound to the reference clock"}
+  - {name: Reference ID, short: Ref ID, bits: 32, about: "Which clock this one follows"}
+  - {name: Reference Timestamp, bits: 64, about: "When the clock was last set"}
+  - {name: Origin Timestamp, bits: 64, about: "Client's send time, echoed back by the server"}
+  - {name: Receive Timestamp, bits: 64, about: "When the server got the request"}
+  - {name: Transmit Timestamp, bits: 64, about: "When the packet left its sender"}
+```
+<!-- /only -->
 
 | Field | Meaning |
 |---|---|
@@ -264,9 +362,17 @@ with a small offset means "probably right, but I can't be sure".
 
 </details>
 
+<!-- only: srl -->
 When you read `info from state / system ntp` on `r1`, `synchronized` names the server it follows,
 and the `stratum`, `jitter`, `offset` and `poll-interval` inside `server 192.168.2.10` describe
 that **server**, as `r1` sees it: `stratum 8` is noc's. `r1` itself is one more, stratum 9.
+<!-- /only -->
+<!-- only: frr -->
+When you read `chronyc -n sources` on `r1`, each line describes a **server** as `r1` sees it: its
+`Stratum` (8 for noc), the `Poll` exponent, `Reach` (the last eight polls as an octal bit mask,
+`377` when all answered) and the latest offset. `chronyc -n tracking` describes `r1` itself: the
+`Reference ID` it follows and its own stratum, one more than noc's, 9.
+<!-- /only -->
 
 ## Part 1 — Logging in with SSH
 
@@ -304,11 +410,30 @@ sequenceDiagram
   R->>A: accepted
 ```
 
+<!-- only: srl -->
 ### Where SR Linux listens
+<!-- /only -->
+<!-- only: frr -->
+### Where r1 listens
+<!-- /only -->
 
+<!-- only: srl -->
 SR Linux runs a separate SSH server per **network instance**, its word for a routing table. Out of
 the box it listens only in `mgmt`, the management network. To manage `r1` from `admin`, you'll add
 one in `default`, the instance that holds e1-1. Try it first:
+<!-- /only -->
+<!-- only: frr -->
+`r1` runs OpenSSH's server, `sshd`, and it listens only on the addresses its configuration names.
+Out of the box that's eth0's, the management network. Look:
+
+```bash on:r1
+cat /etc/ssh/sshd_config
+netstat -tln | grep :22
+```
+
+`ListenAddress` names eth0's address only, and `netstat` agrees: one listener, on `172.20.20.x`.
+To manage `r1` from `admin`, it must also listen on eth1's `192.168.1.1`. Try it first:
+<!-- /only -->
 
 ```bash on:admin
 ssh -o ConnectTimeout=3 alex@192.168.1.1
@@ -316,6 +441,7 @@ ssh -o ConnectTimeout=3 alex@192.168.1.1
 
 Nothing is listening on 192.168.1.1, so the connection is refused.
 
+<!-- only: srl -->
 ```show
 title: Knocking where nobody listens
 text: "Simulated, before Task 1. admin opens TCP port 22 on r1's e1-1 address, where no SSH server runs yet."
@@ -334,7 +460,29 @@ simulate:
         color: "#c92a2a"
         pdu: {proto: TCP RST, Source IP: 192.168.1.1, Destination IP: 192.168.1.10, Source port: "22"}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Knocking where nobody listens
+text: "Simulated, before Task 1. admin opens TCP port 22 on r1's eth1 address, where no SSH server runs yet."
+simulate:
+  - caption: "admin sends a SYN to 192.168.1.1, TCP port 22. It arrives on r1's ingress interface eth1."
+    send:
+      - path: [admin, r1]
+        label: "SYN dst port 22"
+        color: "#e8590c"
+        pdu: {proto: TCP SYN, Source IP: 192.168.1.10, Destination IP: 192.168.1.1, Dest port: "22"}
+        tag: [Destination IP, Dest port]
+  - caption: "r1's sshd listens only on eth0's address (ListenAddress). Nothing owns port 22 on 192.168.1.1, so r1 answers with a reset (RST): connection refused."
+    send:
+      - path: [r1, admin]
+        label: "RST"
+        color: "#c92a2a"
+        pdu: {proto: TCP RST, Source IP: 192.168.1.1, Destination IP: 192.168.1.10, Source port: "22"}
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: An SSH login on the wire
 text: "Live on r1 e1-1. Only the two version lines at the start are readable; everything after is encrypted."
@@ -343,19 +491,45 @@ live:
   filter: tcp port 22
   label: SSH
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: An SSH login on the wire
+text: "Live on r1 eth1. Only the two version lines at the start are readable; everything after is encrypted."
+live:
+  link: r1:eth1
+  filter: tcp port 22
+  label: SSH
+```
+<!-- /only -->
 
 **Predict:** after Task 1, you'll connect for the first time. What will `ssh` ask you before it
 asks for anything else?
 
+<!-- only: srl -->
 **Task 1.** On `r1`, start an SSH server in the `default` network instance, and create user `alex`
 with the public key from `admin`. Get the key first:
+<!-- /only -->
+<!-- only: frr -->
+**Task 1.** On `r1`, create user `alex` with the public key from `admin`, and make `sshd` listen on
+`192.168.1.1` too. alex's login shell is `vtysh`, FRR's command line, so his session opens at the
+router prompt; membership of the `frrvty` group lets vtysh talk to FRR, and of `frr` lets him save
+the configuration. Get the key first:
+<!-- /only -->
 
 ```bash on:admin
 cat /root/.ssh/id_ed25519.pub
 ```
 
+<!-- only: srl -->
 Then paste it into the `ssh-key` line:
+<!-- /only -->
+<!-- only: frr -->
+Then paste it into the `authorized_keys` line. `kill -HUP` makes `sshd` reread its configuration
+without dropping anyone already logged in:
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r1
 enter candidate
 set / system ssh-server lab admin-state enable
@@ -364,6 +538,22 @@ set / system aaa authentication user alex superuser true
 set / system aaa authentication user alex ssh-key [ "<paste the ssh-ed25519 line here>" ]
 commit now
 ```
+<!-- /only -->
+<!-- only: frr -->
+```bash on:r1
+adduser -D -s /usr/bin/vtysh alex
+addgroup alex frrvty
+addgroup alex frr
+mkdir -p /home/alex/.ssh
+echo '<paste the ssh-ed25519 line here>' > /home/alex/.ssh/authorized_keys
+chown -R alex:alex /home/alex/.ssh
+chmod 700 /home/alex/.ssh
+chmod 600 /home/alex/.ssh/authorized_keys
+sed -i '1a ListenAddress 192.168.1.1' /etc/ssh/sshd_config
+kill -HUP "$(cat /run/sshd.pid)"
+netstat -tln | grep :22
+```
+<!-- /only -->
 
 Log in with the card "An SSH login on the wire" (above) active:
 
@@ -385,7 +575,12 @@ ios-xe:
 ### What happened
 
 `ssh` first showed `r1`'s host key fingerprint and asked whether to trust it. Compare it with the
+<!-- only: srl -->
 key on the router itself (in `r1`'s Linux shell):
+<!-- /only -->
+<!-- only: frr -->
+key on the router itself:
+<!-- /only -->
 
 ```bash on:r1
 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
@@ -393,9 +588,17 @@ ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 
 The two `SHA256:` strings match, so you're talking to `r1`. On a real network you'd check this
 against a list your team keeps, because the first connection is the one an attacker could
+<!-- only: srl -->
 intercept. Then `r1` accepted alex's key without a password. In the capture, only the first two
+<!-- /only -->
+<!-- only: frr -->
+intercept. Then `r1` accepted alex's key without a password, and the session opened in `vtysh`:
+`show version` answers with FRR's version, as any router's command-line interface (CLI) would. `adduser -D` gave alex no
+password at all, so a key is the only way in. In the capture, only the first two
+<!-- /only -->
 packets with data are readable, `SSH-2.0-OpenSSH_…` from each side; the rest is ciphertext.
 
+<!-- only: srl -->
 ```show
 title: alex's first login, step by step
 text: "After Task 1: ssh -v from admin to r1 as alex, in a run of this lab. The two proofs: r1's host key, then alex's key pair."
@@ -429,7 +632,45 @@ simulate:
       - {from: r1, to: admin, label: "welcome, alex (success)", at: 0.6}
     mark: {admin: {text: "key login ok", tone: ok}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: alex's first login, step by step
+text: "Simulated, after Task 1. The two proofs: r1's host key, then alex's key pair."
+tables:
+  "admin: known_hosts":
+    columns: [host, fingerprint]
+    rows: []
+simulate:
+  - caption: "Both sides send a version line in clear text. That's all an eavesdropper on eth1 can read."
+    send:
+      - path: [admin, r1]
+        label: "SSH-2.0-OpenSSH"
+        color: "#1c7ed6"
+        pdu: {proto: SSH version line, Source IP: 192.168.1.10, Destination IP: 192.168.1.1, Dest port: "22", Text: SSH-2.0-OpenSSH_…}
+        tag: [Text]
+      - {path: [r1, admin], label: "SSH-2.0-OpenSSH", color: "#1c7ed6", at: 0.8}
+  - caption: "Key exchange. r1 signs its half with its host key. The key is new to admin, so ssh shows the fingerprint and asks; you compare it with ssh-keygen -lf on r1 and say yes."
+    send:
+      - path: [r1, admin]
+        label: "KEX reply (signed)"
+        color: "#1c7ed6"
+        pdu: {proto: SSH key exchange reply, Host key: ssh-ed25519, Fingerprint: "SHA256:… (matches r1)"}
+        tag: [Fingerprint]
+    tables: {"admin: known_hosts": {set: [["192.168.1.1", "SHA256:… (r1's key)"]]}}
+  - caption: "Now encrypted. alex's laptop signs this session's identifier with the private key; r1 checks it against the public key you pasted. No password is asked."
+    send:
+      - path: [admin, r1]
+        label: "userauth: alex, publickey"
+        color: "#2b8a3e"
+        pdu: {proto: SSH userauth request, User: alex, Method: publickey, Signature: over this session's ID}
+        tag: [User, Method]
+      - {path: [r1, admin], label: "success", color: "#2b8a3e", at: 0.8}
+  - caption: "Next time, r1 must present the same key. A different one means a rebuilt router or someone in the middle, and ssh refuses."
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```quiz
 question: "Before Task 1, ssh to 192.168.1.1 was refused, although r1 runs an SSH server. Why?"
 choices:
@@ -441,6 +682,20 @@ choices:
   - text: "An ACL on e1-1 drops port 22"
     why: "A drop would time out silently; a refusal is r1 answering with a reset."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```quiz
+question: "Before Task 1, ssh to 192.168.1.1 was refused, although r1 runs an SSH server. Why?"
+choices:
+  - text: "sshd listens only on eth0's address, not on 192.168.1.1"
+    correct: true
+    why: "sshd listens only where ListenAddress says; Task 1 adds 192.168.1.1."
+  - text: "alex had no account yet"
+    why: "A missing account fails at login, after the connection. This failed before: a TCP reset."
+  - text: "An ACL on eth1 drops port 22"
+    why: "A drop would time out silently; a refusal is r1 answering with a reset."
+```
+<!-- /only -->
 
 ```quiz
 question: "On your first connection, ssh shows r1's fingerprint and asks. Why check it against the router's own key?"
@@ -467,23 +722,50 @@ connection, so a file transfer gets the same encryption and the same key login a
 single copy command; SFTP is an interactive session (`ls`, `get`, `put`). Modern OpenSSH runs `scp`
 over the SFTP protocol underneath.
 
+<!-- only: srl -->
 SR Linux keeps its saved configuration in `/etc/opt/srlinux/config.json`.
+<!-- /only -->
+<!-- only: frr -->
+FRR keeps its saved configuration in `/etc/frr/frr.conf`, one text file for all its daemons.
+<!-- /only -->
 
 **Predict:** will the copy ask for a password?
 
+<!-- only: srl -->
 **Task 2.** On `admin`, copy `r1`'s saved configuration to `/root/r1-config.json`.
+<!-- /only -->
+<!-- only: frr -->
+**Task 2.** On `admin`, copy `r1`'s saved configuration to `/root/r1-frr.conf`.
+<!-- /only -->
 
+<!-- only: srl -->
 ```bash on:admin
 scp alex@192.168.1.1:/etc/opt/srlinux/config.json /root/r1-config.json
 ls -l /root/r1-config.json
 ```
+<!-- /only -->
+<!-- only: frr -->
+```bash on:admin
+scp alex@192.168.1.1:/etc/frr/frr.conf /root/r1-frr.conf
+ls -l /root/r1-frr.conf
+head -5 /root/r1-frr.conf
+```
+<!-- /only -->
 
 ### What happened
 
+<!-- only: srl -->
 No password: SCP used the same key and the same host-key check as your login. The file is r1's
 whole configuration as JavaScript Object Notation (JSON). It holds password hashes and the
 RADIUS secret you'll add next, which is exactly why it must never cross the network in clear text.
+<!-- /only -->
+<!-- only: frr -->
+No password: SCP used the same key and the same host-key check as your login. And it worked even
+though alex's login shell is `vtysh`: `r1`'s `sshd` serves SFTP itself (`Subsystem sftp
+internal-sftp`), so a file copy never starts a shell.
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: A file copy is just another SSH channel
 text: "Simulated. scp opens the same SSH connection as a login, then moves the file through a channel inside it."
@@ -503,6 +785,36 @@ simulate:
     send:
       - {path: [r1, admin], label: "file data (encrypted)", color: "#c2255c"}
 ```
+<!-- /only -->
+<!-- only: frr -->
+The file is the configuration FRR last **saved**. A change typed in vtysh lives only in the running
+configuration until someone runs `write memory`; a backup of the file misses it. So a backup can ask the router instead: `ssh alex@192.168.1.1 "show running-config"` prints the live
+one.
+
+A router's files also hold secrets: on `r1`, password hashes sit in `/etc/shadow` and the RADIUS
+secret you'll add next in `/etc/pam_radius_auth.conf`, both readable by root only. That's why these
+copies must never cross the network in clear text, and why alex can't copy those two.
+
+```show
+title: A file copy is just another SSH channel
+text: "Simulated. scp opens the same SSH connection as a login, then moves the file through a channel inside it."
+simulate:
+  - caption: "Same handshake as Task 1: version lines, r1's host key checked against known_hosts, alex's key signature. No password."
+    send:
+      - {path: [admin, r1], label: "SSH handshake", color: "#1c7ed6"}
+      - {path: [r1, admin], label: "host key ✓, auth ✓", color: "#2b8a3e", at: 0.8}
+  - caption: "admin opens a channel inside the connection and asks for the SFTP subsystem. sshd serves it itself (internal-sftp), so alex's vtysh shell never starts."
+    send:
+      - path: [admin, r1]
+        label: "SFTP open"
+        color: "#e8590c"
+        pdu: {proto: SFTP OPEN (encrypted), Channel: subsystem sftp, Path: /etc/frr/frr.conf}
+        tag: [Path]
+  - caption: "FRR's saved configuration crosses encrypted. On eth1 it looks like any other ciphertext."
+    send:
+      - {path: [r1, admin], label: "file data (encrypted)", color: "#c2255c"}
+```
+<!-- /only -->
 
 ```quiz
 question: "Why didn't scp ask alex for a password?"
@@ -529,8 +841,14 @@ the log says "emergency did it", which tells you nothing.
 | Question | Name | In this lab |
 |---|---|---|
 | Who are you? | authentication | noc checks bob's password |
+<!-- only: srl -->
 | What may you do? | authorization | noc tells r1 bob's role, `viewer` |
 | What did you do? | accounting | r1 reports each login and command to noc |
+<!-- /only -->
+<!-- only: frr -->
+| What may you do? | authorization | bob's account on r1 is a `viewer` (on SR Linux, noc would say so) |
+| What did you do? | accounting | r1 reports each login session to noc |
+<!-- /only -->
 
 ### Two protocols for the questions
 
@@ -556,6 +874,7 @@ This lab runs RADIUS, because a free RADIUS server is in the lab image. The idea
 Both protocols began with dial-up modems, which is where the "Dial-In" in RADIUS's name comes from
 (see Background).
 
+<!-- only: srl -->
 ```show
 title: bob logs in through RADIUS
 text: "Simulated. r1 asks noc before it lets bob in, and reports what he does."
@@ -571,24 +890,77 @@ simulate:
   - caption: "Accounting: r1 reports the login to noc on UDP port 1813, and later each command bob runs, so the server keeps a record of who did what."
     send: [{from: r1, to: noc, label: "Accounting-Request", color: "#1c7ed6", pdu: {proto: RADIUS Accounting-Request, Destination IP: "192.168.2.10", Dst port: UDP 1813, User-Name: bob, Acct-Status-Type: Start}, tag: [Dst port, Acct-Status-Type]}]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: bob logs in through RADIUS
+text: "Simulated. r1 asks noc before it lets bob in, and reports what he does."
+simulate:
+  - caption: bob opens an SSH session from admin to r1 (192.168.1.1) and types his password. r1 doesn't check it itself.
+    send: [{from: admin, to: r1, label: "SSH login: bob", color: "#e8590c", pdu: {proto: SSH (TCP), Source IP: "192.168.1.10", Destination IP: "192.168.1.1", Dst port: "22", User: bob}, tag: [Dst port, User]}]
+  - caption: "Authentication: r1, the RADIUS client, sends an Access-Request to noc on UDP port 1812, with bob's password hidden by the shared secret."
+    send: [{from: r1, to: noc, label: "Access-Request", color: "#1c7ed6", pdu: {proto: RADIUS Access-Request, Source IP: "192.168.2.1", Destination IP: "192.168.2.10", Dst port: UDP 1812, User-Name: bob, User-Password: hidden (secret)}, tag: [Dst port, User-Name]}]
+  - caption: "noc accepts the password with an Access-Accept, and r1 lets bob in. What he may do is decided on r1, as you'll see after Task 3."
+    send:
+      - {from: noc, to: r1, label: "Access-Accept", color: "#2b8a3e", pdu: {proto: RADIUS Access-Accept, Source IP: "192.168.2.10", Destination IP: "192.168.2.1", User-Name: bob}, tag: [User-Name]}
+      - {from: r1, to: admin, label: "welcome", color: "#c2255c", at: 1.2}
+  - caption: "Accounting: r1 reports the login to noc on UDP port 1813, so the server keeps a record of who logged in and when."
+    send: [{from: r1, to: noc, label: "Accounting-Request", color: "#1c7ed6", pdu: {proto: RADIUS Accounting-Request, Destination IP: "192.168.2.10", Dst port: UDP 1813, User-Name: bob, Acct-Status-Type: Start}, tag: [Dst port, Acct-Status-Type]}]
+```
+<!-- /only -->
 
 ### Falling back, but only when it's safe
 
 If `noc` is down, nobody can log in, including the engineer sent to fix it. So `r1` keeps a list
+<!-- only: srl -->
 of methods, `[ noc local ]`: ask RADIUS first, and use the local accounts if it doesn't answer.
+<!-- /only -->
+<!-- only: frr -->
+of methods: ask RADIUS first, and use the local accounts if it doesn't answer.
+<!-- /only -->
 
+<!-- only: srl -->
 There's a trap. By default, SR Linux also falls back to local accounts when RADIUS **rejects**
 someone (`exit-on-reject false`). Then the shared `emergency` account works every day, from
 anywhere, and central accounts protect nothing. `exit-on-reject true` makes a reject final: local
 accounts work only while the server is silent.
+<!-- /only -->
+<!-- only: frr -->
+There's a trap. A careless list also falls back to local accounts when RADIUS **rejects** someone.
+Then the shared `emergency` account works every day, from anywhere, and central accounts protect
+nothing. A reject must be final: local accounts work only while the server is silent.
+
+In PAM that's one line. Each `auth` line names a module and, in brackets, what each of its answers
+does: `success=done` (logged in, stop here), `authinfo_unavail=ignore` (the server didn't answer:
+carry on to the next line, the local password) and `default=die` (anything else, a reject
+included: refuse, stop here). Here is `r1`'s stack today, local accounts only:
+
+```bash on:r1
+cat /etc/pam.d/sshd
+```
+<!-- /only -->
 
 **Predict:** with Task 3 done, `noc` up, and `emergency` typing the correct local password: is
 emergency let in?
 
+<!-- only: frr -->
+bob also needs an account on `r1`. Linux runs a login as a local user, so even a central user must
+exist there; the account has no password of its own (RADIUS checks that), and its login shell sets
+his rights. `bob`'s is `vtysh-viewer`, a small wrapper on `r1` that runs `show` commands in vtysh
+and refuses anything else: a viewer role.
+
+<!-- /only -->
 **Task 3.** On `r1`, send logins to `noc` (secret `lab-radius-secret`), fall back to local accounts
+<!-- only: srl -->
 only when `noc` doesn't answer, give the RADIUS role `viewer` read-only rights, and send accounting
 records for every command.
+<!-- /only -->
+<!-- only: frr -->
+only when `noc` doesn't answer, add `bob` as a viewer, and send an accounting record for every
+session.
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r1
 enter candidate
 set / system aaa server-group noc type radius
@@ -602,6 +974,23 @@ set / system aaa accounting accounting-method [ noc ]
 set / system aaa accounting event command record start-stop
 commit now
 ```
+<!-- /only -->
+<!-- only: frr -->
+```bash on:r1
+echo '192.168.2.10 lab-radius-secret 3' > /etc/pam_radius_auth.conf
+chmod 600 /etc/pam_radius_auth.conf
+adduser -D -s /usr/local/bin/vtysh-viewer bob
+addgroup bob frrvty
+cat > /etc/pam.d/sshd <<'PAM'
+auth     [success=done authinfo_unavail=ignore default=die]  pam_radius_auth.so
+auth     required  pam_unix.so
+account  required  pam_unix.so
+session  required  pam_unix.so
+session  optional  pam_radius_auth.so
+PAM
+cat /etc/pam.d/sshd
+```
+<!-- /only -->
 
 ```vendors
 ios-xe:
@@ -618,6 +1007,7 @@ Watch the RADIUS packets on the card below, then log in as bob from a terminal o
 (`ssh bob@192.168.1.1`, password `bob-lab-pass`), or press **bob logs in with his RADIUS password**
 in **Tests**.
 
+<!-- only: srl -->
 ```show
 title: RADIUS on the wire
 text: "Live on r1 e1-2. Access-Request and Access-Accept or Reject on udp 1812, accounting on 1813."
@@ -625,14 +1015,37 @@ live:
   link: r1:e1-2
   filter: udp port 1812 or udp port 1813
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: RADIUS on the wire
+text: "Live on r1 eth2. Access-Request and Access-Accept or Reject on udp 1812, accounting on 1813."
+live:
+  link: r1:eth2
+  filter: udp port 1812 or udp port 1813
+```
+<!-- /only -->
 
+<!-- only: srl -->
 In bob's SSH session, look at your session, then try to change something:
+<!-- /only -->
+<!-- only: frr -->
+In bob's SSH session, read something, then try to change something:
+<!-- /only -->
 
+<!-- only: srl -->
 ```text
 show system aaa authentication session
 enter candidate
 set / system name host-name hacked
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+show version
+configure terminal
+```
+<!-- /only -->
 
 Look at it from the server's side, with **noc's RADIUS log** and **noc's accounting records** in
 **Tests**, or:
@@ -644,12 +1057,22 @@ tail -n 30 /var/log/radius/radacct/*/detail-*
 
 ### What happened
 
+<!-- only: srl -->
 `r1` sent bob's login to `noc` and got an Access-Accept carrying `Timetra-Profile = "viewer"`, a
 Nokia vendor-specific attribute (the users file on noc sets it). The session table shows bob's
 method `noc` and role `viewer`, and the `set` was refused: `No authorization to execute command`.
 The accounting file holds one `Start` and one `Stop` record per command, with bob's name, his
 address and the exact time. That's the "who did what" the team lacked.
+<!-- /only -->
+<!-- only: frr -->
+`r1` sent bob's password to `noc` and got an Access-Accept (`Login OK: [bob]` in noc's log). His
+session opened in the viewer shell: `show version` answered, and `configure terminal` was refused
+with `% viewer role: only show commands are allowed`. The accounting file holds a `Start` and a
+`Stop` record for the session, with bob's name, his address (`Calling-Station-Id`) and the exact
+time. That's the "who logged in when" the team lacked.
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: bob's login and his refused command
 text: "After Task 3: tcpdump on noc while bob logs in from admin and runs one command, in a run of this lab."
@@ -674,22 +1097,83 @@ simulate:
   - caption: "bob tries set / system name host-name hacked. Role viewer may only read, so r1 itself refuses: No authorization to execute command. noc is not asked."
     send: [{from: admin, to: r1, label: "set host-name", drop: "No authorization"}]
 ```
+<!-- /only -->
+<!-- only: frr -->
+Two differences from a router operating system (OS) are worth knowing. The role came from `r1`, not from `noc`: an
+SR Linux router reads it from the Accept, so one change on the server changes it
+everywhere. Cumulus Linux gets close: it maps RADIUS users onto shared local accounts and reads a privilege level from a vendor attribute ([NVIDIA](https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-58/System-Configuration/Authentication-Authorization-and-Accounting/RADIUS-AAA/)). And PAM
+accounts for sessions, not commands: per-command records are what TACACS+ (or a shell that logs
+every command) adds.
+
+```show
+title: bob's login and his refused command
+text: "Simulated, after Task 3. What r1 and noc say to each other while bob logs in and tries a change."
+tables:
+  "r1: sessions":
+    columns: [user, checked by, shell (role)]
+    rows: []
+simulate:
+  - caption: "bob logs in over SSH with his password. PAM's first auth line, pam_radius_auth, asks noc: an Access-Request to UDP port 1812, password hidden with the shared secret."
+    send:
+      - {path: [admin, r1], label: "SSH login: bob", color: "#e8590c"}
+      - path: [r1, noc]
+        label: "Access-Request"
+        color: "#1c7ed6"
+        at: 0.8
+        pdu: {proto: RADIUS Access-Request, Source IP: 192.168.2.1, Destination IP: 192.168.2.10, Dest port: "1812", User-Name: bob, User-Password: (hidden)}
+        tag: [User-Name, Dest port]
+  - caption: "noc checks the password and answers Access-Accept. success=done: PAM stops there, and bob's session opens in his local account's shell, vtysh-viewer."
+    send:
+      - path: [noc, r1]
+        label: "Access-Accept"
+        color: "#2b8a3e"
+        pdu: {proto: RADIUS Access-Accept, User-Name: bob, Role attribute: none (role is local)}
+        tag: [User-Name]
+    tables: {"r1: sessions": {set: [[bob, noc (RADIUS), vtysh-viewer]]}}
+  - caption: "bob types configure terminal. The viewer shell on r1 allows only show commands and refuses it."
+    send:
+      - {path: [admin, r1], label: "configure terminal", color: "#c92a2a", drop: "viewer: show only"}
+  - caption: "PAM's session line sends an accounting Start to port 1813, with bob's name, address and time; a Stop follows when he logs out."
+    send:
+      - path: [r1, noc]
+        label: "Accounting-Request"
+        color: "#1c7ed6"
+        pdu: {proto: RADIUS Accounting-Request, Dest port: "1813", User-Name: bob, Acct-Status-Type: Start, Calling-Station: 192.168.1.10}
+        tag: [User-Name, Acct-Status-Type]
+```
+<!-- /only -->
 
 ### What if the RADIUS server dies?
 
 Be the engineer at 3 a.m. Press **emergency logs in with the local password**: refused, because
+<!-- only: srl -->
 `noc` answered with a reject and `exit-on-reject` made it final. Then stop the RADIUS server and try
+<!-- /only -->
+<!-- only: frr -->
+`noc` answered with a reject (`Login incorrect … [emergency]`: noc doesn't know that account) and
+`default=die` made it final. Then stop the RADIUS server and try
+<!-- /only -->
 again:
 
 ```bash on:noc
 pkill radiusd
 ```
 
+<!-- only: srl -->
 `emergency` gets in now: `noc` is silent, so `r1` moves on to `local`. It isn't quick. `r1` waits
 `timeout` seconds for each try and resends `retransmit-attempts` times (10 s and 3, shown by
 `info detail / system aaa server-group noc`). In our runs the login hung for 34 to 48 s before the
 local account let it in.
+<!-- /only -->
+<!-- only: frr -->
+`emergency` gets in now: `noc` is silent, `pam_radius` reports `authinfo_unavail`, and PAM moves on
+to the local password. It isn't instant: the `3` at the end of the line in `/etc/pam_radius_auth.conf`
+is how many seconds `pam_radius` waits before it gives up on a server, and in our run the whole
+login took about 7 s. Start the server again with
+`radiusd` on `noc` when you're done.
+<!-- /only -->
 
+<!-- only: srl -->
 Start the server again with `radiusd` on `noc` when you're done. `r1` doesn't notice at once: it
 checks a dead server again every `health-check` seconds (30). Until then, bob's RADIUS login is
 refused.
@@ -720,6 +1204,33 @@ simulate:
     send: [{from: r1, to: admin, label: "logged in locally (show version)", time: "15:28:53"}]
     mark: {r1: {text: "local login ok", tone: ok}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: "emergency at 3 a.m.: reject, then silence"
+text: "Simulated. r1's PAM stack: pam_radius_auth with default=die, then the local password."
+tables:
+  "r1: method list":
+    columns: [order, method]
+    rows:
+      - ["1", noc (RADIUS)]
+      - ["2", local accounts]
+simulate:
+  - caption: "noc is up. emergency's login goes to noc first; noc has no such user and answers Access-Reject."
+    send:
+      - {path: [admin, r1], label: "login: emergency", color: "#e8590c"}
+      - {path: [r1, noc], label: "Access-Request", color: "#1c7ed6", at: 0.8}
+      - {path: [noc, r1], label: "Access-Reject", color: "#c92a2a", at: 1.6}
+  - caption: "default=die makes the reject final: PAM never reaches the pam_unix line, so emergency is refused although the local password is right."
+    ports: {"r1:eth1": {text: refused, tone: bad}}
+  - caption: "pkill radiusd: noc stops answering. The next Access-Request gets no reply, and pam_radius reports authinfo_unavail."
+    ports: {"r1:eth1": null}
+    send:
+      - {path: [r1, noc], label: "Access-Request", color: "#1c7ed6", drop: "no answer"}
+  - caption: "authinfo_unavail=ignore means 'next line': pam_unix checks the local password and lets emergency in."
+    ports: {"r1:eth1": {text: local login ok, tone: ok}}
+```
+<!-- /only -->
 
 The secret is the weak spot. RADIUS hides the password and signs replies with the shared secret
 using MD5. In 2024 researchers showed **BlastRADIUS**, which combines a flaw in the protocol with an
@@ -727,11 +1238,19 @@ MD5 collision ([blastradius.fail](https://www.blastradius.fail/)):
 an attacker in the path can turn an Access-Reject into an Access-Accept.
 
 The fix is a
+<!-- only: srl -->
 Message-Authenticator attribute in every packet. `noc`'s log warns that `r1` doesn't send one,
 which is why its client entry sets `require_message_authenticator = no` explicitly. On a real
+<!-- /only -->
+<!-- only: frr -->
+Message-Authenticator attribute in every packet. `pam_radius` 3.0 adds one to Access-Request packets ([changelog](https://github.com/FreeRADIUS/pam_radius/blob/master/Changelog)), so
+`noc`'s client entry for `r1` insists on it (`require_message_authenticator = yes`) and drops any
+request without one. On a real
+<!-- /only -->
 network, run RADIUS over Transport Layer Security (TLS) where both sides
 support it; the BlastRADIUS authors warn that separating the network alone may not be enough.
 
+<!-- only: srl -->
 ```quiz
 question: "With exit-on-reject true and noc up, emergency types the correct local password. What happens?"
 choices:
@@ -743,7 +1262,22 @@ choices:
   - text: "Let in, but as viewer"
     why: "Roles come from noc's Accept or the local account; a refused login gets no role at all."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```quiz
+question: "With Task 3's PAM stack and noc up, emergency types the correct local password. What happens?"
+choices:
+  - text: "Refused: noc rejected the user, and the reject is final"
+    correct: true
+    why: "Local accounts are tried only when noc is silent, not when it says no."
+  - text: "Let in: the local password is correct"
+    why: "That's what a careless stack that ignored rejects would do, and why a shared account would then work every day."
+  - text: "Let in, but as viewer"
+    why: "Roles come from noc's Accept or the local account; a refused login gets no role at all."
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```quiz
 question: "bob, role viewer, tries set / system name host-name hacked. Who decides it's refused?"
 choices:
@@ -755,6 +1289,20 @@ choices:
   - text: "Nobody: the command runs and is only recorded"
     why: "Accounting records it, but the viewer role's read-only rule refuses it."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```quiz
+question: "bob, a viewer, types configure terminal and is refused. Where does that role come from on this r1?"
+choices:
+  - text: "From r1 itself: bob's local account has the login shell vtysh-viewer"
+    correct: true
+    why: "RADIUS only checked the password here. An SR Linux or Cisco router would read the role from the Access-Accept instead."
+  - text: "From an attribute noc sends in the Access-Accept"
+    why: "That's how SR Linux (Timetra-Profile) and Cisco do it. pam_radius doesn't read a role."
+  - text: "From noc, asked for each command"
+    why: "Per-command approval is TACACS+; RADIUS has no per-command question."
+```
+<!-- /only -->
 
 ```quiz
 question: "What does the RADIUS shared secret protect in an Access-Request?"
@@ -853,6 +1401,7 @@ simulate:
     tables: {"r1: timestamps": {set: [[t4, "100.011", r1], [result, "delay 10 ms · offset +100 ms", "-"]]}}
 ```
 
+<!-- only: srl -->
 ```show
 title: One NTP exchange in a real run
 text: "tcpdump -vv on noc after Task 4: r1's first request and noc's answer, with the timestamps they carry."
@@ -870,6 +1419,7 @@ simulate:
     mark: {r1: {text: "1 sample", tone: info}}
 ```
 
+<!-- /only -->
 One exchange isn't the end. The client asks again every **poll interval**, 64 seconds at first,
 and after each answer it nudges its clock a little rather than jumping:
 
@@ -894,9 +1444,16 @@ simulate:
 **Predict:** `iburst` sends a quick burst of requests when the server is first configured. How long
 do you think `r1` takes to call itself synchronized?
 
+<!-- only: srl -->
 **Task 4.** On `r1`, synchronize the clock to `192.168.2.10`, reached through the `default` network
 instance.
+<!-- /only -->
+<!-- only: frr -->
+**Task 4.** On `r1`, synchronize the clock to `192.168.2.10` with chrony, an NTP client for
+Linux. `-x` tells it not to set the clock itself (see the implementation notes):
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r1
 enter candidate
 set / system ntp admin-state enable
@@ -904,6 +1461,14 @@ set / system ntp network-instance default
 set / system ntp server 192.168.2.10 iburst true
 commit now
 ```
+<!-- /only -->
+<!-- only: frr -->
+```bash on:r1
+mkdir -p /etc/chrony
+echo 'server 192.168.2.10 iburst' > /etc/chrony/chrony.conf
+chronyd -x -f /etc/chrony/chrony.conf
+```
+<!-- /only -->
 
 ```vendors
 ios-xe:
@@ -915,6 +1480,7 @@ ios-xe:
 
 Watch it with this card, and check the state every few seconds:
 
+<!-- only: srl -->
 ```show
 title: NTP polls on the wire
 text: "Live on r1 e1-2. A burst at first, then one poll every minute or so."
@@ -923,10 +1489,42 @@ live:
   filter: udp port 123
   label: NTP
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: NTP polls on the wire
+text: "Live on r1 eth2. A burst at first, then one poll every minute or so."
+live:
+  link: r1:eth2
+  filter: udp port 123
+  label: NTP
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r1
 info from state / system ntp
 ```
+<!-- /only -->
+<!-- only: frr -->
+```bash on:r1
+chronyc -n sources
+chronyc -n tracking
+```
+
+```text
+MS Name/IP address         Stratum Poll Reach LastRx Last sample
+===============================================================================
+^* 192.168.2.10                  8   6    17     4   -927ns[-5055ns] +/-   10us
+Reference ID    : C0A8020A (192.168.2.10)
+Stratum         : 9
+```
+
+In the `sources` line, `^` means a server and `*` the one chrony has chosen to follow. `Reach 17` is
+octal for four answered polls in a row (`377` once eight have answered). The `Last sample` is the
+offset, here under a microsecond. In `tracking`, `Reference ID` is noc's address in hexadecimal
+(`C0A8020A` is `192.168.2.10`) and `Stratum 9` is `r1`'s own.
+<!-- /only -->
 
 ```bash on:noc
 chronyc -n clients
@@ -934,12 +1532,18 @@ chronyc -n clients
 
 ### What happened
 
+<!-- only: srl -->
 After about half a minute, `synchronized` changed from `unsynchronized` to `192.168.2.10`. An NTP
+<!-- /only -->
+<!-- only: frr -->
+Within seconds the source line gained its `*`: `r1` follows `192.168.2.10`. An NTP
+<!-- /only -->
 client won't trust a server after one answer: it wants several samples to estimate the delay and
 how much it varies before it believes the offset. `iburst` sends those first samples two seconds
 apart instead of a minute apart, so synchronizing takes seconds, not minutes. `chronyc clients` on
 `noc` counts r1's requests (so does **noc's NTP clients** in **Tests**).
 
+<!-- only: srl -->
 ```show
 title: Why iburst is fast
 text: "The same r1 and noc in two runs of Task 4: with iburst, then with iburst false. The times are when tcpdump on noc saw each request, from the first one."
@@ -963,6 +1567,36 @@ simulate:
     pins: {now: sync}
     mark: {slow.sync: {text: "by +160 s", tone: warn}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Why iburst is fast
+text: "Simulated. The first samples with and without iburst."
+tables:
+  "r1: ntp state":
+    columns: [item, value]
+    rows:
+      - [samples, "0"]
+      - [synchronized, unsynchronized]
+simulate:
+  - caption: "Without iburst, r1 sends one request per poll interval, 64 s at first. Several samples before it trusts the offset means several minutes."
+    send:
+      - {path: [r1, noc], label: "request", color: "#1c7ed6"}
+      - {path: [noc, r1], label: "reply", color: "#2b8a3e", at: 0.8}
+    tables: {"r1: ntp state": {set: [[samples, "1 (next in 64 s)"]]}}
+  - caption: "With iburst, the first requests go about two seconds apart."
+    send:
+      - {path: [r1, noc], label: "request", color: "#1c7ed6"}
+      - {path: [r1, noc], label: "request", color: "#1c7ed6", at: 0.5}
+      - {path: [r1, noc], label: "request", color: "#1c7ed6", at: 1.0}
+      - {path: [noc, r1], label: "reply", color: "#2b8a3e", at: 0.3}
+      - {path: [noc, r1], label: "reply", color: "#2b8a3e", at: 0.8}
+      - {path: [noc, r1], label: "reply", color: "#2b8a3e", at: 1.3}
+    tables: {"r1: ntp state": {set: [[samples, "several, in seconds"]]}}
+  - caption: "With enough samples to estimate the delay and its jitter, r1 believes the offset: chrony marks 192.168.2.10 with * within seconds."
+    tables: {"r1: ntp state": {set: [[synchronized, "192.168.2.10"]]}}
+```
+<!-- /only -->
 
 > **Think about it:** NTP assumes the trip takes as long each way. What happens to the offset when
 > the path to the server is congested in one direction only?
@@ -1005,6 +1639,7 @@ choices:
 
 ## Implementation notes
 
+<!-- only: srl -->
 - **SSH per network instance.** SR Linux starts an `sshd` for each `system ssh-server` entry
   (`/etc/ssh/sshd_config_lab` for yours). The router's Linux shell has the host keys under
   `/etc/ssh`.
@@ -1014,15 +1649,40 @@ choices:
 - **Fallback.** `exit-on-reject` defaults to `false` on SR Linux, so a RADIUS reject still falls
   through to local accounts ([data model](https://documentation.nokia.com/srlinux/24-3/books/data-model-reference/srl_nokia-system_0.html)). Cisco's `group radius local` uses local only when no server
   answers ([Cisco](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/sec_usr_aaa/configuration/15-sy/sec-usr-aaa-15-sy-book/sec-cfg-authentifcn.html)).
+<!-- /only -->
+<!-- only: frr -->
+- **The pieces on r1.** OpenSSH's `sshd` (the PAM build, `/usr/sbin/sshd.pam`), the `pam_radius`
+  module from the FreeRADIUS project, and chrony. The lab starts `sshd` from `r1`'s setup script;
+  `/usr/local/bin/vtysh-viewer` is a few lines of shell made for this lab, not an FRR feature.
+- **Other systems.** SR Linux runs a separate `sshd` per network instance and reads the RADIUS
+  role from Nokia's `Timetra-Profile` attribute; its exit-on-reject (default `false`, per the [data model](https://documentation.nokia.com/srlinux/24-3/books/data-model-reference/srl_nokia-system_0.html)) is the
+  `default=die` choice here. Cisco's `aaa authentication login default group radius local` uses
+  local accounts only when no server answers ([Cisco](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/sec_usr_aaa/configuration/15-sy/sec-usr-aaa-15-sy-book/sec-cfg-authentifcn.html): later methods "only if the previous method returns an error, not if it fails").
+<!-- /only -->
 - **Accounting source.** r1's accounting records say `NAS-IP-Address = 172.20.20.x`, its management
+<!-- only: srl -->
   address, even though the packets leave by e1-2. Set `source-address` on the server entry to fix
   it on a real router.
+<!-- /only -->
+<!-- only: frr -->
+  address, even though the packets leave by eth2. `pam_radius` takes the first address it finds;
+  a real router sets the source address per server.
+<!-- /only -->
 - **Containers share one clock.** All the lab's nodes run on one Linux kernel, so they already have
+<!-- only: srl -->
   the same time; NTP here shows the protocol, not a real correction. `noc` runs `chronyd -x`, which
   never changes the clock. SR Linux runs chrony too (`/etc/mntp.conf`), and against a server with
   the same clock its offset is close to zero.
 - **Command accounting.** Router command accounting sends a record for every command typed, so
   records pile up quickly; the server, not the router, is where you search them.
+<!-- /only -->
+<!-- only: frr -->
+  the same time; NTP here shows the protocol, not a real correction. `chronyd -x` never changes
+  the clock (a container may not), on `noc` and on `r1`, so the offset stays close to zero.
+- **Session, not command, accounting.** PAM's `session` line sends one Start at login and one
+  Stop at logout. SR Linux, for one, can also send a record for every command typed ([Nokia](https://documentation.nokia.com/srlinux/25-7/books/config-basics/secur-access.html)), so
+  records pile up quickly; the server is where you search them.
+<!-- /only -->
 - **Traffic** is a few logins, one file copy and NTP polls.
 
 ## Summary
@@ -1035,9 +1695,15 @@ choices:
   You checked it against the key on the router itself.
 - SCP and SFTP run as channels inside SSH, so your copy of the configuration got the same
   encryption and the same key login.
+<!-- only: srl -->
 - Logins now go to a RADIUS server, which checks the password and sends back a role, and a record
   of every command goes back to it. You saw bob get the viewer role and the shared emergency
   account refused.
+<!-- /only -->
+<!-- only: frr -->
+- Logins now go to a RADIUS server, which checks the password, and a record of every session goes
+  back to it. You saw bob get his viewer shell and the shared emergency account refused.
+<!-- /only -->
 - Local accounts should work only while the server is silent. A reject is an answer, and it must
   end the login.
 - RADIUS hides only the password, using MD5, so it needs a Message-Authenticator in every packet or
@@ -1065,9 +1731,16 @@ choices:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check services-device-management
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check services-device-management-frr
+```
+<!-- /only -->
 
 ## Further consideration
 
@@ -1115,10 +1788,22 @@ distributed clients and servers" that evolved from the older Time Protocol ([RFC
 - [RFC 8907 Abstract, §1 and §4](https://www.rfc-editor.org/rfc/rfc8907.html#section-4): TACACS+ as widely deployed for device administration of routers, its transport and body obfuscation (Part 3)
 - [BlastRADIUS](https://www.blastradius.fail/): the 2024 attack that forges RADIUS replies, and the Message-Authenticator fix (Part 3 and its fold)
 - [RFC 5905 §3 and §8](https://www.rfc-editor.org/rfc/rfc5905.html#section-8): NTP strata and the on-wire offset and delay calculation (Part 4)
+<!-- only: srl -->
 - [SR Linux 25.7 Configuration Basics: Securing access](https://documentation.nokia.com/srlinux/25-7/books/config-basics/secur-access.html): users, roles, server groups, authentication methods and accounting (Parts 1 and 3)
 - [Learn SR Linux: User authentication and authorization with RADIUS](https://learn.srlinux.dev/blog/2024/user-authentication-and-authorization-with-radius-on-sr-linux/): the Nokia role attributes and a FreeRADIUS setup (Part 3)
+<!-- /only -->
+<!-- only: frr -->
+- [sshd_config(5)](https://man.openbsd.org/sshd_config): `ListenAddress`, `UsePAM`, `Subsystem sftp internal-sftp` (Parts 1 and 2)
+- [pam.conf(5), Linux-PAM](https://man7.org/linux/man-pages/man5/pam.conf.5.html): the `[value=action]` control syntax, `done`, `ignore`, `die` (Part 3)
+- [pam_radius](https://github.com/FreeRADIUS/pam_radius): the RADIUS PAM module and `/etc/pam_radius_auth.conf` (Part 3)
+<!-- /only -->
 - [FreeRADIUS documentation](https://www.freeradius.org/documentation/): clients, the users file and the detail file (Part 3)
+<!-- only: srl -->
 - [chrony documentation](https://chrony-project.org/documentation.html): `local`, `allow`, `chronyc clients` (Part 4)
+<!-- /only -->
+<!-- only: frr -->
+- [chrony documentation](https://chrony-project.org/documentation.html): `server … iburst`, `local`, `allow`, `chronyc sources`, `tracking` and `clients` (Part 4)
+<!-- /only -->
 - [RFC 2865 §4.2](https://www.rfc-editor.org/rfc/rfc2865.html#section-4.2): discarding unverifiable replies (Concepts)
 - [ssh_config(5)](https://man.openbsd.org/ssh_config): default host-key order (Ed25519 first) and `HashKnownHosts` (Concepts)
 - [OpenSSH 9.9 release notes](https://www.openssh.com/txt/release-9.9): `mlkem768x25519-sha256` added (Concepts)
@@ -1127,10 +1812,19 @@ distributed clients and servers" that evolved from the older Time Protocol ([RFC
 - [RFC 5905 §7.3](https://www.rfc-editor.org/rfc/rfc5905.html#section-7.3): the poll field and its suggested default limits (Concepts)
 - [NIST FIPS 203](https://csrc.nist.gov/pubs/fips/203/final): ML-KEM, published August 2024 (Concepts)
 - [chrony.conf](https://chrony-project.org/doc/4.5/chrony.conf.html): makestep and iburst (Concepts, Part 4)
+<!-- only: srl -->
 - [SR Linux 24.3 data model, system](https://documentation.nokia.com/srlinux/24-3/books/data-model-reference/srl_nokia-system_0.html): exit-on-reject defaults to false (Part 3)
+<!-- /only -->
+<!-- only: frr -->
+- [SR Linux 24.3 data model, system](https://documentation.nokia.com/srlinux/24-3/books/data-model-reference/srl_nokia-system_0.html): `exit-on-reject` defaults to false (Part 3)
+<!-- /only -->
 - [Cisco IOS AAA, Configuring Authentication](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/sec_usr_aaa/configuration/15-sy/sec-usr-aaa-15-sy-book/sec-cfg-authentifcn.html): later methods are tried on an error, not on a reject (Part 3)
 - Tatu Ylönen, ["SSH: Secure Login Connections over the Internet"](https://www.usenix.org/legacy/publications/library/proceedings/sec96/full_papers/ylonen/), Sixth Security Symposium, July 1996: SSH as a replacement for rsh, rlogin, rcp, rdist and telnet; thousands of sites in March 1996 (Part 1)
 - John Vollbrecht, ["History of the RADIUS Server"](https://www.interlinknetworks.com/app_notes/History_of_RADIUS.htm), Interlink Networks: Merit Network, Livingston and the Portmaster (Part 3)
 - C. Rigney, A. Rubens, W. Simpson and S. Willens, ["Remote Authentication Dial In User Service (RADIUS)"](https://www.rfc-editor.org/rfc/rfc2058.html), RFC 2058, January 1997, §1: the modem-pool problem (Part 3)
 - C. Finseth, ["An Access Control Protocol, Sometimes Called TACACS"](https://www.rfc-editor.org/rfc/rfc1492.html), RFC 1492, July 1993: TACACS on the ARPANET's dial-up access points (Part 3)
 - D.L. Mills, ["Network Time Protocol (NTP)"](https://www.rfc-editor.org/rfc/rfc958.html), RFC 958, September 1985: the first NTP specification, evolved from the Time Protocol (Part 4)
+<!-- only: frr -->
+- [pam_radius changelog](https://github.com/FreeRADIUS/pam_radius/blob/master/Changelog): 3.0.0 adds Message-Authenticator to Access-Request packets (Part 3)
+- [NVIDIA, Cumulus Linux RADIUS AAA](https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-58/System-Configuration/Authentication-Authorization-and-Accounting/RADIUS-AAA/): shared mapped accounts and the privilege-level attribute (Part 3)
+<!-- /only -->

@@ -1,0 +1,9 @@
+#!/bin/sh
+# The initramfs /init of the browser VM: mount the root filesystem v86 serves over virtio 9p and switch to it.
+mount -t devtmpfs dev /dev
+mount -t proc proc /proc
+for m in netfs 9pnet 9pnet_virtio 9p; do insmod /mods/$m.ko; done
+mount -t 9p -o trans=virtio,version=9p2000.L,cache=loose,msize=512000 host9p /newroot || { echo 9p mount failed; exec sh; }
+mount --move /dev /newroot/dev
+umount /proc
+exec switch_root /newroot /bin/busybox init

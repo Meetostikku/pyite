@@ -4,7 +4,12 @@
 
 This lab assumes two earlier labs:
 
+<!-- only: srl -->
 - `routing-static`: route tables, static routes and next hops on Nokia SR Linux and FRRouting (FRR), and the rule that the longest matching prefix wins.
+<!-- /only -->
+<!-- only: frr -->
+- `routing-static-frr`: route tables, static routes and next hops on FRRouting (FRR), and the rule that the longest matching prefix wins.
+<!-- /only -->
 - `switching-vlans`: how Institute of Electrical and Electronics Engineers (IEEE) 802.1Q tags let one link carry several Virtual LANs (VLANs).
 
 No earlier contact with Virtual Routing and Forwarding (VRF) is needed.
@@ -13,8 +18,14 @@ No earlier contact with Virtual Routing and Forwarding (VRF) is needed.
 
 You run the network for a shared office building. Two companies rent floors, **Red** and
 **Blue**, and both also rent racks in your data center across town. Your building router `r1`
+<!-- only: srl -->
 (SR Linux) connects to your data-center router `r2` (FRR) over one link, split
 into one VLAN per company.
+<!-- /only -->
+<!-- only: frr -->
+connects to your data-center router `r2` over one link; both run FRR on Linux. The link
+is split into one VLAN per company.
+<!-- /only -->
 
 Red has worked for months. Blue moved in this week, and their IT contractor used the same
 address template as Red's: `192.168.1.0/24` in the building and `192.168.2.0/24` in the data
@@ -28,7 +39,12 @@ Red (and only Red) reach `srv`.
 |---|---|---|
 | `red1` | Red host, building | eth1 `192.168.1.10/24`, gateway `.1` |
 | `blue1` | Blue host, building | eth1 `192.168.1.10/24`, gateway `.1` (same as Red!) |
+<!-- only: srl -->
 | `r1` | building router, SR Linux | e1-1 `192.168.1.1/24` (Red), e1-2 `192.168.1.1/24` (Blue), e1-3 to r2: VLAN 10 `10.0.1.0/31` (Red), VLAN 20 `10.0.2.0/31` (Blue, Task 2), system0 `10.255.0.1/32` |
+<!-- /only -->
+<!-- only: frr -->
+| `r1` | building router, FRR | eth1 `192.168.1.1/24` (Red), eth2 `192.168.1.1/24` (Blue, Task 1), eth3 to r2: eth3.10 `10.0.1.0/31` (Red), eth3.20 `10.0.2.0/31` (Blue, Task 2), lo `10.255.0.1/32` |
+<!-- /only -->
 | `r2` | data-center router, FRR | eth1.10 `10.0.1.1/31` (Red), eth1.20 `10.0.2.1/31` (Blue), eth2 `192.168.2.1/24` (Red), eth3 `192.168.2.1/24` (Blue), eth4 `192.168.3.1/24` (shared), lo `10.255.0.2/32` |
 | `red2` | Red server, data center | eth1 `192.168.2.10/24` |
 | `blue2` | Blue server, data center | eth1 `192.168.2.10/24` (same as Red!) |
@@ -58,12 +74,32 @@ For the wider background on Virtual Routing and Forwarding (VRF), tunnels and Po
 
 **Where the idea came from.** Separate tables for customers who reuse the same addresses appear in a service-provider design for Virtual Private Networks (VPNs) built on the Border Gateway Protocol (BGP) and Multiprotocol Label Switching (MPLS); the Background section tells that story. This lab keeps the table and the per-interface rule, without the BGP and MPLS machinery around it.
 
+<!-- only: srl -->
 ### How each router in this lab builds a VRF
+<!-- /only -->
+<!-- only: frr -->
+### How FRR builds a VRF on Linux
+<!-- /only -->
 
+<!-- only: srl -->
 - **Nokia SR Linux (`r1`):** each VRF is a `network-instance` of `type ip-vrf`. It sits next to two built-in instances: `default`, and `mgmt` for the out-of-band management port. Part 1 shows what SR Linux does when you put two ports with the same subnet into one instance.
 - **FRR on Linux (`r2`):** each VRF is a Linux kernel VRF device (`ip link add blue type vrf table 20`), tied to its own kernel routing table. A kernel policy rule (`l3mdev`) picks that table for packets that arrive on the VRF's interfaces.
+<!-- /only -->
+<!-- only: frr -->
+On FRR, the VRF lives in the Linux kernel underneath:
+<!-- /only -->
 
+<!-- only: srl -->
 **The Linux fall-through trap.** When a Linux VRF table has no matching route, the kernel goes on and looks in the `main` routing table. So the kernel documentation advises adding a low-priority `unreachable default` route to every VRF. Unrouted tenant traffic is then dropped cleanly, instead of leaking into `main`. The kernel metric of that route is 4278198272, which FRR shows as `[255/8192]`. The fold below explains both.
+<!-- /only -->
+<!-- only: frr -->
+- **The kernel VRF device.** Each VRF is a Linux VRF device (`ip link add blue type vrf table 20`), tied to its own kernel routing table, number `20` here. Interfaces join it as members (`ip link set eth2 master blue`). A kernel policy rule (`l3mdev`) sends every packet that arrives on a member to that table.
+- **FRR on top.** `zebra` notices the new device. From then on `interface eth2 vrf blue`, `show ip route vrf blue` and `ip route ... vrf blue` all work on that table.
+
+**The fall-through trap.** When a Linux VRF table has no matching route, the kernel goes on to the next policy rule and looks in the `main` table. So the kernel documentation advises adding a low-priority `unreachable default` route to every VRF. Unrouted tenant traffic is then dropped cleanly, instead of leaking into `main`. The kernel metric of that route is 4278198272, which FRR shows as `[255/8192]`. The fold below explains both.
+
+Other platforms build the same thing differently: Nokia SR Linux calls each VRF a `network-instance` of `type ip-vrf`, and Cisco a `vrf definition`. The idea, one table per tenant with its own interfaces, is the same everywhere.
+<!-- /only -->
 
 <details class="deeper"><summary>Going deeper: how the Linux kernel picks a VRF's table for each packet</summary>
 
@@ -114,7 +150,12 @@ Service providers instead use Border Gateway Protocol / Multiprotocol Label Swit
 
 ### The management VRF
 
+<!-- only: srl -->
 A router's out-of-band management port can get a VRF of its own, the **management VRF** (`mgmt` on SR Linux). It keeps your Secure Shell (SSH) access, and the default route that Dynamic Host Configuration Protocol (DHCP) gives the management port, apart from tenant tables. Two things follow:
+<!-- /only -->
+<!-- only: frr -->
+A router's out-of-band management port can get a VRF of its own, the **management VRF**. It is built in as `mgmt` on Nokia SR Linux; on Linux you create one like any other VRF. It keeps your Secure Shell (SSH) access, and the default route that Dynamic Host Configuration Protocol (DHCP) gives the management port, apart from tenant tables. Two things follow:
+<!-- /only -->
 
 - A tenant packet with an unknown destination can never follow the management default route.
 - A bad tenant route can never cut off your access to the router.
@@ -134,7 +175,9 @@ Overlapping addresses make leaking harder. In Part 4's "What if" you leak two id
 
 | Command / field | Meaning |
 |---|---|
+<!-- only: srl -->
 | `Type: ip-vrf` (SR Linux `show network-instance summary`) | Confirms an isolated Layer 3 VRF instance |
+<!-- /only -->
 | `vrf blue id ... table 20` (FRR `show vrf`) | Maps the FRR VRF name to its Linux kernel routing table ID |
 | `K>* 0.0.0.0/0 [255/8192] unreachable` (`show ip route vrf`) | The kernel's unreachable default route, which stops unrouted VRF packets from leaking to `main` |
 | `eth1.10 (vrf red)` (`show ip route vrf shared`) | Leaked route whose egress next hop resolves inside another VRF |
@@ -145,7 +188,12 @@ Overlapping addresses make leaking harder. In Part 4's "What if" you leak two id
 ### The idea
 
 A router has one routing table by default, and a table is a list of "to reach this prefix, go
+<!-- only: srl -->
 there". It can't say "`192.168.1.0/24` is out of e1-1, and also out of e1-2": a destination has to
+<!-- /only -->
+<!-- only: frr -->
+there". It can't say "`192.168.1.0/24` is out of eth1, and also out of eth2": a destination has to
+<!-- /only -->
 mean one place. Private addresses (RFC 1918) get reused everywhere, so the moment you serve two
 customers, or merge two companies, you meet the same prefix twice.
 
@@ -154,12 +202,32 @@ instance is a separate routing table plus the interfaces that use it. A packet a
 interface is looked up only in that interface's VRF. It's like two companies sharing a mail room
 with separate pigeonholes: the same flat number can exist in each, and post never crosses over.
 
+<!-- only: srl -->
 On SR Linux a VRF is a **network-instance** of type `ip-vrf`. `r1` already has one for Red:
+<!-- /only -->
+<!-- only: frr -->
+On Linux a VRF is a **VRF device**: a special interface tied to its own routing table. You put
+an interface in the VRF by making the VRF its *master*, and FRR follows what the kernel does. `r1`
+already has one for Red, table 10:
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r1
 show network-instance summary
 show network-instance red route-table ipv4-unicast summary
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+show vrf
+show ip route vrf red
+```
+
+```bash on:r1
+ip -d link show type vrf
+ip route show vrf red
+```
+<!-- /only -->
 
 ```vendors
 ios-xe:
@@ -172,21 +240,43 @@ sros:
   doc: https://documentation.nokia.com/sar/24-4-1/books/services/show-router-commands.html
 ```
 
+<!-- only: srl -->
 Red's table holds Red's Local Area Network (LAN) (`192.168.1.0/24` on ethernet-1/1.0), its link to `r2`, and a default
 route to `r2`. Blue's port, ethernet-1/2.0, already has `192.168.1.1/24`, but it isn't in any
 network-instance yet, so it routes nothing.
+<!-- /only -->
+<!-- only: frr -->
+Red's table holds Red's Local Area Network (LAN) (`192.168.1.0/24` on eth1), its link to `r2` (eth3.10), and a default
+route to `r2`. Blue's port, eth2, has no address and no VRF yet, so it routes nothing.
+<!-- /only -->
 
 ### See it happen
 
+<!-- only: srl -->
 **Predict:** the quick fix would be to put Blue's port into Red's VRF too. What will SR Linux say?
+<!-- /only -->
+<!-- only: frr -->
+**Predict:** the quick fix would be to put Blue's port into Red's VRF too, with the same gateway
+address. Some routers refuse two interfaces with the same subnet in one table. Will Linux?
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r1
 enter candidate
 set / network-instance red interface ethernet-1/2.0
 commit now
 discard now
 ```
+<!-- /only -->
+<!-- only: frr -->
+```bash on:r1
+ip link set eth2 master red
+ip address add 192.168.1.1/24 dev eth2
+ip route show vrf red 192.168.1.0/24
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ### What happened
 
 The commit fails: `subnet overlaps with ... ethernet-1/1 ... in .network-instance{.name=="red"}`.
@@ -223,6 +313,10 @@ ios-xe:
 ```
 
 Give the port a few seconds to join, then ping the gateway from both hosts:
+<!-- /only -->
+<!-- only: frr -->
+Now ping the gateway from both hosts:
+<!-- /only -->
 
 ```bash on:blue1
 ping -c3 -W1 192.168.1.1
@@ -234,11 +328,18 @@ ping -c3 -W1 192.168.1.1
 
 ### What happened
 
+<!-- only: srl -->
 The commit works this time, and both hosts get replies from `192.168.1.1`. `r1` now owns that
 address twice, once per VRF, and the replies are correct because each Echo Request is answered
 inside the VRF it arrived in. The overlap check is per network-instance: inside `blue`,
 `192.168.1.0/24` is unique.
+<!-- /only -->
+<!-- only: frr -->
+Linux accepts it without a word. VRF red now has **two** connected routes for `192.168.1.0/24`,
+one out of eth1 and one out of eth2:
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: The same gateway address, answered twice
 text: After Task 1. ethernet-1/1.0 is in VRF red, ethernet-1/2.0 in VRF blue; both are 192.168.1.1/24.
@@ -261,10 +362,101 @@ simulate:
   - caption: blue1 tries 192.168.2.10. VRF blue has no route for it yet, so the packet is dropped. Red's default route is in another table and can't be used.
     send: [{from: blue1, to: r1, label: "dst 192.168.2.10", color: "#c92a2a", drop: "VRF blue: no route"}]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+192.168.1.0/24 dev eth1 proto kernel scope link src 192.168.1.1
+192.168.1.0/24 dev eth2 proto kernel scope link src 192.168.1.1
+```
+
+`red1` still gets its replies, but `blue1` gets none. Blue's Echo Requests do arrive, and `r1`
+answers them, but the answer is a packet *to* `192.168.1.10`, and the kernel sends it by the first
+matching route: out of eth1, onto Red's LAN, to `red1`. A destination has to mean one place, and
+here it means Red's. Some routers (Nokia SR Linux, for one) refuse this change when you commit it;
+Linux and FRR leave the address plan to you. Undo it:
+
+```bash on:r1
+ip address del 192.168.1.1/24 dev eth2
+ip link set eth2 nomaster
+```
+
+```mermaid
+flowchart TD
+  A["packet arrives on eth2"] --> B{"which VRF is eth2's master?"}
+  B -->|blue| C["look up the destination in blue's table only"]
+  B -->|red| D["look up the destination in red's table only"]
+```
+
+**Task 1.** Create a VRF for Blue (table 20) and give it Blue's port. The VRF device is made in
+`r1`'s Linux shell; FRR picks it up, and the address goes in through FRR:
+
+```bash on:r1
+ip link add blue type vrf table 20
+ip link set blue up
+ip route add table 20 unreachable default metric 4278198272
+ip link set eth2 master blue
+vtysh -c 'configure terminal' -c 'interface eth2 vrf blue' -c 'ip address 192.168.1.1/24' -c 'end'
+vtysh -c 'show vrf'
+```
+
+```vendors
+ios-xe:
+  cmd: |
+    vrf definition blue
+     address-family ipv4
+  doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m-support-bgp-vpn-evpn-nexthop.html
+```
+
+The `unreachable default` line is explained in the Implementation notes: it stops an empty VRF
+from falling through to the main table. Ping the gateway from both hosts again:
+
+```bash on:blue1
+ping -c3 -W1 192.168.1.1
+```
+
+```bash on:red1
+ping -c3 -W1 192.168.1.1
+```
+
+### What happened
+
+Both hosts get replies from `192.168.1.1`. `r1` now owns that address twice, once per VRF, and
+this time nothing is ambiguous: inside `blue`, `192.168.1.0/24` is unique, and so it is inside
+`red`. Each Echo Request is answered inside the VRF it arrived in.
+
+```show
+title: The same gateway address, answered twice
+text: After Task 1. eth1 is in VRF red, eth2 in VRF blue; both are 192.168.1.1/24.
+tables:
+  "r1: VRF red":
+    columns: [prefix, egress]
+    rows: [["192.168.1.0/24", eth1], ["0.0.0.0/0", "r2 (eth3.10)"]]
+  "r1: VRF blue":
+    columns: [prefix, egress]
+    rows: [["192.168.1.0/24", eth2]]
+simulate:
+  - caption: red1's Echo Request for 192.168.1.1 arrives on eth1, so r1 answers inside VRF red.
+    send:
+      - {from: red1, to: r1, label: "dst 192.168.1.1", color: "#c92a2a", pdu: {proto: ICMP Echo Request, Source IP: "192.168.1.10", Destination IP: "192.168.1.1", Ingress: eth1, VRF: red}, tag: [Ingress, VRF]}
+      - {from: r1, to: red1, label: reply, color: "#c2255c", at: 0.7}
+  - caption: blue1's identical request arrives on eth2, so r1 answers inside VRF blue. Each copy of the subnet is unique inside its own VRF, so both work.
+    send:
+      - {from: blue1, to: r1, label: "dst 192.168.1.1", color: "#1c7ed6", pdu: {proto: ICMP Echo Request, Source IP: "192.168.1.10", Destination IP: "192.168.1.1", Ingress: eth2, VRF: blue}, tag: [Ingress, VRF]}
+      - {from: r1, to: blue1, label: reply, color: "#c2255c", at: 0.7}
+  - caption: blue1 tries 192.168.2.10. VRF blue has no route for it yet, so the packet is dropped. Red's default route is in another table and can't be used.
+    send: [{from: blue1, to: r1, label: "dst 192.168.2.10", color: "#c92a2a", drop: "VRF blue: no route"}]
+```
+<!-- /only -->
 
 Blue can reach only its gateway so far. Its table has nothing but its own LAN: try
+<!-- only: srl -->
 `show network-instance blue route-table ipv4-unicast summary`.
+<!-- /only -->
+<!-- only: frr -->
+`show ip route vrf blue` on `r1`.
+<!-- /only -->
 
+<!-- only: srl -->
 ```quiz
 question: "Why did SR Linux refuse to put ethernet-1/2.0 into VRF red?"
 choices:
@@ -276,7 +468,22 @@ choices:
   - text: "Because VRF red is full"
     why: "VRFs have no small interface limit; the problem is the overlapping subnet."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```quiz
+question: "With eth2 put into VRF red as well, why did blue1 get no replies?"
+choices:
+  - text: "VRF red had two connected routes for 192.168.1.0/24, and r1's replies to 192.168.1.10 followed the first one, out eth1 onto Red's LAN"
+    correct: true
+    why: "A destination has to mean one place in one table. A separate VRF per tenant removes the ambiguity."
+  - text: "Linux refused the configuration"
+    why: "Linux accepted it without a word; some routers, like SR Linux, would refuse it."
+  - text: "blue1's requests never reached r1"
+    why: "They arrived and r1 answered; the answers went out the wrong port."
+```
+<!-- /only -->
 
+<!-- only: srl -->
 ```quiz
 question: "A packet arrives on ethernet-1/2.0. Which table does r1 look up its destination in?"
 choices:
@@ -288,6 +495,20 @@ choices:
   - text: "Whichever table has the longest match for the destination"
     why: "Longest match is applied inside one VRF, never across them."
 ```
+<!-- /only -->
+<!-- only: frr -->
+```quiz
+question: "A packet arrives on eth2. Which table does r1 look up its destination in?"
+choices:
+  - text: "VRF blue's table only, because the ingress interface belongs to blue"
+    correct: true
+    why: "The ingress interface picks the VRF; nothing in the IP header does."
+  - text: "The default table first, then blue's"
+    why: "The lookup starts in blue's table, and blue's unreachable default stops a miss from going on to the main table."
+  - text: "Whichever table has the longest match for the destination"
+    why: "Longest match is applied inside one VRF, never across them."
+```
+<!-- /only -->
 
 ## Part 2 — VRF-lite: carrying a VRF to the next router
 
@@ -303,8 +524,23 @@ link and Blue will use VLAN 20. Each router puts the VLAN 10 subinterface in VRF
 VLAN 20 one in VRF blue, so the 802.1Q tag tells the receiver which table to use. "Lite" means no
 extra protocol: just VRFs, VLANs and ordinary routing in each VRF.
 
+<!-- only: srl -->
 `r2` is already set up for Blue (FRR on Linux, where each VRF is a Linux device with its own
 table):
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: One cable, two tables
+text: Same addresses, different tags. The VLAN tag on the r1–r2 link is the only thing that tells r2 which VRF a packet is in.
+simulate:
+  - caption: red1's packet for 192.168.2.10 arrives on r1's eth1, in VRF red. Red's table sends it out eth3.10, so it crosses the cable tagged VLAN 10. r2 receives it on eth1.10, in VRF red, and delivers it to red2.
+    send: [{path: [red1, r1, r2, red2], label: "VLAN 10 → 192.168.2.10", color: "#e8590c", pdu: {proto: 802.1Q + IPv4, VLAN ID: "10", Source IP: "192.168.1.10", Destination IP: "192.168.2.10"}, tag: [VLAN ID, Destination IP]}]
+  - caption: blue1's packet has exactly the same addresses. It arrives on r1's eth2, in VRF blue, and crosses the same cable tagged VLAN 20. r2 receives it on eth1.20, in VRF blue, and delivers it to blue2.
+    send: [{path: [blue1, r1, r2, blue2], label: "VLAN 20 → 192.168.2.10", color: "#1c7ed6", pdu: {proto: 802.1Q + IPv4, VLAN ID: "20", Source IP: "192.168.1.10", Destination IP: "192.168.2.10"}, new: [VLAN ID], tag: [VLAN ID, Destination IP]}]
+```
+
+`r2` is already set up for Blue, the same way as `r1`:
+<!-- /only -->
 
 ```on:r2
 show vrf
@@ -313,6 +549,7 @@ show ip route vrf blue
 
 `r2`'s Blue table has a route back to `192.168.1.0/24` via `10.0.2.0`, which is `r1`'s end of
 VLAN 20. That end doesn't exist yet.
+<!-- only: srl -->
 
 ```show
 title: One cable, two tables
@@ -334,6 +571,7 @@ simulate:
         new: [802.1Q VLAN, VRF]
         tag: [802.1Q VLAN, VRF]
 ```
+<!-- /only -->
 
 **Predict:** once Blue's VLAN 20 is up and `blue1` asks for `http://192.168.2.10/`, which server
 answers: `red2` or `blue2`? What decides it at `r1`, and what decides it at `r2`?
@@ -341,6 +579,7 @@ answers: `red2` or `blue2`? What decides it at `r1`, and what decides it at `r2`
 **Task 2.** Add Blue's subinterface on the `r1`–`r2` link (VLAN 20), put it in VRF blue, and give
 Blue a default route to `r2`:
 
+<!-- only: srl -->
 ```on:r1
 enter candidate
 set / interface ethernet-1/3 subinterface 20 vlan encap single-tagged vlan-id 20
@@ -353,6 +592,15 @@ set / network-instance blue static-routes route 0.0.0.0/0 admin-state enable
 set / network-instance blue static-routes route 0.0.0.0/0 next-hop-group to-r2
 commit now
 ```
+<!-- /only -->
+<!-- only: frr -->
+```bash on:r1
+ip link add link eth3 name eth3.20 type vlan id 20
+ip link set eth3.20 master blue
+ip link set eth3.20 up
+vtysh -c 'configure terminal' -c 'interface eth3.20 vrf blue' -c 'ip address 10.0.2.0/31' -c 'exit' -c 'vrf blue' -c 'ip route 0.0.0.0/0 10.0.2.1' -c 'end'
+```
+<!-- /only -->
 
 ```vendors
 ios-xe:
@@ -366,9 +614,16 @@ ios-xe:
 
 After a few seconds, VLAN 20 is up and Blue's table has its default route:
 
+<!-- only: srl -->
 ```on:r1
 show network-instance blue route-table ipv4-unicast summary
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+show ip route vrf blue
+```
+<!-- /only -->
 
 ```bash on:blue1
 curl -s -m 3 http://192.168.2.10/
@@ -404,13 +659,26 @@ answers. The traceroutes show why. Blue's second hop is `10.0.2.1` (VLAN 20), Re
 (VLAN 10). In the capture, the two Echo Requests are identical (`192.168.1.10 > 192.168.2.10`)
 except for `vlan 10` or `vlan 20`.
 
+<!-- only: srl -->
 At `r1` the decision was made by the incoming port: ethernet-1/2.0 belongs to blue, so the lookup
 used Blue's default route, out of ethernet-1/3.20. At `r2` the incoming subinterface decided:
+<!-- /only -->
+<!-- only: frr -->
+At `r1` the decision was made by the incoming port: eth2 belongs to blue, so the lookup
+used Blue's default route, out of eth3.20. At `r2` the incoming subinterface decided:
+<!-- /only -->
 eth1.20 is in VRF blue, whose table says `192.168.2.0/24` is on eth3, where `blue2` lives.
 
+<!-- only: srl -->
 Notice the next-hop-group is called `to-r2` in both VRFs. Names, like addresses, only have to be
 unique inside one network-instance.
+<!-- /only -->
+<!-- only: frr -->
+Notice that both VRFs on `r1` have a default route, to different next hops. Routes, like
+addresses, only have to be unique inside one VRF.
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: Both decisions, hop by hop
 text: After Task 2. red1 and blue1 both fetch http://192.168.2.10/.
@@ -422,6 +690,20 @@ simulate:
   - caption: red1's identical request leaves r1 on VLAN 10, lands in VRF red on eth1.10, and reaches red2 on eth2.
     send: [{path: [red1, r1, r2, red2], label: "VLAN 10", color: "#c92a2a", pdu: {proto: 802.1Q + IPv4 + TCP, VLAN ID: "10", Source IP: "192.168.1.10", Destination IP: "192.168.2.10", Dst port: "80"}, tag: [VLAN ID, Destination IP]}]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Both decisions, hop by hop
+text: After Task 2. red1 and blue1 both fetch http://192.168.2.10/.
+simulate:
+  - caption: At r1 the ingress port decides. blue1's request arrives on eth2 (VRF blue), matches Blue's default route, and egresses eth3.20 tagged VLAN 20.
+    send: [{from: blue1, to: r1, label: "dst 192.168.2.10", color: "#1c7ed6"}, {from: r1, to: r2, label: "VLAN 20", color: "#1c7ed6", at: 0.6, pdu: {proto: 802.1Q + IPv4 + TCP, VLAN ID: "20", Source IP: "192.168.1.10", Destination IP: "192.168.2.10", Dst port: "80"}, tag: [VLAN ID, Destination IP]}]
+  - caption: At r2 the ingress subinterface decides. eth1.20 is in VRF blue, whose table puts 192.168.2.0/24 on eth3, so blue2 answers.
+    send: [{from: r2, to: blue2, label: "dst 192.168.2.10", color: "#1c7ed6"}]
+  - caption: red1's identical request leaves r1 on VLAN 10, lands in VRF red on eth1.10, and reaches red2 on eth2.
+    send: [{path: [red1, r1, r2, red2], label: "VLAN 10", color: "#c92a2a", pdu: {proto: 802.1Q + IPv4 + TCP, VLAN ID: "10", Source IP: "192.168.1.10", Destination IP: "192.168.2.10", Dst port: "80"}, tag: [VLAN ID, Destination IP]}]
+```
+<!-- /only -->
 
 The catch is scale. Every VRF needs its own subinterface, address and routes *on every link it
 crosses*. Three routers in a row and ten tenants means twenty tagged per-tenant links (a
@@ -471,35 +753,86 @@ That multiplies the control-plane load as well as the configuration, and it's th
 
 ### The idea
 
+<!-- only: srl -->
 Look back at `show network-instance summary`: before you made `blue`, there were already two
 network-instances besides red: `default` and `mgmt`. SR Linux puts its management port in a VRF
 of its own from the factory.
+<!-- /only -->
+<!-- only: frr -->
+Every router also carries traffic of its own: your SSH session, monitoring, and
+software updates, over a **management** port. A **management VRF** keeps that apart from the
+traffic the router carries for customers.
+<!-- /only -->
 
+<!-- only: srl -->
 A **management VRF** keeps the way *you* reach the router apart from the traffic it carries. The
 management network can have its own default route (here learned by DHCP). If it shared a
 table with customers, two things could go wrong. A customer's packet to an unknown destination
 could follow that default route into your management network. And a bad route pushed into the
 customer table could cut off your own SSH session.
+<!-- /only -->
+<!-- only: frr -->
+The management network can have its own default route; on a real router it may be learned
+by DHCP. The container platform gives every node one too, via `172.20.20.1` on eth0. PYITE deletes
+it when a lab starts, so lab traffic can't leak out through the management network. That's why
+`show ip route` on `r1` lists only the management subnet `172.20.20.0/24` on eth0.
+
+If a management default route shared a table with customers, two things could go wrong. A
+customer's packet to an unknown destination could follow it into your management network. And a
+bad route pushed into the customer table could cut off your own session.
+
+Some vendors ship a management VRF from the factory; Nokia SR Linux, for example, puts its
+management port in a network-instance called `mgmt`. Linux doesn't: the management port eth0 sits
+in the main table, which FRR calls VRF `default`.
+<!-- /only -->
 
 ### See it happen
 
+<!-- only: srl -->
 **Predict:** `r1` itself pings `192.168.2.10`. Which answer does it get from the `default`
 network-instance, from `red`, and from `mgmt`?
+<!-- /only -->
+<!-- only: frr -->
+**Predict:** `r1` itself pings `192.168.2.10`. What happens from the `default` table, and from
+VRF `red`?
+<!-- /only -->
 
+<!-- only: srl -->
 ```on:r1
 show network-instance mgmt route-table ipv4-unicast summary
 show network-instance default route-table ipv4-unicast summary
 ping 192.168.2.10 network-instance red -c 2
 ping 192.168.2.10 network-instance default -c 2
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:r1
+show ip route
+```
+
+```bash on:r1
+ping -c2 -W1 192.168.2.10
+ip vrf exec red ping -c2 -W1 192.168.2.10
+```
+<!-- /only -->
 
 ### What happened
 
+<!-- only: srl -->
 In `red`, the ping works (and reaches `red2`; from `blue` it would reach `blue2`). The `default`
 instance knows only `r1`'s loopback, so its ping gets no replies. `mgmt` has a default route via
 `172.20.20.1` from DHCP, but no tenant can use it: it's in another table. Even the router's own
 tools must say which table they mean.
+<!-- /only -->
+<!-- only: frr -->
+From VRF `red` the ping works, and reaches `red2` (from `blue` it would reach `blue2`). From the
+`default` table it fails at once with `ping: connect: Network unreachable`: that table holds the
+loopback and the management subnet on eth0, and no route to `192.168.2.10` at all. (On a router whose
+management network kept its default route, the ping would leave through eth0 instead and get no answer.) Even the router's own tools must say
+which table they mean, which is what `ip vrf exec` does.
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: Even the router's own ping picks a table
 text: r1 pings 192.168.2.10 from three network-instances.
@@ -560,6 +893,23 @@ simulate:
         2 packets transmitted, 0 received, 100% packet loss, time 1001ms
       hl: {"0 received": bad}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Even the router's own ping picks a table
+text: r1 pings 192.168.2.10 from the default table and with ip vrf exec red.
+tables:
+  "r1: tables":
+    columns: [table, route to 192.168.2.10]
+    rows: [[VRF red, "default via 10.0.1.1 (eth3.10)"], [default (main), "none (only 172.20.20.0/24 on eth0, management)"]]
+simulate:
+  - caption: ip vrf exec red runs the ping inside VRF red. It follows Red's default route out eth3.10, and red2 answers.
+    send: [{path: [r1, r2, red2], label: "ping (VRF red)", color: "#2b8a3e"}]
+  - caption: A plain ping uses the default table. It has the management subnet on eth0 but no route to 192.168.2.10, so the kernel refuses at once with Network unreachable.
+    send: [{from: r1, to: r2, label: "ping (default)", color: "#c92a2a", drop: "no route in default table"}]
+  - caption: Tenants live in their own VRFs, so no tenant packet could follow a management default route, which is the point of keeping management separate.
+```
+<!-- /only -->
 
 ```quiz
 question: "Why put the management port in its own VRF?"
@@ -573,9 +923,17 @@ choices:
     why: "It has an address either way; the VRF decides which table uses it."
 ```
 
+<!-- only: srl -->
 On FRR the picture is reversed. Look at `r2`'s `show ip route vrf all`: its management port eth0
 and its default route sit in VRF `default`, and the tenants got new VRFs. That's why Linux setups
 that want a real management VRF create one called `mgmt` and move eth0 into it.
+<!-- /only -->
+<!-- only: frr -->
+This lab keeps management in VRF `default` and the tenants in new VRFs, so a tenant can't reach the
+management network. A real Linux router that wants a separate management VRF creates one, by
+convention called `mgmt`, and moves eth0 into it; then the main table holds no management routes
+at all.
+<!-- /only -->
 
 <details class="deeper"><summary>Going deeper: the router's own services need a VRF too</summary>
 
@@ -641,15 +999,24 @@ Or run **red1 → shared server** and **blue1 → shared server** from **Tests**
 
 ### What happened
 
+<!-- only: srl -->
 `red1` gets `hello from srv`. `blue1` gets nothing, as it should. Its curl fails at once, and `-s`
 hides the error (`Failed to connect`). `r2`'s VRF blue has no route to `192.168.3.0/24`, so its
 unreachable default rejects the packet with an Internet Control Message Protocol (ICMP)
 unreachable. A traceroute from `blue1` ends at `10.0.2.1 !H`.
+<!-- /only -->
+<!-- only: frr -->
+`red1` gets `hello from srv`. `blue1` gets nothing, as it should. `curl` fails at once (`-s` hides
+its `Could not connect to server` message). `r2`'s VRF blue has no route to `192.168.3.0/24`, only
+its `unreachable` default, so `r2` answers with an Internet Control Message Protocol (ICMP) Host
+Unreachable. A traceroute from `blue1` ends at `10.0.2.1 !H`.
+<!-- /only -->
 
 In `show ip route vrf shared`, the leaked routes say `eth1.10 (vrf red)`. VRF shared now knows
 about Red's networks, and nothing about Blue's. Leaking is a hole you cut on purpose, one prefix
 at a time.
 
+<!-- only: srl -->
 ```show
 title: A leak needs both halves
 text: Task 3 on r2. srv is 192.168.3.10 in VRF shared, on eth4.
@@ -701,6 +1068,25 @@ simulate:
   - caption: "VRF blue got nothing. blue1's packet for 192.168.3.10 hits blue's unreachable default: curl fails, and the traceroute ends at 10.0.2.1 !H. Shared knows nothing about blue either."
     mark: {"r2: VRF blue": {"0.0.0.0/0": bad}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: A leak needs both halves
+text: Task 3 on r2. srv is 192.168.3.10 in VRF shared, on eth4.
+tables:
+  "r2: VRF shared":
+    columns: [prefix, next hop]
+    rows: [["192.168.3.0/24", eth4]]
+simulate:
+  - caption: red1's request reaches r2 in VRF red, which now has 192.168.3.0/24 via eth4 in VRF shared.
+    send: [{path: [red1, r1, r2, srv], label: "dst 192.168.3.10", color: "#e8590c"}]
+  - caption: Without the second half, srv's reply would die in VRF shared. With it, 192.168.1.0/24 points at 10.0.1.0 in VRF red.
+    tables: {"r2: VRF shared": {set: [["192.168.1.0/24", "10.0.1.0 (vrf red)"], ["192.168.2.0/24", "eth2 (vrf red)"]]}}
+    send: [{path: [srv, r2, r1, red1], label: "dst 192.168.1.10", color: "#c2255c"}]
+  - caption: blue1 is still refused. VRF blue on r2 has no leaked route, only its unreachable default, so Blue's isolation is unchanged.
+    send: [{path: [blue1, r1, r2], label: "dst 192.168.3.10", color: "#c92a2a", drop: "VRF blue: unreachable"}]
+```
+<!-- /only -->
 
 ### What if Blue pays too?
 
@@ -824,23 +1210,46 @@ Neither fixes the overlap problem from the "What if" experiment: two tenants' id
 
 ## Implementation notes
 
+<!-- only: srl -->
 - **Building a VRF.** SR Linux: one `network-instance` of type `ip-vrf`, with interfaces and
   routes inside it. FRR: the VRF is a Linux device (`ip link add blue type vrf table 20`) and
   interfaces join it with `ip link set eth3 master blue`. FRR can't create the device itself; this
   lab does it at boot (see `r2`'s `exec` lines in `lab.yaml`). Then frr.conf refers to it with
   `vrf blue` and `interface eth3 vrf blue`.
+<!-- /only -->
+<!-- only: frr -->
+- **Building a VRF.** The VRF is a Linux device (`ip link add blue type vrf table 20`), and
+  interfaces join it with `ip link set eth2 master blue`. FRR can't create the device itself; this
+  lab does it at boot for Red (see the `exec` lines in `lab.yaml`) and in `r1`'s shell for Blue.
+  Then FRR refers to it with `vrf blue` and `interface eth2 vrf blue`. Other routers (Cisco
+  `vrf definition`, Nokia SR Linux `network-instance` of type `ip-vrf`) build the VRF in their own
+  configuration.
+<!-- /only -->
 - **An empty VRF on Linux falls through.** A Linux VRF table with no matching route lets the
   lookup continue to the next table. Each VRF here starts with
   `unreachable default metric 4278198272`, the kernel documentation's advice, so a missing route
   drops the packet instead of leaking into the main table. You saw it as `K>* 0.0.0.0/0 [255/8192]
   unreachable` in `show ip route vrf blue`.
+<!-- only: srl -->
 - **Overlap check.** SR Linux rejects overlapping subnets in one network-instance at commit time,
   as you saw in Part 1. Keep the same discipline on FRR yourself: plan addresses per VRF.
+<!-- /only -->
+<!-- only: frr -->
+- **Overlap check.** Linux and FRR accept two interfaces with the same subnet in one VRF, as you
+  saw in Part 1, and route by whichever connected route comes first. Some routers (Nokia SR Linux
+  among them) reject the overlap at commit time. On FRR keep that discipline yourself: plan
+  addresses per VRF.
+<!-- /only -->
 
 ## Summary
 
 - One routing table can't hold two tenants that use the same addresses, because a destination has to mean one place. A VRF gives each tenant its own table.
+<!-- only: srl -->
 - You tried to put both ports in one VRF, and SR Linux refused the commit. In a VRF of its own, Blue's copy of the address worked.
+<!-- /only -->
+<!-- only: frr -->
+- You put both ports in one VRF, and Linux accepted it but sent Blue's replies onto Red's LAN. In a VRF of its own, Blue's copy of the address worked.
+<!-- /only -->
 - The ingress interface picks the VRF. Nothing in the packet's IP header does.
 - VRF-lite carries VRFs between routers by giving each one its own VLAN subinterface on every link. You saw two packets with identical addresses reach two different servers because their tags differed.
 - VRF-lite needs no extra protocol, but every tenant needs a subinterface, a subnet and routing on every link. A BGP/MPLS L3VPN keeps the VRFs at the edge only.
@@ -854,9 +1263,15 @@ Neither fixes the overlap problem from the "What if" experiment: two tenants' id
 |---|---|---|
 | Virtual Routing and Forwarding (VRF) | a separate routing table in one router, plus the interfaces that use it | One router, several routing tables |
 | Ingress interface | the interface a packet arrived on, which decides the VRF | One router, several routing tables |
+<!-- only: srl -->
 | Network instance | SR Linux's name for a separate routing table; a VRF is one of type ip-vrf | How each router in this lab builds a VRF |
 | VRF device | the Linux kernel interface that ties a VRF to its own kernel routing table | How each router in this lab builds a VRF |
 | Unreachable default | the low-priority route that drops a VRF's unrouted packets instead of letting them reach the main table | How each router in this lab builds a VRF |
+<!-- /only -->
+<!-- only: frr -->
+| VRF device | the Linux kernel interface that ties a VRF to its own kernel routing table | How FRR builds a VRF on Linux |
+| Unreachable default | the low-priority route that drops a VRF's unrouted packets instead of letting them reach the main table | How FRR builds a VRF on Linux |
+<!-- /only -->
 | VRF-lite | giving each VRF its own subinterface and subnet on every link between routers | VRF-lite: carrying VRFs across a link |
 | 802.1Q tag | the 4-byte VLAN tag that tells the receiving router which VRF a frame belongs to | VRF-lite: carrying VRFs across a link |
 | Layer 3 Virtual Private Network (L3VPN) | the provider design in which MPLS labels identify the VRF and core routers hold no tenant VRFs | VRF-lite: carrying VRFs across a link |
@@ -865,9 +1280,16 @@ Neither fixes the overlap problem from the "What if" experiment: two tenants' id
 
 ## Verify
 
+<!-- only: srl -->
 ```console
 labctl check routing-vrf-lite
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check routing-vrf-lite-frr
+```
+<!-- /only -->
 
 ## Further consideration
 
@@ -897,8 +1319,13 @@ Its successor, RFC 4364 of February 2006, named those tables "VPN Routing and Fo
 - [RFC 4364 §3](https://www.rfc-editor.org/rfc/rfc4364.html#section-3): VRFs, one forwarding table per attached site, and the L3VPN that replaces VRF-lite's per-link VLANs (Parts 1–2)
 - [IEEE 802.1Q](https://standards.ieee.org/ieee/802.1Q/10323/): VLAN tagging, the label VRF-lite uses on a shared link (Part 2)
 - [Linux kernel: Virtual Routing and Forwarding (VRF)](https://docs.kernel.org/networking/vrf.html): VRF devices and tables, enslaving interfaces (connected and local routes move into the VRF table), the `l3mdev` rule added at preference 1000 with the first VRF, and the suggested `unreachable default metric 4278198272` (Concepts, kernel fold, Implementation notes)
+<!-- only: srl -->
 - [SR Linux 25.7: network instances](https://documentation.nokia.com/srlinux/25-7/books/config-basics/network-instances.html): `ip-vrf` and default network-instances, interfaces in a network-instance (Parts 1–2)
 - [SR Linux 25.3: system management](https://documentation.nokia.com/srlinux/25-3/books/config-basics/system-management.html): the `mgmt` network-instance (Part 3)
+<!-- /only -->
+<!-- only: frr -->
+- [SR Linux 25.3: system management](https://documentation.nokia.com/srlinux/25-3/books/config-basics/system-management.html): the `mgmt` network-instance, a factory management VRF (Part 3)
+<!-- /only -->
 - [FRR: static routes](https://docs.frrouting.org/en/latest/static.html): `ip route ... nexthop-vrf` for leaking (Part 4)
 - [FRR: zebra VRF](https://docs.frrouting.org/en/latest/zebra.html): how FRR uses Linux VRF devices (Implementation notes)
 - [RFC 4364 §4.3](https://www.rfc-editor.org/rfc/rfc4364.html#section-4.3): route targets controlling which VRFs import which routes (leaking fold)

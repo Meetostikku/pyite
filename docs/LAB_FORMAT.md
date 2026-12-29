@@ -52,6 +52,47 @@ in it is the original id plus `-frr` (`ospf-adjacencies-hellos-frr`). The FRR ve
 original's module, and the learner's lab-versions mode (Mixed or FRR only, MACHINE_SIZES decision 7)
 picks which of the two shows; they share progress.
 
+**One workbook for both versions.** An FRR version has its own `lab.yaml`, configs, solution and `.clab.yml`,
+but no README of its own: its workbook is the original's `README.md`, where text only one version shows sits
+in a version block (`labctl/pyite/vblocks.py`):
+
+```markdown
+Shared text.
+
+<!-- only: srl -->
+`r1` and `r3` run Nokia SR Linux; `r2` and `r4` run FRR.
+<!-- /only -->
+<!-- only: frr -->
+All four routers run FRR.
+<!-- /only -->
+```
+
+`srl` is the original version (which may mix FRR nodes), `frr` the FRR version. Each marker sits alone on its
+line, blocks don't nest, and a block never starts or ends inside a fenced block (copy a card that differs
+whole into each block). The markers are HTML comments, so Markdown viewers show nothing; labctl renders each
+version's workbook (`Lab.workbook()`) for the UI, the lab guide, search and every lint, and `labctl validate`
+points a message about an FRR version at the line of the original's README. Write shared text once; the
+blocks left are the two versions' differences.
+
+**A lite browser copy.** A lab too big to run in the browser as written can have a lite copy beside its
+topology (user, 2026-12-29; `labctl/pyite/lite.py`). The full lab stays the source of truth:
+
+- `<name>.browser.yml` sits next to `<name>.clab.yml`, in containerlab format, with
+  `pyite: {lite_of: <name>.clab.yml, parent_sha: <sha256>}` at the top. It isn't named `*.clab.yml`, so labctl
+  and the containerlab tools never take it for the lab's topology.
+- Its nodes are some of the parent's, with the same names, kinds and addresses. It slims down by dropping
+  nodes, rate-limiting traffic, carrying fewer routes and using lighter tools, never by teaching less.
+- The README stays one file: what only the browser copy says sits in `<!-- only: browser -->` blocks, what only
+  the full lab says in `<!-- only: vm -->`. Same rules as the version blocks above. A browser block is allowed
+  only in a lab with a lite copy.
+- The checks stay one list. A check that only makes sense on the full lab gets `vm-only: <reason>`, and the
+  browser copy skips it.
+- When the parent changes, `labctl validate` warns until someone has looked at the lite copy and run
+  `scripts/dev/lite-sha.py <name>.browser.yml`, which records the parent's new hash.
+- The browser build calls `lite.use("browser")` before it loads labs. A lab with a lite copy then loads its
+  lite topology, renders its browser blocks and drops its vm-only checks. Everything else (labctl, the UI, the
+  lab tests) loads the full lab.
+
 How to write the README as a workbook (structure, code blocks, `show` animations and step cards, checks,
 addressing conventions, and the protocol for AI-generated labs) is specified in
 [WORKBOOK_ICD.md](WORKBOOK_ICD.md); `labctl validate` lints the README against it. It warns about
@@ -92,6 +133,12 @@ checks:
     equals: established
     hint: Check the peer-as and that the peer group is enabled.
 ```
+
+The top-level keys a lab.yaml may set: `title`, `uid`, `aliases`, `level`, `duration`, `tags`, `summary`,
+`objectives`, `type`, `checks`, `tests`, `troubleshooting`, `requires`, `variant_of`, `views`, `node_views`, `web`,
+`names`, `ipam`, `daemons`, `flows`, `groups`, `video`, `builder`; `id` only when `labctl move` kept it, and `topology`
+only in the old inline form. `labctl validate` fails on any other key (`core.LAB_KEYS`), since labctl would
+ignore it: a typo such as `summery:` or `prereqs:` (the key is `requires:`) does nothing.
 
 ## The topology (`<id>.clab.yml`)
 
@@ -368,6 +415,36 @@ the same after the UI or the VM restarts, and a reinstalled VM gives the same po
 page took it first (two pages that want one port: the second gets the next free one, recorded too).
 labctl listens only on the page ports it has given out. Sign-in labs still use the localhost address
 (their variable, above), which never depends on what else ran.
+
+### Node window views (`node_views:`)
+
+Clicking a router opens its node window. Its view buttons (images.yaml `kinds.<kind>.views`) are in one row:
+
+```
+[CLI] [Shell] [Flows] | <focus views> | Interfaces  Routes  LLDP  Config  ▾more
+```
+
+- **Focus views** come first: the protocols the lab teaches, then the protocols this node's own startup config and
+  solution files configure. labctl picks the protocols the lab teaches from its module's track: OSPF for `ospf`,
+  IS-IS for `isis`, BGP for `bgp`, `dc` and `inet`, MPLS, LDP and BGP for `mpls`, MPLS for `srmpls`, PIM and MSDP
+  for `mcast`. A lab in another track gets them from words in its id (`ospf`, `isis`, `bgp`, `ldp`, `pim`, `bfd`, …).
+  A protocol view is shown here only on a node whose files configure that protocol (a CE router in an MPLS lab gets
+  BGP but not LDP). A node with no files of its own gets every focus view.
+- **Interfaces, Routes, LLDP and Config** always follow, in every lab.
+- **▾more** holds the kind's other views (Kernel, or IS-IS in a lab without IS-IS), so nothing is lost.
+
+Hosts and other kinds without a Routes view keep their own list, in its order, with any focus view of theirs first.
+
+A lab that teaches something else sets the focus views itself with `node_views:`, most important first:
+
+```yaml
+node_views: [BFD, OSPF]
+```
+
+Each name must be a view some kind has in images.yaml (`labctl validate` checks it). On FRR the views are Config,
+LLDP, Interfaces, Routes, OSPF, OSPFv3, BGP, IS-IS, MPLS, LDP, PIM, MSDP, BFD and Kernel; on SR Linux, Config, LLDP,
+Interfaces, Routes, OSPF, BGP, IS-IS and ARP/ND. A node whose kind has no view of that name skips it. `node_views:`
+is separate from `views:`, which sets the viewer's tabs (timelines, runs).
 
 ### Check fields
 

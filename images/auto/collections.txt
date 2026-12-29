@@ -1,16 +1,23 @@
 # pyite/auto: the Ansible collections, installed by images/auto/Dockerfile with `ansible-galaxy collection install
 # --offline` from these tarballs, each fetched from Galaxy and checked by its sha256 first. One line per tarball:
-#   FILE SHA256
+#   FILE SHA256 [SHA256 # SOURCE TAG COMMIT]
+# The first SHA256 is Galaxy's tarball, the pin. The second, where there is one, is a tarball built with
+# `ansible-galaxy collection build` (ansible-core 2.19.11, in pyite/auto) from the collection's GitHub repository at the
+# tag of that same version, while Galaxy was down on Dec 28, 2026 (Gitea #2015). Its files are the same as Galaxy's
+# (each FILES.json checked against the Galaxy copy installed in pyite/auto), except nokia.srlinux: Galaxy's tarball also
+# has .python-version (the text "3.13"), which isn't in the git tag. Such a build doesn't repeat (the tar entries carry
+# the build time), so these exact files were copied to each machine's cache (scripts/install.sh, /var/cache/pyite/galaxy)
+# rather than rebuilt. images/auto/collection-check.sh accepts either hash and nothing else.
 # Every dependency a collection declares is listed too (community.general needs community.library_inventory_filtering_v1;
 # ansible.netcommon needs ansible.utils; frr.frr and nokia.srlinux need ansible.netcommon), so no step reaches Galaxy.
 # Versions: the latest release on Galaxy on Dec 18, 2026 whose requires_ansible admits Debian 13's ansible-core 2.19.
 # Hashes: Galaxy's artifact sha256 (https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/
 # index/NAMESPACE/NAME/versions/VERSION/), checked against the downloaded files.
-ansible-utils-6.1.1.tar.gz 961b587874b54a0e30e2614ec5c6f673d036cc37b823ed8b164092405f8ada6b
-ansible-netcommon-8.8.1.tar.gz 7cd7a6f046ac59b7f23d557ba26414ff53525dc64b1de7d4fb5db637c68c8b5d
-ansible-posix-2.2.2.tar.gz 00a58c5d804c9adc99c3c3dc1b9f2246f4bb5f7337941440e0956f0e31c3b82b
-community-general-14.1.0.tar.gz 66ff821506a82ba6eb658245fa66be3fa38f38b033980df9d545e435344a6f75
-community-library_inventory_filtering_v1-1.1.5.tar.gz cbb9e86c5b1720df21e940cedcd2f3e1226c38262623e090a883712610733851
-netbox-netbox-3.24.0.tar.gz 470aae4ba42a81ea6b0574967f6bbcfbe54557a7061ccf0006b0bbab5069cc6e
-frr-frr-2.0.2.tar.gz a1232963ab5f7db3f08708aa25a7a63a418ef0a2149575cc121f22dc4943bff3
-nokia-srlinux-1.1.1.tar.gz b02730fa2f5c0f11080af1d4e755c212976a6abc3233b6b271f5d2759f3d10f0
+ansible-utils-6.1.1.tar.gz 961b587874b54a0e30e2614ec5c6f673d036cc37b823ed8b164092405f8ada6b 74a8f3119608e5ef63b32fc7c4ca49695e4e20db8ec3481ac02ac1fb1c6f93f4 # https://github.com/ansible-collections/ansible.utils v6.1.1 1f3e1bdfe2ba8904d397222dd6f90911d6f2402b
+ansible-netcommon-8.8.1.tar.gz 7cd7a6f046ac59b7f23d557ba26414ff53525dc64b1de7d4fb5db637c68c8b5d ccd1bd03f9381e37ff0065feb9cf26db1cf7063003b559564c30cd34808098bd # https://github.com/ansible-collections/ansible.netcommon v8.8.1 7ac21f9a01c04d76bf6a1d16fcd1a4f8dec3c4de
+ansible-posix-2.2.2.tar.gz 00a58c5d804c9adc99c3c3dc1b9f2246f4bb5f7337941440e0956f0e31c3b82b 4c5aca52b80bd2356532b9587313a363dc06fdfa336f2010afb4a74add702822 # https://github.com/ansible-collections/ansible.posix 2.2.2 e98d9a0756458be1ac710988498000973889075c
+community-general-14.1.0.tar.gz 66ff821506a82ba6eb658245fa66be3fa38f38b033980df9d545e435344a6f75 ee738f90d586f01d955ac91d48382dd1828d49522b91d4e095c1fa1f5fcc97c1 # https://github.com/ansible-collections/community.general 14.1.0 cc761228a823927e5e9e85a6d8b0683aa0269ddd
+community-library_inventory_filtering_v1-1.1.5.tar.gz cbb9e86c5b1720df21e940cedcd2f3e1226c38262623e090a883712610733851 e86810b567af16dcd4a02099b7a869f52a0818fe1b1a44367f612943ca645591 # https://github.com/ansible-collections/community.library_inventory_filtering 1.1.5 5f70dd8678885157cb186e8b64382a30cab3e12f
+netbox-netbox-3.24.0.tar.gz 470aae4ba42a81ea6b0574967f6bbcfbe54557a7061ccf0006b0bbab5069cc6e 4fb0075ce800e1cf3a0544b7a3a273122b27f330602c339239ccd0cd5d456216 # https://github.com/netbox-community/ansible_modules v3.24.0 8b58fa01f5871c64708c6ceb11a0b22f8f08b85f
+frr-frr-2.0.2.tar.gz a1232963ab5f7db3f08708aa25a7a63a418ef0a2149575cc121f22dc4943bff3 0db5285b813984a6b2a7ad370334612cb72cfe338ea569594f3c18fd37b811ad # https://github.com/ansible-collections/frr.frr 2.0.2 62163cfe0ab3b42b17509f4347d055eaa7f40e49
+nokia-srlinux-1.1.1.tar.gz b02730fa2f5c0f11080af1d4e755c212976a6abc3233b6b271f5d2759f3d10f0 ca0b1f7bcecdefabb3f1a8fda8c5b92b6d589f463c7afb96eee04c2a84da1c1e # https://github.com/nokia/srlinux-ansible-collection 1.1.1 b37db3a9d5c93fb77f918f8f3958dc05c06c2805

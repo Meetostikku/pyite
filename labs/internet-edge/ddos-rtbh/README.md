@@ -4,7 +4,12 @@
 
 - `inet-multihoming-te`: what a Border Gateway Protocol (BGP) community is, and how an upstream acts
   on one that you send.
+<!-- only: srl -->
 - `inet-anti-spoofing`: loose Unicast Reverse Path Forwarding (uRPF), which Part 3 reuses.
+<!-- /only -->
+<!-- only: frr -->
+- `inet-anti-spoofing-frr`: loose Unicast Reverse Path Forwarding (uRPF), which Part 3 reuses.
+<!-- /only -->
 - General networking: longest-prefix match, static routes, and redistributing a route into BGP through
   a route-map.
 
@@ -16,7 +21,12 @@ access from one upstream, `up` (AS 65002), over a single link.
 
 It's Friday evening and someone is flooding you. In real life this is a Distributed Denial of
 Service (DDoS) attack: thousands of hijacked machines sending more traffic than your link can carry.
+<!-- only: srl -->
 In the lab it's one host, `bot`, sending a few pings a second. Your job is to get the flood dropped
+<!-- /only -->
+<!-- only: frr -->
+In the lab it's one host, `bot`, sending ten pings a second. Your job is to get the flood dropped
+<!-- /only -->
 *before* it reaches your link: first for `mail`, then for `web`. And you must not take the shop
 offline for real customers like `user`.
 
@@ -24,7 +34,12 @@ offline for real customers like `user`.
 |---|---|---|---|
 | `edge` | your border router (FRR) | 65001 | lo `10.255.0.1`, eth1 `10.0.1.0/31` → up, eth2 `203.0.113.1/25` → web, eth3 `203.0.113.129/25` → mail |
 | `up` | your upstream provider (FRR) | 65002 | lo `10.255.0.2`, eth1 `10.0.1.1/31` → edge, eth2 `10.0.2.0/31` → inet |
+<!-- only: srl -->
 | `inet` | the rest of the Internet (SR Linux) | 65010 | system0 `10.255.0.10`, e1-1 `10.0.2.1/31` → up, e1-2 `192.0.2.1/24` → bot, e1-3 `198.51.100.1/24` → user |
+<!-- /only -->
+<!-- only: frr -->
+| `inet` | the rest of the Internet (FRR) | 65010 | lo `10.255.0.10`, eth1 `10.0.2.1/31` → up, eth2 `192.0.2.1/24` → bot, eth3 `198.51.100.1/24` → user |
+<!-- /only -->
 | `web` | your shop | | `203.0.113.10` |
 | `mail` | your mail server | | `203.0.113.130` |
 | `bot` | the attacker | | `192.0.2.66` |
@@ -39,12 +54,23 @@ For the full background on source validation and DDoS mitigation, read
 
 A **volumetric DDoS attack** sends more bytes than your access circuit can carry. For example, 20
 Gbit/s of flood traffic heads for a 1 Gbit/s upstream link. The upstream router's egress queue
+<!-- only: srl -->
 overflows, and it tail-drops (discards what arrives while the queue is full) 95% of all packets without choosing, so legitimate customers die
 alongside the flood. An Access Control List (ACL) on your own edge router can't save the link. By
+<!-- /only -->
+<!-- only: frr -->
+overflows, and it has to drop about 95% of all packets with no way to tell flood from legitimate
+traffic, so legitimate customers die alongside the flood. An Access Control List (ACL) on your own edge router can't save the link. By
+<!-- /only -->
 the time the attack packets reach it, they have already used up the pipe on their way in.
 
 So the drop must move upstream, to your provider's border routers, which have far more capacity.
+<!-- only: srl -->
 You can't log in to your provider's routers. But you already share one control
+<!-- /only -->
+<!-- only: frr -->
+You can't log in to your provider's routers. But you already share one authenticated control
+<!-- /only -->
 channel with them, BGP, and you can signal the drop over it. This lab
 uses three such signals:
 
@@ -84,6 +110,35 @@ hardware side. Most routers could forward much faster than they could filter, an
 more routes than filter entries, so a discard route scales where an access list doesn't
 ([§1](https://www.rfc-editor.org/rfc/rfc5635.html#section-1)).
 
+<!-- only: frr -->
+<details class="deeper"><summary>Going deeper: how communities are encoded, and who may set BLACKHOLE</summary>
+
+A standard community (RFC 1997) is a 32-bit number, written as two 16-bit halves, `AS:value`. The
+range `65535:0` to `65535:65535` (hex `0xFFFF0000` upward) is reserved for **well-known**
+communities that every router interprets the same way:
+
+| Community | Hex | Meaning |
+|---|---|---|
+| `NO_EXPORT` | `0xFFFFFF01` (`65535:65281`) | don't send outside this AS (or confederation) |
+| `NO_ADVERTISE` | `0xFFFFFF02` (`65535:65282`) | don't send to any peer at all |
+| `BLACKHOLE` | `0xFFFF029A` (`65535:666`) | please discard traffic to this prefix (RFC 7999) |
+| `GRACEFUL_SHUTDOWN` | `0xFFFF0000` (`65535:0`) | this path is about to go away, lower its preference (RFC 8326) |
+
+FRR prints the names (`blackhole no-export`) instead of the numbers. Before RFC 7999, networks
+triggered blackholing in different ways: a community of their own choosing, a special next-hop
+address, or a separate BGP session (RFC 7999 §1), so older provider documentation still shows
+provider-specific values.
+
+The safety of RTBH rests entirely on the provider's inbound policy. It must accept a `/32` with
+BLACKHOLE only if the `/32` sits inside a prefix the customer is authorized to announce (RFC 7999
+§3.3). The same section notes that prefixes longer than /24 are usually not accepted on the Internet,
+while a blackhole prefix should be as long as possible, so a provider that honors BLACKHOLE has to
+make an exception for tagged prefixes. A provider that skips the authorization check lets any
+customer blackhole anyone, which is an attack tool in itself.
+
+</details>
+
+<!-- /only -->
 ### Source-based RTBH (RFC 5635 §4)
 
 Sometimes the attacked host can't go offline, and the flood comes from a few real (not spoofed)
@@ -91,7 +146,15 @@ source addresses. Then **source-based RTBH** drops traffic *from* the attacker a
 reachable. It needs two pieces working together on the upstream's Internet-facing edge:
 
 1. **Loose uRPF** (RFC 3704 §2.4, Linux `rp_filter=2`). It looks up the packet's *source* Internet
+<!-- only: srl -->
    Protocol (IP) address in the FIB, and drops the packet if that source has no usable route.
+<!-- /only -->
+<!-- only: frr -->
+   Protocol (IP) address in the FIB, and drops the packet if that source has no usable route. RFC
+   5635 §4 notes that some vendors also make loose mode fail when the route points to a discard
+   interface, which is what source RTBH needs. Linux does this: it fails the check for a blackhole
+   route (Linux kernel source, function fib_validate_source).
+<!-- /only -->
 2. **A `/32` blackhole route for the attacker's source address** (`192.0.2.66/32`). Loose uRPF
    treats a blackhole route as unusable. So with the two together, the attacker's packets are
    dropped as they arrive, before they ever touch your link. Part 3 shows what each piece does on
@@ -124,6 +187,41 @@ to the next. Tying rules to it also lets the router check each rule against its 
 ([RFC 5575 §1](https://www.rfc-editor.org/rfc/rfc5575.html#section-1), the 2009 version that RFC
 8955 replaced).
 
+<!-- only: frr -->
+<details class="deeper"><summary>Going deeper: what a FlowSpec rule looks like inside BGP</summary>
+
+A FlowSpec route's NLRI is a list of **components**, each a type byte followed by a value; a packet
+must match all of them (RFC 8955 §4.2):
+
+| Type | Matches | Type | Matches |
+|---|---|---|---|
+| 1 | destination prefix | 7 | Internet Control Message Protocol (ICMP) type |
+| 2 | source prefix | 8 | ICMP code |
+| 3 | IP protocol | 9 | Transmission Control Protocol (TCP) flags |
+| 4 | port (source or destination) | 10 | packet length |
+| 5 | destination port | 11 | Differentiated Services Code Point (DSCP) |
+| 6 | source port | 12 | fragment flags |
+
+Numeric components carry small operator bytes (`=`, `<`, `>`, and/or). So "User Datagram Protocol
+(UDP) from source port 53" is type 3 `=17` and type 6 `=53`. The action rides as an extended
+community:
+
+- **traffic-rate** (`0x8006`), with a rate in bytes per second, 0 meaning drop;
+- **traffic-action** (`0x8007`), for sampling and terminal flags;
+- **redirect** (`0x8008`), to a Virtual Routing and Forwarding (VRF) table;
+- **traffic-marking** (`0x8009`), to rewrite DSCP.
+
+FlowSpec's power is also its risk: one bad rule installs on every border router at once. On
+3 March 2013, Cloudflare pushed a rule matching packets 99,971 to 99,985 bytes long, a size its
+attack profiler reported and far above the 4,470-byte maximum packet size of its network. Its
+routers used up all their memory and crashed, and its services were restored about an hour later
+([Cloudflare, 2013](https://blog.cloudflare.com/todays-outage-post-mortem-82515/)). RFC 8955 §12
+advises exposing only a predefined subset of the traffic filtering actions to third parties and
+says providers may need to limit how many rules they accept.
+
+</details>
+
+<!-- /only -->
 ```figure
 type: header
 title: BGP FlowSpec NLRI with a destination, protocol and source-port component
@@ -169,7 +267,12 @@ fields:
 
 A **volumetric** attack doesn't exploit a bug. It just sends more bytes than your link can carry.
 Picture a 1 Gbit/s link to `up` and 20 Gbit/s of junk heading for `web`. `up`'s router has to squeeze
+<!-- only: srl -->
 20 Gbit/s into a 1 Gbit/s link, so it drops 95% of everything at random, junk and real customers
+<!-- /only -->
+<!-- only: frr -->
+20 Gbit/s into a 1 Gbit/s link, so about 95% of everything has to go, junk and real customers
+<!-- /only -->
 alike.
 
 Your own router can't help. By the time a packet reaches `edge`, it has already used the link. A
@@ -207,6 +310,7 @@ While it runs, watch the flood arrive over your link:
 timeout 5 tcpdump -ni eth1 icmp
 ```
 
+<!-- only: srl -->
 ```show
 title: The flood crosses your link
 text: Step through the flood's path, or start the card while the attack runs to watch the real echo requests arrive on edge's eth1.
@@ -226,6 +330,30 @@ simulate:
       - {path: [user, inet, up, edge, web], label: "real customer", color: "#e8590c", pdu: {proto: TCP SYN, Source IP: 198.51.100.10, Destination IP: 203.0.113.10, Destination port: 80}, tag: [Destination IP]}
       - {path: [bot, inet, up, edge, mail], label: "flood", color: "#c92a2a", at: 0.3}
 ```
+<!-- /only -->
+<!-- only: frr -->
+Or press **▶ Live** on this card while the attack runs, and step through what the capture shows:
+
+```show
+title: The flood crosses your link
+text: "Run Attack: bot pings mail 10 times a second (20 s), then watch ICMP arrive on edge's link to up."
+live:
+  link: edge:eth1
+  filter: icmp or icmp6
+  match: request
+simulate:
+  - caption: bot sends ten echo requests a second with destination address 203.0.113.130, mail. Each one crosses inet and up, then your link to edge, before edge can decide anything about it.
+    send:
+      - {path: [bot, inet, up, edge, mail], label: "flood", color: "#c92a2a", pdu: {proto: ICMP Echo Request, Source IP: 192.0.2.66, Destination IP: 203.0.113.130}, tag: [Destination IP]}
+      - {path: [bot, inet, up, edge, mail], label: "flood", color: "#c92a2a", at: 0.4}
+      - {path: [bot, inet, up, edge, mail], label: "flood", color: "#c92a2a", at: 0.8}
+    ports: {edge:eth1: {text: link filling, tone: bad}}
+  - caption: A real customer, user, reaches web over the same link at the same time. At real attack volumes its packets would queue and drop behind the flood, though nobody attacked web.
+    send:
+      - {path: [user, inet, up, edge, web], label: "real customer", color: "#e8590c", pdu: {proto: ICMP Echo Request, Source IP: 198.51.100.10, Destination IP: 203.0.113.10}, tag: [Destination IP]}
+      - {path: [bot, inet, up, edge, mail], label: "flood", color: "#c92a2a", at: 0.3}
+```
+<!-- /only -->
 
 ### What happened
 
@@ -234,6 +362,7 @@ simulate:
 be the ones filling it. To stop them before they arrive, `up` must drop them, and you need a way to
 ask.
 
+<!-- only: srl -->
 ```show
 title: Why edge can't save the link
 text: Step through the flood for mail and a real customer's traffic sharing edge's link to up.
@@ -247,6 +376,23 @@ simulate:
   - caption: A filter on edge's eth1 would throw the flood away only after it had used the link. The drop has to happen at up.
     ports: {edge:eth1: {text: "filter here: too late", tone: warn}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Why edge can't save the link
+text: "Step through the flood for mail and a real customer's traffic sharing edge's link to up. Or run Attack: bot pings mail and user → web together to watch both cross edge's link."
+live: {link: "edge:eth1", filter: "ICMP", match: "request"}
+simplifies: The lab's link copes with ten pings a second; the chips show what a real 20 Gbit/s flood into 1 Gbit/s would do.
+simulate:
+  - caption: bot's flood for 203.0.113.130 crosses inet and up, then fills edge's eth1 link.
+    send: [{path: [bot, inet, up, edge, mail], label: flood, color: "#c92a2a", pdu: {proto: ICMP echo request, Source: 192.0.2.66, Destination: 203.0.113.130, Rate: "20 Gbit/s"}, tag: [Destination, Rate]}]
+    ports: {up:eth1: {text: "20 into 1 Gbit/s", tone: bad}}
+  - caption: user's traffic for web needs the same link. up drops packets at random to fit them in, so most of it is lost there.
+    send: [{path: [user, inet, up, edge], label: "dst 203.0.113.10", color: "#e8590c", drop: "link full at up"}]
+  - caption: A filter on edge's eth1 would throw the flood away only after it had used the link. The drop has to happen at up.
+    ports: {edge:eth1: {text: "filter here: too late", tone: warn}}
+```
+<!-- /only -->
 
 ```quiz
 question: "The flood targets mail, yet user can't reach web either. Why?"
@@ -293,7 +439,12 @@ around the Internet (RFC 7999 §3.2).
 
 A shared community sounds like a small thing. Before 2016 each provider had its own trigger: a
 special next-hop address, a private community or a separate BGP session. An operator under attack
+<!-- only: srl -->
 had to remember which upstream wanted which. RFC 7999 was written to end that
+<!-- /only -->
+<!-- only: frr -->
+had to remember which upstream wanted which. RFC 7999 was written to replace that with one value
+<!-- /only -->
 ([§1](https://www.rfc-editor.org/rfc/rfc7999.html#section-1)). It didn't make the request binding.
 Each network decides whether to honor it, and the two sides must agree before anyone uses it
 ([§3.1](https://www.rfc-editor.org/rfc/rfc7999.html#section-3.1)). Read your upstream's
@@ -370,9 +521,16 @@ junos:
   doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/troubleshooting-bgp-sessions.html
 ```
 
+<!-- only: srl -->
 ```on:inet
 show network-instance default route-table ipv4-unicast prefix 203.0.113.0/24
 ```
+<!-- /only -->
+<!-- only: frr -->
+```on:inet
+show ip route 203.0.113.130
+```
+<!-- /only -->
 
 Start the attack on `mail` again, and test from `user`:
 
@@ -404,8 +562,34 @@ server and send its traffic into the hole. RFC 5635 §3.2 therefore recommends a
 the provider's outbound sessions: refuse every prefix longer than it ever expects to announce, and
 every route carrying a blackhole community.
 
+<!-- only: srl -->
 <details class="deeper"><summary>Going deeper: what up's import policy has to do, in order</summary>
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Task 1, blackholing mail at up
+text: "Step through the /32 traveling to up and what it does to the flood. Start the card and Attack: bot pings mail, then do Task 1: the real UPDATE leaves edge and the flood stops crossing the link."
+live: {link: "edge:eth1", filter: "tcp port 179 or icmp", match: "UPDATE|request"}
+tables:
+  "up: routes for 203.0.113.130":
+    columns: [prefix, next hop, communities]
+    rows: [["203.0.113.0/24", "10.0.1.0 (edge)", ""]]
+simulate:
+  - caption: edge redistributes its tagged static route as 203.0.113.130/32 with BLACKHOLE 65535:666, and no NO_EXPORT.
+    send: [{from: edge, to: up, label: "UPDATE /32 BLACKHOLE", color: "#1c7ed6", pdu: {proto: BGP UPDATE, NLRI: 203.0.113.130/32, AS_PATH: 65001, NEXT_HOP: 10.0.1.0, COMMUNITY: "65535:666"}, tag: [NLRI, COMMUNITY]}]
+  - caption: up checks the /32 is inside your /24, sets the next hop to the discard address 192.0.0.66 and adds NO_EXPORT, so the /32 never reaches inet.
+    tables: {"up: routes for 203.0.113.130": {set: [["203.0.113.130/32", "192.0.0.66 (blackhole)", "blackhole no-export"]]}}
+    ports: {up:eth2: {text: "/32 not exported", tone: ok}}
+  - caption: Longest match picks the /32. bot's flood dies at up and never touches your link.
+    send: [{path: [bot, inet, up, edge], label: flood, color: "#c92a2a", drop: "blackhole /32", pdu: {proto: ICMP echo request, Source: 192.0.2.66, Destination: 203.0.113.130}, tag: [Destination]}]
+  - caption: user loses mail too, the price of a blackhole, but web is untouched.
+    send:
+      - {path: [user, inet, up, edge], label: "dst 203.0.113.130", color: "#e8590c", drop: "blackhole /32"}
+      - {path: [user, inet, up, edge, web], label: "dst 203.0.113.10", color: "#2b8a3e", at: 0.6}
+```
+<!-- /only -->
 
+<!-- only: srl -->
 `up`'s side is a few lines of policy, but their order matters, because a normal customer filter
 would throw a /32 away.
 
@@ -483,6 +667,47 @@ simulate:
           10 packets transmitted, 0 received, 100% packet loss, time 1866ms
         hl: {"100% packet loss": ok}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Task 1 in up's own words
+text: "Task 1 in a run of this lab: what up printed once edge sent the tagged /32, and what the flood did."
+simplifies: "Outputs trimmed to the lines that matter: the origin and last-update lines of the BGP entry are left out."
+scene:
+  - {type: terminal, id: up, host: "up (FRR 10.4)", prompt: "#", from: "inet-ddos-rtbh-frr, Task 1 run (Dec 21), vtysh on up"}
+  - {type: terminal, id: bot, host: "bot", prompt: "$", from: "inet-ddos-rtbh-frr, Task 1 run (Dec 21), ping on bot"}
+simulate:
+  - caption: "up got 203.0.113.130/32 from edge with the BLACKHOLE community, and set the next hop to the discard address 192.0.0.66. no-export keeps the /32 from going further: 'Not advertised to any peer'."
+    run:
+      up:
+        cmd: "show bgp ipv4 unicast 203.0.113.130/32"
+        out: |
+          Paths: (1 available, best #1, table default, inform peer to blackhole prefix)
+            Not advertised to any peer
+            65001
+              192.0.0.66 from 10.0.1.0 (10.255.0.1)
+                Community: blackhole no-export
+        hl: {"192.0.0.66": info, "blackhole no-export": ok, "Not advertised to any peer": ok}
+  - caption: "In up's forwarding table the /32 resolves through 192.0.0.66 to a blackhole: packets for mail are thrown away right here, before your link."
+    run:
+      up:
+        cmd: "show ip route 203.0.113.130"
+        out: |
+          Routing entry for 203.0.113.130/32
+            Known via "bgp", distance 20, metric 0, best
+              192.0.0.66 (recursive), weight 1
+            *   unreachable (blackhole), weight 1
+        hl: {"unreachable (blackhole)": bad}
+  - caption: "bot's flood toward mail gets nothing back: all 10 packets lost at up. user's ping to web, 203.0.113.10, still gets 3 of 3 answers."
+    run:
+      bot:
+        cmd: "ping -i 0.2 -c 10 -W1 203.0.113.130 | tail -3"
+        out: |
+          --- 203.0.113.130 ping statistics ---
+          10 packets transmitted, 0 received, 100% packet loss, time 1866ms
+        hl: {"100% packet loss": ok}
+```
+<!-- /only -->
 
 ```quiz
 question: "After Task 1, inet still knows only your /24. Why doesn't up pass the /32 on?"
@@ -607,6 +832,7 @@ Real attacks come from thousands of sources, often spoofed, so a list of sources
 Source blackholing is for a handful of heavy hitters. Big providers put the trigger on one router.
 BGP sends it to every border router with a discard next hop, so one line protects every entrance.
 
+<!-- only: srl -->
 <details class="deeper"><summary>Going deeper: blackhole, unreachable and prohibit routes on Linux</summary>
 
 Linux has three kinds of "drop" route, and they differ in what the sender sees:
@@ -644,6 +870,24 @@ simulate:
   - caption: user's traffic from 198.51.100.10 has a normal route back, so it passes, and the shop stays open.
     send: [{path: [user, inet, up, edge, web], label: "src 198.51.100.10", color: "#2b8a3e", pdu: {proto: ICMP echo request, Source: 198.51.100.10, Destination: 203.0.113.10}, tag: [Source]}]
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: Task 2, source blackhole plus loose uRPF
+text: "Step through bot's pings to web, first with only the blackhole route, then with loose uRPF doing its part. Run Attack: bot pings web and user → web during Task 2 to watch bot's pings stop crossing edge's link while user's keep coming."
+live: {link: "edge:eth1", filter: "ICMP", match: "request"}
+simulate:
+  - caption: up adds 192.0.2.66/32 as a blackhole. Without uRPF, that only drops traffic going to bot. bot's pings still cross your link to web.
+    send: [{path: [bot, inet, up, edge, web], label: "src 192.0.2.66", color: "#c92a2a", pdu: {proto: ICMP echo request, Source: 192.0.2.66, Destination: 203.0.113.10}, tag: [Source]}]
+  - caption: web's replies to bot hit the blackhole. Only the replies die.
+    send: [{path: [web, edge, up], label: "reply dst 192.0.2.66", color: "#c2255c", drop: "blackhole to bot"}]
+  - caption: With loose uRPF on up's eth2, the source lookup for 192.0.2.66 finds a blackhole, which counts as no usable route. Dropped on the way in; the counter rises by one.
+    ports: {up:eth2: {text: "rp_filter 2", tone: ok}}
+    send: [{path: [bot, inet, up], label: "src 192.0.2.66", color: "#c92a2a", drop: "uRPF: source blackholed", pdu: {proto: ICMP echo request, Source: 192.0.2.66, Destination: 203.0.113.10}, tag: [Source]}]
+  - caption: user's traffic from 198.51.100.10 has a normal route back, so it passes, and the shop stays open.
+    send: [{path: [user, inet, up, edge, web], label: "src 198.51.100.10", color: "#2b8a3e", pdu: {proto: ICMP echo request, Source: 198.51.100.10, Destination: 203.0.113.10}, tag: [Source]}]
+```
+<!-- /only -->
 
 ```quiz
 question: "Without uRPF on up, what does the blackhole route for 192.0.2.66 achieve?"
@@ -674,7 +918,12 @@ choices:
 ### The idea
 
 Both blackholes are blunt: every packet to one address, or from one address. Most floods have a
+<!-- only: srl -->
 shape. A DNS reflection flood (`inet-anti-spoofing`) is User Datagram Protocol (UDP) traffic from
+<!-- /only -->
+<!-- only: frr -->
+shape. A DNS reflection flood (`inet-anti-spoofing-frr`) is User Datagram Protocol (UDP) traffic from
+<!-- /only -->
 source port 53, aimed at one address. **BGP FlowSpec** (RFC 8955) sends that shape as a BGP route: a
 match on packet fields, plus an action.
 
@@ -682,10 +931,18 @@ match on packet fields, plus an action.
 |---|---|
 | destination `203.0.113.10/32`, protocol UDP, source port 53 | drop (traffic rate 0, §7) |
 
+<!-- only: srl -->
 The receiving router turns it into a filter in its forwarding hardware. Web traffic to `203.0.113.10`
 keeps flowing; only the reflected DNS dies. By default, RFC 8955 §6 accepts a rule only from the
 peer that originates the best unicast route for the rule's destination, much like the
 customer-prefix rule for blackholes.
+<!-- /only -->
+<!-- only: frr -->
+The receiving router can turn it into a filter in its forwarding path. Web traffic to `203.0.113.10`
+keeps flowing; only the reflected DNS dies. RFC 8955 §6 validates a rule against the unicast routes: unless an operator
+configures otherwise, a rule needs a destination prefix, and only the neighbor that advertises the
+best route for it may ask for a filter. That is similar to the ownership check for blackholes.
+<!-- /only -->
 
 The RFC explains why that rule makes a stranger's filter safe to accept. The network that announces
 the best route to a destination is where the traffic would end up anyway. If it asks for some of
@@ -706,6 +963,7 @@ All three are in the RFC's own warnings
 **Predict:** reflected DNS replies aimed at `mail` (`203.0.113.130`) arrive at `up` too. Does this
 rule drop them? If not, what would you change in the match?
 
+<!-- only: srl -->
 ```show
 title: A FlowSpec rule, then a filtered flood
 text: Step through the rule traveling like a route, and the drop at up's border.
@@ -722,10 +980,30 @@ simulate:
     send:
       - {path: [user, inet, up, edge, web], label: "web traffic", color: "#e8590c", pdu: {proto: TCP SYN, Source IP: 198.51.100.10, Destination IP: 203.0.113.10, Destination port: 80}, tag: [Destination port]}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: A FlowSpec rule, then a filtered flood
+text: The rule travels like a route; the drop happens at up's border.
+simplifies: A what-if; FRR 10.4 can't originate FlowSpec, so nothing here runs in the lab.
+simulate:
+  - caption: edge sends the rule to up as a BGP UPDATE in the FlowSpec address family. Instead of a prefix it carries a match, UDP from source port 53 to 203.0.113.10, and an action, traffic rate 0.
+    send:
+      - {from: edge, to: up, label: "FlowSpec: UDP sport 53 → .10", color: "#1c7ed6", pdu: {proto: BGP UPDATE FlowSpec, Destination: 203.0.113.10/32, IP protocol: 17 (UDP), Source port: 53, Action: traffic-rate 0}, tag: [Source port, Action]}
+    ports: {up:eth2: {text: "drop UDP sport 53", tone: warn}}
+  - caption: up turns the rule into a filter on its border. The reflected DNS flood, UDP from source port 53 toward 203.0.113.10, is dropped as it enters up, before it can reach your link.
+    send:
+      - {path: [bot, inet, up], label: "DNS flood, dropped", color: "#c92a2a", drop: "FlowSpec rule", pdu: {proto: UDP, Source IP: 192.0.2.66, Destination IP: 203.0.113.10, Source port: "53"}, tag: [Source port]}
+  - caption: user's web traffic, with the same destination address, doesn't match the rule, so it still reaches web. A destination blackhole would have dropped it too.
+    send:
+      - {path: [user, inet, up, edge, web], label: "web traffic", color: "#e8590c", pdu: {proto: TCP, Source IP: 198.51.100.10, Destination IP: 203.0.113.10}, tag: [Destination IP]}
+```
+<!-- /only -->
 
 ### Why it isn't run here
 
 Nothing in this lab can originate a FlowSpec rule. FRR 10.4 can accept FlowSpec routes from a peer
+<!-- only: srl -->
 (`address-family ipv4 flowspec`), but has no command to create one. Nokia documents BGP FlowSpec for
 SR Linux 26.10 (drop actions only), but the SR Linux 25.10 image in this lab has no FlowSpec address
 family. In practice FlowSpec rules come from a DDoS detection system or a dedicated controller.
@@ -747,6 +1025,11 @@ prefix offset. Rate limiting instead of dropping is also an option: a rule that 
 port 53 rather than dropping it lets some legitimate DNS replies through during an attack.
 
 </details>
+<!-- /only -->
+<!-- only: frr -->
+(`address-family ipv4 flowspec`), but has no command to create one, and every router here runs FRR.
+In practice FlowSpec rules come from a DDoS detection system or a dedicated controller.
+<!-- /only -->
 
 ```quiz
 question: "A FlowSpec rule drops UDP from source port 53 to 203.0.113.10. What does user notice while browsing web?"
@@ -778,11 +1061,24 @@ choices:
   FRR only lets a route from a directly connected eBGP peer use a next hop that isn't on the link
   when the session has `disable-connected-check`, which `up.conf` sets.
 - **Linux uRPF and blackholes.** Linux `rp_filter=2` treats a blackhole route as no route, which is
+<!-- only: srl -->
   what makes source RTBH work on `up`. `rp_filter` starts at 0 in every lab node (measured on every
   node, FRR, SR Linux and hosts alike), so this lab sets it in `up`'s `exec` in `lab.yaml`.
+<!-- /only -->
+<!-- only: frr -->
+  what makes source RTBH work on `up`. `rp_filter` starts at 0 in every lab node, so this lab sets
+  it in `up`'s `exec` in `lab.yaml`.
+<!-- /only -->
 - **Withdrawing.** Removing the static route withdraws the `/32` and the blackhole ends at once.
   Teams often attach an expiry to every blackhole so a forgotten one doesn't silently keep a server
   offline.
+<!-- only: frr -->
+- **Scrubbing, the next step up.** Instead of dropping, a cleaning service announces your prefix
+  in BGP, so inbound traffic flows to its scrubbing centers. It filters the traffic and returns the
+  clean part to you, for example over a Generic Routing Encapsulation (GRE) tunnel (Gcore's documentation
+  describes this design). Blackholing works at Internet exchange points
+  too: RFC 7999 §3.3 applies the same acceptance rules to route servers as to direct sessions.
+<!-- /only -->
 
 ## Summary
 
@@ -811,9 +1107,16 @@ choices:
 
 ## Verify
 
+<!-- only: srl -->
 ```console
 labctl check inet-ddos-rtbh
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check inet-ddos-rtbh-frr
+```
+<!-- /only -->
 
 ## Further consideration
 
@@ -830,36 +1133,73 @@ labctl check inet-ddos-rtbh
 ## Background
 
 **Blackholing before RFC 7999.** The idea is older than the BLACKHOLE community. Doughan Turk of
+<!-- only: srl -->
 Bell Canada wrote it up in 2004 for use inside one network, and he already warned about a risk close to
 the one the upstream's prefix check guards against: customers of the network could blackhole a subnet by
 using the blackhole communities
+<!-- /only -->
+<!-- only: frr -->
+Bell Canada wrote up blackholing by BGP communities in 2004, and he already warned about the risk that
+the upstream's prefix check guards against: eBGP customers who might blackhole a subnet using the
+blackhole communities
+<!-- /only -->
 ([RFC 3882 §4](https://www.rfc-editor.org/rfc/rfc3882.html#section-4)). RFC 7999, which registered the
 shared community, was written by authors from an Internet exchange, two network operators and Nokia
 ([RFC 7999](https://www.rfc-editor.org/rfc/rfc7999.html)).
 
+<!-- only: srl -->
 **Where loose uRPF came from.** After attacks on several large content hosting companies in February
 2000, a requirement came out of the post mortem: drop packets by source address, pushed to more than 60
 routers within 60 seconds. Barry Greene's account in the RFC says Neil Jarvis and he created loose uRPF
 for this, and combined it with the older technique of using BGP to trigger a distributed drop, which was
 dusted off and documented
+<!-- /only -->
+<!-- only: frr -->
+**Where loose uRPF came from.** After attacks on several large hosting companies in February 2000,
+operators asked for a way to drop packets by source address on more than 60 routers within 60 seconds.
+Neil Jarvis and Barry Greene answered with the change to uRPF that this lab uses
+<!-- /only -->
 ([RFC 5635, Appendix C](https://www.rfc-editor.org/rfc/rfc5635.html#appendix-C)).
 
 ## Reference
 
 - [RFC 5635 §3](https://www.rfc-editor.org/rfc/rfc5635.html#section-3): destination-based RTBH (Concepts, Part 2)
+<!-- only: srl -->
 - [RFC 5635 §4](https://www.rfc-editor.org/rfc/rfc5635.html#section-4): source-based RTBH with uRPF (Concepts, Part 3 and its fold)
+<!-- /only -->
+<!-- only: frr -->
+- [RFC 5635 §4](https://www.rfc-editor.org/rfc/rfc5635.html#section-4): source-based RTBH with uRPF (Concepts, Part 3)
+<!-- /only -->
 - [RFC 5635 §1, §3.1, §3.2, §4.1, Appendix C](https://www.rfc-editor.org/rfc/rfc5635.html): why drop with routes, "completing" the attack, safety filters, who may trigger a source blackhole, and the history of loose uRPF (Concepts, Parts 2 and 3, Background)
 - [RFC 3882 §4](https://www.rfc-editor.org/rfc/rfc3882.html#section-4): D. Turk (Bell Canada, 2004), blackholing with BGP communities and the risk of customers misusing it (Background)
 - [RFC 7999 §5](https://www.rfc-editor.org/rfc/rfc7999.html#section-5): the BLACKHOLE community value, 65535:666 (Part 2)
 - [RFC 7999 §3.2](https://www.rfc-editor.org/rfc/rfc7999.html#section-3.2): keeping blackholes local with NO_EXPORT or NO_ADVERTISE (Part 2)
 - [RFC 7999 §1, §3.1, §3.3](https://www.rfc-editor.org/rfc/rfc7999.html#section-1): why one shared community, agreeing on it first, and keeping the prefix as long as possible (Part 2)
 - [RFC 3704 §2.4](https://www.rfc-editor.org/rfc/rfc3704.html#section-2.4): loose uRPF (Part 3)
+<!-- only: srl -->
 - [RFC 8956](https://www.rfc-editor.org/rfc/rfc8956.html): FlowSpec for IPv6 (AFI 2) (Concepts, Part 4 fold)
 - [RFC 8955 §7](https://www.rfc-editor.org/rfc/rfc8955.html#section-7): FlowSpec traffic filtering actions (Part 4)
+<!-- /only -->
+<!-- only: frr -->
+- [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html): standard communities and the well-known values (Concepts)
+- [RFC 8955 §4.2](https://www.rfc-editor.org/rfc/rfc8955.html#section-4.2) and [RFC 8956](https://www.rfc-editor.org/rfc/rfc8956.html): FlowSpec components; IPv6 FlowSpec (Concepts)
+- Cloudflare, [Today's outage post mortem](https://blog.cloudflare.com/todays-outage-post-mortem-82515/) (2013): the FlowSpec rule that crashed its routers (Concepts)
+<!-- /only -->
 - [RFC 8955 §6, §12](https://www.rfc-editor.org/rfc/rfc8955.html#section-6): why validation follows the unicast route, and FlowSpec's limits (Part 4)
+<!-- only: frr -->
+- [RFC 5635 §4](https://www.rfc-editor.org/rfc/rfc5635.html#section-4): some vendors' loose mode also fails on a discard route (Concepts)
+- Linux source, [net/ipv4/fib_frontend.c](https://github.com/torvalds/linux/blob/master/net/ipv4/fib_frontend.c), function fib_validate_source: a blackhole route fails the reverse check (Concepts)
+- [RFC 7454 §6.1.3](https://www.rfc-editor.org/rfc/rfc7454.html#section-6.1.3): prefixes longer than /24 are usually not accepted (Concepts)
+<!-- /only -->
 - [RFC 5575 §1](https://www.rfc-editor.org/rfc/rfc5575.html#section-1): the 2009 first version of FlowSpec and why it uses BGP (Concepts)
+<!-- only: srl -->
 - [FRR: BGP](https://docs.frrouting.org/en/latest/bgp.html): the `blackhole` well-known community, `disable-connected-check` (Parts 2–3)
+<!-- /only -->
+<!-- only: frr -->
+- [FRR: BGP](https://docs.frrouting.org/en/latest/bgp.html): the `blackhole` well-known community, `disable-connected-check` (Parts 2–3); FRR source (bgpd/bgp_route.c) shows the connected next-hop check that this option lifts for single-hop eBGP
+<!-- /only -->
 - [Linux ip-sysctl](https://docs.kernel.org/networking/ip-sysctl.html): `rp_filter` (Part 3)
+<!-- only: srl -->
 - [SR Linux: BGP](https://documentation.nokia.com/srlinux/26-10/books/routing-protocols/bgp.html): BGP FlowSpec in SR Linux 26.10 (Part 4)
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): route types `blackhole`, `unreachable` and `prohibit` (Going deeper: blackhole, unreachable and prohibit routes)
 - [Linux source, net/ipv4/fib_frontend.c](https://github.com/torvalds/linux/blob/master/net/ipv4/fib_frontend.c): `fib_validate_source()` rejects non-unicast routes in the reverse-path check (Going deeper: blackhole, unreachable and prohibit routes)
@@ -868,5 +1208,11 @@ dusted off and documented
 - [RFC 1997](https://www.rfc-editor.org/rfc/rfc1997.html): the NO_EXPORT and NO_ADVERTISE well-known communities (Concepts)
 - [RFC 8955 §4.2.2](https://www.rfc-editor.org/rfc/rfc8955.html#section-4.2.2): the 12 FlowSpec component types (Concepts)
 - FRR 10.4.1 source, [bgp_nht.c](https://github.com/FRRouting/frr/blob/frr-10.4.1/bgpd/bgp_nht.c): the connected-next-hop check that disable-connected-check turns off (Implementation notes)
+<!-- /only -->
+<!-- only: frr -->
+- [Gcore: DDoS protection with GRE tunneling and BGP routing](https://docs.gcore.com/ddos-protection/onboarding-service/gre-tunneling/about-gcore-ddos-protection-with-gre-tunneling-and-bgp-routing): scrubbing by BGP diversion and GRE return (Implementation notes)
+- [RFC 7999 §1, §3](https://www.rfc-editor.org/rfc/rfc7999.html#section-3) and [RFC 8326](https://www.rfc-editor.org/rfc/rfc8326.html): BLACKHOLE and GRACEFUL_SHUTDOWN (Concepts)
+- [RFC 8955 §7](https://www.rfc-editor.org/rfc/rfc8955.html#section-7): FlowSpec traffic-filtering actions (Concepts, Part 4)
+<!-- /only -->
 - [nstat(8)](https://man7.org/linux/man-pages/man8/nstat.8.html): `-n` updates the history without printing, a plain call prints the increments since the last one, `-a` absolute values, `-z` zeros
 - Live output from this lab (Dec 11 2026): after `nstat -n`, `TcpExtIPReversePathFilter` +5 for `bot`'s five pings, in each of two runs (Part 3)

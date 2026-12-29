@@ -1,0 +1,20 @@
+/* The browser preview's own bits on top of the PYITE UI: the PREVIEW banner and the start-up progress line.
+   It uses the UI's own colour variables (labctl/ui/style.css), so light and dark themes both work. */
+#blBanner { display: flex; gap: .6em; align-items: center; padding: 4px 12px; font-size: 13px;
+  background: color-mix(in srgb, var(--accent, #4c8dff) 16%, transparent); border-bottom: 1px solid var(--line, #8884); }
+#blBanner b { letter-spacing: .08em; color: var(--accent, #4c8dff); }
+#blBanner a { margin-left: auto; }
+#blProgress { display: flex; gap: 1em; align-items: center; padding: 6px 12px; font-size: 13px;
+  border-bottom: 1px solid var(--line, #8884); }
+#blProgress[hidden] { display: none; }
+#blProgress .bl-steps b { font-weight: normal; opacity: .5; }
+#blProgress .bl-steps b.done { opacity: .8; }
+#blProgress .bl-steps b.now { font-weight: 600; opacity: 1; }
+#blProgress .bl-meter { width: 180px; height: 6px; border-radius: 3px; background: var(--line, #8884); overflow: hidden; }
+#blProgress .bl-meter[hidden] { display: none; }
+#blProgress .bl-meter i { display: block; height: 100%; width: 0; background: var(--accent, #4c8dff); transition: width .2s; }
+#blProgress .bl-note { opacity: .8; }
+/* what needs the installed PYITE's server: the viewer, Play, search, Help, learner profiles */
+#btnViewer, #btnPlay, #btnSearch, #btnHelp, #btnProfile { display: none !important; }
+/* the capture panel's file export reads a pcapng the UI server writes; Wireshark live needs Edgeshark */
+.capbar .export, .capbar .wshark { display: none !important; }

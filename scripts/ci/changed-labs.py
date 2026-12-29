@@ -48,7 +48,8 @@ FEATURES = {
     "flows": ["traffic.py", "tgen.py", "flowgen.py", "flows.py", "pktparse.py"],
 }
 # Paths every lab test goes through (labctl start, check, solve, stop, and the VM's install).
-CORE = ["labctl/labctl", "labctl/pyite/core.py", "labctl/pyite/cli.py", "labctl/pyite/clabsrc.py",
+CORE = ["labctl/labctl", "labctl/pyite/core.py", "labctl/pyite/loader.py", "labctl/pyite/validation.py",
+        "labctl/pyite/cli.py", "labctl/pyite/clabsrc.py",
         "labctl/pyite/names.py", "labctl/pyite/engines.py", "labctl/pyite/hostcheck.py",
         "labctl/pyite/resources.py", "labctl/pyite/protocols.py", "labctl/pyite/radios.py",
         "scripts/test-labs.py", "scripts/test-labs.sh", "scripts/install.sh"]

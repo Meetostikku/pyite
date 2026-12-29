@@ -1,5 +1,6 @@
 """Every input of the PYITE lab images is pinned (user, Dec 16: nothing upgrades between releases), and every
 image build ends by checking its packages against its lock file (images/pins/pyite-lockcheck)."""
+import hashlib
 import re
 import subprocess
 import textwrap
@@ -38,6 +39,8 @@ def test_every_from_is_a_digest_or_a_local_image(name):
     args = dict(re.findall(r"^ARG (\w+)=(\S+)", text, re.M))
     for ref in re.findall(r"^FROM (\S+)", text, re.M):
         ref = re.sub(r"\$\{(\w+)\}", lambda m: args.get(m.group(1), m.group(0)), ref)
+        if ref == "scratch":   # Docker's empty image, nothing pulled (pyite/auto's default galaxy stage, #2015)
+            continue
         assert LOCAL.match(ref) or re.search(r"@sha256:[0-9a-f]{64}$", ref), f"{name}: FROM {ref} isn't pinned"
 
 
@@ -61,7 +64,8 @@ def test_downloads_are_checked(name):
     """A file fetched with curl is checked by its sha256 in the same RUN, and pip installs only with hashes."""
     for run in re.findall(r"^RUN .*?(?<!\\)\n", dockerfile(name), re.M | re.S):
         if re.search(r"curl -fsSL", run):
-            assert "sha256sum -c" in run, f"{name}: {run[:80]}"
+            # sha256sum -c, or for pyite/auto's collections collection-check.sh (either of two hashes, #2015)
+            assert "sha256sum -c" in run or "collection-check.sh" in run, f"{name}: {run[:80]}"
         if "pip install" in run:
             assert "--require-hashes" in run, f"{name}: {run[:80]}"
         assert "edge/" not in run, f"{name}: Alpine's edge repositories change every day"
@@ -424,17 +428,70 @@ def test_auto_image_pins_its_release_binaries_per_arch():
     assert "sha256sum -c" in run and "/opt/pyite/binaries.txt" in run
 
 
+def collection_lines():
+    """images/auto/collections.txt as (FILE, GALAXY_SHA256, SECOND_SHA256 or None, comment) tuples."""
+    out = []
+    for ln in (REPO / "images/auto/collections.txt").read_text().splitlines():
+        if not ln or ln.startswith("#"):
+            continue
+        fields, _, comment = ln.partition(" # ")
+        f, galaxy, *second = fields.split()
+        out.append((f, galaxy, second[0] if second else None, comment, len(second)))
+    return out
+
+
 def test_auto_collections_list_hashes_every_tarball():
-    lines = [ln.split() for ln in (REPO / "images/auto/collections.txt").read_text().splitlines()
-             if ln and not ln.startswith("#")]
-    assert lines and all(len(x) == 2 and x[0].endswith(".tar.gz") and re.fullmatch(r"[0-9a-f]{64}", x[1])
-                         for x in lines)
-    names = {re.sub(r"-[0-9][^-]*\.tar\.gz$", "", f).replace("-", ".", 1) for f, _ in lines}
+    lines = collection_lines()
+    hexsum = re.compile(r"[0-9a-f]{64}")
+    assert lines and all(f.endswith(".tar.gz") and hexsum.fullmatch(g) for f, g, *_ in lines)
+    for f, galaxy, second, comment, extra in lines:
+        assert extra <= 1, f"{f}: at most two hashes"
+        if second:   # the GitHub-tag build (#2015): its own hash, and where it came from: repository, tag, commit
+            assert hexsum.fullmatch(second) and second != galaxy, f
+            assert re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+ \S+ [0-9a-f]{40}", comment), f
+    names = {re.sub(r"-[0-9][^-]*\.tar\.gz$", "", f).replace("-", ".", 1) for f, *_ in lines}
     lock = (REPO / "images/auto/lock.txt").read_text()
     if "# galaxy" in lock:
         galaxy = lock.split("# galaxy", 1)[1].split("\n# ", 1)[0]
         locked = {ln.split()[0] for ln in galaxy.splitlines()[1:] if ln.strip()}
         assert names <= locked, names - locked
+
+
+COLLECTION_CHECK = REPO / "images/auto/collection-check.sh"
+
+
+@pytest.mark.parametrize("args, ok", [
+    (["GOOD", "OTHER"], True),          # Galaxy's hash
+    (["OTHER", "GOOD"], True),          # the second hash (the GitHub-tag build)
+    (["GOOD"], True),                   # a line with one hash
+    (["OTHER", "OTHER2"], False),       # neither: a changed or wrong file
+    (["OTHER"], False),
+    (["OTHER", "#"], False),            # a comment where the second hash would be is skipped
+    (["OTHER", ""], False),
+    (["GOOD_UPPER", "OTHER"], False),   # only 64 lowercase hex digits count
+])
+def test_collection_check_accepts_either_hash_and_nothing_else(tmp_path, args, ok):
+    f = tmp_path / "x-y-1.0.0.tar.gz"
+    f.write_bytes(b"a collection tarball")
+    good = hashlib.sha256(f.read_bytes()).hexdigest()
+    sums = {"GOOD": good, "GOOD_UPPER": good.upper(), "OTHER": "0" * 64, "OTHER2": "1" * 64}
+    r = subprocess.run(["sh", str(COLLECTION_CHECK), str(f), *[sums.get(a, a) for a in args]])
+    assert (r.returncode == 0) is ok
+
+
+def test_collection_check_refuses_a_missing_file(tmp_path):
+    r = subprocess.run(["sh", str(COLLECTION_CHECK), str(tmp_path / "none.tar.gz"), "0" * 64])
+    assert r.returncode == 1
+
+
+def test_auto_build_and_installer_check_with_collection_check():
+    """The image build and install.sh's cache pass both hashes of each line to collection-check.sh (#2015)."""
+    run = next(r for r in re.findall(r"^RUN .*?(?<!\\)\n", dockerfile("auto"), re.M | re.S) if "collections.txt" in r)
+    assert 'read -r f sum alt _' in run and 'collection-check.sh "$f" "$sum" "$alt"' in run
+    assert "sha256sum -c" not in run
+    install = (REPO / "scripts/install.sh").read_text()
+    body = install.split("galaxy_cache() {", 1)[1].split("\n}\n", 1)[0]
+    assert "read -r f sum alt rest" in body and body.count('"$sum" "$alt"') == 2
 
 
 def test_auto_tofu_lock_covers_both_architectures():

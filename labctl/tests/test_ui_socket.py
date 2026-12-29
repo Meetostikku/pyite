@@ -211,6 +211,34 @@ def test_static_serves_the_ui(server):
     assert headers["x-content-type-options"] == "nosniff"
 
 
+def test_static_etag_revalidates_with_a_304(server, monkeypatch, tmp_path):
+    # the UI's cache-busting: an unchanged file costs a 304 and no body, a changed one comes whole again
+    import os
+    port, _ = server
+    ui = tmp_path / "ui"
+    ui.mkdir()
+    f = ui / "app.js"
+    f.write_text("one")
+    monkeypatch.setattr(ui_server, "STATIC", ui.resolve())
+    status, h, body = get(port, "/app.js")
+    assert status == 200 and body == b"one" and h["cache-control"] == "no-cache"
+    tag = h["etag"]
+    status, h, body = get(port, "/app.js", extra=f"\nIf-None-Match: {tag}")
+    assert status == 304 and body == b"" and h["etag"] == tag
+    assert get(port, "/app.js", extra='\nIf-None-Match: "other", ' + tag)[0] == 304
+    f.write_text("two!")
+    os.utime(f, ns=(f.stat().st_atime_ns, f.stat().st_mtime_ns + 1_000_000))
+    status, h, body = get(port, "/app.js", extra=f"\nIf-None-Match: {tag}")
+    assert status == 200 and body == b"two!" and h["etag"] != tag
+
+
+def test_pages_carry_no_hand_kept_cache_busters():
+    # ETags do it (test above); a ?v=N would only make merge conflicts again
+    import re
+    for page in ui_server.STATIC.glob("*.html"):
+        assert not re.search(r'(?:src|href)="[^"]+\?v=', page.read_text()), page.name
+
+
 # ---- request bodies
 
 def test_oversized_body_refused_before_reading(server):

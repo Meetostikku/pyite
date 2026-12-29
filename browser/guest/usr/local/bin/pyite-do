@@ -1,0 +1,8 @@
+#!/bin/sh
+# pyite-do <id> <base64 script | ->: the page's framed command (serial 0). Prints <id>_B, the script's
+# output (stdout and stderr), then <id>_E <exit code>. "-" runs what pyite-put collected for <id>.
+id=$1
+if [ "$2" = - ]; then s=$(base64 -d "/tmp/.pyite-put.$id"); rm -f "/tmp/.pyite-put.$id"; else s=$(printf %s "$2" | base64 -d); fi
+printf '%s_B\n' "$id"
+sh -c "$s" </dev/null 2>&1
+printf '\n%s_E %s\n' "$id" "$?"

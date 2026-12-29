@@ -2,7 +2,14 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - The `syslog-pipeline` series, all four steps: the relay, its forward to `logs` over the Transmission Control Protocol (TCP), Loki's labels and LogQL, and Loki's rules. This lab's network is that series' network after its last step, with three things broken.
+<!-- /only -->
+<!-- only: frr -->
+**This is the FRR version of `syslog-troubleshooting`.** All four routers run FRRouting (FRR) and send through BusyBox syslogd, so every ticket's evidence is on the routers, the relay and `logs`. What an FRR-only learner doesn't see here: a router that writes Request for Comments (RFC) 5424 itself and chooses its own lines by subsystem and priority before they leave it (FRR's `log syslog` has one level for all its daemons, so in this network any choosing happens at the relay). The SR Linux version, `syslog-troubleshooting`, has an SR Linux router in `r4`'s place.
+
+- The `syslog-pipeline-frr` series, all four steps: the relay, its forward to `logs` over the Transmission Control Protocol (TCP), Loki's labels and LogQL, and Loki's rules. This lab's network is that series' network after its last step, with three things broken.
+<!-- /only -->
 - `services-logging-snmp`: a router's first syslog message, from an SR Linux router. Its FRR version, services-logging-snmp-frr, teaches the `log syslog` command of FRRouting (FRR).
 
 ## Scenario
@@ -10,13 +17,23 @@
 The site's log path has been running for a week. Three tickets are open:
 
 1. **"No logs from r3."** r3 was rebuilt yesterday. Its routing works, but nobody can find a line from it in Loki since.
+<!-- only: srl -->
 2. **"srl1 says its Border Gateway Protocol (BGP) session to r3 is down."** Loki shows srl1's session to r3 going down this morning, and nothing after. `show network-instance default protocols bgp neighbor` on srl1 says the session is established.
+<!-- /only -->
+<!-- only: frr -->
+2. **"r4's Border Gateway Protocol (BGP) session to r3 is down."** Loki shows r4's session to r3 going down this morning, and nothing after. `show bgp summary` on r4 says the session is established.
+<!-- /only -->
 3. **"The flapping alert doesn't work."** A tester took a session down three times in five minutes to try the new `BGPSessionFlapping` alert. Nothing reached Alertmanager.
 
 | Node | Role |
 |---|---|
+<!-- only: srl -->
 | `r1`, `r2`, `r3` | FRR routers, each with BusyBox syslogd forwarding to `relay` over the User Datagram Protocol (UDP) |
 | `srl1` | a router that runs Nokia's SR Linux, sending its BGP messages to `relay` itself |
+<!-- /only -->
+<!-- only: frr -->
+| `r1`, `r2`, `r3`, `r4` | FRR routers, each with BusyBox syslogd forwarding to `relay` over the User Datagram Protocol (UDP); `r4` is the newest |
+<!-- /only -->
 | `relay` | rsyslog: listens on UDP 514, archives each sender in `/var/log/senders/`, forwards to `logs` over TCP with a disk-assisted queue |
 | `logs` | rsyslog (archive in `/var/log/remote/`), Promtail, Loki with its ruler (the part that runs rules on a schedule), Prometheus, Alertmanager and Grafana |
 
@@ -32,16 +49,28 @@ Every log line in this network takes the same path, and each hop has its own evi
 
 | Hop | Where to look |
 |---|---|
+<!-- only: srl -->
 | the program logs it | FRR: `show running-config \| include log`; SR Linux: `info from running / system logging` |
 | the router's syslog daemon sends it | `tr '\0' ' ' < /proc/$(pidof syslogd)/cmdline` in the shell (its `-R` says where); on SR Linux, the remote server's `transport`, `remote-port` and filters |
+<!-- /only -->
+<!-- only: frr -->
+| the program logs it | `show running-config \| include log`, and the router's own copy, `/var/log/messages` |
+| the router's syslog daemon sends it | `tr '\0' ' ' < /proc/$(pidof syslogd)/cmdline` in the shell (its `-R` says where) |
+<!-- /only -->
 | the relay receives it | `ss -lnu` (what the relay listens on), `tcpdump -ni eth3 udp` (what arrives), `ls -l /var/log/senders/` |
+<!-- only: srl -->
 | the relay forwards it | `/etc/rsyslog.d/forward/*.conf`, the queue's files in `/var/spool/rsyslog/` |
+<!-- /only -->
+<!-- only: frr -->
+| the relay forwards it | `/etc/rsyslog.d/forward/*.conf` (in file-name order) and the files they read, the queue's files in `/var/spool/rsyslog/` |
+<!-- /only -->
 | logs archives it | `/var/log/remote/<host>.log` |
 | Loki stores it | `lq '{host="..."}'`, `logcli series '{}'` for the labels that exist |
 | a rule finds it | the rule's `expr`, run by hand with `lq` |
 
 Start where the ticket says the line is missing, and walk back towards the router until you find it. The fault is between the last hop where you saw it and the first where you didn't.
 
+<!-- only: srl -->
 ```show
 title: "A line's path, and where each ticket says it's missing"
 text: "The hops one log line takes in this network. Each ticket says the line is missing at the right-hand end; finding the hop where it stops is the ticket."
@@ -65,6 +94,32 @@ simulate:
     pins: {now: rule}
     mark: {line.rule: {text: "matched?", tone: warn}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: "A line's path, and where each ticket says it's missing"
+text: "The hops one log line takes in this network. Each ticket says the line is missing at the right-hand end; finding the hop where it stops is the ticket."
+simplifies: "Where each line goes missing is not shown: finding it is the ticket."
+scene:
+  type: lanes
+  from: "syslog-troubleshooting-frr: the path of one log line, after the syslog-pipeline-frr series"
+  lanes: [{line: one log line}]
+  slots: [{rtr: router}, {rly: relay}, {col: logs}, {loki: Loki}, {rule: rules}]
+simulate:
+  - caption: "The router's program logs a line, and its syslog daemon sends it to the relay over UDP."
+    pins: {now: rtr}
+    mark: {line.rtr: {text: "logged, sent over UDP", tone: info}}
+  - caption: "The relay archives it per sender and forwards it over TCP, through its queue."
+    pins: {now: rly}
+    mark: {line.rly: {text: "archived, forwarded", tone: info}}
+  - caption: "logs archives it and Promtail pushes it to Loki with its labels."
+    pins: {now: loki}
+    mark: {line.col: {text: archived, tone: info}, line.loki: {text: "stored, labeled", tone: info}}
+  - caption: "Every 30 s Loki's ruler runs its queries over the stored lines; what matches becomes a metric or an alert."
+    pins: {now: rule}
+    mark: {line.rule: {text: "matched?", tone: warn}}
+```
+<!-- /only -->
 
 ### Not sent, sent but dropped, stored but not matched
 
@@ -87,6 +142,7 @@ A line missing from a query can be missing for three different reasons, and each
 3. On `r3`: is FRR logging (`show running-config | include log`)? Is the router keeping its own copy (`tail /var/log/messages` in the shell)? Where is its syslog daemon sending? BusyBox's `pgrep -a` shows no arguments, so read them from `/proc`: `tr '\0' ' ' < /proc/$(pidof syslogd)/cmdline`.
 4. On `relay`: what does it listen on (`ss -lnu`), and what arrives from r3 (`tcpdump -ni eth3 udp or icmp`, while you clear a session on r3)?
 
+<!-- only: srl -->
 ```show
 title: What arrives at the relay from r3
 text: "Watch r3's log LAN while you clear one of r3's sessions: which packets come from r3, where they are addressed, and whether the relay answers."
@@ -96,6 +152,18 @@ live:
   label: syslog and ICMP
   color: "#e8590c"
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: What arrives at the relay from r3
+text: "Watch r3's log LAN while you clear one of r3's sessions: which packets come from r3, to which port, and what the relay sends back."
+live:
+  link: relay:eth3
+  filter: udp or icmp
+  label: syslog and ICMP
+  color: "#e8590c"
+```
+<!-- /only -->
 
 When a UDP datagram reaches a port where nothing listens, the receiving host should answer ([Request for Comments (RFC) 1122 §3.2.2.1](https://www.rfc-editor.org/rfc/rfc1122.html#section-3.2.2.1) says SHOULD), and Linux does, with an Internet Control Message Protocol (ICMP) "port unreachable" message, and the datagram is gone.
 
@@ -108,17 +176,55 @@ The sender's syslog daemon doesn't retry: syslog has no acknowledgement ([RFC 54
 
 ### Where to look
 
+<!-- only: srl -->
 1. In Loki: what does srl1 send at all? `lq '{host="srl1"}' --since=1h`, and its streams: `logcli --addr=http://127.0.0.1:3100 series '{host="srl1"}'`. Which labels and values do its lines carry, and which session changes do they show?
 2. In `syslog-pipeline-collect` you saw srl1's BGP manager log a session change. Its line for the session going down, from that lab's measured run:
+<!-- /only -->
+<!-- only: frr -->
+1. In Loki: what does r4 send at all? `lq '{host="r4"}' --since=1h`, and its streams: `logcli --addr=http://127.0.0.1:3100 series '{host="r4"}'`.
+2. In `syslog-pipeline-collect-frr` you saw what FRR logs for one session change, from both ends: a NOTIFICATION, an `%ADJCHANGE ... Down` with its reason, and an `%ADJCHANGE ... Up`. On `r4`, `tail /var/log/messages` in the shell shows what r4 itself logged this morning.
+3. On `relay`: `tail /var/log/senders/r4.log` is everything the relay received from r4. Compare it with `tail /var/log/remote/r4.log` on `logs`. A line in the first and not in the second was received and not forwarded.
+4. On `relay`: the forwarding rules, `/etc/rsyslog.d/forward/*.conf`, in the order rsyslog includes them.
+<!-- /only -->
 
+<!-- only: srl -->
 ```text
 <180>1 2026-12-24T00:14:50.628712+00:00 srl1 sr_bgp_mgr … Peer 10.0.34.0 … IDLE … RECVNOTIFY
 ```
+<!-- /only -->
+<!-- only: frr -->
+Every line FRR logs starts with its **unique ID** in square brackets, such as `[PXVXG-TFNNT]` (FRR's `log unique-id`, on by default). FRR builds each ID from the source file, the message's format and its severity, so every line made by the same message in the code carries the same ID, on every router running this FRR, whatever peer or reason fills it in. That makes the ID a stable handle for one kind of message. FRR's documentation says IDs do not change randomly, but cleanup work may change many of them between releases.
+<!-- /only -->
 
+<!-- only: srl -->
 3. Decode that line's priority value (below). Then find srl1's line for the same session coming back up, in that lab's Task 4 on `relay`, and decode its priority value the same way.
 4. On `srl1`: `info from running / system logging remote-server 192.168.14.1`. What does each filter let through, and which of the lines you decoded would pass it?
 5. On `relay`: `tail /var/log/senders/srl1.log`. Are the same kinds missing there too? Then the line was dropped before the relay.
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: "What in a line a filter can match"
+text: "Step through the three kinds of line FRR logs for one session change, each with its unique ID."
+simplifies: "Three kinds of line from a measured run, shortened; which of them reach Loki here is the ticket."
+scene: {type: table, from: "syslog-troubleshooting-frr capture 20261225-125009 (Mac), FRR 10.4.1 on r3"}
+tables:
+  "FRR's lines for one session change":
+    columns: [line, unique ID]
+    rows:
+      - ["%NOTIFICATION(Hard Reset): …", "H7QV4-WR3ZD"]
+      - ["%ADJCHANGE: … Down …", "PXVXG-TFNNT"]
+      - ["%ADJCHANGE: … Up", "its own (in the relay's log)"]
+simulate:
+  - caption: "The NOTIFICATION that ends the session, for an administrative shutdown or reset: one ID for every such line, sent or received."
+    mark: {"FRR's lines for one session change": {"%NOTIFICATION(Hard Reset): …": {unique ID: info}}}
+  - caption: "The session going down, with the reason at the end of the line: one ID, whatever the reason."
+    mark: {"FRR's lines for one session change": {"%ADJCHANGE: … Down …": {unique ID: warn}}}
+  - caption: "The session coming back: its own ID, which you can read at the start of the line in the relay's log. Three kinds of line, three IDs."
+    mark: {"FRR's lines for one session change": {"%ADJCHANGE: … Up": {unique ID: ok}}}
+```
+<!-- /only -->
 
+<!-- only: srl -->
 A syslog line's **priority value** (PRI), the number in angle brackets, is the facility times 8 plus the severity. To take one apart, divide it by 8: the whole part is the facility, the remainder the severity. The facilities this network uses are local6 (22) and local7 (23). The severities, from most to least severe: emergency 0, alert 1, critical 2, error 3, warning 4, notice 5, informational 6, debug 7.
 
 ```show
@@ -141,6 +247,10 @@ simulate:
 ```
 
 **Task 2.** Get srl1's line for its session to r3 coming back up into Loki, without sending more of srl1's subsystems than BGP. Then restart the session from r3 (`neighbor 10.0.34.1 shutdown`, then `no neighbor 10.0.34.1 shutdown`, under `router bgp 65003`).
+<!-- /only -->
+<!-- only: frr -->
+**Task 2.** Get r4's line for its session to r3 coming back up into Loki, without forwarding more of r4's lines than the team asked for. Then restart the session from r3 (`neighbor 10.0.34.1 shutdown`, then `no neighbor 10.0.34.1 shutdown`, under `router bgp 65003`).
+<!-- /only -->
 
 
 ## Part 3 — Ticket 3: the alert that never fired
@@ -154,6 +264,7 @@ simulate:
 
 A Loki rule whose query matches no lines isn't an error: the query is valid, and it returns nothing, so the rule loads, runs every 30 seconds and never has a value.
 
+<!-- only: srl -->
 ```show
 title: "Taking a rule's query apart"
 text: "Step through testing a rule by hand: the whole expression, then its parts, until one returns lines."
@@ -175,6 +286,30 @@ simulate:
   - caption: "Only when the lines are right does the count matter: is it 3 or more for one host and peer?"
     mark: {"the alert's expression, piece by piece": {count and threshold: {piece: ok}}}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: "Taking a rule's query apart"
+text: "Step through testing a rule by hand: the whole expression, then its parts, until one returns lines."
+simplifies: "The order to try the parts in; this card doesn't show what each returns here, which is the ticket."
+scene: {type: table, from: "syslog-troubleshooting-frr, Ticket 3: the method"}
+tables:
+  "the alert's expression, piece by piece":
+    columns: [piece, try it as]
+    rows:
+      - [stream selector, "lq '{…}'"]
+      - [line filters, "lq '{…} |= …'"]
+      - [regexp parser, "lq '{…} |= … | regexp …'"]
+      - [count and threshold, "the rule's expr without >= 3"]
+simulate:
+  - caption: "Start with the selector alone. If it returns nothing, nothing after it can: the fault is in the selector, or the lines' labels."
+    mark: {"the alert's expression, piece by piece": {stream selector: {piece: info}}}
+  - caption: "Add each line filter and the parser in turn. The piece that turns lines into nothing is the one to read closely."
+    mark: {"the alert's expression, piece by piece": {line filters: {piece: info}, regexp parser: {piece: info}}}
+  - caption: "Only when the lines are right does the count matter: is it 3 or more for one host and peer?"
+    mark: {"the alert's expression, piece by piece": {count and threshold: {piece: ok}}}
+```
+<!-- /only -->
 
 **Task 3.** Make `BGPSessionFlapping` fire when one session goes down three times within 10 minutes, without changing what it counts or its threshold. Then flap r2's session to r1 three times, about 15 seconds apart (`neighbor 10.0.12.0 shutdown`, a few seconds, `no neighbor 10.0.12.0 shutdown`, under `router bgp 65002`).
 
@@ -203,9 +338,16 @@ simulate:
 
 From the **Checks** panel, or in a terminal:
 
+<!-- only: srl -->
 ```console
 labctl check syslog-troubleshooting
 ```
+<!-- /only -->
+<!-- only: frr -->
+```console
+labctl check syslog-troubleshooting-frr
+```
+<!-- /only -->
 
 ## Security lens
 
@@ -216,16 +358,32 @@ labctl check syslog-troubleshooting
 ## Further consideration
 
 1. What would make a loss of log lines visible on the day it begins, rather than a day later?
+<!-- only: srl -->
 2. A site might want warning and above from most subsystems, and everything from BGP. How would you write that on SR Linux, and how would you prove it lets through what you meant?
+<!-- /only -->
+<!-- only: frr -->
+2. FRR's documentation says message IDs can change between releases. If a relay chose lines by their IDs, what would you check before upgrading the routers' FRR, and what would choosing by program and text cost you instead?
+<!-- /only -->
 3. How would you test a new rule or filter before trusting it, every time, so that a mistake in it can't reach production?
 
 ## Reference
 
+<!-- only: srl -->
 - [RFC 5424, The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424.html): PRI, facilities and severities (Part 2).
+<!-- /only -->
+<!-- only: frr -->
+- [RFC 5424, The Syslog Protocol](https://www.rfc-editor.org/rfc/rfc5424.html): PRI, facilities and severities, the first field of every archived line (Parts 1 and 2).
+<!-- /only -->
 - [RFC 5426, Transmission of Syslog Messages over UDP](https://www.rfc-editor.org/rfc/rfc5426.html): syslog has no acknowledgement, so no retransmission (Part 1).
 - [RFC 1122, Requirements for Internet Hosts](https://www.rfc-editor.org/rfc/rfc1122.html): a host should answer a datagram to a port with no listener with ICMP port unreachable (Part 1).
 - [BusyBox, syslogd](https://busybox.net/downloads/BusyBox.html): `-R` and `-L` (Part 1).
+<!-- only: srl -->
 - [Nokia SR Linux, Logging](https://documentation.nokia.com/srlinux/25-7/books/config-basics/logg.html): remote servers, subsystems and their filters (Part 2).
+<!-- /only -->
+<!-- only: frr -->
+- [FRR, Basic commands](https://docs.frrouting.org/en/latest/basic.html): `log syslog` and `log unique-id`, and how the IDs are made (Part 2).
+- [rsyslog, lookup tables](https://docs.rsyslog.com/doc/configuration/lookup_tables.html), [re_extract()](https://docs.rsyslog.com/doc/rainerscript/functions/rs-re_extract.html) and [include()](https://docs.rsyslog.com/doc/rainerscript/include.html): what the relay's forwarding rules use (Part 2).
+<!-- /only -->
 - [Grafana Loki 2.9, Alerting and recording rules](https://grafana.com/docs/loki/v2.9.x/alert/): the ruler and its rules (Part 3).
 - [Grafana Loki 2.9, Log queries](https://grafana.com/docs/loki/v2.9.x/query/log_queries/): stream selectors, line filters and parsers (Part 3).
 - [Grafana Loki 2.9, LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `logcli series` (Part 3).

@@ -68,6 +68,25 @@ write_settings() {
   python3 "$REPO/scripts/pyite-settings.py" "$SETTINGS"
 }
 
+# Ansible collection tarballs kept in the VM (Gitea #2015), so a rebuild of pyite/auto doesn't need Galaxy once this
+# machine has them. Each file is checked by images/auto/collection-check.sh against its line in
+# images/<name>/collections.txt: Galaxy's sha256, or the line's second sha256 (the tarball built from the collection's
+# GitHub tag). A missing or wrong one is downloaded from Galaxy again. If Galaxy is down and a file isn't here, the
+# build tries Galaxy itself and says what failed.
+GALAXY_CACHE=/var/cache/pyite/galaxy
+galaxy_cache() {
+  local f sum alt rest tmp check="$REPO/images/auto/collection-check.sh"
+  mkdir -p "$GALAXY_CACHE"
+  grep -v '^#' "$1" | while read -r f sum alt rest; do
+    [[ -n "$f" ]] || continue
+    if sh "$check" "$GALAXY_CACHE/$f" "$sum" "$alt"; then continue; fi
+    tmp="$GALAXY_CACHE/.$f.part"
+    if curl -fsSL --retry 3 -o "$tmp" "https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/$f" \
+       && sh "$check" "$tmp" "$sum" "$alt"; then mv "$tmp" "$GALAXY_CACHE/$f"
+    else rm -f "$tmp"; echo "  Galaxy: $f not downloaded (not in the cache either)"; fi
+  done
+}
+
 lab_images() {
   log "Lab images"
   # Every input of these images is pinned, and each build ends by checking its packages against images/<name>/lock.txt
@@ -75,12 +94,14 @@ lab_images() {
   # from the release's tested images stops here. Which images: the image sets this install has (images.yaml
   # sets: and builds:, Gitea #1487); a set left out is neither built nor pulled. vmguest's build downloads
   # AlmaLinux's cloud image (0.5 GB).
-  local plan kind name digest
+  local plan kind name digest ctx
   plan="$(python3 "$REPO/scripts/pyite-settings.py" "$SETTINGS" plan)" || exit 1
   while read -r kind name digest; do
     [[ "$kind" == build ]] || continue
     echo "build pyite/$name"
-    docker build -q --build-context pins="$REPO/images/pins" -t "pyite/$name:latest" "$REPO/images/$name" >/dev/null
+    ctx=()
+    if [[ -f "$REPO/images/$name/collections.txt" ]]; then galaxy_cache "$REPO/images/$name/collections.txt"; ctx=(--build-context galaxy="$GALAXY_CACHE"); fi
+    docker build -q --build-context pins="$REPO/images/pins" "${ctx[@]}" -t "pyite/$name:latest" "$REPO/images/$name" >/dev/null
   done <<< "$plan"
   if [[ -z "${PYITE_SKIP_PULL:-}" ]]; then
     # a kind with a digest: pull exactly that build, then give it the image's tag

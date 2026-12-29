@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 import yaml
 
 from . import core, pdu, protocols
+from .vblocks import workbook_of
 
 # How long a card with no test watches for its packets: a BGP keepalive comes every 60 s by default. A card
 # stops at its first matching packet, so only a failing card waits this long.
@@ -90,10 +91,9 @@ def named_tests(text: str, tests: list[dict]) -> list[dict]:
 
 def cards(lab: core.Lab) -> list[Card]:
     """The lab's Live cards in workbook order."""
-    f = lab.path / "README.md"
-    if not f.exists():
+    text, out = workbook_of(lab), []
+    if text is None:
         return []
-    text, out = f.read_text(), []
     tests = lab.data.get("tests") or []
     for m in core.FENCE_RE.finditer(text):
         if m.group(1).strip().split()[:1] != ["show"]:

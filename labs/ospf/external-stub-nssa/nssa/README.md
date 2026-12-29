@@ -2,7 +2,12 @@
 
 ## Before you start
 
+<!-- only: srl -->
 - `ospf-external-stub-nssa-totally-stubby`: what stub and totally stubby areas block, the default route that replaces it, and why every router in the area must clear the `E`-bit in its Hello Options.
+<!-- /only -->
+<!-- only: frr -->
+- `ospf-external-stub-nssa-totally-stubby-frr`: what stub and totally stubby areas block, the default route that replaces it, and why every router in the area must clear the `E`-bit in its Hello Options.
+<!-- /only -->
 - The lab before that one: the Type 5 AS-External Link-State Advertisement (LSA), the Autonomous System Boundary Router (ASBR) that originates it, and its Forwarding Address field.
 
 ## Scenario
@@ -18,7 +23,12 @@ Area 1 is now a Totally Stubby area, shielding `r1` from external routes. On the
 
 ## Concepts for this lab
 
+<!-- only: srl -->
 In `ospf-external-stub-nssa-totally-stubby` you blocked external routes with a Totally Stubby area. Such an area forbids a local ASBR completely. For the full comparison of all four area types, read `ospf-reading-areas-external-and-stubs`. This lab adds four things: **NSSAs**, **Type 7 Link-State Advertisements (LSAs)**, **Type 7-to-Type 5 translation**, and **non-zero Forwarding Addresses (FAs)**.
+<!-- /only -->
+<!-- only: frr -->
+In `ospf-external-stub-nssa-totally-stubby-frr` you blocked external routes with a Totally Stubby area. Such an area forbids a local ASBR completely. For the full comparison of all four area types, read `ospf-reading-areas-external-and-stubs`. This lab adds four things: **NSSAs**, **Type 7 Link-State Advertisements (LSAs)**, **Type 7-to-Type 5 translation**, and **non-zero Forwarding Addresses (FAs)**.
+<!-- /only -->
 
 ### How NSSA and Type 7 translation work (RFC 3101)
 
@@ -76,8 +86,14 @@ fields:
 
 **The fix.** The FA carries the ASBR's own OSPF address. Every Area 0 router then takes its own shortest path straight to the ASBR. RFC 3101 says non-zero Forwarding Addresses produce efficient inter-area routing to an NSSA's external destinations when it has multiple border routers ([RFC 3101 §2.3](https://www.rfc-editor.org/rfc/rfc3101.html#section-2.0)).
 
+<!-- only: srl -->
 In this lab Area 2 has one ABR, `r4`, so the shortest path to the Forwarding Address also runs through `r4`. Even so, a real run shows that `r3` routes by the Forwarding Address, not by the translator: the cost it installs proves it.
+<!-- /only -->
+<!-- only: frr -->
+Step through that two-ABR example with and without a Forwarding Address:
+<!-- /only -->
 
+<!-- only: srl -->
 ```show
 title: r3 adds its cost to the Forwarding Address, not to the translator
 text: "A real run after Task 1. r4 translates r5's Type 7 for 192.168.2.0/24. Read on r3 (FRR), in Area 0."
@@ -118,6 +134,29 @@ simulate:
           * 10.0.3.1, via eth2, weight 1
       hl: {"metric 40": ok}
 ```
+<!-- /only -->
+<!-- only: frr -->
+```show
+title: The Forwarding Address lets Area 0 skip the translator
+text: abr1 (higher Router ID) translates; abr2 is much closer to the NSSA ASBR. core sits in Area 0.
+simplifies: The example from the text, not this lab's topology; the costs are illustrative.
+stage:
+  nodes:
+    core: {at: [40, 130], label: Area 0 router}
+    abr1: {at: [300, 30], label: "ABR-1 · translator"}
+    abr2: {at: [300, 230], label: ABR-2}
+    asbr: {at: [560, 130], label: "NSSA ASBR · 10.255.0.5"}
+  links: [{core-abr1: "10"}, {core-abr2: "10"}, {abr1-asbr: "50"}, {abr2-asbr: "10"}]
+simulate:
+  - caption: abr1 has the higher Router ID, so it translates the Type 7 into a Type 5 with Advertising Router abr1 and floods it into Area 0.
+    send: [{from: abr1, to: core, label: "Type 5 · Adv ABR-1", pdu: {proto: OSPF LS Update, LSA: AS-External (translated), Adv Router: ABR-1, Fwd Address: 10.255.0.5}, tag: [Adv Router, Fwd Address], color: "#1c7ed6"}]
+  - caption: With Forwarding Address 0.0.0.0, core would send the traffic via the advertising router, abr1, and abr1 would take its cost-50 link. Total 60.
+    send: [{path: [core, abr1, asbr], label: "FA 0 · cost 60", color: "#c92a2a"}]
+  - caption: The translated Type 5 keeps the ASBR's own Forwarding Address, 10.255.0.5. core looks that address up through OSPF and finds the best path via abr2, cost 20.
+    send: [{path: [core, abr2, asbr], label: "FA .5 · cost 20", color: "#e8590c"}]
+    ports: {core:abr2: {text: best · 20, tone: ok}}
+```
+<!-- /only -->
 
 **The classic FA trap.** RFC 2328 §16.4 requires every non-zero FA to be reachable through an **OSPF intra-area or inter-area** route. Say an ABR filters `r5`'s loopback and transit subnet out of Area 0. Upstream routers still hold the translated Type 5 LSA in their Link-State Database (LSDB). Yet they silently refuse to install the route.
 
@@ -181,6 +220,7 @@ traceroute -n -q1 -w1 192.168.2.10
 
 Notice the `N/P`-bit on `r5` and the preserved non-zero `Forward Address`, `10.255.0.5`, on `r3`:
 
+<!-- only: srl -->
 ```text
 # On r5 (Type 7 inside Area 2 NSSA):
   Options: 0xa  : *|-|-|-|N/P|-|E|-
@@ -192,6 +232,36 @@ Notice the `N/P`-bit on `r5` and the preserved non-zero `Forward Address`, `10.2
   LS Type: AS-external-LSA | Link State ID: 192.168.2.0 | Advertising Router: 10.255.0.4
   Metric Type: 1 | Metric: 20 | Forward Address: 10.255.0.5
 ```
+<!-- /only -->
+<!-- only: frr -->
+On `r5` (`show ip ospf database nssa-external`, the Type 7 LSA for `h2`'s subnet):
+
+```text
+  Options: 0xa  : *|-|-|-|N/P|-|E|-
+  LS Type: NSSA-LSA
+  Link State ID: 192.168.2.0 (External Network Number for NSSA)
+  Advertising Router: 10.255.0.5
+
+  Network Mask: /24
+        Metric Type: 1
+        Metric: 20
+        NSSA: Forward Address: 10.255.0.5
+```
+
+On `r3` (`show ip ospf database external 192.168.2.0`, the translated Type 5 LSA):
+
+```text
+  Options: 0x2  : *|-|-|-|-|-|E|-
+  LS Type: AS-external-LSA
+  Link State ID: 192.168.2.0 (External Network Number)
+  Advertising Router: 10.255.0.4
+
+  Network Mask: /24
+        Metric Type: 1
+        Metric: 20
+        Forward Address: 10.255.0.5
+```
+<!-- /only -->
 
 **How to read it.** In `show ip ospf database nssa-external` on `r5`, `Options: 0xa : *|-|-|-|N/P|-|E|-` shows the Propagate bit (`N/P`). `Advertising Router: 10.255.0.5` is the NSSA ASBR, and `NSSA: Forward Address` is the non-zero FA. In `show ip ospf database external 192.168.2.0` on `r3`, `Advertising Router` has changed to the translator, `10.255.0.4`. `Forward Address` stayed `10.255.0.5`, copied verbatim.
 
@@ -207,7 +277,12 @@ flowchart LR
   R4 -- "Translated Type 5<br/>(Adv=r4, same FA)" --> R3["r3 (Area 0)"]
 ```
 
+<!-- only: srl -->
 `r2` installed `192.168.2.0/24` by resolving `r5`'s Forwarding Address recursively, through Area 0's Type 3 summaries. Traffic from `h1` followed `r1`'s Totally Stubby default, `0.0.0.0/0`, to `r2`. It then crossed Area 0 and the Area 2 NSSA to `h2`. `h2`'s replies came back on `r5`'s more specific `O IA` route for `192.168.1.0/24`. The NSSA default is only a fallback: the longest match wins.
+<!-- /only -->
+<!-- only: frr -->
+`r2` installed `192.168.2.0/24` by resolving `r5`'s Forwarding Address recursively, through Area 0's Type 3 summaries. Traffic from `h1` followed `r1`'s Totally Stubby default, `0.0.0.0/0`, to `r2`. It then crossed Area 0 and the Area 2 NSSA to `h2`. `h2`'s replies came back on `r5`'s specific `O IA` route for `192.168.1.0/24` (metric 50). The NSSA default is only a fallback: the longest match wins.
+<!-- /only -->
 
 Step through the LSAs behind that ping, from `r5` to `r2`:
 

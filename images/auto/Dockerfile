@@ -43,6 +43,11 @@
 # PATH), for `ssh node command` (/etc/environment, read by pam_env) and for sudo (secure_path). systemd services
 # keep systemd's own PATH: a lab unit names /opt/pyite/venv/bin/python3 itself.
 ARG DEBIAN_SNAPSHOT=20261217T050000Z
+# The collection tarballs kept on this machine (Gitea #2015): install.sh passes its cache as the named context
+# "galaxy", which replaces this empty stage. A builder that passes no context gets this empty stage, and every
+# tarball comes from Galaxy as before.
+FROM scratch AS galaxy
+
 FROM pyite/linux:latest
 ARG DEBIAN_SNAPSHOT
 RUN cp /etc/apt/sources.list.d/debian.sources /etc/apt/debian.sources.pyite && \
@@ -128,14 +133,18 @@ RUN apt-get update && cd /opt/pyite/pkg/debian && chown _apt . && \
     ls python3-apt_*.deb python-apt-common_*.deb distro-info-data_*.deb && \
     rm -rf /var/lib/apt/lists/*
 
-# The Ansible collections, from Galaxy by sha256, installed offline into the system-wide collections path
-COPY collections.txt /opt/pyite/collections.txt
-RUN mkdir /tmp/collections && cd /tmp/collections && \
-    grep -v '^#' /opt/pyite/collections.txt | while read -r f sum; do \
-      curl -fsSL -o "$f" "https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/$f" || exit 1; \
-      echo "$sum  $f"; \
-    done > SHA256SUMS && [ "$(wc -l < SHA256SUMS)" = "$(grep -vc '^#' /opt/pyite/collections.txt)" ] && \
-    sha256sum -c SHA256SUMS && \
+# The Ansible collections by sha256, installed offline into the system-wide collections path. Each tarball comes from
+# this machine's cache (the "galaxy" context) when it has the file, otherwise from Galaxy; collection-check.sh accepts
+# the tarball only if its sha256 is the line's Galaxy hash or its second hash (the GitHub-tag build, Gitea #2015).
+COPY collections.txt collection-check.sh /opt/pyite/
+RUN --mount=type=bind,from=galaxy,target=/galaxy \
+    mkdir /tmp/collections && cd /tmp/collections && \
+    grep -v '^#' /opt/pyite/collections.txt | while read -r f sum alt _; do \
+      if [ -f "/galaxy/$f" ]; then cp "/galaxy/$f" "$f"; \
+      else curl -fsSL -o "$f" "https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/$f" || exit 1; fi; \
+      sh /opt/pyite/collection-check.sh "$f" "$sum" "$alt" || { echo "$f: sha256 is neither hash in collections.txt" >&2; exit 1; }; \
+      echo "$f"; \
+    done > CHECKED && [ "$(wc -l < CHECKED)" = "$(grep -vc '^#' /opt/pyite/collections.txt)" ] && \
     ansible-galaxy collection install --offline -p /usr/share/ansible/collections ./*.tar.gz && \
     cd / && rm -rf /tmp/collections /root/.ansible
 

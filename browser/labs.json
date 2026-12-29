@@ -1,0 +1,4 @@
+{
+  "_comment": "The labs of the browser preview, in course order. Each runs in the learner's browser (README.md).",
+  "labs": ["labs/basics-frr/ethernet-arp", "labs/switching/vlans/access", "labs/basics-frr/ping-traceroute"]
+}

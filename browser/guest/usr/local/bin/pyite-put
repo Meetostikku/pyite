@@ -1,0 +1,3 @@
+#!/bin/sh
+# pyite-put <id> <base64 piece>: one piece of a script too long for a serial line (see pyite-do).
+printf %s "$2" >> "/tmp/.pyite-put.$1"

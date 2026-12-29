@@ -102,10 +102,13 @@
   }, true);
   window.alert = msg => vscode.postMessage({t: "alert", msg: String(msg)});
 
+  // ---- the UI's hook API (labctl/ui/hooks.js), in the pages that have it (index.html): null in the others
+  const hooks = () => (window.pyite && window.pyite.hooks && window.pyite.hooks.version === 1 && window.pyite.hooks) || null;
+
   // ---- terminals: the workbook's paste buttons and the viewer's node menus open VS Code terminals
   PYITE_HOST.post = m => vscode.postMessage(m);
   // the extension started, reset or stopped the lab: the page shows it now, not at its next 10 s poll
-  addEventListener("message", e => { const m = e.data; if (m && m.t === "state" && typeof updateState === "function" && typeof lab === "object" && lab) updateState(); });
+  addEventListener("message", e => { const m = e.data; if (m && m.t === "state" && hooks()) hooks().labState.refresh(); });
   PYITE_HOST.terminal = (node, mode, text) => vscode.postMessage({t: "terminal", node, mode: mode || "cli", text: text || ""});
 
   // ---- the lab this page shows, so the tab title and the tree follow a Next lab ▶
@@ -142,7 +145,7 @@
       if (b) b.click();
       vscode.postMessage({t: "probe", what: "paste", node: cb ? cb.dataset.node : null, buttons: document.querySelectorAll(".codeblock .run button").length,
         panels: document.querySelectorAll(".panel.md").length, hash: location.hash,
-        text: (document.body.innerText || "").slice(0, 400), dvPanels: typeof dv === "object" && dv ? dv.panels.map(p => p.id) : null});
+        text: (document.body.innerText || "").slice(0, 400), dvPanels: hooks() ? hooks().panels.list() : null});
     } else if (m.t === "probe" && (m.what === "scrollset" || m.what === "scrollget")) {   // the test: the lesson's scroll
       const el = lesson();
       if (el && m.what === "scrollset") el.scrollTop = 1500;
@@ -153,16 +156,16 @@
       if (m.click) { const b = document.querySelector(`.pyite-labbar button[data-act="${m.click}"]`); if (b && !b.disabled) b.click(); }
       vscode.postMessage({t: "probe", what: "labbar", buttons: bs, banner: !!ban && !ban.hidden, bannerText: ban ? ban.textContent : ""});
     } else if (m.t === "probe" && m.what === "capture") {   // the test: a capture on the first link, below the map
-      const edge = typeof cy === "object" && cy ? cy.edges(".link")[0] : null;
-      if (!edge || typeof openCapture !== "function") return vscode.postMessage({t: "probe", what: "capture", started: false});
-      openCapture(edge.id());
+      const link = hooks() ? hooks().topology.links()[0] : null;
+      if (!link) return vscode.postMessage({t: "probe", what: "capture", started: false});
+      hooks().panels.openCapture(link);
       let tries = 0;
       const go = () => {
         const b = document.querySelector(".capbar .go");
         if (!b && ++tries < 50) return void setTimeout(go, 100);
         if (b) b.click();
-        setTimeout(() => vscode.postMessage({t: "probe", what: "capture", started: !!b, link: edge.id(),
-          dvPanels: dv.panels.map(p => p.id), tabBars: [...document.querySelectorAll(".dv-tabs-and-actions-container")].filter(x => x.offsetHeight > 0).length}), 500);
+        setTimeout(() => vscode.postMessage({t: "probe", what: "capture", started: !!b, link,
+          dvPanels: hooks().panels.list(), tabBars: [...document.querySelectorAll(".dv-tabs-and-actions-container")].filter(x => x.offsetHeight > 0).length}), 500);
       };
       go();
     } else if (m.t === "probe" && m.what === "capstop") {   // the test: what arrived, then Stop
@@ -172,7 +175,7 @@
       setTimeout(() => vscode.postMessage({t: "probe", what: "capstop", packets: pk, count, sample,
         stopped: !!document.querySelector(".capbar .go:not([disabled])")}), 1000);
     } else if (m.t === "probe" && m.what === "nextlab") {   // the integration test: the Checks panel's Next lab ▶
-      if (typeof openPanel === "function") openPanel("checks", "checks", "Checks", {});
+      if (hooks()) hooks().panels.open("checks");
       let tries = 0;
       const go = () => {
         const b = document.querySelector("button.nextlab");
@@ -195,8 +198,7 @@
       vscode.postMessage({t: "pong", n: m.n});
     } else if (m.t === "profile") {   // the learner chosen in VS Code's status bar (Gitea #740)
       data["pyite-profile"] = String(m.id || "");
-      if (typeof useProfile === "function") fetch("/api/profiles").then(r => r.json())
-        .then(all => useProfile(all.find(p => p.id === m.id) || null)).catch(e => console.warn("PYITE: learner", e));
+      if (hooks()) hooks().profile.use(m.id).catch(e => console.warn("PYITE: learner", e));
     } else if (m.t === "tool") {   // VS Code's title bar: Tests, Flows, IPAM, Help, a node window (Gitea #739)
       if (PYITE_HOST.openTool) PYITE_HOST.openTool(String(m.what || ""), m.node ? String(m.node) : "");
     } else if (m.t === "check") {   // Check from VS Code: the workbook's own Checks panel runs them
@@ -247,7 +249,7 @@
     vscode.postMessage({t: "report", page: boot.page, hash: location.hash.slice(1), title: document.title, stats: {
       workbookPanels: q(".panel.md"), headings: q(".panel.md h2, .panel.md h3"), svg: q("svg"), figures: q(".figure"),
       showCards: q(".show"), stageCards: q(".show .stage, .show svg"), quizzes: q(".qz"), codeblocks: q(".codeblock"),
-      pasteButtons: q(".codeblock .run button"), mermaid: q(".mermaid svg"), katex: q(".katex"), cy: q("canvas"),
+      pasteButtons: q(".codeblock .run button"), mermaid: q(".mermaid svg"), katex: q(".katex"), topology: q(".topo [data-node]"),
       textLength: (document.body.innerText || "").length}});
   };
   // when the page has drawn (a workbook's text, a topology's canvas), or after 30 s: a busy server is slow
