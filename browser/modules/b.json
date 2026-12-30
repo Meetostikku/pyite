@@ -1,0 +1,24 @@
+{
+  "title": "B. Switching",
+  "labs": [
+    "labs/switching/vlans/access",
+    "labs/switching/vlans/trunks",
+    "labs/switching/vlans/native",
+    "labs/switching/mac/learning",
+    "labs/switching/mac/flooding",
+    "labs/switching/mac/ageing",
+    "labs/switching/spanning-tree/root",
+    "labs/switching/spanning-tree/costs",
+    "labs/switching/spanning-tree/guards",
+    "labs/switching-frr/inter-vlan-routing/gateway",
+    "labs/switching-frr/inter-vlan-routing/router-on-a-stick",
+    "labs/switching-frr/inter-vlan-routing/irb",
+    "labs/switching-frr/lacp-lldp/lag",
+    "labs/switching-frr/lacp-lldp/hashing",
+    "labs/switching-frr/lacp-lldp/lldp",
+    "labs/switching/l2-security/port-security",
+    "labs/switching/l2-security/dhcp-snooping",
+    "labs/switching/l2-security/arp-inspection",
+    "labs/switching-frr/troubleshooting"
+  ]
+}

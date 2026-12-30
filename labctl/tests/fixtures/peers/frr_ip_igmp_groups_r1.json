@@ -1,0 +1,30 @@
+{
+  "totalGroups":2,
+  "watermarkLimit":0,
+  "eth2":{
+    "name":"eth2",
+    "state":"up",
+    "address":"192.168.2.1",
+    "index":3,
+    "flagMulticast":true,
+    "flagBroadcast":true,
+    "lanDelayEnabled":true,
+    "groups":[
+      {
+        "group":"239.1.1.2",
+        "timer":"00:01:03",
+        "sourcesCount":1,
+        "version":2,
+        "uptime":"00:02:12"
+      },
+      {
+        "group":"239.1.1.1",
+        "mode":"EXCLUDE",
+        "timer":"00:01:02",
+        "sourcesCount":1,
+        "version":3,
+        "uptime":"00:02:11"
+      }
+    ]
+  }
+}

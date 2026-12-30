@@ -1,0 +1,19 @@
+#!/bin/sh
+# nodeinit <node>: PID 1 of a lab node, started by lib.sh node() in the node's network namespace and its own new
+# PID, mount and UTS namespaces (unshare). It puts the node's own files over the VM's, as a container has its own
+# (lib.sh node() makes them), then idles under tini, which reaps orphans as a container's init does.
+# nx enters these namespaces (nsenter), so every command of the node sees the same files and processes.
+n=$1
+d=/var/lib/pyite/nodes/$n
+hostname "$n"
+mount --bind "$d/root" /root
+mount --bind "$d/etc" /etc
+mount --bind "$d/var-log" /var/log
+mkdir -p /var/lib/misc && mount --bind "$d/var-lib-misc" /var/lib/misc
+mount --bind "$d/tmp" /tmp
+mount --bind "$d/run" /run
+mkdir -p /srv && mount --bind "$d/srv" /srv
+mkdir -p /run/frr
+[ -d "$d/frr-run" ] && mount --bind "$d/frr-run" /run/frr
+[ -d "$d/frr-etc" ] && mount --bind "$d/frr-etc" /etc/frr
+exec tini -s -- sleep 2147483647

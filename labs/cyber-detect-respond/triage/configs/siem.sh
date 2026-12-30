@@ -1,7 +1,7 @@
 # siem: the security information and event management (SIEM) server on the SOC LAN, in UTC. Running at
 # start: rsyslog as the collector (TCP 514, one directory per sending host), Loki (the log store, with its
-# ruler), Alertmanager (the alert queue) and Grafana (the web view). Promtail, which ships files to Loki,
-# is installed but has no configuration yet.
+# ruler), Alertmanager (the alert queue) and Grafana (the web view). Grafana Alloy, which ships files to
+# Loki, is installed but has no configuration yet.
 pkill lldpd 2>/dev/null
 sysctl -qw net.ipv6.conf.all.disable_ipv6=1
 ip link set eth1 mtu 1500
@@ -9,13 +9,16 @@ ip addr add 192.168.40.10/24 dev eth1 2>/dev/null
 ip route del default dev eth0 2>/dev/null || true
 ip route replace default via 192.168.40.1
 mkdir -p /var/log/remote /etc/rsyslog.d /etc/loki/rules/fake /var/lib/loki /etc/alertmanager \
-  /var/lib/alertmanager /etc/promtail /var/lib/promtail /etc/grafana/provisioning/datasources \
+  /var/lib/alertmanager /etc/alloy /var/lib/alloy /etc/grafana/provisioning/datasources \
   /var/lib/grafana /var/log/grafana /root/cases
 
 # The collector (taught in security-detection-central-logging). Lines whose program is firewall or
 # suricata are JSON: they are written as they came, one object a line. Messages from the auth and authpriv
 # facilities go to auth.log in the traditional syslog format. Everything else goes to messages.log.
 cat > /etc/rsyslog.d/collector.conf <<'CONF'
+# rsyslog 8.2610 drops its Linux capabilities at start through libcap-ng; the VM's AppArmor profile for rsyslogd
+# refuses that in a lab container and rsyslogd exits (Gitea #2791), so it keeps the container's set
+global(libcapng.enable="off")
 module(load="imtcp")
 template(name="JsonFile" type="string" string="/var/log/remote/%HOSTNAME%/%PROGRAMNAME%.json")
 template(name="AuthFile" type="string" string="/var/log/remote/%HOSTNAME%/auth.log")
@@ -82,8 +85,8 @@ frontend:
   max_outstanding_per_tenant: 2048   # the default (100) refuses a query over a few days
 
 # The ruler reads rule files from /etc/loki/rules/fake/ (fake is the tenant), runs each group every
-# 10 s, and sends firing alerts to Alertmanager on siem. Loki 2.9 speaks Alertmanager's old v1 API unless
-# told otherwise, and Alertmanager 0.27 has only v2, hence enable_alertmanager_v2.
+# 10 s, and sends firing alerts to Alertmanager on siem. Alertmanager has only its v2 API (v1 was removed in
+# 0.27); Loki uses v2 by default since 3.2, and enable_alertmanager_v2 says so here in writing.
 ruler:
   storage:
     type: local

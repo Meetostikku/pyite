@@ -139,7 +139,7 @@ simulate:
   - caption: "Before Task 1, r5 has only its /48 node route (uN). fc00:0:5:fe06:: matches it, so r5 would shift the address and look up fc00:0:fe06::, which has no route."
     mark: {"r5: ip -6 route (fc00:0:5)": {"fc00:0:5::/48": warn}}
   - caption: "Task 1 adds the /64 decapsulate-and-look-up route (uDT6). 32 block + 16 node + 16 function bits: the length of the whole Global + Local entry."
-    tables: {"r5: ip -6 route (fc00:0:5)": {set: [["fc00:0:5:fe06::/64", "End.DT6 table main", lo]]}}
+    tables: {"r5: ip -6 route (fc00:0:5)": {set: [["fc00:0:5:fe06::/64", "End.DT6 table main", sr0]]}}
   - caption: "Both rows match the destination; the /64 is longer, so it wins. r5 decapsulates and looks up 2001:db8:2::10 in its main table."
     mark: {"r5: ip -6 route (fc00:0:5)": {"fc00:0:5:fe06::/64": ok, "fc00:0:5::/48": muted}}
 ```
@@ -200,8 +200,8 @@ ip -6 route show | grep -E "fc00:0:5"
 ```text
 fc00:0:5:e000::/64 nhid 31  encap seg6local action End.X nh6 fe80::... flavors next-csid lblen 32 nflen 16 dev eth2 proto isis metric 20 pref medium
 fc00:0:5:e001::/64 nhid 32  encap seg6local action End.X nh6 fe80::... flavors next-csid lblen 32 nflen 16 dev eth1 proto isis metric 20 pref medium
-fc00:0:5:fe06::/64 nhid 41  encap seg6local action End.DT6 table main dev lo proto 196 metric 20 pref medium
-fc00:0:5::/48 nhid 30  encap seg6local action End flavors next-csid lblen 32 nflen 16 dev lo proto isis metric 20 pref medium
+fc00:0:5:fe06::/64 nhid 41  encap seg6local action End.DT6 table main dev sr0 proto 196 metric 20 pref medium
+fc00:0:5::/48 nhid 30  encap seg6local action End flavors next-csid lblen 32 nflen 16 dev sr0 proto isis metric 20 pref medium
 ```
 
 ```mermaid

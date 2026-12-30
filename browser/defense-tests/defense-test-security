@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""The browser copy of security/defense-tests/defense-test-security (browser/README.md).
+
+scapy takes 20 to 45 seconds to load in the browser VM, longer than a test may take. So the security-firewalls
+tests here build the same packets by hand and send them on a raw socket, with the same output.
+Every other test runs the full copy, defense-test-security.vm, beside this file.
+For the lab only: using this traffic on networks you don't own is illegal.
+"""
+import os
+import random
+import select
+import socket
+import struct
+import sys
+import time
+
+IFACE, SRC, DST, GW = "eth1", "203.0.113.10", "192.168.1.10", "203.0.113.1"
+
+
+def csum(b: bytes) -> int:
+    if len(b) % 2:
+        b += b"\0"
+    s = sum(struct.unpack(f"!{len(b) // 2}H", b))
+    s = (s >> 16) + (s & 0xFFFF)
+    return ~(s + (s >> 16)) & 0xFFFF
+
+
+def gw_mac() -> bytes:
+    """fw's MAC on eth1, as scapy's getmacbyip finds it: send one UDP packet so the kernel asks ARP."""
+    u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    u.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, IFACE.encode())
+    for _ in range(20):
+        for line in open("/proc/net/arp").read().splitlines()[1:]:
+            f = line.split()
+            if f[0] == GW and f[5] == IFACE and f[3] != "00:00:00:00:00:00":
+                return bytes.fromhex(f[3].replace(":", ""))
+        u.sendto(b"", (GW, 9))
+        time.sleep(0.1)
+    sys.exit(f"no ARP answer from {GW}")
+
+
+def frame(sport: int, dport: int, flags: int, seq: int = 0, ack: int = 0) -> bytes:
+    src, dst = socket.inet_aton(SRC), socket.inet_aton(DST)
+    tcp = struct.pack("!HHIIBBHHH", sport, dport, seq, ack, 5 << 4, flags, 8192, 0, 0)
+    tcp = tcp[:16] + struct.pack("!H", csum(src + dst + struct.pack("!BBH", 0, 6, len(tcp)) + tcp)) + tcp[18:]
+    ip = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(tcp), random.randint(0, 0xFFFF), 0, 64, 6, 0, src, dst)
+    ip = ip[:10] + struct.pack("!H", csum(ip)) + ip[12:]
+    mine = open(f"/sys/class/net/{IFACE}/address").read().strip().replace(":", "")
+    return gw_mac() + bytes.fromhex(mine) + b"\x08\x00" + ip + tcp
+
+
+def send(frames: list, inter: float = 0) -> None:
+    s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW)
+    s.bind((IFACE, 0))
+    for i, f in enumerate(frames):
+        if i and inter:
+            time.sleep(inter)
+        s.send(f)
+
+
+def flag_names(f: int) -> str:
+    return "".join(c for i, c in enumerate("FSRPAUEC") if f & (1 << i))
+
+
+def stateful_syn():
+    """security-firewalls: one SYN to pc1:22 from source port 80, posing as a web server's reply."""
+    # A random sequence number: only pc1's answer to this SYN counts, not SYN-ACK retransmissions
+    # for an earlier one (they can still leave for about a minute after Task 1).
+    seq = random.randint(1, 2**31)
+    sn = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0800))
+    sn.bind((IFACE, 0))
+    f = frame(80, 22, 0x02, seq)
+    time.sleep(0.5)
+    send([f])
+    end, answer = time.time() + 2, None
+    while answer is None and time.time() < end:
+        if not select.select([sn], [], [], max(0.0, end - time.time()))[0]:
+            break
+        p = sn.recv(2048)[14:]
+        if len(p) < 40 or p[9] != 6 or p[12:16] != socket.inet_aton(DST):
+            continue
+        t = p[(p[0] & 15) * 4:]
+        sport, ack, flags = struct.unpack("!H", t[:2])[0], struct.unpack("!I", t[8:12])[0], t[13]
+        if sport == 22 and (flags == 0x10 or ack == seq + 1):
+            answer = flags
+    print("REACHED pc1: it answered with flags " + flag_names(answer) if answer is not None else "BLOCKED: no answer")
+
+
+def stateful_synack():
+    """security-firewalls: one SYN-ACK to pc1 for a connection pc1 never opened."""
+    send([frame(443, 40000, 0x12, 1, 1)])
+    print("sent one SYN-ACK nobody asked for")
+
+
+def logging_scan():
+    """security-firewalls: eight SYNs to common ports on pc1, from the Internet."""
+    send([frame(40001, p, 0x02) for p in (21, 22, 23, 25, 80, 443, 3389, 8080)], inter=0.1)
+    print("sent 8 SYNs to 8 ports on pc1")
+
+
+TESTS = {"stateful-syn": stateful_syn, "stateful-synack": stateful_synack, "logging-scan": logging_scan}
+
+if __name__ == "__main__":
+    if len(sys.argv) == 2 and sys.argv[1] in TESTS:
+        TESTS[sys.argv[1]]()
+    else:
+        full = os.path.join(os.path.dirname(os.path.abspath(__file__)), "defense-test-security.vm")
+        os.execv(full, [full] + sys.argv[1:])

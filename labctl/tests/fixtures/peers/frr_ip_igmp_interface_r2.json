@@ -1,0 +1,14 @@
+{
+  "eth1":{
+    "name":"eth1",
+    "state":"up",
+    "address":"192.168.2.2",
+    "index":2,
+    "flagMulticast":true,
+    "flagBroadcast":true,
+    "lanDelayEnabled":true,
+    "upTime":"00:02:15",
+    "version":3,
+    "querierIp":"192.168.2.1"
+  }
+}

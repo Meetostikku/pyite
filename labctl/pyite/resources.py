@@ -5,7 +5,11 @@ A background sampler runs while someone is looking (it stops a minute after the 
 reports 0 for SR Linux containers, and takes 2.5 s a call.) Each image's largest measured memory is kept in
 .run/footprint.json, so a lab's memory can be estimated before it starts. Better still, a lab test run
 (scripts/test-labs.py) records each lab's measured peak in labs/_sizes/<lab id>.json, a committed file per lab,
-and the estimate uses that when there is one (Gitea #1488)."""
+and the estimate uses that when there is one (Gitea #1488).
+
+It also reports the disk that flow history uses (running labs scanned every HIST_EVERY s; stopped labs from the
+index history.stop() writes), the captures running (each lab's recorder and live captures, from the same /proc
+pass that sums PYITE's own memory), and the VM's numbers beside the size table (vm_info)."""
 from __future__ import annotations
 
 import json
@@ -13,6 +17,7 @@ import os
 import threading
 import time
 from collections import deque
+from pathlib import Path
 
 from . import core
 
@@ -54,6 +59,7 @@ _lock = threading.Lock()
 _state: dict = {}
 _last_request = 0.0
 _thread: threading.Thread | None = None
+_last_nodes: list = []   # (container id, lab, node) of the last measure(), to place live captures
 _cpu = deque(maxlen=6)    # the last 30 s of VM CPU %, so a short burst doesn't turn the meter red
 
 
@@ -73,24 +79,64 @@ def _cpu_times() -> tuple[int, int]:
     return sum(v), idle
 
 
-def _rss_mb(names: tuple[str, ...]) -> float:
-    """Resident memory of PYITE's own processes in the VM (the UI server, tshark captures)."""
+CAPTURE_TOOLS = {"tshark", "tcpdump", "dumpcap"}
+
+
+def _procs(proc: str = "/proc") -> tuple[float, dict]:
+    """One pass over /proc: the resident memory (MB) of PYITE's own processes in the VM (the UI server and
+    labctl, each lab's flow-history recorder, tshark, tcpdump and dumpcap: #2869), and the captures running.
+    Captures: {"recorders": [pid, ...], "live": [{"pid", "tool", "iface", "netns"}, ...]}: a live capture
+    reads an interface (-i); a tshark that reads a file (-r) or a tcpdump that only compiles a filter
+    (-d, capture.compile_filter) is not one. (tshark's own -d is a decode-as rule.)"""
     total = 0
-    for pid in os.listdir("/proc"):
+    caps: dict = {"recorders": [], "live": []}
+    for pid in os.listdir(proc):
         if not pid.isdigit():
             continue
         try:
-            with open(f"/proc/{pid}/cmdline", "rb") as f:
-                argv = f.read().split(b"\0")
-            if not any(n.encode() in a for a in argv[:2] for n in names):
+            with open(f"{proc}/{pid}/cmdline", "rb") as f:
+                argv = [a.decode(errors="replace") for a in f.read().split(b"\0") if a]
+            if not argv:
                 continue
-            with open(f"/proc/{pid}/status") as f:
+            tool = os.path.basename(argv[0])
+            recorder = any(os.path.basename(a) == "recorder.py" for a in argv[:2])
+            if not (recorder or tool in CAPTURE_TOOLS or any("labctl" in a for a in argv[:2])):
+                continue
+            with open(f"{proc}/{pid}/status") as f:
                 for line in f:
                     if line.startswith("VmRSS:"):
                         total += int(line.split()[1])
+            if recorder:
+                caps["recorders"].append(int(pid))
+            elif tool in CAPTURE_TOOLS and "-i" in argv and "-r" not in argv \
+                    and not (tool == "tcpdump" and {"-d", "-dd", "-ddd"} & set(argv)):
+                i = argv.index("-i")
+                caps["live"].append({"pid": int(pid), "tool": tool, "iface": argv[i + 1] if i + 1 < len(argv) else "",
+                                     "netns": _netns(int(pid), proc)})
         except OSError:
             continue
-    return total / 1024
+    return total / 1024, caps
+
+
+def _netns(pid: int, proc: str = "/proc") -> str:
+    try:
+        return os.readlink(f"{proc}/{pid}/ns/net")
+    except OSError:
+        return ""
+
+
+def _node_netns(nodes: list) -> dict:
+    """{network namespace: (lab, node)} for the containers measure() saw: their first process's namespace."""
+    out = {}
+    for cid, lab, node in nodes:
+        try:
+            with open(f"/sys/fs/cgroup/system.slice/docker-{cid}.scope/cgroup.procs") as f:
+                first = f.readline().strip()
+        except OSError:
+            continue
+        if first.isdigit() and (ns := _netns(int(first))):
+            out.setdefault(ns, (lab, node))
+    return out
 
 
 def _footprint() -> dict:
@@ -141,17 +187,114 @@ def _sample(prev_cpu):
     ncpu = os.cpu_count() or 1
     labs, services = measure()
     learn(labs)
-    pyite = services + _rss_mb(("labctl", "tshark", "dumpcap"))
+    own_mb, caps = _procs()
+    pyite = services + own_mb
+    hist = history_disk(set(labs))
+    live = []
+    if caps["live"]:   # which lab and node each live capture reads, by its network namespace
+        where = _node_netns(_last_nodes)
+        for c in caps["live"]:
+            lab, node = where.get(c["netns"], ("", ""))
+            live.append({"lab": lab, "node": node, "iface": c["iface"], "tool": c["tool"]})
     out_labs = []
     for L in sorted(labs.values(), key=lambda x: -x["mem_mb"]):
         L["nodes"] = sorted(L["nodes"].values(), key=lambda x: (-x["mem_mb"], x["node"]))
+        L["history_mb"] = hist["running"].get(L["id"])
+        L["recorders"] = hist["recorders"].get(L["id"], 0)
+        L["live"] = sum(1 for c in live if c["lab"] == L["id"])
         out_labs.append(L)
     return (total, idle), cpu, {
         "mem": {"total_mb": mem["MemTotal"], "used_mb": mem["MemTotal"] - mem["MemAvailable"], "free_mb": mem["MemAvailable"]},
         "disk": {"total_gb": round(disk_total, 1), "used_gb": round(disk_used, 1)},
         "ncpu": ncpu, "labs": out_labs, "pyite_mb": round(pyite), "t": time.time(),
         "size": vm_size(mem["MemTotal"]),
+        "history": {k: v for k, v in hist.items() if k not in ("running", "recorders")},
+        "captures": {"recorders": len(caps["recorders"]), "live": live},
+        "vm": vm_info(disk_total),
     }
+
+
+# ---------------------------------------------------------------- flow history on disk (history.py)
+HIST_EVERY = 30       # seconds between scans of the running labs' history folders: not every sample
+_hist: dict = {"t": 0.0, "labs": frozenset(), "running": {}, "recorders": {}}
+_backfill: dict = {"thread": None}
+
+
+def _mb(b: int) -> float:
+    return round(b / 2**20, 1)
+
+
+def history_disk(running: set[str], now: float | None = None) -> dict:
+    """Disk used by flow history. Running labs' folders are scanned at most every HIST_EVERY s (sooner when
+    the set of running labs changes); stopped labs' totals come from the index history.stop() writes, so no
+    poll walks every lab folder. on_vm_disk: whether .run is on the VM's own disk (a Windows VM, where the
+    repo is cloned inside it) or a folder shared from the host (Lima on a Mac: the Mac's disk)."""
+    from . import history
+    now = time.time() if now is None else now
+    if now - _hist["t"] >= HIST_EVERY or _hist["labs"] != frozenset(running):
+        sizes, recs = {}, {}
+        for lab in running:
+            d = core.RUN_DIR / lab
+            sizes[lab] = _mb(history.disk_bytes(d))
+            try:
+                pid = int((d / "history" / "recorder.pid").read_text())
+                os.kill(pid, 0)
+                recs[lab] = 1
+            except (OSError, ValueError):
+                pass
+        _hist.update(t=now, labs=frozenset(running), running=sizes, recorders=recs)
+    index = history.recorded_sizes()
+    if not index.get("_all"):
+        _start_backfill(running)
+    stopped = {k: v for k, v in index.items() if not k.startswith("_") and k not in running and isinstance(v, int) and v > 0}
+    try:
+        on_vm = os.stat(core.RUN_DIR).st_dev == os.stat("/").st_dev
+    except OSError:
+        on_vm = None
+    return {"running": _hist["running"], "recorders": _hist["recorders"],
+            "running_mb": round(sum(_hist["running"].values()), 1),
+            "stopped_mb": _mb(sum(stopped.values())), "stopped_labs": len(stopped),
+            "counting": not index.get("_all"), "on_vm_disk": on_vm}
+
+
+def _start_backfill(running: set[str]) -> None:
+    """Once per machine: add the folders of labs that stopped before the index existed, in the background
+    (it can take half a minute over a shared folder). Labs stopped after it are added by history.stop()."""
+    t = _backfill["thread"]
+    if t is not None and t.is_alive():
+        return
+
+    def work():
+        from . import history
+        known = history.recorded_sizes()
+        found = {}
+        try:
+            entries = [e for e in os.scandir(core.RUN_DIR) if e.is_dir(follow_symlinks=False) and not e.name.startswith(".")]
+        except OSError:
+            return
+        for e in entries:
+            if e.name in known or e.name in running:
+                continue
+            b = history.disk_bytes(Path(e.path))
+            if b:
+                found[e.name] = b
+        history.note_sizes(core.RUN_DIR, {**found, "_all": True})
+
+    _backfill["thread"] = threading.Thread(target=work, daemon=True)
+    _backfill["thread"].start()
+
+
+def vm_info(disk_total_gb: float | None = None) -> dict:
+    """What this VM has (as its host's Lima or Multipass gave it), its name, which tool made it, and the size table."""
+    mem = _meminfo().get("MemTotal", 0)
+    if disk_total_gb is None:
+        st = os.statvfs("/")
+        disk_total_gb = st.f_blocks * st.f_frsize / 2**30
+    host = os.uname().nodename
+    lima = host.startswith("lima-") or os.path.ismount(str(core.RUN_DIR))
+    return {"mem_gb": round(mem / 1024), "cpus": os.cpu_count() or 1, "disk_gb": round(disk_total_gb),
+            "name": host[5:] if host.startswith("lima-") else host, "tool": "lima" if lima else "multipass",
+            "sizes": [{"name": n, "mem_gb": gb, "cpus": c} for n, gb, c in SIZES], "new_disk_gb": NEW_DISK_GB}
 
 
 def measure(only: set[str] | None = None) -> tuple[dict, float]:
@@ -162,6 +305,7 @@ def measure(only: set[str] | None = None) -> tuple[dict, float]:
     labs: dict[str, dict] = {}
     services = 0.0
     seen = set()
+    nodes: list = []
     for line in ps.stdout.splitlines():
         cid, name, kind, lab, image = (line.split("\t") + ["", "", "", ""])[:5]
         if only is not None and lab not in only:
@@ -175,6 +319,7 @@ def measure(only: set[str] | None = None) -> tuple[dict, float]:
         node = name[len(PREFIX + lab + "-"):]
         netns = node.endswith("-netns")
         node = node[:-6] if netns else node                 # SR Linux's namespace holder is part of its node
+        nodes.append((cid, lab, node))
         L = labs.setdefault(lab, {"id": lab, "mem_mb": 0.0, "cpu": 0.0, "nodes": {}})
         n = L["nodes"].setdefault(node, {"node": node, "kind": kind, "image": "", "mem_mb": 0.0, "cpu": 0.0})
         n["mem_mb"] += c_mem
@@ -188,6 +333,7 @@ def measure(only: set[str] | None = None) -> tuple[dict, float]:
     if only is None:
         for cid in set(_prev_usage) - seen:
             del _prev_usage[cid]
+        _last_nodes[:] = nodes
     return labs, services
 
 
@@ -354,6 +500,7 @@ def record(lab_id: str, peak_mb: float, nodes: int, vm: str | None = None) -> bo
 # name, VM memory (GB), VM CPUs. vm/up.sh has the same table; a test keeps them equal.
 SIZES = [("S", 8, 4), ("M", 16, 8), ("L", 24, 12), ("XL", 48, 24), ("XXL", 64, 32)]
 BASE_MB, SPARE_MB = 1536, 512     # what the VM itself uses, and room to spare
+NEW_DISK_GB = 60                  # every new VM's disk (vm/pyite.yaml, vm/up.ps1): sizes don't change it
 
 
 def size_for(need_mb: int) -> str:

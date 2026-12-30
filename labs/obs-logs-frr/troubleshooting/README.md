@@ -19,7 +19,7 @@ The site's log path has been running for a week. Three tickets are open:
 |---|---|
 | `r1`, `r2`, `r3`, `r4` | FRR routers, each with BusyBox syslogd forwarding to `relay` over the User Datagram Protocol (UDP); `r4` is the newest |
 | `relay` | rsyslog: listens on UDP 514, archives each sender in `/var/log/senders/`, forwards to `logs` over TCP with a disk-assisted queue |
-| `logs` | rsyslog (archive in `/var/log/remote/`), Promtail, Loki with its ruler (the part that runs rules on a schedule), Prometheus, Alertmanager and Grafana |
+| `logs` | rsyslog (archive in `/var/log/remote/`), Grafana Alloy, Loki with its ruler (the part that runs rules on a schedule), Prometheus, Alertmanager and Grafana |
 
 Each ticket is closed when the line or the alert that's missing is where the team looks for it, and the fix is in the place that was wrong: don't route around the relay, and don't loosen a filter or a rule further than it needs.
 
@@ -59,7 +59,7 @@ simulate:
   - caption: "The relay archives it per sender and forwards it over TCP, through its queue."
     pins: {now: rly}
     mark: {line.rly: {text: "archived, forwarded", tone: info}}
-  - caption: "logs archives it and Promtail pushes it to Loki with its labels."
+  - caption: "logs archives it and Grafana Alloy pushes it to Loki with its labels."
     pins: {now: loki}
     mark: {line.col: {text: archived, tone: info}, line.loki: {text: "stored, labeled", tone: info}}
   - caption: "Every 30 s Loki's ruler runs its queries over the stored lines; what matches becomes a metric or an alert."
@@ -224,7 +224,7 @@ labctl check syslog-troubleshooting-frr
 - [BusyBox, syslogd](https://busybox.net/downloads/BusyBox.html): `-R` and `-L` (Part 1).
 - [FRR, Basic commands](https://docs.frrouting.org/en/latest/basic.html): `log syslog` and `log unique-id`, and how the IDs are made (Part 2).
 - [rsyslog, lookup tables](https://docs.rsyslog.com/doc/configuration/lookup_tables.html), [re_extract()](https://docs.rsyslog.com/doc/rainerscript/functions/rs-re_extract.html) and [include()](https://docs.rsyslog.com/doc/rainerscript/include.html): what the relay's forwarding rules use (Part 2).
-- [Grafana Loki 2.9, Alerting and recording rules](https://grafana.com/docs/loki/v2.9.x/alert/): the ruler and its rules (Part 3).
-- [Grafana Loki 2.9, Log queries](https://grafana.com/docs/loki/v2.9.x/query/log_queries/): stream selectors, line filters and parsers (Part 3).
-- [Grafana Loki 2.9, LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `logcli series` (Part 3).
-- [Grafana Loki 2.9, Metric queries](https://grafana.com/docs/loki/v2.9.x/query/metric_queries/): `count_over_time` and `absent_over_time` (Part 3, Security lens).
+- [Grafana Loki, Alerting and recording rules](https://grafana.com/docs/loki/latest/alert/): the ruler and its rules (Part 3).
+- [Grafana Loki, Log queries](https://grafana.com/docs/loki/latest/query/log_queries/): stream selectors, line filters and parsers (Part 3).
+- [Grafana Loki, LogCLI](https://grafana.com/docs/loki/latest/query/logcli/): `logcli series` (Part 3).
+- [Grafana Loki, Metric queries](https://grafana.com/docs/loki/latest/query/metric_queries/): `count_over_time` and `absent_over_time` (Part 3, Security lens).

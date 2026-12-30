@@ -1,0 +1,12 @@
+{
+  "title": "A. Fundamentals",
+  "labs": [
+    "labs/basics-frr/ethernet-arp",
+    "labs/basics-frr/ipv4-addressing",
+    "labs/basics-frr/ping-traceroute",
+    "labs/basics-frr/packets",
+    "labs/basics-frr/dhcp",
+    "labs/basics/dns",
+    "labs/basics-frr/troubleshooting"
+  ]
+}

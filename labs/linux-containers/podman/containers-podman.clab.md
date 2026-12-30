@@ -55,7 +55,7 @@ Process numbering shows it: in Part 2 one shell has process identifier (PID) 1 i
 
 **No internet.** PYITE runs without internet access, and `srv1` has no route out: the lab platform removes its default route. It reaches only its own local area network (LAN), `192.168.1.0/24`, and the lab's management network.
 
-The one image in these labs, Alpine Linux 3.20, was downloaded once, when PYITE built its lab image, pinned by its digest and stored in that image as an archive. When `reg1` starts, it loads the archive and pushes it into its own registry. So every pull in this series comes from `reg1`. The one command that tries the internet, `podman pull alpine` in Part 1, is there to fail on purpose.
+The one image in these labs, Alpine Linux 3.25, was downloaded once, when PYITE built its lab image, pinned by its digest and stored in that image as an archive. When `reg1` starts, it loads the archive and pushes it into its own registry. So every pull in this series comes from `reg1`. The one command that tries the internet, `podman pull alpine` in Part 1, is there to fail on purpose.
 
 **On a real server** Podman runs straight on the machine's own kernel, and systemd is the machine's real PID 1: there is no outer container. Storage uses the kernel's own overlay driver, which stacks an image's layers into one file system and is the usual one (containers-storage.conf(5)). Images come from the internet or from a company mirror, normally over an encrypted connection with a login. The commands, and how to read their output, are the same.
 
@@ -63,11 +63,11 @@ The one image in these labs, Alpine Linux 3.20, was downloaded once, when PYITE 
 
 A container starts from an **image**: a packed set of files plus a note of what to run. An image's full name has three parts:
 
-| Part | In `reg1:5000/library/alpine:3.20` | What it says |
+| Part | In `reg1:5000/library/alpine:3.25` | What it says |
 |---|---|---|
 | registry | `reg1:5000` | the server that stores it, and its port |
 | repository | `library/alpine` | which image on that server |
-| tag | `3.20` | which version of it |
+| tag | `3.25` | which version of it |
 
 On `srv1` this is the only image you use. Leave the tag out and Podman asks for the tag `latest`.
 
@@ -140,7 +140,7 @@ First see why the short name fails here, then pull by the full name. `podman ima
 
 ```sh terminal=srv1
 podman pull alpine
-podman pull reg1:5000/library/alpine:3.20
+podman pull reg1:5000/library/alpine:3.25
 podman images
 ```
 
@@ -148,14 +148,14 @@ podman images
 Resolved "alpine" as an alias (/etc/containers/registries.conf.d/shortnames.conf)
 Trying to pull docker.io/library/alpine:latest...
 Error: initializing source docker://alpine:latest: pinging container registry registry-1.docker.io: Get "https://registry-1.docker.io/v2/": dial tcp: lookup registry-1.docker.io: Temporary failure in name resolution
-Trying to pull reg1:5000/library/alpine:3.20...
+Trying to pull reg1:5000/library/alpine:3.25...
 Getting image source signatures
 Copying blob sha256:b9d22f021e433758234d99c4053bf0d04d4b8fed9ec35118338088a3bb12f330
 Copying config sha256:ab3fe4defd29ba6231229a4d41440ac8bde8218e85870e53876277faa24b35c4
 Writing manifest to image destination
 ab3fe4defd29ba6231229a4d41440ac8bde8218e85870e53876277faa24b35c4
 REPOSITORY                TAG         IMAGE ID      CREATED       SIZE
-reg1:5000/library/alpine  3.20        ab3fe4defd29  8 months ago  9.11 MB
+reg1:5000/library/alpine  3.25        ab3fe4defd29  8 months ago  9.11 MB
 ```
 
 Read it in three pieces:
@@ -175,8 +175,8 @@ Now run two short containers in the foreground, one kept and one with `--rm`. Th
 | `podman ps -a --format '{{.Names}} {{.Status}}'` | list every container, stopped ones too, as name and status only |
 
 ```sh terminal=srv1
-podman run reg1:5000/library/alpine:3.20 sh -c 'echo hello from $(hostname); exit 5'; echo "exit code: $?"
-podman run --rm reg1:5000/library/alpine:3.20 echo gone afterwards
+podman run reg1:5000/library/alpine:3.25 sh -c 'echo hello from $(hostname); exit 5'; echo "exit code: $?"
+podman run --rm reg1:5000/library/alpine:3.25 echo gone afterwards
 podman ps -a --format '{{.Names}} {{.Status}}'
 ```
 
@@ -204,12 +204,12 @@ The weak point is that nothing stops your own program from ending with 125 or 12
 
 **Predict.** A container exits when its PID 1 exits. What must `ticker`'s command do so the container keeps running in the background?
 
-**Task 1.** Start a container named `ticker` in the background, from `reg1:5000/library/alpine:3.20`, that prints the date every two seconds and never ends.
+**Task 1.** Start a container named `ticker` in the background, from `reg1:5000/library/alpine:3.25`, that prints the date every two seconds and never ends.
 
 The command is a shell loop: `while :; do …; done` repeats forever, because `:` is a command that always succeeds. Each round runs `date` and then `sleep 2`. `-d` puts the container in the background and `--name ticker` names it. `podman ps` then lists the containers that are running.
 
 ```sh terminal=srv1
-podman run -d --name ticker reg1:5000/library/alpine:3.20 sh -c 'while :; do date; sleep 2; done'
+podman run -d --name ticker reg1:5000/library/alpine:3.25 sh -c 'while :; do date; sleep 2; done'
 podman ps
 ```
 
@@ -218,7 +218,7 @@ podman ps
 ```text
 88df3f2e1f7f84bd55134e240c1a052dc16965fe1f4f03e6f55a6dfce41ded6d
 CONTAINER ID  IMAGE                          COMMAND               CREATED        STATUS        PORTS       NAMES
-88df3f2e1f7f  reg1:5000/library/alpine:3.20  sh -c while :; do...  5 seconds ago  Up 5 seconds              ticker
+88df3f2e1f7f  reg1:5000/library/alpine:3.25  sh -c while :; do...  5 seconds ago  Up 5 seconds              ticker
 ```
 
 `-d` printed the full container ID and gave you the prompt back. `podman ps` lists running containers only. Its columns are the short ID (the first 12 characters of the full one), the image, the command (cut short), when the container was created, its state (`Up 5 seconds`: running for five seconds), any published ports (none here) and the name.
@@ -253,7 +253,7 @@ podman logs nightly-import
 
 ```text
 CONTAINER ID  IMAGE                          COMMAND               CREATED        STATUS                    PORTS       NAMES
-48192df26a3e  reg1:5000/library/alpine:3.20  sh -c echo "impor...  5 minutes ago  Exited (3) 5 minutes ago              nightly-import
+48192df26a3e  reg1:5000/library/alpine:3.25  sh -c echo "impor...  5 minutes ago  Exited (3) 5 minutes ago              nightly-import
 import: reading /data/orders.csv
 import: cannot open /data/orders.csv: No such file or directory
 ```
@@ -344,9 +344,9 @@ You don't always need one. A program that handles its own signals and starts no 
 Try both on throwaway containers, not on `ticker`. `t3` runs `sleep 600` as PID 1, with no init. `t2` runs a shell loop with `--init`. `time` in front of a command reports how long it took; the `real` line is the wall-clock time. At the end, `podman rm` removes both.
 
 ```sh terminal=srv1
-podman run -d --name t3 reg1:5000/library/alpine:3.20 sleep 600
+podman run -d --name t3 reg1:5000/library/alpine:3.25 sleep 600
 time podman stop t3
-podman run -d --name t2 --init reg1:5000/library/alpine:3.20 sh -c 'while :; do sleep 1; done'
+podman run -d --name t2 --init reg1:5000/library/alpine:3.25 sh -c 'while :; do sleep 1; done'
 podman exec t2 ps
 time podman stop t2
 podman rm t2 t3
@@ -388,7 +388,7 @@ podman ps -a
 ```text
 nightly-import
 CONTAINER ID  IMAGE                          COMMAND               CREATED             STATUS             PORTS       NAMES
-88df3f2e1f7f  reg1:5000/library/alpine:3.20  sh -c while :; do...  About a minute ago  Up About a minute              ticker
+88df3f2e1f7f  reg1:5000/library/alpine:3.25  sh -c while :; do...  About a minute ago  Up About a minute              ticker
 ```
 
 `podman rm` printed the name it removed, and `ticker` still runs. The output above shows only `ticker`, but unless you ran `podman container prune`, your list also still shows the random-named container from Part 1, `Exited (5)`.
@@ -505,7 +505,7 @@ In this lab you build the image and see what it is made of. You push it to `reg1
 
 The build, the image and the registry are all real; only the setting is unusual. `srv1` and `reg1` are themselves containers, on the kernel of the virtual machine (VM) PYITE runs in, so the build runs containers inside a container (`containers-podman-run` explains how that works). Because of that, Podman on these nodes stacks its layers with `fuse-overlayfs` instead of the kernel's own overlay driver; the layers and digests come out the same.
 
-PYITE runs without internet access. The base image, Alpine Linux 3.20, was stored as an archive in PYITE's lab image when PYITE was built, and `reg1` loads it into its registry at start. Every pull and push in this lab goes to `reg1`; no command here reaches the internet. On a real server the base image would come from a public registry or a company mirror, and the registry you push to would want a login and an encrypted connection.
+PYITE runs without internet access. The base image, Alpine Linux 3.25, was stored as an archive in PYITE's lab image when PYITE was built, and `reg1` loads it into its registry at start. Every pull and push in this lab goes to `reg1`; no command here reaches the internet. On a real server the base image would come from a public registry or a company mirror, and the registry you push to would want a login and an encrypted connection.
 
 ### A Containerfile is a recipe
 
@@ -586,11 +586,11 @@ podman images
 
 ```text
 # The message-of-the-day image: alpine plus one text file.
-FROM reg1:5000/library/alpine:3.20
+FROM reg1:5000/library/alpine:3.25
 COPY motd.txt /etc/motd
 CMD ["cat", "/etc/motd"]
 REPOSITORY                TAG         IMAGE ID      CREATED       SIZE
-reg1:5000/library/alpine  3.20        ab3fe4defd29  8 months ago  9.11 MB
+reg1:5000/library/alpine  3.25        ab3fe4defd29  8 months ago  9.11 MB
 ```
 
 The recipe is the three instructions from Concepts. The only image so far is alpine, the base the recipe starts `FROM`.
@@ -608,7 +608,7 @@ podman history reg1:5000/lab/motd:1
 ### What happened
 
 ```text
-STEP 1/3: FROM reg1:5000/library/alpine:3.20
+STEP 1/3: FROM reg1:5000/library/alpine:3.25
 STEP 2/3: COPY motd.txt /etc/motd
 --> a2fcc3fc9eba
 STEP 3/3: CMD ["cat", "/etc/motd"]
@@ -619,9 +619,9 @@ c7b2312b5d9e0f458f3b7c8bd9af278ecb6faabaae079da66f0c644ad055a0fe
 Welcome to srv1. Maintenance window: Sundays 02:00-04:00 UTC.
 ID            CREATED                 CREATED BY                                     SIZE        COMMENT
 a2fcc3fc9eba  Less than a second ago  /bin/sh -c #(nop) CMD ["cat", "/etc/motd"]     0B          
-<missing>     Less than a second ago  /bin/sh -c #(nop) COPY file:a3c6325c50ac2f...  2.56kB      FROM reg1:5000/library/alpine:3.20
+<missing>     Less than a second ago  /bin/sh -c #(nop) COPY file:a3c6325c50ac2f...  2.56kB      FROM reg1:5000/library/alpine:3.25
 ab3fe4defd29  8 months ago            CMD ["/bin/sh"]                                0B          buildkit.dockerfile.v0
-<missing>     8 months ago            ADD alpine-minirootfs-3.20.10-aarch64.tar....  9.11MB      buildkit.dockerfile.v0
+<missing>     8 months ago            ADD alpine-minirootfs-3.25.1-aarch64.tar....  9.11MB      buildkit.dockerfile.v0
 ```
 
 Read the output in three pieces:
@@ -644,7 +644,7 @@ Times are one of the main obstacles, so there is a common convention for them: a
 The image's layer list shows the sharing directly. `--format '{{.RootFS.Layers}}'` prints just the list of layer digests:
 
 ```sh terminal=srv1
-podman image inspect reg1:5000/library/alpine:3.20 --format '{{.RootFS.Layers}}'
+podman image inspect reg1:5000/library/alpine:3.25 --format '{{.RootFS.Layers}}'
 podman image inspect reg1:5000/lab/motd:1 --format '{{.RootFS.Layers}}'
 ```
 
@@ -787,7 +787,7 @@ curl -s -H 'Accept: application/vnd.oci.image.manifest.v1+json' http://reg1:5000
 
 ```text
 [sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f sha256:7aac4a8c9a01609b2f8b601d0fea04c345c87f9fbec03ecbae4cd2ed89d31b09]
-{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:9d941cb91cc3bd4419877a496fcac43304a443b8b44e375b1fbdc4450525119c","size":1091},"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":"sha256:b9d22f021e433758234d99c4053bf0d04d4b8fed9ec35118338088a3bb12f330","size":4214323},{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":"sha256:be1c0cd6d52d1d50eb7a4346b679bdc0943e7f525ba3d178ac843fef4c88145f","size":219}],"annotations":{"org.opencontainers.image.base.digest":"sha256:1791459059141328ad9561cfd9318bce1c77c76352b784e76b56b81ef08f7dce","org.opencontainers.image.base.name":"reg1:5000/library/alpine:3.20"}}
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:9d941cb91cc3bd4419877a496fcac43304a443b8b44e375b1fbdc4450525119c","size":1091},"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":"sha256:b9d22f021e433758234d99c4053bf0d04d4b8fed9ec35118338088a3bb12f330","size":4214323},{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":"sha256:be1c0cd6d52d1d50eb7a4346b679bdc0943e7f525ba3d178ac843fef4c88145f","size":219}],"annotations":{"org.opencontainers.image.base.digest":"sha256:1791459059141328ad9561cfd9318bce1c77c76352b784e76b56b81ef08f7dce","org.opencontainers.image.base.name":"reg1:5000/library/alpine:3.25"}}
 ```
 
 The first line is Podman's view: alpine's layer `88b4fb…`, then a new one, `7aac4a…`, unlike `motd:1`'s `ca6673…`. The manifest is the registry's view. Read its fields:
@@ -906,7 +906,7 @@ fuse-overlayfs wasn't made for labs like this one. It was made for rootless cont
 
 The price is speed. Every read and write goes from the kernel to that program and back, which the authors describe as doing almost twice as much work as the kernel. The lesson's own reading: this is why the kernel's own overlay is preferable where it is allowed. Data in a volume is written directly to the host's file system, not through the layer stack ([Docker volumes](https://docs.docker.com/engine/storage/volumes/)).
 
-PYITE runs without internet access. The only image, Alpine Linux 3.20, comes from `reg1`, which loaded it at start from an archive stored in PYITE's lab image. That includes the copy `deploy` pulls in Part 3: no command here reaches the internet.
+PYITE runs without internet access. The only image, Alpine Linux 3.25, comes from `reg1`, which loaded it at start from an archive stored in PYITE's lab image. That includes the copy `deploy` pulls in Part 3: no command here reaches the internet.
 
 ### A container's own layer goes with it
 
@@ -973,8 +973,8 @@ Write a file in a container's own layer and remove the container: the file is go
 First see the problem:
 
 ```sh terminal=srv1
-podman run --rm reg1:5000/library/alpine:3.20 sh -c 'echo hello > /tmp/x; cat /tmp/x'
-podman run --rm reg1:5000/library/alpine:3.20 cat /tmp/x
+podman run --rm reg1:5000/library/alpine:3.25 sh -c 'echo hello > /tmp/x; cat /tmp/x'
+podman run --rm reg1:5000/library/alpine:3.25 cat /tmp/x
 ```
 
 ```text
@@ -990,8 +990,8 @@ The first container wrote `/tmp/x` and read it back. The second couldn't find it
 
 ```sh terminal=srv1
 podman volume create notes
-podman run --rm -v notes:/data reg1:5000/library/alpine:3.20 sh -c 'echo "first note: volumes outlive containers" > /data/note.txt'
-podman run --rm -v notes:/data reg1:5000/library/alpine:3.20 cat /data/note.txt
+podman run --rm -v notes:/data reg1:5000/library/alpine:3.25 sh -c 'echo "first note: volumes outlive containers" > /data/note.txt'
+podman run --rm -v notes:/data reg1:5000/library/alpine:3.25 cat /data/note.txt
 podman volume inspect notes --format '{{.Mountpoint}}'
 ls -l /var/lib/containers/storage/volumes/notes/_data
 ```
@@ -1040,7 +1040,7 @@ The restriction belongs to the mount and not to the directory. The same files ca
 | `{{range .Mounts}}…{{end}}` | in the `--format` template: for each mount, print its type, source, destination and whether it is writable (`RW`) |
 
 ```sh terminal=srv1
-podman run -d --name web -v /srv/www:/www:ro reg1:5000/library/alpine:3.20 sleep infinity
+podman run -d --name web -v /srv/www:/www:ro reg1:5000/library/alpine:3.25 sleep infinity
 podman exec web cat /www/index.html
 podman exec web sh -c 'echo defaced > /www/index.html'
 podman inspect web --format '{{range .Mounts}}{{.Type}} {{.Source}} -> {{.Destination}} RW={{.RW}}{{end}}'
@@ -1099,9 +1099,9 @@ Read `deploy`'s mapping, then write as root inside and as user 1000 inside. You 
 ```sh terminal=srv1
 id deploy; grep deploy /etc/subuid
 runuser -l deploy -c 'podman unshare cat /proc/self/uid_map'
-runuser -l deploy -c 'podman run --rm -v /home/deploy/out:/out reg1:5000/library/alpine:3.20 sh -c "id -u; touch /out/by-root"'
+runuser -l deploy -c 'podman run --rm -v /home/deploy/out:/out reg1:5000/library/alpine:3.25 sh -c "id -u; touch /out/by-root"'
 ls -ln /home/deploy/out
-runuser -l deploy -c 'podman run --rm --user 1000 -v /home/deploy/out:/out reg1:5000/library/alpine:3.20 sh -c "date > /out/report.txt"'
+runuser -l deploy -c 'podman run --rm --user 1000 -v /home/deploy/out:/out reg1:5000/library/alpine:3.25 sh -c "date > /out/report.txt"'
 ```
 
 ```text
@@ -1130,7 +1130,7 @@ The first run as `deploy` also printed the pull of alpine into `deploy`'s storag
 
 ```sh terminal=srv1
 runuser -l deploy -c 'podman unshare chown 1000:1000 /home/deploy/out'
-runuser -l deploy -c 'podman run --rm --user 1000 -v /home/deploy/out:/out reg1:5000/library/alpine:3.20 sh -c "date > /out/report.txt"'
+runuser -l deploy -c 'podman run --rm --user 1000 -v /home/deploy/out:/out reg1:5000/library/alpine:3.25 sh -c "date > /out/report.txt"'
 ls -ldn /home/deploy/out /home/deploy/out/*
 ```
 
@@ -1264,7 +1264,7 @@ In this lab you:
 >
 > "At boot" in this lab means when `srv1`'s container starts and its systemd comes up.
 >
-> **No internet.** `srv1` has no route to the internet. The one image in these labs, Alpine Linux 3.20, is stored as an archive inside PYITE's lab image. When `reg1` starts, it loads that archive into its own registry. Every `Image=` in this lab names `reg1:5000/…`, so no command here pulls from the internet.
+> **No internet.** `srv1` has no route to the internet. The one image in these labs, Alpine Linux 3.25, is stored as an archive inside PYITE's lab image. When `reg1` starts, it loads that archive into its own registry. Every `Image=` in this lab names `reg1:5000/…`, so no command here pulls from the internet.
 >
 > **On a real server** systemd is the machine's own process 1, and "boot" is a power-on. Podman uses the kernel's overlay driver directly. Images come from a public registry or a company mirror, normally over Transport Layer Security (TLS). `reg1` serves plain Hypertext Transfer Protocol (HTTP), which Podman accepts only because the lab marks it `insecure` in `/etc/containers/registries.conf.d/50-reg1.conf`. The Quadlet files, the commands and how to read their output are the same.
 
@@ -1358,7 +1358,7 @@ cat > /etc/containers/systemd/clock.container <<'EOF'
 Description=The clock container: prints the time every 10 seconds
 
 [Container]
-Image=reg1:5000/library/alpine:3.20
+Image=reg1:5000/library/alpine:3.25
 Exec=sh -c 'while :; do date; sleep 10; done'
 EOF
 systemctl daemon-reload
@@ -1370,7 +1370,7 @@ podman ps --format '{{.Names}} {{.Status}}'
 | Part of the block | What it does |
 |---|---|
 | `cat > FILE <<'EOF'` … `EOF` | writes every line up to `EOF` into the file. The quotes around `'EOF'` stop the shell from changing anything in those lines |
-| `Image=reg1:5000/library/alpine:3.20` | the image, by its full name in the lab registry |
+| `Image=reg1:5000/library/alpine:3.25` | the image, by its full name in the lab registry |
 | `Exec=sh -c '…'` | the command: a shell loop that prints the date every 10 seconds, forever |
 | `systemctl daemon-reload` | re-reads all units and runs the generators, Quadlet's included |
 | `systemctl start clock.service` | starts the new service now |
@@ -1440,7 +1440,7 @@ SourcePath=/etc/containers/systemd/clock.container
 KillMode=mixed
 ExecStop=/usr/bin/podman rm -v -f -i --cidfile=%t/%N.cid
 Type=notify
-ExecStart=/usr/bin/podman run --name systemd-%N --cidfile=%t/%N.cid --replace --rm --cgroups=split --sdnotify=conmon -d reg1:5000/library/alpine:3.20 sh -c "while :; do date; sleep 10; done"
+ExecStart=/usr/bin/podman run --name systemd-%N --cidfile=%t/%N.cid --replace --rm --cgroups=split --sdnotify=conmon -d reg1:5000/library/alpine:3.25 sh -c "while :; do date; sleep 10; done"
 ```
 
 The first line is where the unit lives: in `/run`, not in `/etc`. Your four lines became a full service. The key part is the `ExecStart=` line, the `podman run` command the generator built:
@@ -1603,7 +1603,7 @@ cat > ~/.config/containers/systemd/notes.container <<'EOF'
 Description=deploy's notes container
 
 [Container]
-Image=reg1:5000/library/alpine:3.20
+Image=reg1:5000/library/alpine:3.25
 Exec=sleep infinity
 EOF
 systemctl --user daemon-reload
@@ -1706,7 +1706,7 @@ The **Checks** panel runs the same checks.
 
 ## Further consideration
 
-1. `clock.service` pulls `reg1:5000/library/alpine:3.20` if it isn't there. What happens at boot if `reg1` is down, and what does Quadlet's `Pull=` key, or a pinned digest in `Image=`, change about that?
+1. `clock.service` pulls `reg1:5000/library/alpine:3.25` if it isn't there. What happens at boot if `reg1` is down, and what does Quadlet's `Pull=` key, or a pinned digest in `Image=`, change about that?
 2. The team now has `ticker`, started by hand in lab 1, and `clock`, a Quadlet service. Write down the three differences you would give a colleague as reasons to move `ticker` to Quadlet.
 
 ## Background

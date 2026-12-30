@@ -822,3 +822,58 @@ def test_a_run_waits_until_no_new_lsa_is_flooding():
     lsp = [{"t": T0, "origin": "r4", "id": "0000.0000.0004.00-00", "type": None}]
     assert "a new LSP 0000.0000.0004.00-00" in convergence.still_flooding(lsp, T0 + 1)
     assert convergence.FLOOD_QUIET > 5      # longer than OSPF's MinLSInterval (RFC 2328 Appendix B)
+
+
+# ---------------------------------------------------------------- a command that starts before the fault
+LATE = {"value": "late", "label": "Drained 0.5 s before", "cmd": {"r2": ["configure terminal", "router ospf", " no max-metric router-lsa administrative", "end"]},
+        "before_fault": {"seconds": 0.5, "cmd": {"r2": ["configure terminal", "router ospf", " max-metric router-lsa administrative", "end"]}}}
+
+
+def with_late(**bf):
+    s = conv_spec()
+    s["levers"].append({"id": "drain", "label": "Drain", "role": "drain", "default": "late", "choices": [
+        {"value": "off", "label": "No drain"}, {**LATE, "before_fault": {**LATE["before_fault"], **bf}}]})
+    return s
+
+
+def test_before_fault_passes_and_bad_ones_are_named():
+    assert levers.validate(lab_with(with_late())) == []
+    errs = "\n".join(levers.validate(lab_with(with_late(seconds=45, cmd={"h1": ["x"], "r9": "y"}))))
+    for want in ("seconds must be a number from 0.1 to 30", "'h1', which is no router", "'r9', which is no router"):
+        assert want in errs, want
+    probes = conv_spec(workload="probes")
+    probes["levers"] = [{"id": "drain", "default": "late", "choices": [LATE]}]
+    assert any("before_fault is for convergence runs" in e for e in levers.validate(lab_with(probes)))
+
+
+def test_before_fault_blocks_for_the_chosen_value_only():
+    s = levers.spec(lab_with(with_late()))
+    assert levers.before_fault(s, {"fault": "cut", "bfd": "on", "dead": 40, "drain": "off"}) == []
+    [b] = levers.before_fault(s, {"fault": "cut", "bfd": "on", "dead": 40, "drain": "late"})
+    assert b["seconds"] == 0.5 and b["label"] == "Drained 0.5 s before" and b["lever"] == "Drain"
+    assert b["blocks"] == [("r2", ["configure terminal", "router ospf", " max-metric router-lsa administrative", "end"])]
+    assert b["restore"] == [("r2", ["configure terminal", "router ospf", " no max-metric router-lsa administrative", "end"])]
+    assert "before_fault" not in json.dumps(levers.public(lab_with(with_late()), s, {}))   # never sent to the browser
+
+
+def test_before_fault_events_sit_before_the_fault_and_name_a_refusal():
+    b = {"seconds": 0.5, "label": "Drained 0.5 s before", "lever": "Drain"}
+    ev = convergence.before_fault_events([{"t": 99.48, "node": "r2", "block": b, "result": ""},
+                                          {"t": 99.49, "node": "r4", "block": b, "result": "% Unknown command: max-metric\n"}], 100.0)
+    assert [(e["kind"], e["node"], e["t_ms"]) for e in ev] == [("pre", "r2", -520.0), ("pre", "r4", -510.0)]
+    assert "0.5 s before the fault" in ev[0]["text"] and "refused" not in ev[0]["text"]
+    assert "the CLI refused it: % Unknown command: max-metric" in ev[1]["text"]
+
+
+def test_send_before_fault_returns_when_the_fault_is_due(monkeypatch):
+    sent = []
+    monkeypatch.setattr(core, "run_lines", lambda lab, node, lines, timeout=30: sent.append(node) or subprocess.CompletedProcess([], 0, "", ""))
+    pre = [{"seconds": 0.3, "label": "a", "lever": "A", "blocks": [("r2", ["x"])], "restore": []},
+           {"seconds": 0.1, "label": "b", "lever": "B", "blocks": [("r4", ["y"])], "restore": []}]
+    import time
+    t0 = time.time()
+    out = convergence.send_before_fault(None, pre, 0.3)
+    for x in out:
+        x["thread"].join(2)
+    assert 0.28 <= time.time() - t0 < 1.0
+    assert sorted(sent) == ["r2", "r4"] and round(out[1]["t"] - out[0]["t"], 1) == 0.2

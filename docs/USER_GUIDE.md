@@ -596,7 +596,7 @@ the root bridge), and a traceroute from **Tests** highlights its path.
 | Group | Choices |
 |---|---|
 | **Links show** (one at a time) | **Traffic flows**, **Link load** (width and dash speed follow the packet rate), **VLANs** (a trunk is striped with the VLANs it carries), or **Nothing**. **Control-plane flows too** adds routing-protocol, LLDP and ARP/ND traffic |
-| **Peering (live)** | **OSPF**, **OSPFv3**, **BGP**, **IS-IS**, **LDP**, **MSDP**, **PIM**, **BFD**, **LACP** |
+| **Peering (live)** | **OSPF**, **OSPFv3**, **BGP**, **IS-IS**, **LDP**, **MSDP**, **PIM**, **BFD**, **LACP**, **IGMP**, **MLD** (querier or not, groups joined), **LLDP** (the far device and port), **RPKI-RTR** (session to the validator, VRPs held), **BMP** (session to the monitoring station, messages sent) |
 | **Redundancy and timing (live)** | **VRRP**, **PTP**, **NTP** |
 | **Labels** | **Interface names**, **Legend** |
 
@@ -621,6 +621,11 @@ A node window has tabs:
 Under the views, a command box: type a command and press **Run** (tick **shell** for a Linux
 command), or press **Run** on the empty box to try the gray example. Terminals stay connected while
 you switch tabs, and reconnect after a **Reset**.
+
+When router output wraps (FRR's `show ip ospf neighbor` is about 130 columns wide), press **⇔ Widen** at
+the top right of the node window. The window takes at least 60% of the page, and if the terminal is
+still under 140 columns its text gets smaller to fit, down to 10px. **⇔ Narrow** undoes it. PYITE
+remembers the choice in this browser.
 
 ![A node window: the CLI tab with a command's output, and the view tabs beside it](images/guide/node-window.png)
 
@@ -1074,6 +1079,19 @@ bar), each amber from 75% and red from 90%; the outline takes the worst of them,
 once that reaches 75%. Click it for memory, CPU and disk in numbers, each running lab with its
 memory, CPU and a **Stop** button (click a lab to list its nodes), and what PYITE itself uses.
 
+Under the disk bar, **history** is the disk that flow history takes: the running labs' and the stopped
+labs' (a lab's history stays until it starts again). On a Mac the labs' state lives on the Mac's own
+disk, so it isn't part of the VM's Disk bar. **Captures** counts the packet captures running: one
+flow-history recorder per running lab, and any live capture (the capture panel, a Live card,
+`labctl capture` or Wireshark), with its node and interface. While a live capture runs, the meter in
+the header shows **⏺** and how many. Open a lab's row to see its own history and captures.
+
+**This VM** compares the VM with its size: the memory, CPUs and disk the size sets, what the VM has
+now, and the next size up. It gives the commands to raise them: rerun the set-up with a bigger size
+for memory and CPUs (`./vm/up.sh --size L`; on Windows `up.ps1 -Size L`). Sizes don't change the disk.
+Every new VM starts with 60 GB, and the table gives the command that grows it on the host
+(`limactl edit`, or `multipass set` on Windows). A disk can only grow.
+
 ![The resource meter opened: memory, CPU and disk bars, running labs with their memory and a Stop button each, and PYITE itself](images/guide/resource-meter.png)
 
 ### Running several labs
@@ -1415,6 +1433,14 @@ its size and SHA-256 and isn't kept if it doesn't match: download it again
 
 PYITE is a beta, and your reports make it better.
 
+- **From a lab:** press **⚑ Report a problem** in the top bar, next to **?** (on a narrow window it's just
+  the ⚑ flag). Pick what kind of problem it is (*Something in the text is wrong*, *The lab didn't work* or
+  *Other*) and write what happened. A wrong fact is easiest to fix if you quote the sentence. The dialog lists
+  everything that goes with your words: the lab id, the Part of the workbook you're reading, your browser and
+  the PYITE version. Nothing else is included. **Open on GitHub** opens a new GitHub issue in a browser tab,
+  already filled in, for you to read over and submit (you need a GitHub account). PYITE sends nothing itself,
+  so nothing leaves your computer until you submit the issue. If you're offline, or the report is too long for
+  a link, press **Copy report** and paste it into a new issue later. The browser labs have the same button.
 - **Problems and ideas:** open a [GitHub issue](https://github.com/Meetostikku/pyite/issues) with
   the lab id (shown in the Labs menu and on the lab page, e.g. `basics-ethernet-arp`), your version
   (`limactl shell pyite labctl --version` on macOS and Linux, `multipass exec pyite -- labctl --version` on Windows; it prints the release and the commit), whether you used the web UI or VS Code, what you

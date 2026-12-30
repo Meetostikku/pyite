@@ -4,7 +4,7 @@ import { test, expect, openLab, STP } from "./fixtures.mjs";
 test("icon controls are named and show the shared tooltip on hover and keyboard focus", async ({ page }) => {
   await openLab(page, STP);
   // every icon-only button in the top bar has a name for screen readers and no native title
-  for (const id of ["#btnSearch", "#btnHelp", "#btnDisplay"]) {
+  for (const id of ["#btnSearch", "#btnReport", "#btnHelp", "#btnDisplay"]) {
     await expect(page.locator(id)).toHaveAttribute("aria-label", /\w/);
     await expect(page.locator(id)).not.toHaveAttribute("title", /./);
   }
@@ -24,6 +24,8 @@ test("icon controls are named and show the shared tooltip on hover and keyboard 
   await page.keyboard.press("Tab");
   await expect(tip).toBeVisible();
   await expect(tip).toHaveText(/^Search every workbook/);
+  await page.keyboard.press("Tab");
+  await expect(tip).toHaveText(/^Report a problem/);   // report.js (#2845)
   await page.keyboard.press("Tab");
   await expect(tip).toHaveText("Help: the user guide");
 });

@@ -1,0 +1,12 @@
+{
+  "connectedGroup":1,
+  "connections":[
+    {
+      "mode":"tcp",
+      "host":"192.168.9.10",
+      "port":"323",
+      "preference":1,
+      "state":"connected"
+    }
+  ]
+}

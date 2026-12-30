@@ -1,0 +1,9 @@
+{
+  "title": "D. IP services and security",
+  "labs": [
+    "labs/ip-services-frr/logging-snmp",
+    "labs/ip-services-frr/acls",
+    "labs/ip-services/nat",
+    "labs/security/firewalls/nat"
+  ]
+}

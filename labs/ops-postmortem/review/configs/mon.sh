@@ -6,13 +6,13 @@
 #                 every event goes to /var/log/pyite-pager.jsonl
 #   ntfy          where the pages land (http://mon:2586/page-you)
 #   rsyslog       collects the routers' syslog (UDP 514) into /var/log/routers/<router>.log, lines kept as sent
-#   Loki          keeps those router logs (Promtail ships them, labels job="routers" and host); logcli queries it
+#   Loki          keeps those router logs (Grafana Alloy ships them, labels job="routers" and host); logcli queries it
 # Every program runs in the background (busybox setsid, then &). Every program here logs in UTC, the routers' lines excepted: they keep the router's own local time.
 ip addr add 192.168.0.12/24 dev eth1 2>/dev/null
 ip link set eth1 mtu 1500 up
 ip route del default dev eth0 2>/dev/null
 mkdir -p /etc/prometheus/rules /var/lib/prometheus /etc/alertmanager /var/lib/alertmanager /etc/pyite-pager \
-         /etc/ntfy /var/lib/ntfy /var/log/routers /etc/loki /var/lib/loki /var/lib/promtail
+         /etc/ntfy /var/lib/ntfy /var/log/routers /etc/loki /var/lib/loki
 
 # --- Prometheus
 cat > /etc/prometheus/prometheus.yml <<'YML'
@@ -83,6 +83,9 @@ pgrep -f 'pyite-pager serve' >/dev/null || setsid sh -c 'exec pyite-pager serve 
 
 # --- rsyslog: the routers' syslog, each line exactly as the router sent it (its own local time stamp, no zone)
 cat > /etc/rsyslog.conf <<'CONF'
+# rsyslog 8.2610 drops its Linux capabilities at start through libcap-ng; the VM's AppArmor profile for rsyslogd
+# refuses that in a lab container and rsyslogd exits (Gitea #2791), so it keeps the container's set
+global(libcapng.enable="off")
 module(load="imudp")
 input(type="imudp" port="514" ruleset="routers")
 template(name="Raw" type="string" string="%rawmsg-after-pri%\n")
@@ -91,7 +94,7 @@ ruleset(name="routers") { action(type="omfile" dynaFile="RouterFile" template="R
 CONF
 pgrep -x rsyslogd >/dev/null || { rm -f /var/run/rsyslogd.pid; rsyslogd; }
 
-# --- Loki and Promtail (analytics reporting off: nothing leaves the lab)
+# --- Loki and Grafana Alloy (Loki's analytics and Alloy's usage reporting off: nothing leaves the lab)
 cat > /etc/loki/loki.yaml <<'YML'
 auth_enabled: false
 server: {http_listen_port: 3100, grpc_listen_port: 9096, log_level: warn}
@@ -103,23 +106,35 @@ common:
   ring: {kvstore: {store: inmemory}}
 schema_config:
   configs:
-    - {from: 2024-01-01, store: boltdb-shipper, object_store: filesystem, schema: v11, index: {prefix: index_, period: 24h}}
+    - {from: 2024-01-01, store: tsdb, object_store: filesystem, schema: v13, index: {prefix: index_, period: 24h}}
 analytics: {reporting_enabled: false}
 YML
 pgrep -x loki >/dev/null || setsid sh -c 'exec loki -config.file=/etc/loki/loki.yaml >>/var/log/loki.log 2>&1' &
-cat > /etc/loki/promtail.yaml <<'YML'
-server: {http_listen_port: 9080, grpc_listen_port: 0, log_level: warn}
-positions: {filename: /var/lib/promtail/positions.yaml}
-clients: [{url: "http://127.0.0.1:3100/loki/api/v1/push"}]
-scrape_configs:
-  - job_name: routers
-    static_configs:
-      - {targets: [localhost], labels: {job: routers, host: edge1, __path__: /var/log/routers/edge1.log}}
-      - {targets: [localhost], labels: {job: routers, host: edge2, __path__: /var/log/routers/edge2.log}}
-      - {targets: [localhost], labels: {job: routers, host: core1, __path__: /var/log/routers/core1.log}}
-      - {targets: [localhost], labels: {job: routers, host: core2, __path__: /var/log/routers/core2.log}}
-YML
-pgrep -x promtail >/dev/null || setsid sh -c 'exec promtail -config.file=/etc/loki/promtail.yaml >>/var/log/promtail.log 2>&1' &
+mkdir -p /etc/alloy /var/lib/alloy
+cat > /etc/alloy/config.alloy <<'ALLOY'
+// Grafana Alloy on mon: tail each router's log file (rsyslog writes them) and push the lines to Loki,
+// labeled job="routers" and host. Alloy keeps how far it has read each file under /var/lib/alloy.
+loki.source.file "router_logs" {
+  targets = [
+    {__path__ = "/var/log/routers/edge1.log", job = "routers", host = "edge1"},
+    {__path__ = "/var/log/routers/edge2.log", job = "routers", host = "edge2"},
+    {__path__ = "/var/log/routers/core1.log", job = "routers", host = "core1"},
+    {__path__ = "/var/log/routers/core2.log", job = "routers", host = "core2"},
+  ]
+  // A router's file appears only with its first syslog line: look for the files again every 10 s.
+  file_match {
+    enabled = true
+  }
+  forward_to = [loki.write.mon_loki.receiver]
+}
+
+loki.write "mon_loki" {
+  endpoint {
+    url = "http://127.0.0.1:3100/loki/api/v1/push"
+  }
+}
+ALLOY
+pgrep -x alloy >/dev/null || setsid sh -c 'exec alloy run --disable-reporting --server.http.listen-addr=127.0.0.1:12345 --storage.path=/var/lib/alloy /etc/alloy/config.alloy >>/var/log/alloy.log 2>&1' &
 true
 
 # pm-check: the series' checks (they read the records above and Gitea's API)
@@ -232,7 +247,8 @@ def truth():
     # Alertmanager's log: the first notification sent to the pager after the deploy
     for line in pathlib.Path("/var/log/alertmanager.log").read_text().splitlines():
         if 'msg="Notify success"' in line and "receiver=pager" in line:
-            m = re.search(r"ts=(\S+)", line)
+            # Alertmanager 0.35 logs time=, 0.27 logged ts=; either one, but not the ts= inside attempts= (#2810)
+            m = re.search(r"(?:^|\s)(?:time|ts)=(\S+)", line)
             at = ts(m.group(1))
             if at > t["deployed"]:
                 t["alert"] = at

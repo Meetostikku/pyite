@@ -13,7 +13,7 @@ from pathlib import Path
 from . import core
 from .core import LabError
 
-NO_ROOT = {"list", "show", "validate", "render", "clab", "guide", "new", "prompt", "export", "import", "packs", "move", None}
+NO_ROOT = {"list", "show", "validate", "render", "clab", "guide", "new", "prompt", "export", "import", "packs", "move", "plugins", "import-from", "lessons", None}
 
 C = {"ok": "\033[32m", "bad": "\033[31m", "dim": "\033[2m", "b": "\033[1m", "x": "\033[0m"}
 if not sys.stdout.isatty():
@@ -769,6 +769,40 @@ def cmd_import(a):
     print(f"{C['ok']}imported{C['x']} {done['id']} into {done['path']}: {len(done['labs'])} labs (labctl list {done['id']})")
 
 
+def cmd_plugins(a):
+    from . import plugins
+    d = plugins.listing()
+    if not d["plugins"] and not d["errors"]:
+        print("no plugins installed")
+    for p in d["plugins"]:
+        print(f"{p['name']:<16} {', '.join(p['kinds']):<28} {p['title']}")
+    for k, e in sorted(d["errors"].items()):
+        print(f"{C['bad']}not loaded{C['x']} {k}: {e}")
+    return 0
+
+
+def _params(pairs: list[str]) -> dict:
+    out = {}
+    for kv in pairs or []:
+        if "=" not in kv:
+            raise LabError(f"--param takes key=value, not '{kv}'")
+        k, v = kv.split("=", 1)
+        out[k.strip()] = v
+    return out
+
+
+def cmd_import_from(a):
+    from . import plugins
+    done = plugins.import_from(a.plugin, _params(a.param), replace=a.replace, allow=a.allow)
+    print(f"{C['ok']}imported{C['x']} {done['id']} into {done['path']}: {len(done['labs'])} labs (labctl list {done['id']})")
+
+
+def cmd_lessons(a):
+    from . import plugins
+    r = plugins.lessons(a.lab, a.generator)
+    print(f"{C['ok']}saved{C['x']} {r['id']}: {', '.join(r['changed']) or 'nothing changed'}")
+
+
 def cmd_packs(a):
     from . import packs
     if a.remove:
@@ -939,6 +973,15 @@ def build_parser():
     s.add_argument("--allow", action="store_true", help="accept settings that reach outside the lab's containers")
     s.add_argument("-y", "--yes", action="store_true", help="don't ask before importing")
     s.set_defaults(fn=cmd_import)
+    s = sub.add_parser("plugins", help="list installed plugins (importers, lesson generators, panels)")
+    s.set_defaults(fn=cmd_plugins)
+    s = sub.add_parser("import-from", help="build a pack with a plugin's importer; installed only if every lab validates")
+    s.add_argument("plugin"); s.add_argument("--param", action="append", metavar="KEY=VALUE", help="an importer parameter (repeatable)")
+    s.add_argument("--replace", action="store_true", help="replace an installed pack of the same id")
+    s.add_argument("--allow", action="store_true", help="accept settings that reach outside the lab's containers")
+    s.set_defaults(fn=cmd_import_from)
+    s = sub.add_parser("lessons", help="rewrite a pack lab's workbook with a plugin's lesson generator (kept only if it validates)")
+    s.add_argument("lab"); s.add_argument("--generator", required=True); s.set_defaults(fn=cmd_lessons)
     s = sub.add_parser("packs", help="list installed packs, or remove one")
     s.add_argument("--remove", metavar="PACK", help="delete an installed pack (not your own labs)")
     s.set_defaults(fn=cmd_packs)

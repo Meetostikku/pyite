@@ -54,7 +54,7 @@ blackbox_exporter splits each fetch into phases, as the label `phase` of `probe_
 
 ### Two times on every log line
 
-Every line in `/var/log/remote/<router>.log` on `noc` starts with two times: when rsyslog received it (`timegenerated`, `noc`'s clock), then `reported=`, the time the router wrote in the line (`timereported`, the router's clock). Promtail passes the router's time on to Loki (`use_incoming_timestamp: true`), so a Loki query over "the last minute" asks about the router's clock, not `noc`'s. The two times should be within a fraction of a second on a local network; a steady gap between them is a clock problem at the sender.
+Every line in `/var/log/remote/<router>.log` on `noc` starts with two times: when rsyslog received it (`timegenerated`, `noc`'s clock), then `reported=`, the time the router wrote in the line (`timereported`, the router's clock). Alloy passes the router's time on to Loki (`use_incoming_timestamp = true`), so a Loki query over "the last minute" asks about the router's clock, not `noc`'s. The two times should be within a fraction of a second on a local network; a steady gap between them is a clock problem at the sender.
 
 The containers in this lab share one kernel clock, so no router can really keep a wrong time. To make clocks teachable, each router's log lines are stamped by a small relay, `logclock`, that adds the offset in `/etc/pyite/clock` (`offset_seconds=`) to the kernel's time. On a real router this would be its clock, set by hand or by the Network Time Protocol (NTP).
 
@@ -135,7 +135,7 @@ labctl check noc-troubleshooting
 ## Further consideration
 
 1. Ticket 1 broke no link and fired no alert. Which signal would you alert on to catch it the day it happened, and at what threshold? What would that alert cost in false pages?
-2. In Ticket 2, Loki filed the lines under the router's time. What would change if Promtail used the time it received them instead, and what would you lose?
+2. In Ticket 2, Loki filed the lines under the router's time. What would change if Alloy used the time it received them instead, and what would you lose?
 3. Ticket 3's traffic was dropped without a counter on any interface showing it. Which other signals on this network could have shown it, and which ones can't by design?
 
 ## Implementation notes
@@ -149,7 +149,7 @@ labctl check noc-troubleshooting
 - [blackbox_exporter, prober/http.go](https://github.com/prometheus/blackbox_exporter/blob/master/prober/http.go): the `phase` label of `probe_http_duration_seconds` (Part 1).
 - [RFC 4271](https://www.rfc-editor.org/rfc/rfc4271.html): BGP route selection, local preference first (Part 1).
 - [rsyslog properties](https://docs.rsyslog.com/doc/configuration/properties.html): `timereported` and `timegenerated` (Part 2).
-- [Promtail configuration (Loki 2.9)](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/configuration/): `use_incoming_timestamp` in the syslog scrape (Part 2).
-- [Loki metric queries (2.9)](https://grafana.com/docs/loki/v2.9.x/query/metric_queries/): `absent_over_time` (Part 2).
+- [Grafana Alloy: loki.source.syslog](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.syslog/): `use_incoming_timestamp` in the syslog listener (Part 2).
+- [Loki metric queries](https://grafana.com/docs/loki/latest/query/metric_queries/): `absent_over_time` (Part 2).
 - [ip-rule(8)](https://man7.org/linux/man-pages/man8/ip-rule.8.html): the routing policy database and the order its rules are read in (Concepts).
 - [ip-route(8)](https://man7.org/linux/man-pages/man8/ip-route.8.html): `ip route get`, a lookup for one packet, with `from` and `iif` (Concepts, Part 3).

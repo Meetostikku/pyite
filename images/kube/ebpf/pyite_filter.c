@@ -57,20 +57,18 @@ static __always_inline int should_drop(void *data, void *end)
 	ip = (void *)(eth + 1);
 	if ((void *)(ip + 1) > end || ip->ihl < 5)
 		goto out;
-	if (ip->protocol == IPPROTO_TCP) {
-		struct tcphdr *tcp = (void *)ip + ip->ihl * 4;
-
-		if ((void *)(tcp + 1) > end)
-			goto out;
-		key.dport = tcp->dest;
-	} else if (ip->protocol == IPPROTO_UDP) {
-		struct udphdr *udp = (void *)ip + ip->ihl * 4;
-
-		if ((void *)(udp + 1) > end)
-			goto out;
-		key.dport = udp->dest;
-	} else {
+	if (ip->protocol != IPPROTO_TCP && ip->protocol != IPPROTO_UDP)
 		goto out;
+	{
+		/* TCP and UDP both start with the source port, then the destination port, so one header
+		 * pointer serves both. It is checked and read through the same variable: barrier_var() keeps
+		 * Clang (23.1, #2804) from reading through a copy the verifier hasn't seen checked. */
+		struct udphdr *l4 = (void *)ip + ip->ihl * 4;
+
+		barrier_var(l4);
+		if ((void *)(l4 + 1) > end)
+			goto out;
+		key.dport = l4->dest;
 	}
 	key.proto = ip->protocol;
 	if (bpf_map_lookup_elem(&drop_ports, &key))

@@ -213,7 +213,7 @@ simulate:
 
 ### Reading `ip -6 route show`
 
-On `r2`, `ip -6 route show fc00:0:2::/48` prints `encap seg6local action End flavors next-csid lblen 32 nflen 16 dev lo proto isis`. Read it piece by piece:
+On `r2`, `ip -6 route show fc00:0:2::/48` prints `encap seg6local action End flavors next-csid lblen 32 nflen 16 dev sr0 proto isis`. Read it piece by piece:
 
 | Piece | Meaning |
 |---|---|
@@ -254,7 +254,7 @@ The address is the same, but the two descriptions are not equal. The RFC says th
 
 **Predict.** In the classic SRv6 series, `r2`'s local `End` route in Linux was a `/128` (`fc00:0:2::/128`). Why must `r2`'s **`uN`** route in Linux be a **`/48`** (`fc00:0:2::/48`) instead of a `/128`?
 
-**Task 1.** Configure F3216 uSID locators (`prefix fc00:0:<i>::/48 block-len 32 node-len 16 func-bits 16`, `format usid-f3216`, `behavior usid`) and enable IS-IS SRv6 (`locator MAIN`, `interface lo`) on all five routers (`r1`–`r5`).
+**Task 1.** Configure F3216 uSID locators (`prefix fc00:0:<i>::/48 block-len 32 node-len 16 func-bits 16`, `format usid-f3216`, `behavior usid`) and enable IS-IS SRv6 (`locator MAIN`, `interface sr0`) on all five routers (`r1`–`r5`).
 
 ```on:r1
 configure terminal
@@ -275,7 +275,7 @@ exit
 router isis core
  segment-routing srv6
   locator MAIN
-  interface lo
+  interface sr0
  exit
 exit
 end
@@ -314,7 +314,7 @@ exit
 router isis core
  segment-routing srv6
   locator MAIN
-  interface lo
+  interface sr0
  exit
 exit
 end
@@ -339,7 +339,7 @@ exit
 router isis core
  segment-routing srv6
   locator MAIN
-  interface lo
+  interface sr0
  exit
 exit
 end
@@ -364,7 +364,7 @@ exit
 router isis core
  segment-routing srv6
   locator MAIN
-  interface lo
+  interface sr0
  exit
 exit
 end
@@ -389,7 +389,7 @@ exit
 router isis core
  segment-routing srv6
   locator MAIN
-  interface lo
+  interface sr0
  exit
 exit
 end
@@ -406,7 +406,7 @@ ip -6 route show fc00:0:2::/48
 ```
 
 ```text
-fc00:0:2::/48 nhid 28 encap seg6local action End flavors next-csid lblen 32 nflen 16 dev lo proto isis metric 20 pref medium
+fc00:0:2::/48 nhid 28 encap seg6local action End flavors next-csid lblen 32 nflen 16 dev sr0 proto isis metric 20 pref medium
 ```
 
 ### What happened

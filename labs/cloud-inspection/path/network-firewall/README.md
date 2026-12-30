@@ -82,7 +82,7 @@ they're defined", and you pick default actions for what nothing matched, such as
 *Managing evaluation order for Suricata compatible rules*).
 
 **Why the two orders exist.** Suricata loads rules "in the order of which they appear in files", but
-processes them in a different one, by action; "The default order is: pass, drop, reject, alert" (Suricata 7.0.7
+processes them in a different one, by action; "The default order is: pass, drop, reject, alert" (Suricata 8.0.8
 User Guide, *Action-order*). Its guide describes the order without giving the reasoning behind it.
 
 Network
@@ -96,9 +96,12 @@ created (AWS, *Firewall policy settings*).
 Firewall's endpoints would be.
 
 The stateless rule group is an nftables chain on `fw1` and `fw2`; its last rule,
-`queue num 0`, hands each packet to user space through a **netfilter queue** (NFQUEUE), where Suricata 7.0.7
+`queue num 0`, hands each packet to user space through a **netfilter queue** (NFQUEUE), where Suricata 8.0.8
 reads it with `-q 0` and gives it a verdict, accept or drop: Suricata's IPS mode (Suricata, *Setting up
-IPS/inline for Linux*). Suricata evaluates in action order; strict order isn't available in it.
+IPS/inline for Linux*). Its rules here are ordinary threat-detection rules, which Suricata evaluates in action
+order. Suricata 8 also has a firewall mode, whose own rules are evaluated "as rules are in the file(s)"; its
+documentation says the mode is still subject to change, and this lab doesn't use it (Suricata, *Firewall Mode
+Design*).
 
 <details class="deeper"><summary>Going deeper: a packet's way through fw1 after Task 1</summary>
 
@@ -412,7 +415,7 @@ simulate:
   - caption: "Part 2's rules in action order (this lab's Suricata, and Network Firewall's action order): the pass rule is evaluated first. Passed."
     send: [{path: [web1, fw1, app1], label: "GET /admin", color: "#2b8a3e"}]
     tables: {"verdict for GET /admin": {set: [["Part 2", "action", "line 3 pass", "answered"]]}}
-  - caption: "The same rules in a Network Firewall policy with strict order: line 2 is reached first. Dropped, with an alert. (Not built here: Suricata 7 has no strict order.)"
+  - caption: "The same rules in a Network Firewall policy with strict order: line 2 is reached first. Dropped, with an alert. (Not built here: this lab's Suricata evaluates in action order.)"
     send: [{from: web1, to: fw1, label: "GET /admin", color: "#c92a2a", drop: "line 2: drop"}]
     tables: {"verdict for GET /admin": {set: [["Part 2", "strict (AWS)", "line 2 drop", "dropped"]]}}
   - caption: "Task 3's rules in action order: the pass rule excludes admin pages, so only the drop rule matches. In the end it is dropped in either order, and the alert log has the evidence."
@@ -591,7 +594,7 @@ choices:
 |---|---|---|---|---|
 | Where it sits | firewall endpoints in a subnet per zone; route tables send traffic to them | the firewall, as the next hop of route tables | firewall endpoints, a zonal resource, for virtual machines in VPC networks | `fw1` and `fw2`, reached by the route tables and transit gateway of the last lab |
 | Stateless rules | stateless rule groups: priority, pass, drop, forward to stateful | none: network rules are stateful | none: firewall rules are stateful | an nftables chain, top to bottom; the last rule queues to Suricata |
-| Stateful engine | Suricata-compatible rules, action or strict order | signature-based intrusion detection and prevention, each signature disabled, alert, or alert and deny | intrusion detection and prevention with a default set of threat signatures | Suricata 7.0.7 in IPS mode on netfilter queue 0, action order only |
+| Stateful engine | Suricata-compatible rules, action or strict order | signature-based intrusion detection and prevention, each signature disabled, alert, or alert and deny | intrusion detection and prevention with a default set of threat signatures | Suricata 8.0.8 in IPS mode on netfilter queue 0, action order only |
 | Evidence | alert, flow and TLS logs, in Suricata's EVE JSON | alerts in the network rule logs | threat logs | `/var/log/suricata/eve.json` on each appliance; the VPC flow log on `fw1` |
 | Managed for you | capacity, zones, engine updates | the same | the same | nothing: you start and reload Suricata yourself |
 
@@ -675,7 +678,7 @@ after it since 2009 ([Suricata, *What is Suricata*](https://docs.suricata.io/en/
 - AWS Network Firewall Developer Guide, [*Managing evaluation order for Suricata compatible rules*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/suricata-rule-evaluation-order.html) (action order, strict order and why AWS recommends it, drop established); [*Logging network traffic from AWS Network Firewall*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-logging.html) (alert, flow and TLS logs; only traffic forwarded to the stateful engine); [*Contents of a AWS Network Firewall log*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-logging-contents.html) (EVE JSON, alert action)
 - Amazon VPC Transit Gateways, [*How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html) (Network Firewall attachments with appliance mode on)
 - Amazon VPC User Guide, [*Flow log records*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-log-records.html) and [*Flow log record examples*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-records-examples.html) (srcaddr and pkt-srcaddr on an intermediate interface, traffic-path)
-- Suricata 7.0.7 User Guide, [*Setting up IPS/inline for Linux*](https://docs.suricata.io/en/suricata-7.0.7/setting-up-ipsinline-for-linux.html) (NFQUEUE, `-q`, no listener drops, `bypass`); [*Rules Format*](https://docs.suricata.io/en/suricata-7.0.7/rules/intro.html); [*HTTP Keywords*](https://docs.suricata.io/en/suricata-7.0.7/rules/http-keywords.html) (`http.uri`); [*Rule Reloads*](https://docs.suricata.io/en/suricata-7.0.7/rule-management/rule-reload.html) (SIGUSR2); [*Action-order*](https://docs.suricata.io/en/suricata-7.0.7/configuration/suricata-yaml.html#action-order) (loaded in file order, processed pass, drop, reject, alert)
+- Suricata 8.0.8 User Guide, [*Setting up IPS/inline for Linux*](https://docs.suricata.io/en/suricata-8.0.8/ips/setting-up-ipsinline-for-linux.html) (NFQUEUE, `-q`, no listener drops, `bypass`); [*Rules Format*](https://docs.suricata.io/en/suricata-8.0.8/rules/intro.html); [*HTTP Keywords*](https://docs.suricata.io/en/suricata-8.0.8/rules/http-keywords.html) (`http.uri`); [*Rule Reloads*](https://docs.suricata.io/en/suricata-8.0.8/rule-management/rule-reload.html) (SIGUSR2); [*Action-order*](https://docs.suricata.io/en/suricata-8.0.8/configuration/suricata-yaml.html#action-order) (loaded in file order, processed pass, drop, reject, alert); [*Firewall Mode Design*](https://docs.suricata.io/en/suricata-8.0.8/firewall/firewall-design.html) (firewall rules in file order, subject to change)
 - moto documentation, [*Network Firewall* coverage](https://docs.getmoto.org/en/latest/docs/services/network-firewall.html)
 - Microsoft Learn, [*Azure Firewall Premium features*](https://learn.microsoft.com/en-us/azure/firewall/premium-features) (intrusion detection and prevention)
 - Google Cloud, [*Cloud Next Generation Firewall Enterprise intrusion prevention service overview*](https://docs.cloud.google.com/firewall/docs/about-intrusion-prevention) (firewall endpoints, threat signatures)

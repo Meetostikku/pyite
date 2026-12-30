@@ -50,7 +50,7 @@ The defaults are long: `maxlife` is 604,800 seconds, a week. This lab sets 60 se
 
 softflowd checks its cache for flows to expire every `expint` seconds, 60 by default; here 5. The next lab, `flow-edge-timeouts`, turns these levers further.
 
-**nfcapd's files.** nfcapd keeps one file open, `nfcapd.current.<pid>`, and every `-t` seconds closes it under the time its period started, `nfcapd.YYYYMMDDhhmmss` here (`nfcapd -h` in nfdump 1.7.3: "set the interval to rotate nfcapd files"; the default is 300 seconds, and this lab uses 10, so you don't wait).
+**nfcapd's files.** nfcapd keeps one file open, `nfcapd.current.<pid>`, and every `-t` seconds closes it under the time its period started, `nfcapd.YYYYMMDDhhmmss` here (`nfcapd -h` in nfdump 1.7.10: "set the interval to rotate nfcapd files"; the default is 300 seconds, and this lab uses 10, so you don't wait).
 
 nfdump reads the closed files: a record shows up in nfdump's answers at the next rotation after it arrives.
 
@@ -326,5 +326,5 @@ labctl check flow-edge-export
 - [RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html): IPFIX, its messages, templates and security (Parts 2 and 3); UDP only on contained or provisioned paths (§10.1, Concepts).
 - [RFC 3954](https://www.rfc-editor.org/rfc/rfc3954.html): NetFlow version 9; why it exports over UDP, and the dedicated link it advises (§3.3, Concepts).
 - [softflowd 1.1.0 manual](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8): `-i`, `-n`, `-v`, `-t` and its timeouts, `softflowctl` (Part 2).
-- [nfdump](https://github.com/phaag/nfdump): nfcapd and nfdump, its filters and `-A` aggregation; `nfcapd -h` and `nfdump -h` (1.7.3) for `-t`, `-w`, `-p` and `-o fmt:` (Parts 1 and 3).
+- [nfdump](https://github.com/phaag/nfdump): nfcapd and nfdump, its filters and `-A` aggregation; `nfcapd -h` and `nfdump -h` (1.7.10) for `-t`, `-w`, `-p` and `-o fmt:` (Parts 1 and 3).
 - [iperf3](https://software.es.net/iperf/invoking.html): `-c`, `-b` and `-t` (Part 3).

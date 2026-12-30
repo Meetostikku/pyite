@@ -195,7 +195,7 @@ PYITE setup
    VS Code found. Install the PYITE extension? [Y/n]
 
 4. Areas: which lab images to install
-         networking      2.0 GB  FRR routers and Linux hosts (every Networking lab) (always)
+         networking      2.8 GB  FRR routers and Linux hosts (every Networking lab) (always)
    *  1) linux           1.6 GB  Debian and AlmaLinux hosts (the Linux area, and the Linux nodes other areas use)
    *  2) automation      1.6 GB  Automation tools and NetBox (the Automation area)
    *  3) cybersecurity   0.3 GB  The web security labs' target application (the Cybersecurity area)
@@ -297,7 +297,7 @@ images take (measured Dec 23, 2026):
 
 | Set | For | Disk |
 |---|---|---|
-| `networking` | FRR routers and Linux hosts: every Networking lab. Always installed | 2.0 GB |
+| `networking` | FRR routers and Linux hosts: every Networking lab. Always installed | 2.8 GB |
 | `srlinux` | Nokia SR Linux routers (leaving it out is [FRR only](#frr-only-sizes-and-updates)) | 2.3 GB |
 | `linux` | Debian and AlmaLinux hosts: the Linux area, and Linux nodes in other areas | 1.6 GB |
 | `automation` | Automation tools and NetBox (brings in `linux`) | 1.6 GB |

@@ -35,7 +35,7 @@ So that every record you read is real, the lab replays the incident on the live 
 |---|---|---|
 | `ctl` | your workstation: clones of `netops/network` in `/root/network` and `netops/ops` in `/root/ops`, Git, `curl`, `jq` | `eth1` `192.168.0.10/24` |
 | `git` | Gitea, `http://git:3000/`: the routers' repository, the team's tracker and the colleagues sam, jo, priya and lee | `eth1` `192.168.0.11/24` |
-| `mon` | Prometheus, Alertmanager, the pager, ntfy, rsyslog, Loki and Promtail | `eth1` `192.168.0.12/24` |
+| `mon` | Prometheus, Alertmanager, the pager, ntfy, rsyslog, Loki and Grafana Alloy | `eth1` `192.168.0.12/24` |
 | `edge1`, `edge2` | Copperleaf's edge routers, FRRouting (FRR) 10.4, autonomous system (AS) 64500, eBGP to isp1 and isp2; `netapply`, the deploy application programming interface (API), on port 8080 | `eth1` `.1`, `.2`; loopbacks `10.255.0.1`, `.2` |
 | `core1`, `core2` | the site cores, Open Shortest Path First (OSPF) area 0 with the edges; web1 and web2 behind them | `eth1` `.3`, `.4` |
 | `web1`, `web2` | the shop, nginx; it is up when either answers | `198.51.100.10`, `198.51.100.74` |
@@ -129,7 +129,7 @@ date -u -d '2026-12-23T21:40:00-06:00' '+%F %T'
 
 For this run's merge, Dec 24 at 21:40 `-06:00`, the sum gives `2026-12-25 03:40:00`, as `pm-check sources` reads it for `merged`.
 
-Now the deploy. edge1's deploy API, `netapply`, sends a syslog line to mon for every apply, and Promtail ships those lines into Loki with the labels `job="routers"` and `host`. Ask Loki on mon with `logcli`:
+Now the deploy. edge1's deploy API, `netapply`, sends a syslog line to mon for every apply; rsyslog writes each router's lines to its own file, and Grafana Alloy ships those lines into Loki with the labels `job="routers"` and `host`. Ask Loki on mon with `logcli`:
 
 ```sh terminal=mon
 LOKI_ADDR=http://localhost:3100 logcli query --quiet --since=2h --forward --timezone=UTC '{job="routers", host="edge1"} |= "applied commit"'
@@ -176,7 +176,7 @@ In July the same line would be five hours behind, which is why you look up the r
 
 **Going deeper: Loki's column is not the event time**
 
-Loki's first column is not the event time. Promtail, with no timestamp stage, stores each line at the moment it read it ([Promtail stages: timestamp](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/stages/timestamp/)), as you saw in `soc-triage-time`. In this run the two agree to the second for both lines: Promtail kept up. In an earlier run Loki stored the revert's line one second after edge1's own stamp. After a backlog the gap would grow, and the line's own time, converted, is the evidence.
+Loki's first column is not the event time. Grafana Alloy, the program on mon that tails the routers' files and pushes them to Loki, gives each line a timestamp when it reads it; with no `stage.timestamp` in its config, Alloy keeps that time and never looks inside the line for edge1's own stamp ([Alloy, loki.process: stage.timestamp](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.process/)). So the column says when mon read the line, not when edge1 wrote it. In this run the two agree to the second for both lines: Alloy kept up. A line read a second late shows a one-second gap; after a backlog (Alloy stopped, or mon busy) the gap would grow, and the line's own time, converted, is the evidence.
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#pm-review-timeline).*
 
@@ -276,11 +276,13 @@ grep 'Notify success' /var/log/alertmanager.log | grep receiver=pager
 ```
 
 ```text
-ts=2026-12-26T00:12:31.602Z caller=notify.go:860 level=debug component=dispatcher receiver=pager integration=webhook[0] ... alerts=[ShopDownFromCustomer[85d5029][active]] msg="Notify success" attempts=1 duration=405.005584ms
-ts=2026-12-26T00:14:31.261Z caller=notify.go:860 level=debug component=dispatcher receiver=pager integration=webhook[0] ... alerts=[ShopDownFromCustomer[85d5029][resolved]] msg="Notify success" attempts=1 duration=55.724291ms
+time=2026-12-29T12:21:05.199Z level=DEBUG source=retry_stage.go:189 msg="Notify success" component=dispatcher receiver=pager integration=webhook[0] ... alerts="ShopDownFromCustomer: 1"
+time=2026-12-29T12:23:05.199Z level=DEBUG source=retry_stage.go:189 msg="Notify success" component=dispatcher receiver=pager integration=webhook[0] ... alerts="ShopDownFromCustomer: 1"
 ```
 
-The first line, `[active]`, is `alert`; the second is the resolved notification, which comes later. The pager writes one JavaScript Object Notation (JSON) line per event; `jq` picks the sends and the ack:
+These two lines come from another run of the lab, so their times don't match the samples above. The first line after the deploy is `alert`; the lines after it are the notifications Alertmanager sent later for the same alert group. `alerts=` counts the alerts in each notification.
+
+The pager writes one JavaScript Object Notation (JSON) line per event; `jq` picks the sends and the ack:
 
 ```sh terminal=mon
 jq -r 'select(.event == "send" or .event == "ack") | [.ts, .event, .page, (.to // .by), (.kind // .note)] | @tsv' /var/log/pyite-pager.jsonl
@@ -566,7 +568,9 @@ Its successor, RFC 5424 by Rainer Gerhards (March 2009), obsoletes it. The new t
 - [date(1), GNU coreutils](https://man7.org/linux/man-pages/man1/date.1.html): `-u`, `-d`, free-format date strings with a numeric zone, `@` seconds since the Epoch (Parts 1–3)
 - [Grafana Loki, LogCLI reference](https://grafana.com/docs/loki/latest/query/logcli/getting-started/): `LOKI_ADDR`, `--since`, `--forward`, `--timezone`, `--quiet`, the default output (Part 1)
 - [Grafana Loki, log queries](https://grafana.com/docs/loki/latest/query/log_queries/): stream selectors and the `|=` line filter (Part 1)
-- [Grafana Loki 2.9, Promtail stages: timestamp](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/stages/timestamp/): the read time when there is no timestamp stage (Part 1)
+- [Grafana Alloy, loki.source.file](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.file/): tailing files named by `__path__`, the `file_match` block, the read positions kept under `--storage.path` (Part 1)
+- [Grafana Alloy, loki.process: stage.timestamp](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.process/): with no timestamp stage, an entry keeps the time its source gave it (Part 1)
+- [Grafana Loki, Promtail agent](https://grafana.com/docs/loki/latest/send-data/promtail/): Promtail, which shipped these logs in earlier versions of this lab, is end of life as of March 2, 2026; Grafana Alloy replaces it (the Host table)
 - [Prometheus, promtool](https://prometheus.io/docs/prometheus/latest/command-line/promtool/): `query range`, `--start`, `--end`, `--step` (Parts 2–3)
 - [Prometheus, alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/): `for`, the pending state (Part 2)
 - [Alertmanager configuration](https://prometheus.io/docs/alerting/latest/configuration/): `group_by`, `group_wait`, `send_resolved` (Part 2)

@@ -16,8 +16,9 @@ that starts with "Baseline:".
 A lab whose checks are all baselines is informational (the big labs): it has no solution, and every
 check must pass once it has converged.
 
-Before judging the start, the run waits up to a minute for the lab's baseline checks to pass, so a lab
-that is still converging isn't mistaken for one whose fault is missing.
+Before judging the start, the run waits up to 90 s for the lab's baseline checks to pass, so a lab
+that is still converging isn't mistaken for one whose fault is missing; a baseline still failing then
+prints a BASELINE-FAILING line (an informational lab keeps waiting up to 12 passes of its checks).
 
 Only the lab under test is started and stopped; other running labs are left alone. Two sessions can test
 the same lab at once when each sets its own PYITE_LAB_PREFIX (e.g. `sudo -n env PYITE_LAB_PREFIX=fx1
@@ -56,6 +57,7 @@ sys.path.insert(0, str(REPO / "labctl"))
 from pyite import core, livecheck, resources  # noqa: E402
 
 SETTLE, WAIT = int(os.environ.get("SETTLE", "20")), int(os.environ.get("WAIT", "180"))   # 180: parallel runs (#65)
+BASELINE_WAIT, EARLY_WAIT = 90, 60   # before the solution: baselines to pass, an early pass to fail (#2806)
 LIVE = os.environ.get("LIVE_CARDS", "") not in ("", "0")   # --live sets it too (main())
 
 
@@ -226,12 +228,24 @@ def _test_one(target: str, lab: core.Lab, step: int | None, settle: int) -> str:
     if not checks:
         return f"BAD  {lab.id}  before=- after=- (no checks)"
     before = core.run_checks(lab, check_waits=False)
-    for _ in range(12):   # a lab still converging (a BGP session not up yet) can't show its fault: wait for its baselines
+    # A lab still converging (a BGP session not up yet) can't show its fault: wait for its baselines. A lab with
+    # a solution waits BASELINE_WAIT s of wall time, not 12 passes: one pass of a 13-check lab can take 45 s, and
+    # 12 of them overran the dispatcher's 10-minute watchdog with no output when a baseline never passed (#2806).
+    # An informational lab (all baselines, a big topology converging) keeps its 12 passes.
+    informational = all(is_baseline(c) for c in checks)
+    deadline = time.monotonic() + BASELINE_WAIT
+    for _ in range(12):
         if all(r["ok"] for c, r in zip(checks, before) if is_baseline(c)):
+            break
+        if not informational and time.monotonic() >= deadline:
+            for c, r in zip(checks, before):
+                if is_baseline(c) and not r["ok"]:
+                    print(f"  BASELINE-FAILING  [{r['node']}] {r['name']} (still failing after {BASELINE_WAIT} s,"
+                          " before the solution)", flush=True)
             break
         time.sleep(5)
         before = core.run_checks(lab, check_waits=False)
-    if all(is_baseline(c) for c in checks):   # an informational lab (the big labs): nothing to solve, all must pass
+    if informational:   # an informational lab (the big labs): nothing to solve, all must pass
         print("  informational lab (baseline checks only):")
         show(before)
         bad = sum(not r["ok"] for r in before)
@@ -239,9 +253,8 @@ def _test_one(target: str, lab: core.Lab, step: int | None, settle: int) -> str:
         livecheck.show([], [c for c in cards if c.skip])
         return f"{'BAD' if bad or not all(r['ok'] for r in lv) else 'OK '}  {lab.id}  baseline={'pass' if not bad else f'FAIL({bad})'}{live_word(cards, lv)}"
     early = [r for c, r in zip(checks, before) if r["ok"] and not is_baseline(c)]
-    for _ in range(6):   # on a busy VM a fault can take a while to show (a leak still spreading, #65): look again
-        if not early:
-            break
+    deadline = time.monotonic() + EARLY_WAIT   # wall time, not 6 passes (#2806)
+    while early and time.monotonic() < deadline:   # on a busy VM a fault can take a while to show (a leak still spreading, #65): look again
         time.sleep(10)
         before = core.run_checks(lab, check_waits=False)
         early = [r for c, r in zip(checks, before) if r["ok"] and not is_baseline(c)]

@@ -24,9 +24,9 @@ show that it's there.
 | `bob` | desk phone, extension 1002 (pjsua), rings until answered | `10.0.2.12/24`, gateway `10.0.2.1` |
 | `carol` | desk phone, extension 1003 (pjsua), rings until answered | `10.0.3.13/24`, gateway `10.0.3.1` |
 | `r1` | router (FRR) | eth1 `10.0.10.1/24` → pbx; eth2 `10.0.1.1/24` → alice; eth3 `10.0.2.1/24` → bob; eth4 `10.0.3.1/24` → carol |
-| `pbx` | Asterisk 20 PBX: registrar, dial plan, media | `10.0.10.10/24`, gateway `10.0.10.1` |
+| `pbx` | Asterisk 22 PBX: registrar, dial plan, media | `10.0.10.10/24`, gateway `10.0.10.1` |
 
-**What's real here, and what stands in.** The PBX is a real Asterisk 20, and the voicemail, the
+**What's real here, and what stands in.** The PBX is a real Asterisk 22, and the voicemail, the
 files and the SIP (Session Initiation Protocol) messages are what Asterisk really produces. What
 stands in:
 
@@ -445,7 +445,7 @@ file is twice the size of the sound that crossed the network. A 5-second message
 
 **Why did the 15-second call leave nothing?** It hung up 5 seconds into the 13-second greeting,
 before the beep, so recording never started. The `minsecs` setting can also throw away messages
-shorter than a minimum, but its default is no minimum (`voicemail.conf` sample, Asterisk 20). Size
+shorter than a minimum, but its default is no minimum (`voicemail.conf` sample, Asterisk 22). Size
 test calls to ring time + greeting + the message you want.
 
 ```quiz
@@ -726,7 +726,7 @@ SIP's user mobility and rendezvous features
 
 - [Asterisk docs: Dial](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/Dial/): the timeout, `DIALSTATUS` values (Parts 1, 2)
 - [Asterisk docs: VoiceMail](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/VoiceMail/): mailbox@context, the `u`, `b` and `s` options, `VMSTATUS` (Parts 1, 2)
-- [Asterisk 20 sample voicemail.conf](https://github.com/asterisk/asterisk/blob/20/configs/samples/voicemail.conf.sample): mailbox lines, `format`, `minsecs`, `maxsilence`, the example box 1234 (Part 2, Security lens)
+- [Asterisk 22 sample voicemail.conf](https://github.com/asterisk/asterisk/blob/22/configs/samples/voicemail.conf.sample): mailbox lines, `format`, `minsecs`, `maxsilence`, the example box 1234 (Part 2, Security lens)
 - [Asterisk docs: res_pjsip](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip/): `mailboxes` on the endpoint (unsolicited) and the AOR (subscriptions) (Part 3)
 - `asterisk -h` (in the lab): `-r` connects to the running Asterisk, `-x` runs one command (Parts 1, 3)
 - [GNU sed manual](https://www.gnu.org/software/sed/manual/sed.html): `-i`, the `s` and `a` commands (Parts 1, 3)

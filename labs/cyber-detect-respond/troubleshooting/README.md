@@ -2,7 +2,7 @@
 
 ## Before you start
 
-- `soc-triage-collect` and `soc-triage-time`: how fw1, ids and srv1 send their logs to siem, and how Promtail prepares each line for Loki, such as with its `src_ip` label.
+- `soc-triage-collect` and `soc-triage-time`: how fw1, ids and srv1 send their logs to siem, and how Grafana Alloy prepares each line for Loki, such as with its `src_ip` label.
 - `soc-triage-rules`: Loki's alerting rules and Alertmanager's routes, read with logcli and Alertmanager's application programming interface (API).
 - `soc-incident-contain`: a named nftables set and a counting drop rule for an attacker's command and control (C2) server.
 - `soc-vuln-scan` and `soc-vuln-patch`: an authenticated OpenSCAP scan with `oscap-ssh`, its results file, and patching from the site's mirror with signatures checked.
@@ -25,7 +25,7 @@ The change log says only: "fw1: IR-2 block added (yesterday)", "app1: sudo and g
 | `fw1` | Linux (Alpine), nftables | the site's firewall and router | `br-out` `203.0.113.1/24` (eth1, eth5), `eth2` `192.168.20.1/24`, `br-soc` `192.168.40.1/24` (eth4, eth6, eth7), `br-srv` `192.168.30.1/24` (eth8, eth9); `eth3` copies the demilitarized zone (DMZ) link to ids |
 | `srv1` | Linux (Debian 13, systemd) | the web server in the DMZ, host of incident IR-2 | `eth1` `192.168.20.10/24` |
 | `ids` | Linux (Alpine), Suricata | the IDS, listening on the DMZ copy | `eth1` no address (sensor), `eth2` `192.168.40.20/24` |
-| `siem` | Linux (Alpine) | rsyslog, Promtail, Loki, Alertmanager and Grafana | `eth1` `192.168.40.10/24` |
+| `siem` | Linux (Alpine) | rsyslog, Grafana Alloy, Loki, Alertmanager and Grafana | `eth1` `192.168.40.10/24` |
 | `scan1` | Linux (AlmaLinux 10, systemd) | the vulnerability scanner | `eth1` `192.168.40.40/24` |
 | `app1` | Linux (AlmaLinux 10, systemd) | the order system's application server | `eth1` `192.168.30.11/24` |
 | `app2` | Linux (AlmaLinux 10, systemd) | the order system's staging server | `eth1` `192.168.30.12/24` |
@@ -43,7 +43,7 @@ You may change anything on `fw1`, `siem`, `ids` and `scan1`. Close each ticket b
 
 ### What's real here, and what isn't
 
-- **Every node is a container** on the lab's virtual machine (VM). The programs (rsyslog, Promtail, Loki, Suricata, nftables, OpenSCAP, sshd) are the real ones and behave as on real servers.
+- **Every node is a container** on the lab's virtual machine (VM). The programs (rsyslog, Alloy, Loki, Suricata, nftables, OpenSCAP, sshd) are the real ones and behave as on real servers.
 - **The attacks stay inside the lab.** `mallory` guesses passwords against srv1 only, and the implant on srv1 (the program the intruder left running) is a renamed copy of `curl` that polls `c2` and nothing else.
 - **The scan data is AlmaLinux's own.** The Open Vulnerability and Assessment Language (OVAL) file was fetched when the lab image was built; `/opt/pyite/vulndata/SNAPSHOT` on scan1 says when. How many findings a scan reports depends on that file, so this workbook quotes none.
 - **The people, tickets and change log are a story.** The faults behind the tickets are real, and the checks look at the nodes themselves.
@@ -103,8 +103,8 @@ Each tool answers one question at one hop. Together they cover the three chains.
 |---|---|---|
 | did the IDS write an alert? | `tail /var/log/suricata/eve.json` on ids | one JavaScript Object Notation (JSON) object a line, with fields such as `timestamp`, the addresses and the rule |
 | did siem's collector receive it? | `tail /var/log/remote/ids/suricata.json` on siem | the same JSON, as rsyslog wrote it on siem |
-| how far has Promtail read each file? | `cat /var/lib/promtail/positions.yaml` on siem | one line per file: the byte offset Promtail has read up to |
-| what does a job's pipeline do to a line? | `promtail-try JOB` on siem, with lines on its input | every stage that changed something, before and after; nothing is sent to Loki |
+| how far has Alloy read each file? | `cat /var/lib/alloy/loki.source.file.<source>/positions.yml` on siem (`<source>`: `firewall`, `suricata` or `auth`) | the file, its labels and the byte offset Alloy has read up to |
+| what does a source's pipeline do to a line? | `alloy-try <source>` on siem, with lines on its input | the time, the labels and the line the pipeline would push; nothing is sent to Loki |
 | what does Loki hold? | `logcli query --output=jsonl` on siem | one JSON object a line: `timestamp`, and `line`, the line itself |
 | what does a rule's expression return now? | `logcli instant-query 'EXPR'` on siem | one result per label set, with its value; `[]` means nothing matched |
 | which rules does fw1 have, and what did they meet? | `nft list ruleset` on fw1 (`-a` adds each rule's handle) | every table, chain and rule; a rule with `counter` shows the packets and bytes it matched |
@@ -114,7 +114,7 @@ Each tool answers one question at one hop. Together they cover the three chains.
 | what did a scan collect? | `xmllint --xpath` on a results file on scan1 | the parts of the OVAL results file you ask for |
 | what is installed? | `rpm -q PACKAGE` on the server itself | the installed version and release |
 
-`promtail-try` is a small helper on siem: `cat /usr/local/bin/promtail-try` shows it. Promtail's `--stdin --dry-run --inspect` mode runs lines through a pipeline and prints each stage's changes, but it uses only the first job of a configuration (measured), so the helper copies the one job you name into a file of its own first.
+`alloy-try` is a small helper on siem: `cat /usr/local/bin/alloy-try` shows it. `alloy run` has no dry-run option (`alloy run --help`), so the helper copies the `loki.source.file` and the `loki.process` of the source you name from `/etc/alloy/config.alloy` into a short-lived second Alloy, which reads your lines from a file of their own and hands the result to `loki.echo`, a component that only prints what it receives, instead of to Loki.
 
 ## Part 1 — Ticket 1: the IDS alerts nobody sees
 
@@ -125,44 +125,36 @@ The chain from the IDS to the queue has six hops:
 - Suricata writes `eve.json` on ids.
 - rsyslog on ids sends each line to siem over Transmission Control Protocol (TCP).
 - rsyslog on siem writes it to `/var/log/remote/ids/suricata.json`.
-- Promtail reads that file, runs the `suricata` job's pipeline and pushes the line to Loki.
+- Alloy reads that file, runs the `suricata` pipeline (`loki.process "suricata"`) and pushes the line to Loki.
 - Loki stores it.
 - The ruler's queries and Grafana's panels ask Loki for it, and the ruler sends what it finds to Alertmanager.
 
 Run **Test your defense: SSH guesses from mallory** in **Tests** so there is a fresh alert to follow, then follow it:
 
 1. On ids, is the alert in `eve.json`, and what does its line hold (`timestamp`, addresses, rule)?
-2. On siem, is the same line in the collector's file, and has Promtail read past it (`positions.yaml` against the file's size, `ls -l`)?
-3. Through the pipeline: `tail -n 1 /var/log/remote/ids/suricata.json | promtail-try suricata`.
+2. On siem, is the same line in the collector's file, and has Alloy read past it (the offset in `positions.yml` against the file's size, `ls -l`)?
+3. Through the pipeline: `tail -n 1 /var/log/remote/ids/suricata.json | alloy-try suricata`.
 4. In Loki: ask for the line with as few conditions as you can, and note everything Loki says about it.
 
-Step 3 for another job shows how to read the helper's output. Here it is for the firewall's newest line:
+Step 3 for another source shows how to read the helper's output. Here it is for the firewall's newest line:
 
 ```console
-tail -n 1 /var/log/remote/fw1/firewall.json | promtail-try firewall
+tail -n 1 /var/log/remote/fw1/firewall.json | alloy-try firewall
 ```
 
 ```text
-[inspect: timestamp stage]:
-{stages.Entry}.Entry.Entry.Timestamp:
-	-: 2026-12-18 06:21:53.523054059 +0000 UTC
-	+: 2026-12-18 00:21:39.948073 -0600 -0600
-[inspect: labels stage]:
-{stages.Entry}.Entry.Labels:
-	-: {__path__="/var/log/remote/fw1/firewall.json", host="fw1", job="firewall"}
-	+: {__path__="/var/log/remote/fw1/firewall.json", host="fw1", job="firewall", src_ip="203.0.113.66"}
-2026-12-18T00:21:39.948073-0600	{...}	{"timestamp":"2026-12-18T00:21:39.948073-0600", ...
+time:   2026-12-18T00:21:39.948-06:00
+labels: {filename="/var/log/remote/fw1/firewall.json", host="fw1", job="firewall", src_ip="203.0.113.66"}
+line:   {"timestamp":"2026-12-18T00:21:39.948073-0600", ...
 ```
 
 | Part | Meaning |
 |---|---|
-| `[inspect: timestamp stage]` | what the timestamp stage changed |
-| `-:` | the line's time before the stage: the moment Promtail read it, in Coordinated Universal Time (UTC) |
-| `+:` | the time the stage set, from the text it was given and the layout it was told to use; here 00:21:39 at −6 hours, the same instant as 06:21:39 UTC |
-| `[inspect: labels stage]` | the labels before and after: `src_ip` was added |
-| last line | the time, the labels and the line Promtail would push |
+| `time:` | the time the pipeline gave the line, the time Loki would store it at: here 00:21:39 at −6 hours, the same instant as 06:21:39 Coordinated Universal Time (UTC), and the same as the time written in the line. A line whose pipeline sets no time shows the moment it was read, in UTC (`Z`). Fractions are cut to milliseconds in this print-out only |
+| `labels:` | the labels the line would carry: the target's `job` and `host`, `filename`, and `src_ip` from `stage.labels` |
+| `line:` | the line itself, unchanged |
 
-A Promtail layout is Go's reference time, `2006-01-02T15:04:05.999999-0700`, written the way your text writes it: date, time, fractions of a second and, as `-0700`, the offset from UTC (`soc-triage-time`). Read the output stage by stage: each `+:` line is what one stage made of its input.
+A layout in `stage.timestamp` is Go's reference time, `2006-01-02T15:04:05.999999-0700`, written the way your text writes it: date, time, fractions of a second and, as `-0700`, the offset from UTC (`soc-triage-time`). Compare the `time:` with the time written in the `line:`: they should be the same instant.
 
 For step 4, this asks Loki with fewer conditions: no text filter and no address, over a wide time range. `--output=jsonl` prints each line Loki holds as one JSON object, with a field `timestamp` and the line itself:
 
@@ -179,7 +171,7 @@ stage:
     eve: {at: [40, 60], icon: "📄", label: "eve.json on ids"}
     fwd: {at: [230, 60], icon: "📤", label: "rsyslog on ids"}
     col: {at: [420, 60], icon: "📥", label: "collector file"}
-    pt: {at: [420, 220], icon: "⚙", label: "Promtail job"}
+    pt: {at: [420, 220], icon: "⚙", label: "Alloy pipeline"}
     loki: {at: [230, 220], icon: "🗄", label: "Loki"}
     am: {at: [40, 220], icon: "🔔", label: "ruler, queue"}
   links:
@@ -193,9 +185,9 @@ simulate:
     send: [{from: eve, to: fwd, label: "line", color: "#1c7ed6"}]
   - caption: "Hop 3: siem's collector writes it to its own file. Was it collected? The same line should be there within a second."
     send: [{from: fwd, to: col, label: "TCP 514", color: "#1c7ed6"}]
-  - caption: "Hop 4: Promtail reads the file and runs the job's pipeline. promtail-try shows what each stage changes."
+  - caption: "Hop 4: Alloy reads the file and runs the source's pipeline. alloy-try shows what that pipeline would push."
     send: [{from: col, to: pt, label: "pipeline", color: "#1c7ed6"}]
-  - caption: "Hop 5: Loki stores what Promtail pushed. logcli --output=jsonl shows everything it holds about the line."
+  - caption: "Hop 5: Loki stores what Alloy pushed. logcli --output=jsonl shows everything it holds about the line."
     send: [{from: pt, to: loki, label: "push", color: "#1c7ed6"}]
   - caption: "Hop 6: the ruler and Grafana send Loki their queries. Was it matched? Ask again with fewer conditions to see what Loki holds."
     send: [{from: loki, to: am, label: "?", color: "#868e96"}]
@@ -413,8 +405,9 @@ labctl check soc-troubleshooting
 
 ## Reference
 
-- [Grafana Loki 2.9: Promtail timestamp stage](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/stages/timestamp/): how a job reads a line's time (Part 1).
-- [Grafana Loki 2.9: Troubleshooting Promtail](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/troubleshooting/): `--dry-run`, `--inspect` and `--stdin` (Concepts, Part 1).
+- [Grafana Alloy: loki.process](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.process/): `stage.json`, `stage.regex`, `stage.timestamp` and how a pipeline reads a line's time (Part 1).
+- [Grafana Alloy: loki.source.file](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.file/): targets, the `filename` label, positions under `--storage.path` (Concepts, Part 1).
+- [Grafana Alloy: loki.echo](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.echo/): a component that prints the entries it receives, used by `alloy-try` (Concepts).
 - [Grafana Loki 2.9: LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `query`, `instant-query`, `--since` and `--output=jsonl` (Concepts, Part 1).
 - [Go package time, Layout](https://pkg.go.dev/time#pkg-constants): the reference time and the `-0700` offset element (Part 1).
 - [Suricata: Eve JSON format](https://docs.suricata.io/en/latest/output/eve/eve-json-format.html): the `timestamp` field of an alert (Part 1).

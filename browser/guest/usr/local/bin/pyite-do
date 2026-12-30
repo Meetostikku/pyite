@@ -1,8 +1,21 @@
 #!/bin/sh
-# pyite-do <id> <base64 script | ->: the page's framed command (serial 0). Prints <id>_B, the script's
+# pyite-do <id> <base64 script | -> [seconds]: the page's framed command (serial 0). Prints <id>_B, the script's
 # output (stdout and stderr), then <id>_E <exit code>. "-" runs what pyite-put collected for <id>.
-id=$1
+# The page gives up after [seconds]; so does this: the script runs in its own session, and every process of it
+# is killed then (exit code 137), so one hung command can't block the channel for everything after it.
+id=$1 t=${3:-600}
 if [ "$2" = - ]; then s=$(base64 -d "/tmp/.pyite-put.$id"); rm -f "/tmp/.pyite-put.$id"; else s=$(printf %s "$2" | base64 -d); fi
 printf '%s_B\n' "$id"
-sh -c "$s" </dev/null 2>&1
-printf '\n%s_E %s\n' "$id" "$?"
+# Output goes through a pipe, not the serial tty: a check's command must see what it sees under labctl (no tty),
+# or jq, ip -c auto and the like colour their output and the check's pattern no longer matches.
+f=/tmp/.pyite-out.$id; rm -f "$f"; mkfifo "$f"
+cat "$f" & c=$!
+setsid sh -c "$s" </dev/null >"$f" 2>&1 &
+p=$!
+( sleep "$t" & z=$!; trap 'kill $z; exit' TERM; wait $z && kill -KILL -- "-$p" 2>/dev/null ) &   # the watchdog
+w=$!
+wait "$p"; rc=$?
+kill "$w" 2>/dev/null
+( sleep 1; kill "$c" 2>/dev/null ) & k=$!   # a daemon the script started may hold the pipe open: don't wait on it
+wait "$c"; kill "$k" 2>/dev/null; rm -f "$f"
+printf '\n%s_E %s\n' "$id" "$rc"

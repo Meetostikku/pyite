@@ -11,8 +11,8 @@
 # k3s-images.txt names, so the sandbox and DNS images it asks for are already imported)
 FROM rancher/k3s@sha256:df13d70f3ae9f8b4fc60516ef6c78d6f7da7367e41016611ed9a7f2e9b804f9a AS k3s
 
-# alpine 3.20 (the multi-architecture index digest)
-FROM alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc AS images
+# alpine 3.25.1 (the multi-architecture index digest)
+FROM alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS images
 ARG TARGETARCH
 RUN apk add --no-cache skopeo curl && mkdir -p /out /manifests && \
     # each image by its tag (the name k3s knows it by) and its multi-architecture index digest (what is fetched)
@@ -119,7 +119,7 @@ RUN apk add --no-cache curl && mkdir -p /out/bin /out/manifests && \
 # GatewayClass, Gateway, HTTPRoute, GRPCRoute, TLSRoute, ReferenceGrant, BackendTLSPolicy at v1, so no Experimental
 # file), in /opt/pyite/gateway-api/; the v1.2.1 file above stays for platform-kubernetes-ingress's Traefik.
 # Each download pinned by its release URL and a sha256 (per architecture for binaries).
-FROM alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc AS cilium
+FROM alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS cilium
 ARG TARGETARCH
 RUN apk add --no-cache curl && mkdir -p /out/bin /out/charts /out/doc /out/gateway-api /tmp/c && cd /tmp/c && \
     case "$TARGETARCH" in \
@@ -179,7 +179,7 @@ RUN apk add --no-cache curl && mkdir -p /out/bin /out/charts /out/doc /out/gatew
 # and their sources go to /opt/pyite/ebpf (for reading); the compiler stays in this stage. xdp_bad.o compiles but
 # the kernel's verifier refuses to load it (no NULL check after a map lookup: "R0 invalid mem access
 # 'map_value_or_null'"), for the troubleshooting labs' verifier log.
-FROM alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc AS ebpf
+FROM alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS ebpf
 RUN apk add --no-cache clang llvm libbpf-dev linux-headers
 COPY ebpf/ /src/
 RUN mkdir -p /out/ebpf && cd /src && \

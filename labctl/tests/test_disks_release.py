@@ -12,11 +12,17 @@ from pyite import core
 class Run:
     """Stands in for `sh`: records the commands and detaches a loop device in the fake /sys when told to."""
 
-    def __init__(self, sysblock, swap=(), fs=None):
+    def __init__(self, sysblock, swap=(), fs=None, gone=()):
         self.sysblock, self.swap, self.fs, self.calls = sysblock, set(swap), fs or {}, []
+        self.gone = set(gone)   # containers Docker has no record of
 
     def __call__(self, cmd, timeout=600, check=False, input=None):
         self.calls.append(cmd)
+        if cmd[:3] == ["docker", "container", "inspect"]:
+            names = cmd[5:]
+            out = "".join(f"/{n}\n" for n in names if n not in self.gone)
+            err = "".join(f"Error response from daemon: No such container: {n}\n" for n in names if n in self.gone)
+            return subprocess.CompletedProcess(cmd, 1 if err else 0, out, err)
         if cmd[:2] == ["losetup", "-d"]:
             (self.sysblock / cmd[2].removeprefix("/dev/") / "loop" / "backing_file").unlink()
         if cmd[0] == "blkid":   # what signature the device holds
@@ -177,3 +183,45 @@ def test_a_raid_array_on_the_labs_disks_is_stopped(labs, monkeypatch):
     assert [s for cmd, s in seen if cmd == "losetup"] == ["clear", "clear"]   # array stopped before the disks go
     assert [c for c in run.calls if c[0] == "dmsetup"] == [["dmsetup", "remove", "--retry", "officesafe"]]
     assert "/dev/md127" in note and "/dev/loop1" in note
+
+
+def raid(sysblock, n, on):
+    """An md RAID array mdN on the devices `on`, active."""
+    md = sysblock / f"md{n}"
+    (md / "md").mkdir(parents=True)
+    (md / "holders").mkdir()
+    (md / "md" / "array_state").write_text("clean\n")
+    for d in on:
+        (d / "holders" / f"md{n}").touch()
+    return md / "md" / "array_state"
+
+
+def test_a_gone_labs_raid_array_and_disks_are_released(labs):
+    """Gitea #2803: a killed test run's storage lab was removed with containerlab destroy, not labctl stop, and its
+    RAID 1 (srv1:office) stayed on loop0-loop3; the next run's array name found the old one. Any later start or
+    stop releases the disks of a container Docker no longer has, and only those."""
+    sysblock, run, mine, other = labs
+    gone, alive = "nf-ms6zi--storage-protect-srv1", other.containers()[0]
+    run.gone = {gone}
+    ls = [loop(sysblock, i, f"{core.DISKS_DIR}/{gone}/sd{c}.img (deleted)") for i, c in enumerate("bcde")]
+    state = raid(sysblock, 125, ls)
+    loop(sysblock, 4, f"{core.DISKS_DIR}/{alive}/sdb.img")          # a running lab's disk: stays
+    loop(sysblock, 5, "/home/someone/disk.img")                      # not a lab's at all: stays
+    assert core.orphan_loops() == ["loop0", "loop1", "loop2", "loop3"]
+    note = core.orphan_disks_release()
+    assert state.read_text().strip() == "clear"                      # the array stopped, then its disks detached
+    assert [c[2] for c in run.calls if c[0] == "losetup"] == ["/dev/loop0", "/dev/loop1", "/dev/loop2", "/dev/loop3"]
+    assert "/dev/md125" in note and "still attached" not in note
+    assert (sysblock / "loop4" / "loop" / "backing_file").exists() and (sysblock / "loop5" / "loop" / "backing_file").exists()
+    assert core.orphan_disks_release() == ""                          # nothing left: twice is fine
+
+
+def test_no_answer_from_docker_releases_nothing(labs):
+    """Only Docker saying a container is gone counts: a failed or empty answer leaves every disk alone."""
+    sysblock, run, mine, other = labs
+    loop(sysblock, 0, f"{core.DISKS_DIR}/nf-somewhere-srv1/sdb.img")
+    assert core.orphan_loops() == [] and core.orphan_disks_release() == ""
+    assert not [c for c in run.calls if c[0] == "losetup"]
+    run.calls.clear()
+    (sysblock / "loop0" / "loop" / "backing_file").unlink()
+    assert core.orphan_loops() == [] and run.calls == []              # no lab disks: Docker isn't even asked

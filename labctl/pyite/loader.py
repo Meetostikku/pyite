@@ -438,6 +438,10 @@ def _clab_source(data: dict, d: Path) -> None:
         data["_clab"] = str(f)
         if browser:
             data["_lite"] = str(lf)
+            full = clabsrc.topology(f)["nodes"]   # same node names: the lite copy keeps the parent's layout
+            for n, spec in data["topology"]["nodes"].items():
+                if "pos" not in spec and "pos" in full.get(n, {}):
+                    spec["pos"] = full[n]["pos"]
 
 
 def _raw_topology_keys(lab: Lab) -> dict:

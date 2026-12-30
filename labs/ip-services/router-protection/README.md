@@ -338,9 +338,9 @@ simulate:
     send:
       - {path: [attacker, isp, r1], label: "×20 silent", color: "#c92a2a"}
     ports: {r1:eth1: {text: "slots 20/20", tone: bad}}
-  - caption: "The engineer on admin tries to log in. r1 answers 'Exceeded MaxStartups' and hangs up: the router is fine, but nobody can get to its command line."
+  - caption: "The engineer on admin tries to log in. r1 answers 'Not allowed at this time' and hangs up: the router is fine, but nobody can get to its command line."
     send:
-      - {path: [admin, r2, r1], label: "SSH login", color: "#1c7ed6", drop: "Exceeded MaxStartups"}
+      - {path: [admin, r2, r1], label: "SSH login", color: "#1c7ed6", drop: "Not allowed at this time"}
   - caption: "Everything else carries on. BGP, OSPF and srv's web traffic never notice; the damage is that the people who run the network are locked out of it."
     send:
       - {path: [attacker, isp, r1, r2, srv], label: "web (transit)", color: "#e8590c"}
@@ -365,9 +365,16 @@ timeout 5 socat -T4 - TCP:10.255.0.1:22 </dev/null | head -c 40; echo
 ssh-hold: holding 20 silent connections to 10.255.0.1:22 for 15 s (70 turned away, 0 got no answer)
 ```
 
+<!-- only: srl -->
 ```text
 Exceeded MaxStartups
 ```
+<!-- /only -->
+<!-- only: frr -->
+```text
+Not allowed at this time
+```
+<!-- /only -->
 
 While the attack runs, look at it from r1's side. The SSH server writes its count of logins in
 progress into its process title:
@@ -397,7 +404,12 @@ root  6219  0.0  0.0  16340  4716 ?  Ss  05:53  0:00 sshd: /usr/sbin/sshd -f /et
 ### What happened
 
 Twenty of the attacker's connections got a greeting (`SSH-2.0-OpenSSH…`) and sat on it. The rest,
+<!-- only: srl -->
 and admin's, got `Exceeded MaxStartups` and a closed connection. Nothing was flooded: 30 TCP
+<!-- /only -->
+<!-- only: frr -->
+and admin's, got `Not allowed at this time` and a closed connection. Nothing was flooded: 30 TCP
+<!-- /only -->
 connections are a few kilobytes. The attack works because the SSH server's slots are shared by
 <!-- only: srl -->
 everyone, and entry 60 lets everyone at them. After fifteen seconds `ssh-hold` closes its
@@ -615,7 +627,7 @@ SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u7
 <!-- /only -->
 <!-- only: frr -->
 ```text
-SSH-2.0-OpenSSH_9.7
+SSH-2.0-OpenSSH_10.0
 ```
 <!-- /only -->
 
@@ -1356,6 +1368,10 @@ choices:
 - **SSH slots.** `r1`'s `sshd` is configured with `MaxStartups 20` (`configs/r1-init.sh`), the value
   SR Linux 25.10 writes into its own SSH server configs, so both versions of the lab lock out at the
   same count. OpenSSH's own default, `10:30:100`, refuses at random from 10 and always at 100.
+- **The refusal message.** The OpenSSH on `r1` (10.0p2 in `pyite/frr`, measured Dec 29 2026)
+  turns a connection over the limit away with `Not allowed at this time`. SR Linux's SSH server
+  (OpenSSH 9.2) and the OpenSSH 9.7 this lab's image carried before send `Exceeded MaxStartups`
+  instead; both mean the slots are full.
 - **Conntrack and ICMP.** Linux connection tracking can match an echo reply to its request by ICMP identifier ([conntrack(8)](https://www.netfilter.org/projects/conntrack-tools/conntrack-manpage.html)), so
   rule order decides whether a ping limit sees a whole stream or only its first packet (Task 3).
 <!-- /only -->

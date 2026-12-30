@@ -9,6 +9,46 @@ the workbooks and the UI can still change between releases.
 
 ### Added
 
+- **⇔ Widen in the node window.** Router output no longer wraps in the node terminals (FRR's `show ip ospf
+  neighbor` is about 130 columns). The button makes the node window at least 60% of the page; if the terminal still
+  has fewer than 140 columns, its font shrinks to fit them, never below 10px. ⇔ Narrow puts the width and font back.
+  The choice is remembered in this browser and applies to every node window.
+- **Screen readers can read the node terminals.** The terminals run in xterm.js's screen-reader mode: the
+  visible rows are mirrored into an accessibility tree and new output is read out in a live region, where before
+  only "Terminal input" was exposed. Each terminal is labeled with its node (`r1 terminal`). Nothing changes on screen.
+- **Resource meter follow-ups (ROADMAP §2).** The meter's breakdown now shows the disk used by flow history
+  (running labs, and stopped labs, whose files stay until their next start; on a Mac they're on the Mac's disk,
+  not in the VM's Disk bar), the captures running (each lab's flow-history recorder, and live captures with
+  their node and interface), each lab's own history and captures when it's opened, and a **This VM** table:
+  its size's memory, CPUs and disk, what it has now, the next size, and the commands that raise each
+  (`vm/up.sh --size`, and `limactl edit --disk` or `multipass set` for the disk, which sizes don't change). The
+  header pill shows **⏺ N** while a live capture runs. A stopped lab's history total is written once at stop
+  (`.run/history-sizes.json`); running labs are scanned every 30 s, never on the 5 s sample. `/api/resources`
+  gains `history`, `captures`, `vm` and per-lab `history_mb`, `recorders`, `live`.
+
+- **More live peering on the topology: IGMP, MLD, LLDP, RPKI-RTR and BMP.** Five new entries under Layers ▸
+  Peering, in the existing chip style. IGMP and MLD: each router's LAN side shows whether it is the querier and
+  how many groups hosts joined (MLD leaves out link-local groups). LLDP: each end names the device and port on
+  the other end of the cable (lldpd and SR Linux). RPKI-RTR: the router's session to its validator cache with the
+  VRPs it holds. BMP: the router's session to its monitoring station with the messages sent (FRR). Each is read
+  only in labs whose files configure it, so other labs' polls don't change. `GET /api/labs/<id>/peers` carries
+  them as protocols `igmp`, `mld`, `lldp`, `rpki` and `bmp`.
+- **Runs: a command that starts just before the fault.** In a convergence run, a lever choice can give
+  `before_fault: {seconds: N, cmd: ...}` (0.1–30 s): its lines are typed into the routers' CLI N seconds before the
+  fault, after the network has settled, so a run can show work that began before a change took effect. The event
+  strip marks when they were sent (a dashed mark left of the fault line, and a `−N s` row in the event list). After
+  the repair the choice's own commands put the state back. Runs without it behave as before (WORKBOOK_ICD).
+- **Report a problem (#2845).** Every lab and reading lesson has **⚑ Report a problem** in the top bar, in
+  installed PYITE and in the browser labs. It opens a prefilled GitHub issue (lab id, Part, browser, PYITE
+  version, and the learner's own words, nothing else), or copies the same report to the clipboard. PYITE sends
+  nothing itself: only the learner's click opens GitHub. `GET /api/install` now includes `version`.
+- **Plugins (ADR-0021).** A Python package installed in PYITE's environment can add an importer (it builds a
+  pack, and PYITE installs it only if every lab validates), a lesson generator (it rewrites a copy of a pack lab's
+  workbook, which is kept only if it validates), a Labs-menu panel, and settings with secret fields kept in a 0600
+  file. New commands: `labctl plugins`, `labctl import-from`, `labctl lessons`. New API under `/api/plugins`, and
+  `panels.register()` in `window.pyite.hooks` v1. With no plugin installed, nothing changes. See
+  [PLUGINS](docs/PLUGINS.md).
+
 - **Workbook sections fold.** Every section of a workbook or reading lesson folds from its heading. The
   heading shows a summary on the right: tasks passed for a Part, key terms for the Summary, read time for
   the others. Expand all and Collapse all buttons sit at the top. Of the Parts, only the next unfinished one
@@ -18,6 +58,10 @@ the workbooks and the UI can still change between releases.
 - **Browser labs preview (`browser/`).** Three Networking 101 labs (Ethernet and ARP, VLAN access ports, ping and
   traceroute) run entirely in the browser: v86 emulates Linux, and the nodes run real FRR in network namespaces. The
   page uses the normal lab UI. This is a preview only: it isn't on the site yet.
+- **Browser labs: their own kernel.** The browser VM runs Linux 6.12.120 built from kernel.org with Alpine's
+  `linux-virt` config plus SRv6, the ETS qdisc and `mac80211_hwsim`, so SRv6, ETS and Wi-Fi labs can run in the
+  browser later. `browser/build.py --kernel` builds it in a pinned Debian container; boot time and download size
+  are unchanged.
 - **Lite browser copies of a lab (format only).** A lab can carry a smaller topology for the browser,
   `<name>.browser.yml` beside its `<name>.clab.yml`. The README gains `<!-- only: browser -->` and `<!-- only: vm -->`
   blocks, and checks gain `vm-only: <reason>`. `labctl validate` checks that a lite copy keeps a subset of the full
@@ -36,13 +80,31 @@ the workbooks and the UI can still change between releases.
   layout. In the builder, a new lab's view starts centred, captions go on the side their links don't use, and
   Arrange uses the same spring layout.
 
+### Changed
+
+- **Lab images off Alpine 3.20** (end of support April 2026, #2758): pyite/host, voip, otel, docker, kube,
+  kube-images, kube-ovn-images and the Podman lab image in pyite/linux are on Alpine 3.25.1; pyite/frr and
+  frr-snmp are on FRR 10.4.5 (upstream's image is on Alpine 3.22). The tools in pyite/host move to Alpine 3.25's
+  versions, among them Loki 3.7, Prometheus 3.13, Grafana 12.4, Asterisk 22, Kamailio 6.0 and PostgreSQL 18, and
+  Grafana Alloy replaces Promtail, which Alpine no longer packages. Image sizes on arm64, before → after: host 1.89 → 2.70 GB, voip 1.99 → 2.80 GB, otel 2.20 → 3.01 GB, docker 2.09 → 2.90 GB, kube 3.44 → 4.25 GB, frr 300 → 286 MB, frr-snmp 301 → 288 MB, kube-images 969 → 968 MB, kube-ovn-images 403 → 400 MB, linux 927 → 927 MB.
+  Most of pyite/host's growth is Alloy (404 MB) and Grafana 12 (245 MB).
+
 ### Fixed
 
+- **Resource meter: tcpdump counted in "PYITE itself" (#2869).** pcap downloads and `labctl capture` run
+  tcpdump, which the meter's memory count left out.
 - **IPAM view: error for labs with both IPv4 and IPv6 prefixes (#2773).** `/api/labs/<id>/ipam` sorted the two
   families together and failed. IPv4 prefixes now come first, then IPv6.
 - **Browser labs: kernel oops on lab start (#2771).** v86 answered a 9p flush before the read it flushed, so the
   guest freed a request that later got a reply. The page now holds the flush reply until the flushed request's own
   reply has gone out.
+- **Browser labs: Test your defense didn't work (#2821, #2822).** A tester node had no `/opt/defense-tests`, and a
+  check didn't run its defense test first, as the container lab does. Both now match the container lab. The
+  security-firewalls tests build their packets on a raw socket there, because scapy loads too slowly in the browser.
+- **Browser labs: setup the container labs run, missing in the browser (#2854, #2859).** The browser skipped the
+  topologies' `nf-links` and `pyite-links.sh` lines, so SRv6 and MPLS were never turned on for an interface, and it
+  made links at 1500 bytes where containerlab uses 9500. Both now match the container lab. Two builds at once on one
+  machine no longer share a work folder (#2858).
 
 - **pyite/auto can be rebuilt while Ansible Galaxy is down (#2015).** The installer keeps the Ansible collection
   tarballs in the VM (`/var/cache/pyite/galaxy`), checked by sha256, and downloads only the missing ones. Each line of

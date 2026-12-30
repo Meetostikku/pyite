@@ -27,7 +27,7 @@ checks:
     node: pbx
     via: sh
     cmd: 'for e in 1001 1002; do asterisk -rx "pjsip show endpoint $e" 2>/dev/null | grep -E "^ (media_encryption|dtls_verify|dtls_setup) +:" | sed "s/^/$e/"; done'
-    regex: '1001 dtls_setup +: actpass\n1001 dtls_verify +: Yes\n1001 media_encryption +: dtls\n1002 dtls_setup +: actpass\n1002 dtls_verify +: Yes\n1002 media_encryption +: dtls'
+    regex: '1001 dtls_setup +: actpass\n1001 dtls_verify +: Fingerprint\n1001 media_encryption +: dtls\n1002 dtls_setup +: actpass\n1002 dtls_verify +: Fingerprint\n1002 media_encryption +: dtls'
     hint: "asterisk -rx \"pjsip show endpoint 1001\" lists media_encryption and the dtls_ options. Both phones share the [phone] template in /etc/asterisk/pjsip.conf, where Task 2 of voip-secure-srtp put media_encryption=sdes."
   - name: "Task 3: alice's call to bob is keyed by DTLS-SRTP, with no a=crypto in its SDP"
     node: alice

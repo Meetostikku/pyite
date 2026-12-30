@@ -45,7 +45,7 @@ In this lab you first read a call the way eve does. Then you move the phones' SI
 | `eve` | a laptop on the office LAN that listens | `10.0.1.66/24`, gateway `10.0.1.1` |
 | `sw1` | office LAN switch, set up to flood every frame to every port | — |
 | `r1` | router (FRR) | eth1 `10.0.10.1/24` → pbx; eth2 `10.0.1.1/24` → office LAN |
-| `pbx` | Asterisk 20 PBX: registrar, dial plan, media | `10.0.10.10/24`, gateway `10.0.10.1` |
+| `pbx` | Asterisk 22 PBX: registrar, dial plan, media | `10.0.10.10/24`, gateway `10.0.10.1` |
 
 > **What's real here.** The SIP, the digest challenge, the certificates and the TLS are real: Asterisk
 > on the PBX and pjsua (a command-line SIP phone) on the phones, with OpenSSL. Three things are
@@ -347,10 +347,10 @@ New, TLSv1.2, Cipher is ECDHE-RSA-AES256-GCM-SHA384
 - **A second door, same PBX.** `pjsip show transports` lists `tls` on `0.0.0.0:5061` beside `udp` on
   5060. Endpoints don't name a transport: Asterisk answers on whichever one a request arrived on.
 - **`method=tlsv1_2` matters.** Without it the transport uses pjproject's default, which Asterisk's
-  documentation gives as TLSv1. We tried: the OpenSSL 3.3 client on the PBX couldn't complete a
-  handshake with it ("alert protocol version"). With `method=tlsv1_3` the PBX spoke TLS 1.3, but the
-  pjsua phones in this lab only offer up to TLS 1.2, and their handshake failed with "protocol
-  version".
+  documentation gives as TLSv1. We tried, on the lab's earlier image (OpenSSL 3.3, Asterisk 20): the
+  OpenSSL client on the PBX couldn't complete a handshake with it ("alert protocol version"). With
+  `method=tlsv1_3` the PBX spoke TLS 1.3, but the pjsua phones only offered up to TLS 1.2, and their
+  handshake failed with "protocol version".
 - **Adding is not changing.** The reload loaded the new `[tls]` section. Changing an existing transport
   later (its `method`, say) did nothing until Asterisk restarted. Transports are only reloaded with
   `allow_reload=yes`, which is off by default because it can drop calls (Asterisk res_pjsip docs).
@@ -560,7 +560,7 @@ labctl check voip-secure-tls
 - [Asterisk documentation: res_pjsip configuration](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip/): transport `method` (default TLSv1), `cert_file`, `priv_key_file`, `allow_reload`; endpoint `rewrite_contact` (Parts 2, 3)
 - [Asterisk documentation: Secure Calling Tutorial](https://docs.asterisk.org/Deployment/Secure-Calling/Secure-Calling-Tutorial/): a TLS transport, and `rewrite_contact` for TLS phones (Parts 2, 3)
 - [tcpdump manual page](https://www.tcpdump.org/manpages/tcpdump.1.html): `-l`, `-nn`, `-A`, `-X`, `-s`, `-i` (Parts 1, 3)
-- [OpenSSL manual: openssl-x509](https://docs.openssl.org/3.3/man1/openssl-x509/) and [openssl-s_client](https://docs.openssl.org/3.3/man1/openssl-s_client/): reading a certificate, and testing a TLS server (Part 2)
+- [OpenSSL manual: openssl-x509](https://docs.openssl.org/3.5/man1/openssl-x509/) and [openssl-s_client](https://docs.openssl.org/3.5/man1/openssl-s_client/): reading a certificate, and testing a TLS server (Part 2)
 
 <details class="deeper">
 <summary>Going deeper: a sips: answer needs a sips: Contact</summary>
@@ -625,7 +625,7 @@ then you encrypt it.
 | `eve` | a laptop on the office LAN that listens | `10.0.1.66/24`, gateway `10.0.1.1` |
 | `sw1` | office LAN switch, floods every frame to every port | — |
 | `r1` | router (FRR) | eth1 `10.0.10.1/24` → pbx; eth2 `10.0.1.1/24` → office LAN |
-| `pbx` | Asterisk 20 PBX, TLS on port 5061 | `10.0.10.10/24`, gateway `10.0.10.1` |
+| `pbx` | Asterisk 22 PBX, TLS on port 5061 | `10.0.10.10/24`, gateway `10.0.10.1` |
 
 > **What's real here.** The RTP, the SRTP (Secure RTP) encryption and the key exchange are real: Asterisk on the
 > PBX and pjsua (a command-line SIP phone) on the phones. Some parts are arranged for the lab:
@@ -1103,7 +1103,7 @@ and never written into SIP at all.
 | `eve` | a laptop on the office LAN that listens | `10.0.1.66/24`, gateway `10.0.1.1` |
 | `sw1` | office LAN switch, floods every frame to every port | — |
 | `r1` | router (FRR) | eth1 `10.0.10.1/24` → pbx; eth2 `10.0.1.1/24` → office LAN |
-| `pbx` | Asterisk 20 PBX, TLS on port 5061 | `10.0.10.10/24`, gateway `10.0.10.1` |
+| `pbx` | Asterisk 22 PBX, TLS on port 5061 | `10.0.10.10/24`, gateway `10.0.10.1` |
 
 > **What's real here.** The DTLS handshakes, the SRTP and the SDP are real: Asterisk with OpenSSL on
 > the PBX, and pjsua 2.14.1 built with DTLS-SRTP on the phones. As in the earlier labs, the phones
@@ -1293,7 +1293,7 @@ asterisk -rx "pjsip show endpoint 1001" | grep -E "^ (media_encryption|dtls_)"
  dtls_private_key                   : /etc/asterisk/keys/pbx.key
  dtls_rekey                         : 0
  dtls_setup                         : actpass
- dtls_verify                        : Yes
+ dtls_verify                        : Fingerprint
  media_encryption                   : dtls
  media_encryption_optimistic        : false
 ```
@@ -1321,7 +1321,7 @@ The PBX's log (`grep ERROR /var/log/asterisk/messages | tail -n 1`) says why, as
 
 - **No fallback.** Like `sdes` in the last lab, `dtls` is a requirement, not a preference
   (`media_encryption_optimistic` stays `no`). An offer with only `a=crypto` gets `488 Not Acceptable Here`.
-- **`dtls_verify` shows as `Yes`.** Asterisk 20 printed `Yes` for `fingerprint` here. The documented
+- **`dtls_verify` shows as `Fingerprint`**, the value set (Asterisk 20 printed `Yes` for it). The documented
   values are `no`, `fingerprint`, `certificate` (check the certificate itself, against a CA, certificate
   authority, given in `dtls_ca_file`) and `yes` (both).
 - **The PBX's certificate does double duty.** It already identifies the PBX on its TLS transport; now

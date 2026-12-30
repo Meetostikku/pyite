@@ -1,11 +1,11 @@
 title: "Event time, not arrival time"
 uid: 01MA3PW2YGQJNYZPKZETRANHYD
 duration: 40
-summary: "Read the three ways your sources write time (an offset from UTC, UTC itself, and syslog's stamp with no year and no zone), make Promtail store each line at the time written in it rather than the time it arrived, and give all three the same src_ip label."
+summary: "Read the three ways your sources write time (an offset from UTC, UTC itself, and syslog's stamp with no year and no zone), make Grafana Alloy store each line at the time written in it rather than the time it arrived, and give all three the same src_ip label."
 objectives:
   - Tell event time from ingest time, and say why a timeline built on ingest time misleads
   - Read an RFC 3339 time with an offset, a UTC time and an RFC 3164 syslog stamp, and convert each to UTC
-  - Parse a line with Promtail's json and regex stages and set its time with the timestamp stage, including the zone a stamp leaves out
+  - Parse a line with Alloy's stage.json and stage.regex and set its time with stage.timestamp, including the zone a stamp leaves out
   - Normalize the source address into one label across sources, and weigh what a label costs Loki
 
 checks:
@@ -38,7 +38,7 @@ checks:
       print(" ".join(out))
       PY
     regex: '^firewall=same suricata=same auth=same$'
-    hint: "Compare one line's own time with the time Loki shows for it: logcli --addr=http://127.0.0.1:3100 query --since=5m --limit=1 --output=jsonl '{job=\"auth\"}'. Is there a timestamp stage in each job of /etc/promtail/promtail.yaml, and did Promtail restart (tail /var/log/promtail.log)?"
+    hint: "Compare one line's own time with the time Loki shows for it: logcli --addr=http://127.0.0.1:3100 query --since=5m --limit=1 --output=jsonl '{job=\"auth\"}'. Is there a stage.timestamp in each loki.process of /etc/alloy/config.alloy, and did Alloy restart (tail /var/log/alloy.log)?"
   - name: "Task 2: all three jobs have lines labeled src_ip=203.0.113.66"
     node: siem
     defense_test: "Test your defense: scan and SSH guesses from mallory"
@@ -51,4 +51,4 @@ checks:
         printf '%s=%s ' $j $n
       done
     regex: 'firewall=[1-9][0-9]* suricata=[1-9][0-9]* auth=[1-9][0-9]*'
-    hint: "logcli --addr=http://127.0.0.1:3100 labels src_ip lists the values Loki has. Does each job's pipeline extract src_ip and end with a labels stage?"
+    hint: "logcli --addr=http://127.0.0.1:3100 labels src_ip lists the values Loki has. Does each loki.process in /etc/alloy/config.alloy extract src_ip and end with stage.labels?"

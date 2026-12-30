@@ -349,10 +349,12 @@ function navShell() {
     <a href="builder.html"><b>+ New lab</b><small>draw a topology in the lab builder</small></a>
     <a href="#" class="import"><b>⇪ Import labs</b><small>add labs someone shared with you, or manage your packs</small></a>
     <a href="#" class="videos"><b>▶ Videos</b><small>lesson videos: watch online, or download them for offline</small></a>
+    <div id="navplugins"></div>
     <input id="navq" type="search" placeholder="Filter labs…" autocomplete="off" spellcheck="false"><div id="navlist"></div>
     <a href="#" id="navsearch" hidden title="Search every workbook Part, the glossary and the labs (Ctrl+K)">🔍 <span class="n"></span> “<span class="q"></span>” <kbd>⏎</kbd></a>`;
   $("#drawer a.import").onclick = e => { e.preventDefault(); importDialog(); };
   $("#drawer a.videos").onclick = e => { e.preventDefault(); videosDialog(); };
+  renderPluginNav();
   $("#navq").oninput = e => { navFilter = e.target.value.trim().toLowerCase(); renderNav(); searchDrawerLine(e.target.value.trim()); };
   // full-text search (search.js): Enter in the filter, or the line under the labs, opens it with these words
   const toSearch = () => { const q = $("#navq").value.trim(); $("#drawer").classList.remove("open"); searchDialog(q); };
@@ -927,6 +929,7 @@ async function openLab(id) {
   $("#btnViewer").hidden = lab.type === "reading";
   $("#btnViewer").classList.toggle("primary", lab.track === "big");   // a big lab is meant to be watched there
   $("#btnViewer").onclick = () => window.open("/viewer.html#" + encodeURIComponent(lab.id), "pyite-viewer-" + lab.id);
+  $("#btnReport").hidden = false;   // report.js: a prefilled GitHub issue, opened by the learner's own click (Gitea #2845)
   document.title = `${lab.title} · PYITE`;
   document.body.classList.toggle("reading", lab.type === "reading");   // no lab buttons for a lesson
   selectedFlow = null; flowData = []; prevCounters = null; addrMap = null;
@@ -1173,9 +1176,12 @@ function drawResPill() {
   const bar = (k, pct) => `<span class="rk">${k}</span><span class="rt"><i class="${pct == null ? "" : resLevel(pct)}" style="width:${Math.max(0, Math.min(100, pct || 0))}%"></i></span><span class="rp">${pct == null ? "…" : `${Math.round(pct)}%`}</span>`;
   if (!d || d.pending) { b.innerHTML = bar("CPU", null) + bar("MEM", null); b.className = "respill"; b.title = "VM resources: measuring…"; return; }
   const worst = Math.max(d.pct.mem, d.pct.cpu, d.pct.disk >= 75 ? d.pct.disk : 0);
-  b.className = `respill ${resLevel(worst)}`;
-  b.innerHTML = bar("CPU", d.pct.cpu) + bar("MEM", d.pct.mem);
-  b.title = `VM: CPU ${d.pct.cpu}% (30 s) · memory ${d.pct.mem}% · disk ${d.pct.disk}%${d.pct.disk >= 75 ? " (disk is high: it colors the outline)" : ""}. Click for details.`;
+  // ⏺ N while a live capture runs (the capture panel, a Live card, labctl capture, Wireshark): one left open keeps costing
+  const live = (d.captures && d.captures.live) || [];
+  b.className = `respill ${resLevel(worst)}${live.length ? " hascap" : ""}`;
+  b.innerHTML = bar("CPU", d.pct.cpu) + bar("MEM", d.pct.mem) + (live.length ? `<span class="rcap"><i>⏺</i>${live.length}</span>` : "");
+  b.title = `VM: CPU ${d.pct.cpu}% (30 s) · memory ${d.pct.mem}% · disk ${d.pct.disk}%${d.pct.disk >= 75 ? " (disk is high: it colors the outline)" : ""}`
+    + (live.length ? ` · ${live.length} live capture${live.length > 1 ? "s" : ""}: ${live.map(resCapName).join(", ")}` : "") + ". Click for details.";
 }
 function drawResPop() {
   const d = RES.data, el = RES.pop; if (!el) return;
@@ -1185,21 +1191,72 @@ function drawResPop() {
     const open = RES.open.has(L.id);
     return `<div class="rlab" data-id="${esc(L.id)}"><span class="caret">${open ? "▾" : "▸"}</span><span class="rn" title="${esc(L.id)}">${esc(labName(L.id))}</span>
       <span class="rv">${fmtMB(L.mem_mb)}</span><span class="rv">${L.cpu.toFixed(1)}%</span><button class="rstop" title="Stop this lab">Stop</button></div>`
-      + (open ? `<div class="rnodes">${L.nodes.map(n => `<span title="${esc(n.kind)}">${esc(n.node)} <b>${fmtMB(n.mem_mb)}</b>${n.cpu >= 1 ? ` ${n.cpu.toFixed(0)}%` : ""}</span>`).join("")}</div>` : "");
+      + (open ? `<div class="rnodes">${L.nodes.map(n => `<span title="${esc(n.kind)}">${esc(n.node)} <b>${fmtMB(n.mem_mb)}</b>${n.cpu >= 1 ? ` ${n.cpu.toFixed(0)}%` : ""}</span>`).join("")}${resLabExtra(L)}</div>` : "");
   }).join("");
   el.innerHTML = `<div class="rhead"><b>VM resources</b><span class="muted" title="${d.size ? `This VM is size ${d.size} (docs/MACHINE_SIZES.md)` : ""}">${d.size ? `${d.size} · ` : ""}${d.ncpu} CPUs · ${(d.mem.total_mb / 1024).toFixed(0)} GB</span></div>
     ${row("Memory", d.pct.mem, `${fmtMB(d.mem.used_mb)} of ${fmtMB(d.mem.total_mb)}`)}
     ${row("CPU", d.pct.cpu, `${d.pct.cpu}% <span class="muted">(30 s)</span>`)}
     ${row("Disk", d.pct.disk, `${d.disk.used_gb} of ${d.disk.total_gb} GB`)}
+    ${resHistoryRow(d)}${resCapturesRow(d)}
     <div class="rsub"><span>Running labs</span><span class="rv">memory</span><span class="rv">CPU</span><span class="rstop-sp"></span></div>
     ${labs || `<div class="muted">No labs running.</div>`}
     <div class="rlab self"><span class="caret"></span><span class="rn" title="The UI server, packet captures and Edgeshark">PYITE itself</span><span class="rv">${fmtMB(d.pyite_mb)}</span><span class="rv"></span><span class="rstop-sp"></span></div>
-    <div class="muted rfoot">The meter at the top shows CPU (top bar) and memory (bottom bar); its outline turns amber or red with the highest of them, disk included once it reaches 75 %. Amber from 75 %, red from 90 %. Labs started by agents show here too. To give the VM more room, rerun the set-up with a bigger size: <code>./vm/up.sh --size L</code> (S M L XL XXL).</div>`;
+    <div class="muted rfoot">The meter at the top shows CPU (top bar) and memory (bottom bar); its outline turns amber or red with the highest of them, disk included once it reaches 75 %. Amber from 75 %, red from 90 %. Labs started by agents show here too.</div>
+    ${resVmTable(d)}`;
   el.querySelectorAll(".rlab[data-id]").forEach(r => r.onclick = e => {
     const id = r.dataset.id;
     if (e.target.closest(".rstop")) return resStop(id);
     RES.open.has(id) ? RES.open.delete(id) : RES.open.add(id); drawResPop();
   });
+}
+// Flow history's disk use: running labs (scanned every 30 s), stopped labs (their files stay until the next start)
+function resHistoryRow(d) {
+  const h = d.history; if (!h) return "";
+  const parts = [`${fmtMB(h.running_mb)} running labs`];
+  if (h.counting) parts.push(`stopped labs: counting…`);
+  else if (h.stopped_labs) parts.push(`${fmtMB(h.stopped_mb)} stopped labs (${h.stopped_labs})`);
+  const where = h.on_vm_disk === false ? ` · <span title="The labs' state folder (.run) is shared from the computer the VM runs on, so it isn't in the Disk bar">on the host's disk</span>`
+    : h.on_vm_disk ? ` · <span title="In the Disk bar above">on this disk</span>` : "";
+  return `<div class="rrow rsubrow"><span class="rl muted">└ history</span><span class="rv" title="Flow history: each link's recorded traffic, for the History view. A stopped lab's stays until it starts again.">flow history ${parts.join(" · ")}${where}</span></div>`;
+}
+const resCapName = c => `${c.node ? `${c.node} ` : ""}${c.iface}${c.lab ? ` (${labName(c.lab)})` : ""}`;
+function resCapturesRow(d) {
+  const c = d.captures; if (!c) return "";
+  const live = c.live || [];
+  const shown = live.slice(0, 2).map(x => esc(resCapName(x))).join(", ") + (live.length > 2 ? ` +${live.length - 2}` : "");
+  const bits = [];
+  if (live.length) bits.push(`${live.length} live <span class="muted">(${shown})</span>`);
+  if (c.recorders) bits.push(`<span class="muted" title="Each running lab has one flow-history recorder, for every link">${c.recorders} recorder${c.recorders > 1 ? "s" : ""}</span>`);
+  return `<div class="rrow"><span class="rl">Captures</span><span></span><span class="rv">${bits.join(" · ") || `<span class="muted">none</span>`}</span></div>`;
+}
+function resLabExtra(L) {
+  const bits = [];
+  if (L.history_mb != null) bits.push(`history <b>${fmtMB(L.history_mb)}</b>`);
+  if (L.recorders) bits.push(`${L.recorders} recorder`);
+  if (L.live) bits.push(`${L.live} live capture${L.live > 1 ? "s" : ""}`);
+  return bits.length ? `<span>· ${bits.join(" · ")}</span>` : "";
+}
+// This VM: its size's numbers, what it has now (as Lima or Multipass gave it), the next size up, and how to raise each
+function resVmTable(d) {
+  const v = d.vm; if (!v || !v.sizes) return "";
+  const i = v.sizes.findIndex(s => s.name === d.size), cur = v.sizes[i], next = v.sizes[i + 1];
+  const disk = Math.ceil((v.disk_gb + 40) / 20) * 20;
+  // a "has now" number above what the size sets is marked: this VM was given more by hand
+  const have = (text, more, why) => `<td${more ? ` class="more" title="${why}"` : ""}>${text}</td>`;
+  const head = `<tr><th>This VM</th>${cur ? `<th>size ${esc(cur.name)}</th>` : ""}<th>has now</th>${next ? `<th>size ${esc(next.name)}</th>` : ""}</tr>`;
+  const rows = [
+    ["memory", cur && `${cur.mem_gb} GB`, have(`${v.mem_gb} GB`, false), next && `${next.mem_gb} GB`],
+    ["CPUs", cur && cur.cpus, have(v.cpus, cur && v.cpus > cur.cpus, `More than size ${esc(d.size)} sets`), next && next.cpus],
+    ["disk", `<span title="Every new VM starts with ${v.new_disk_gb} GB; sizes don't change the disk">${v.new_disk_gb} GB*</span>`,
+     have(`${v.disk_gb} GB`, v.disk_gb > v.new_disk_gb + 5, `Grown past the ${v.new_disk_gb} GB a new VM gets`), `<span class="muted">no change</span>`],
+  ].map(([k, a, h, b]) => `<tr><td>${k}</td>${cur ? `<td class="muted">${a}</td>` : ""}${h}${next ? `<td>${b}</td>` : ""}</tr>`).join("");
+  const n = esc(v.name || "pyite");
+  const up = v.tool === "multipass" ? `up.ps1 -Size ${next ? next.name : "XXL"}` : `./vm/up.sh --size ${next ? next.name : "XXL"}`;
+  const grow = v.tool === "multipass" ? `multipass stop ${n}; multipass set local.${n}.disk=${disk}G; multipass start ${n}`
+    : `limactl stop ${n}; limactl edit ${n} --disk ${disk}; limactl start ${n}`;
+  return `<div class="rvm"><table>${head}${rows}</table>
+    <div class="muted rfoot">${next ? `More memory and CPUs: rerun the set-up with a bigger size, <code>${up}</code> (it restarts the VM: running labs stop; labs and progress are kept). ` : "This is the largest size. "}`
+    + `*Sizes leave the disk alone. More disk, from a terminal on the host (the disk only grows): <code>${grow}</code></div></div>`;
 }
 async function resStop(id) {
   const ok = await choose(`Stop ${labName(id)}?`, `<p>Every node in <b>${esc(labName(id))}</b> <span class="muted">${esc(id)}</span> is removed, with any changes made in it. If an agent or another learner is using it, their work there stops too.</p>`,
@@ -1381,10 +1438,10 @@ const T = sel => topoEl && (topoEl.querySelector(sel) || document.querySelector(
 // choices are exclusive; everything else stacks.
 const LAYERS_KEY = TOPO_L.KEY;
 const LAYERS_DEFAULT = {links: "flows", cp: false, ifnames: true, peer: {ospf: true, ospf6: true, isis: true, bgp: true, ldp: true,
-  msdp: true, pim: true, bfd: true, lacp: true, vrrp: true, ptp: true, ntp: true}};
+  msdp: true, pim: true, bfd: true, lacp: true, vrrp: true, ptp: true, ntp: true, igmp: true, mld: true, lldp: true, rpki: true, bmp: true}};
 const LAYERS = TOPO_L.load(LAYERS_DEFAULT);
 const saveLayers = () => TOPO_L.save(LAYERS);
-function layersMenuHtml() { return TOPO_L.menuHtml(LAYERS, {peering: [["ospf", "ospf6", "bgp"], ["isis", "ldp", "msdp"], ["pim", "bfd", "lacp"]]}); }
+function layersMenuHtml() { return TOPO_L.menuHtml(LAYERS, {peering: [["ospf", "ospf6", "bgp"], ["isis", "ldp", "msdp"], ["pim", "bfd", "lacp"], ["igmp", "mld", "lldp"], ["rpki", "bmp"]]}); }
 const ovlMode = () => LAYERS.links;
 const showCp = () => LAYERS.cp;
 const showPeers = () => Object.values(LAYERS.peer).some(Boolean);
@@ -1453,8 +1510,9 @@ function legendHtml() {
       + `<span>${ln("dashed", "var(--flow)")}▸ link load (faster = busier)</span>`,
     peeringRow: f => {
       const names = ["OSPF", f.ospf6 && "OSPFv3", f.isis && "IS-IS (L1/L2)", "BGP", f.ldp && "LDP", f.msdp && "MSDP", f.pim && "PIM",
-        f.bfd && "BFD", f.lacp && "LACP"].filter(Boolean).join(", ");
-      const far = ["iBGP", f.ldp && "targeted LDP", f.msdp && "MSDP"].filter(Boolean).join(", ");
+        f.bfd && "BFD", f.lacp && "LACP", f.igmp && "IGMP", f.mld && "MLD", f.lldp && "LLDP"].filter(Boolean).join(", ");
+      const far = ["iBGP", f.ldp && "targeted LDP", f.msdp && "MSDP", f.rpki && "RPKI-RTR to a validator", f.bmp && "BMP to a monitoring station"]
+        .filter(Boolean).join(", ");
       return `<span class="muted">${names}: chip at each router's end:</span><span>${sw("var(--ok)")}up (Full, Established, Up, Bundled)</span>`
         + `<span>${sw("var(--accent)")}steady (e.g. 2-Way)</span><span>${sw("var(--warn)")}coming up</span><span>${sw("var(--muted)")}down</span>`
         + `<span>${ln("dashed", "var(--ok)")}session between routers that aren't neighbors (${far}), colored like the chips</span>`;
@@ -1659,7 +1717,7 @@ function clearLanes() { if (TOPO) TOPO.lanes(); }
 // ---------------------------------------------------------------- live peering state chips
 // Each router's own view of its neighbors (labctl/pyite/peers.py), on its end of the link it uses.
 const PEERS = {prev: {}, ends: {}};
-const PROTO_NAME = {ospf6: "OSPFv3", isis: "IS-IS"};
+const PROTO_NAME = {ospf6: "OSPFv3", isis: "IS-IS", rpki: "RPKI"};
 const protoName = p => PROTO_NAME[p] || p.toUpperCase();
 const worst = TOPO_L.worst;
 function chipText(proto, list) { return TOPO_L.chipText(proto, list, protoName); }
@@ -2005,12 +2063,25 @@ function viewButtonsHtml(n) {
     + (more.length ? `<span class="vmore"><button class="morebtn" aria-haspopup="true" title="More views of this node">▾more</button>`
       + `<div class="menu vmenu" hidden>${more.map(b).join("")}</div></span>` : "");
 }
+const widenTip = () => TERM_WIDE ? "Give the node window back its own width (remembered in this browser)"
+  : `Make the node window ${Math.round(WIDE_SHARE * 100)}% of the page so router output doesn't wrap (remembered in this browser)`;
+// The node window's group at 60% of the page while wide; back to the width it had before when narrowed
+function applyWiden(panelApi, prev) {
+  const g = panelApi && panelApi.group && panelApi.group.api;
+  if (!g || g.location?.type === "floating" || g.location?.type === "popout") return prev;
+  try {
+    if (TERM_WIDE) { prev = prev || g.width; g.setSize({width: Math.max(g.width, Math.round(innerWidth * WIDE_SHARE))}); }   // never narrower
+    else if (prev) { g.setSize({width: prev}); prev = null; }
+  } catch {}
+  return prev;
+}
 components.node = (params, el, panelApi) => {
   const id = params.node, n = lab.nodes.find(x => x.id === id);
   if (!n) { el.innerHTML = `<div class="empty">No node ${esc(id)} in this lab.</div>`; return; }
   const host = n.kind === "host";
   el.innerHTML = `<div class="panel nodepanel">
-    <div class="nodehead"><h3>${esc(id)}</h3><span class="pill">${esc(n.kind)}</span><span class="muted">${esc(labelRest(id, n.label))}</span></div>
+    <div class="nodehead"><h3>${esc(id)}</h3><span class="pill">${esc(n.kind)}</span><span class="muted">${esc(labelRest(id, n.label))}</span>
+      <button class="widen" aria-pressed="${TERM_WIDE}" title="${widenTip()}">${TERM_WIDE ? "⇔ Narrow" : "⇔ Widen"}</button></div>
     ${webPages(id).length ? `<div class="webpages"><span class="muted">Web pages</span>${webPages(id).map(w => webButton(w)).join("")}</div>` : ""}
     <div class="subtabs views">
       <button data-v="__cli" title="${host ? "bash on this host" : `The node CLI (${n.kind === "srl" ? "sr_cli" : "vtysh"})`}">&gt;_ ${host ? "Terminal" : "CLI"}</button>${host ? "" : '<button data-v="__shell" title="Linux shell in the node container">$ Shell</button>'}
@@ -2068,6 +2139,16 @@ components.node = (params, el, panelApi) => {
     setView(b.dataset.v); };
   $(".run", el).onclick = run;
   $(".cmd", el).onkeydown = e => e.key === "Enter" && run();
+  let narrowW = null;   // this window's width before Widen, to go back to
+  $(".widen", el).onclick = () => {
+    TERM_WIDE = !TERM_WIDE;
+    try { localStorage.setItem(WIDE_KEY, TERM_WIDE ? "1" : "0"); } catch {}
+    narrowW = applyWiden(panelApi, narrowW);
+    el.ownerDocument.querySelectorAll(".nodehead .widen").forEach(b => {   // every node window shows the same state
+      b.textContent = TERM_WIDE ? "⇔ Narrow" : "⇔ Widen"; b.setAttribute("aria-pressed", String(TERM_WIDE)); b.title = widenTip(); });
+    termResizers.forEach(r => r());
+  };
+  if (TERM_WIDE) requestAnimationFrame(() => { narrowW = applyWiden(panelApi, narrowW); });   // remembered: open wide
   nodeViews[id] = setView;
   const showSwBtn = () => { const b = $(".swbtn", el); if (b) b.style.display = SWITCHES[id] ? "" : "none"; };
   switchViews.add(showSwBtn); showSwBtn();
@@ -2089,6 +2170,12 @@ components.node = (params, el, panelApi) => {
 // The stand-alone term panel remains so layouts saved before terminals moved into node windows still open.
 // =====================================================================================
 const terms = {};   // "node:mode" -> {term, send, ready}
+// ⇔ Widen (node window header): the node window's group takes 60% of the page, so router output (FRR's `show ip ospf
+// neighbor` is ~130 columns) doesn't wrap; remembered in this browser. While wide, a terminal still under TERM_MIN_COLS
+// columns shrinks its font to fit them, never below TERM_MIN_FONT px.
+const WIDE_KEY = "pyite.termWide", TERM_MIN_COLS = 140, TERM_MIN_FONT = 10, WIDE_SHARE = 0.6;
+let TERM_WIDE = (() => { try { return localStorage.getItem(WIDE_KEY) === "1"; } catch { return false; } })();
+const termResizers = new Set();   // every mounted terminal's resize, run when Widen changes
 const prefsHooks = new Set();   // restyle callbacks run when the Display preferences change
 components.term = (params, el) => {
   el.innerHTML = `<div class="panel flush"></div>`;
@@ -2100,11 +2187,16 @@ function mountTerm(holder, node, mode) {
   const box = $(".term", holder), status = $(".status", holder);
   const term = new Terminal({
     fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace', fontSize: Math.round(13 * S()), cursorBlink: true, scrollback: 5000, allowProposedApi: true,   // decorations: Play's highlight:
+    // screen readers: xterm mirrors the visible rows into an accessibility tree and reads new output in a live
+    // region (otherwise only "Terminal input" is exposed); both are invisible, so nothing changes on screen
+    screenReaderMode: true,
     theme: {background: css("--term-bg"), foreground: css("--term-fg"), cursor: css("--accent"), selectionBackground: "#4c8dff55"},
   });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open(box);
+  if (term.textarea) term.textarea.setAttribute("aria-label", `${node} ${mode === "shell" ? "shell" : "terminal"} input`);
+  box.setAttribute("role", "region"); box.setAttribute("aria-label", `${node} terminal`);
   // `ready` is for pastes: it resolves once the node's shell or CLI has drawn its prompt (its first
   // output, then 0.4 s of quiet; 6 s after connecting at the latest), not when the WebSocket opens.
   // Text pasted before vtysh's readline is up is echoed raw and its lines run without Enter (#727).
@@ -2119,7 +2211,15 @@ function mountTerm(holder, node, mode) {
   let sentSize = "", resizeTimer = 0;
   const resizeNow = () => {
     if (!box.offsetWidth || !box.offsetHeight) return;
-    try { fit.fit(); } catch {}
+    const base = Math.round(13 * S());
+    try {
+      if (term.options.fontSize !== base) term.options.fontSize = base;
+      fit.fit();
+      if (TERM_WIDE && term.cols < TERM_MIN_COLS) {   // still too narrow: smaller text, down to the floor
+        const want = Math.max(TERM_MIN_FONT, Math.floor(base * term.cols / TERM_MIN_COLS));
+        if (want < base) { term.options.fontSize = want; fit.fit(); }
+      }
+    } catch {}
     const size = `${term.cols}x${term.rows}`;
     if (size !== sentSize && ws && ws.readyState === 1) { sentSize = size; ws.send(JSON.stringify({resize: [term.cols, term.rows]})); }
   };
@@ -2149,11 +2249,12 @@ function mountTerm(holder, node, mode) {
     resize();
   };
   prefsHooks.add(restyle);
+  termResizers.add(resize);
   const ro = new ResizeObserver(() => resize());
   ro.observe(box);
   requestAnimationFrame(connect);
   return {resize, focus: () => term.focus(),
-    dispose: () => { closedByUs = true; clearTimeout(resizeTimer); clearTimeout(quietTimer); clearTimeout(fallbackTimer); ro.disconnect(); prefsHooks.delete(restyle); if (ws) ws.close(); term.dispose(); if (terms[key] === state) delete terms[key]; }};
+    dispose: () => { closedByUs = true; clearTimeout(resizeTimer); clearTimeout(quietTimer); clearTimeout(fallbackTimer); ro.disconnect(); prefsHooks.delete(restyle); termResizers.delete(resize); if (ws) ws.close(); term.dispose(); if (terms[key] === state) delete terms[key]; }};
 }
 
 // =====================================================================================
@@ -3060,6 +3161,12 @@ function openHelp() {
 }
 $("#btnHelp").onclick = openHelp;
 $("#btnSearch").onclick = () => searchDialog();
+// the browser labs (browser/build.py sets PYITE_FIRST_MB) say so in the version, as their reports differ
+const BROWSER_LABS = window.PYITE_FIRST_MB !== undefined;
+$("#btnReport").onclick = async () => {
+  const v = INSTALL.version || (await api("/install").catch(() => ({}))).version;   // loadNav reads it after the lab list
+  PYITE_REPORT.open({lab: lab && lab.id, version: (v || "unknown") + (BROWSER_LABS ? " (browser labs)" : "")});
+};
 
 // =====================================================================================
 // boot
@@ -3072,6 +3179,44 @@ NF_PREFS.onChange(() => {
 });
 $("#btnDisplay").onclick = e => { const r = e.target.getBoundingClientRect(); NF_PREFS.menu(r.left, r.bottom + 4); };
 addEventListener("hashchange", () => location.hash.length > 1 ? openLab(location.hash.slice(1)) : showHome());
+// Panels of installed plugins (ADR-0021): one Labs-menu item each; nothing at all when none is installed
+function renderPluginNav() {
+  const box = $("#navplugins");
+  if (!box) return;
+  box.innerHTML = HOOKS._ownPanels().map(p => `<a href="#" class="plugin" data-panel="${esc(p.id)}"><b>◫ ${esc(p.title)}</b><small>a plugin's panel</small></a>`).join("");
+  $$("a.plugin", box).forEach(a => { a.onclick = e => { e.preventDefault(); pluginPanel(a.dataset.panel); }; });
+}
+HOOKS._onOwnPanels(renderPluginNav);
+async function pluginPanel(id) {
+  const spec = HOOKS._ownPanels().find(p => p.id === id);
+  if (!spec) return;
+  $("#drawer").classList.remove("open");
+  const ov = document.createElement("div"); ov.className = "qover";
+  ov.innerHTML = `<div class="quiz plugpanel" role="dialog" aria-modal="true" aria-label="${esc(spec.title)}">
+    <div class="qhead"><b>${esc(spec.title)}</b><button class="icon qx" aria-label="Close" data-tip>✕</button></div><div class="plugbody"></div></div>`;
+  document.body.appendChild(ov);
+  let unmount = null;
+  const close = () => { try { unmount && unmount(); } catch (e) { console.error(e); } ov.remove(); document.removeEventListener("keydown", key); };
+  const key = e => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", key);
+  ov.onclick = e => { if (e.target === ov) close(); };
+  $(".qx", ov).onclick = close;
+  const body = $(".plugbody", ov);
+  const url = new URL(spec.module, location.href);
+  if (url.origin !== location.origin) { body.textContent = "This panel's module is not on this server: not loaded."; return; }
+  try {
+    const m = await import(url.href);
+    const r = await m.mount(body, {get: p => api(p), post: (p, b) => post(p, b), hooks: HOOKS, close,
+      openLab: lid => { close(); location.hash = lid; }});
+    if (typeof r === "function") unmount = r;
+  } catch (e) {
+    console.error("PYITE plugin panel:", e);
+    body.textContent = `This panel failed to load: ${e.message}`;
+  }
+}
+api("/plugins").then(d => (d.plugins || []).forEach(p => (p.panels || []).forEach(x =>
+  HOOKS.panels.register(`${p.name}:${x.id}`, {title: x.title, module: x.module})))).catch(() => {});
+
 initProfile().then(loadNav).then(() => {
   if (location.hash.length > 1) openLab(location.hash.slice(1));
   else showHome();

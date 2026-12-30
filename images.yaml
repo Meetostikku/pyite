@@ -30,7 +30,7 @@ sets:
   networking:
     title: FRR routers and Linux hosts (every Networking lab)
     required: true
-    size: 2.0
+    size: 2.8
   srlinux:
     title: Nokia SR Linux routers (Mixed lab versions; leave out for FRR only)
     aliases: [srl]

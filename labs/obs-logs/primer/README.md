@@ -57,9 +57,9 @@ simulate:
     send:
       - {path: [relay, logs], label: "UDP, TCP or TLS", color: "#1c7ed6"}
     tables: {"the line": {set: [[where, "logs: rsyslog"]]}}
-  - caption: "On logs, rsyslog writes the line to /var/log/remote/r1.log and passes it to Promtail over TCP on 127.0.0.1:1514."
-    tables: {"the line": {set: [[where, "logs: Promtail"]]}}
-  - caption: "Promtail turns host, app, severity and facility into labels and pushes the line to Loki on 127.0.0.1:3100. It can now be found next to every other router's lines."
+  - caption: "On logs, rsyslog writes the line to /var/log/remote/r1.log and passes it to Grafana Alloy over TCP on 127.0.0.1:1514."
+    tables: {"the line": {set: [[where, "logs: Alloy"]]}}
+  - caption: "Alloy turns host, app, severity and facility into labels and pushes the line to Loki on 127.0.0.1:3100. It can now be found next to every other router's lines."
     tables: {"the line": {set: [[where, "logs: Loki"], [labels, "host, app, …"]]}}
 ```
 
@@ -72,7 +72,7 @@ choices:
   - text: "Because BusyBox can't write files, only send"
     why: "It can: the lab starts it with -O /var/log/messages. The problem is where that file lives, not whether it exists."
   - text: "Because Loki can only read lines that arrive over UDP"
-    why: "Loki reads what Promtail pushes to it over HTTP; the transport to the relay doesn't matter to Loki."
+    why: "Loki reads what Alloy pushes to it over HTTP; the transport to the relay doesn't matter to Loki."
 ```
 
 ```quiz
@@ -80,9 +80,9 @@ question: "BusyBox on r1 sends no host name in its lines, yet Loki shows them wi
 choices:
   - text: "The relay looks up the packet's source address, 192.168.11.2, in its table and writes r1 into the RFC 5424 line"
     correct: true
-    why: "The relay's rsyslog names each sender with lookup(\"senders\", $fromhost-ip). Promtail then copies the RFC 5424 HOSTNAME field into the host label."
-  - text: "Promtail reads the source address of each packet"
-    why: "Promtail gets every line from rsyslog on the same machine, over 127.0.0.1. By then the source address is logs' own."
+    why: "The relay's rsyslog names each sender with lookup(\"senders\", $fromhost-ip). Alloy then copies the RFC 5424 HOSTNAME field into the host label."
+  - text: "Alloy reads the source address of each packet"
+    why: "Alloy gets every line from rsyslog on the same machine, over 127.0.0.1. By then the source address is logs' own."
   - text: "Loki asks the Domain Name System for r1's address"
     why: "Loki never looks at addresses: it stores the labels it is given."
 ```
@@ -138,7 +138,7 @@ simulate:
       - {path: [relay, logs], label: "3 lines, one story", color: "#1c7ed6"}
 ```
 
-What makes the side-by-side view possible is the **time** each line carries, written by the sender when the event happened, not the time it reached the store. The collector in this module's lab keeps it that way. Promtail, the program there that labels each line and pushes it to Loki, is told `use_incoming_timestamp: true`, so Loki files each line under the time the sender wrote.
+What makes the side-by-side view possible is the **time** each line carries, written by the sender when the event happened, not the time it reached the store. The collector in this module's lab keeps it that way. Grafana Alloy, the program there that labels each line and pushes it to Loki, is told `use_incoming_timestamp = true` in its syslog listener, so Loki files each line under the time the sender wrote.
 
 The trade-off is trust: if a router's clock drifts, its lines land in the wrong place in the story, and nothing downstream can tell. Because lines are ordered by that time, a router whose clock runs behind can stamp its reaction earlier than the failure it reacts to, flipping cause and effect.
 
@@ -464,7 +464,7 @@ simulate:
 
 Loki keeps two kinds of thing ([Loki architecture](https://grafana.com/docs/loki/latest/get-started/architecture/)). The **index** is "a table of contents": for each set of labels, where its lines are. A **chunk** holds the lines of one stream for a stretch of time. Inside a chunk, lines are grouped into **blocks**, and each block is stored compressed.
 
-A line's path: the **ingester**, the part of Loki that receives lines, adds it to the open chunk for its stream, in memory. In Loki 2.9, the version in these labs, a block is cut and compressed when it reaches about 256 kilobytes uncompressed (`chunk_block_size: 262144`), and a chunk is aimed at about 1.5 megabytes compressed (`chunk_target_size: 1572864`), gzip by default ([Loki 2.9 configuration](https://grafana.com/docs/loki/v2.9.x/configure/)). A chunk is written to storage when it's full, when its stream has been quiet for `chunk_idle_period` (30 minutes), or when it's `max_chunk_age` old (2 hours). Until then, a query asks the ingester for it.
+A line's path: the **ingester**, the part of Loki that receives lines, adds it to the open chunk for its stream, in memory. In Loki 3.7, the version in these labs, a block is cut and compressed when it reaches about 256 kilobytes uncompressed (`chunk_block_size: 262144`), and a chunk is aimed at about 1.5 megabytes compressed (`chunk_target_size: 1572864`), gzip by default ([Loki configuration](https://grafana.com/docs/loki/latest/configure/); the values are the labs' Loki 3.7's own, read from its `/config`). A chunk is written to storage when it's full, when its stream has been quiet for `chunk_idle_period` (30 minutes), or when it's `max_chunk_age` old (2 hours). Until then, a query asks the ingester for it.
 
 That's why many small streams cost more than a few big ones: each has its own open chunk in memory, flushed half-empty when it goes idle, and its own index entries. The lab's index is of the type TSDB (time series database), schema v13, with a new index table every 24 hours (`schema_config` on `logs`); the architecture page says new storage features are built only for TSDB.
 
@@ -472,11 +472,11 @@ That's why many small streams cost more than a few big ones: each has its own op
 
 <details class="deeper"><summary>Going deeper: counting the streams in this module's lab</summary>
 
-**Measured.** After `syslog-pipeline-collect`, Loki on `logs` held five streams: one per FRR router, and two for `srl1`, whose lines came at two severities. After Task 2 of `syslog-pipeline-parse` added a `kind` label, the measured run counted 18 streams: `app` with 8 values, `host` 4, `severity` 3, `kind` 2 and `facility` 2. `logcli series --analyze-labels` prints that breakdown, and it's the first thing to read when Loki grows faster than the network.
+**Measured.** After `syslog-pipeline-collect`, Loki on `logs` held five streams: one per FRR router, and two for `srl1`, whose lines came at two severities. After Task 2 of `syslog-pipeline-parse` added a `kind` label, the measured run counted 18 streams: `app` with 8 values, `host` 4, `severity` 3, `kind` 2 and `facility` 2, and Loki 3's `service_name` with the same 8 values as `app`. `logcli series --analyze-labels` prints that breakdown, and it's the first thing to read when Loki grows faster than the network.
 
 **The multiplication is an upper bound.** 4 hosts × 8 apps × 3 severities × 2 kinds × 2 facilities would be 384, but a stream only exists for a combination a line actually used. Bounded labels keep the upper bound small, so the real count can't surprise you.
 
-**The limit on labels.** Loki refuses a line with too many label names. Current Loki's default is 15 ([Loki: labels](https://grafana.com/docs/loki/latest/get-started/labels/)); Loki 2.9, in these labs, defaults to 30 (`max_label_names_per_series`, [Loki 2.9 configuration](https://grafana.com/docs/loki/v2.9.x/configure/)). The labs use five (`job`, `host`, `app`, `severity`, `facility`) and add `kind`. The best-practices page also asks to keep active streams per tenant (one separate user of a shared Loki) under 100,000.
+**The limit on labels.** Loki refuses a line with too many label names. Loki's default is 15 ([Loki: labels](https://grafana.com/docs/loki/latest/get-started/labels/)), and the labs' Loki 3.7 runs with that (`max_label_names_per_series: 15` in its `/config`; Loki 2.9, which earlier versions of these labs ran, defaulted to 30). The labs use five (`job`, `host`, `app`, `severity`, `facility`), add `kind`, and Loki 3 adds `service_name`: seven in all. The best-practices page also asks to keep active streams per tenant (one separate user of a shared Loki) under 100,000.
 
 </details>
 
@@ -508,45 +508,50 @@ choices:
 
 ## Where the tools are going
 
-This module's labs run the Loki and Promtail packaged in Alpine Linux 3.20: version 2.9.4 of both. They're what a stable, offline lab can ship, and everything above holds for them. Grafana Labs, which makes both, has moved on since, and you should know where.
+This module's labs run Grafana Alloy 1.22 and Loki 3.7, as packaged in Alpine Linux 3.25. Earlier versions of these labs ran Promtail and Loki 2.9, and much of what you'll read about Loki elsewhere still describes that pair, so here is what changed and what didn't.
 
-**Promtail is finished.** Grafana's [Promtail page](https://grafana.com/docs/loki/latest/send-data/promtail/) says Promtail reached end of life on March 2, 2026: no more updates, and all new work goes into **Grafana Alloy**. It tells Promtail users to move to Alloy "or another supported client", and points to a migration tool that converts a Promtail configuration.
+**Promtail is finished.** Grafana's [Promtail page](https://grafana.com/docs/loki/latest/send-data/promtail/) says Promtail reached end of life on March 2, 2026: no more updates, and all new work goes into **Grafana Alloy**. It tells Promtail users to move to Alloy "or another supported client", and points to a migration tool that converts a Promtail configuration. That's why the labs' collector now runs Alloy.
 
-Grafana describes [Alloy](https://grafana.com/docs/alloy/latest/introduction/) as an open source telemetry collector: a distribution of the OpenTelemetry Collector with Prometheus pipelines built in. Its [`loki.source.syslog`](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.syslog/) component does the job of the lab's Promtail syslog listener: it accepts RFC 5424 or RFC 3164 over TCP or UDP, and offers the same `__syslog_message_hostname`, `__syslog_message_app_name`, `__syslog_message_severity` and `__syslog_message_facility` fields to turn into labels.
+Grafana describes [Alloy](https://grafana.com/docs/alloy/latest/introduction/) as an open source telemetry collector, built from components that each do one job and are connected in a configuration file. Its [`loki.source.syslog`](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.syslog/) component does the job Promtail's syslog listener did: it accepts RFC 5424 or RFC 3164 over TCP or UDP, and offers the same `__syslog_message_hostname`, `__syslog_message_app_name`, `__syslog_message_severity` and `__syslog_message_facility` fields to turn into labels. The migration tool is a command, `alloy convert --source-format=promtail`, which Grafana calls best-effort ([Migrate from Promtail](https://grafana.com/docs/alloy/latest/set-up/migrate/from-promtail/)): the labs' Alloy configuration started from its output, then got comments and names that say what each part does.
 
 **Loki 3 has two new ways in.** The [Loki 3.0 release notes](https://grafana.com/docs/loki/latest/release-notes/v3-0/) add **structured metadata**, enabled by default, and use it for a native endpoint for the OpenTelemetry Protocol (OTLP).
 
-[Structured metadata](https://grafana.com/docs/loki/latest/get-started/labels/structured-metadata/) is a way to attach values to a line without indexing them: the page's examples are a process ID, a thread ID or a Kubernetes pod name, values with too many values to be labels and not in the text. It needs the TSDB index and schema v13, which the lab already uses. The lab's Loki 2.9 has the setting, and the lab turns it off (`allow_structured_metadata: false`).
+[Structured metadata](https://grafana.com/docs/loki/latest/get-started/labels/structured-metadata/) is a way to attach values to a line without indexing them: the page's examples are a process ID, a thread ID or a Kubernetes pod name, values with too many values to be labels and not in the text. It needs the TSDB index and schema v13, which the labs use. The labs' Loki configuration sets `allow_structured_metadata: false`, and nothing in them uses structured metadata.
 
 With [OTLP ingestion](https://grafana.com/docs/loki/latest/send-data/otel/), Loki receives logs from an OpenTelemetry Collector, such as Alloy, at `/otlp`, keeps a default list of 17 resource attributes, such as `service.name`, as labels, and stores the other resource attributes as structured metadata.
+
+**And one label of its own.** Loki 3 adds a `service_name` label to each stream. It looks for one of a list of labels, and if it finds none it uses `unknown_service` ([Loki 3.0 upgrade notes](https://grafana.com/docs/loki/latest/setup/upgrade/)). In these labs it finds `app`, so `service_name` always equals `app`: you'll see it in every label list, and it adds no streams.
 
 What doesn't change is everything this lesson is about: what a line is worth, why a relay sits in the middle, what retention costs, and why labels must stay few. Syslog from routers still needs a syslog listener, whichever program provides it.
 
 ```show
-title: These labs' log tools, and Grafana's current ones
-text: "Step through what the labs run, row by row, against what Grafana's own pages describe today."
+title: These labs' log tools, before and now
+text: "Step through what the labs ran before and what they run now, row by row."
 simplifies: "Only what a learner of these labs would notice; Loki 3 changed much else."
 scene:
   type: table
-  from: "syslog-pipeline logs.sh (Alpine 3.20, Loki 2.9.4); Grafana's Promtail, Alloy and Loki 3 pages"
+  from: "syslog-pipeline logs.sh (Alpine 3.20, then 3.25); Grafana's Promtail, Alloy and Loki 3 pages"
 tables:
-  "labs and today":
-    columns: [piece, in these labs, current]
+  "labs before and now":
+    columns: [piece, before, now]
     rows:
-      - [shipper, "Promtail 2.9.4", "Grafana Alloy"]
-      - [store, "Loki 2.9.4", "Loki 3.x"]
+      - [shipper, "Promtail 2.9.4", "Grafana Alloy 1.22"]
+      - [store, "Loki 2.9.4", "Loki 3.7"]
       - [index, "TSDB, schema v13", "TSDB, schema v13"]
-      - [metadata, "off", "on by default"]
-      - [OTLP, "not used", "native, /otlp"]
+      - [service_name, "none", "copied from app"]
+      - [metadata, "off", "off (Loki 3 default: on)"]
+      - [OTLP, "not used", "native at /otlp, unused"]
 simulate:
-  - caption: "Promtail reached end of life on March 2, 2026. Grafana Alloy does the same job, and its loki.source.syslog listens for syslog much as the lab's Promtail does."
-    mark: {"labs and today": {shipper: {current: warn}}}
-  - caption: "The labs' index is already the one Loki 3 builds on: TSDB with schema v13."
-    mark: {"labs and today": {index: ok}}
-  - caption: "Structured metadata keeps values beside a line without indexing them. Loki 3 turns it on by default; the lab's Loki 2.9 has it off."
-    mark: {"labs and today": {metadata: info}}
+  - caption: "Promtail reached end of life on March 2, 2026. Grafana Alloy does the same job, and its loki.source.syslog listens for syslog from rsyslog as Promtail did."
+    mark: {"labs before and now": {shipper: {now: warn}}}
+  - caption: "The labs' index didn't change: TSDB with schema v13 was already the one Loki 3 builds on."
+    mark: {"labs before and now": {index: ok}}
+  - caption: "Loki 3 adds service_name to every stream. Here it is a copy of app, so it adds no streams."
+    mark: {"labs before and now": {service_name: info}}
+  - caption: "Structured metadata keeps values beside a line without indexing them. Loki 3 turns it on by default; the labs' configuration has it off."
+    mark: {"labs before and now": {metadata: info}}
   - caption: "OTLP ingest lets an OpenTelemetry Collector, such as Alloy, send logs straight to Loki. Routers' syslog still needs a syslog listener in front."
-    mark: {"labs and today": {OTLP: info}}
+    mark: {"labs before and now": {OTLP: info}}
 ```
 
 ```quiz
@@ -558,15 +563,15 @@ choices:
   - text: "A label, because Loki 3 lifts the limit on label values"
     why: "Loki 3 still indexes labels and still asks for them to stay bounded. A new value per run is a new stream per run."
   - text: "Nowhere: Loki keeps only the line and its labels"
-    why: "That was true of how the labs use Loki 2.9 with structured metadata off. Loki 3 enables it by default."
+    why: "Loki 3 enables structured metadata by default, for exactly this. These labs' configuration turns it off, but that's a setting, not a limit of Loki."
 ```
 
 ```quiz
-question: "Promtail has reached end of life. What has to change in how the routers in these labs send their logs?"
+question: "Promtail has reached end of life, and these labs moved from it to Alloy. What had to change in how the routers send their logs?"
 choices:
   - text: "Nothing on the routers or the relay: only the program on logs that turns syslog into Loki pushes is replaced"
     correct: true
-    why: "Promtail sits behind rsyslog on logs. A replacement such as Alloy's loki.source.syslog takes the same RFC 5424 lines from rsyslog."
+    why: "Promtail sat behind rsyslog on logs. Alloy's loki.source.syslog now takes the same RFC 5424 lines from rsyslog, on the same port; the routers and the relay were left as they were."
   - text: "The routers must send OTLP instead of syslog"
     why: "OTLP is a new way into Loki, not a requirement. The routers here speak syslog, and a syslog listener still receives it."
   - text: "The relay must be removed, because Alloy receives from the routers directly"
@@ -648,9 +653,11 @@ choices:
 - [Loki: label best practices](https://grafana.com/docs/loki/latest/get-started/labels/bp-labels/): bounded values, active streams
 - [Loki: retention](https://grafana.com/docs/loki/latest/operations/storage/retention/): the compactor and `retention_period`
 - [Loki: configuration](https://grafana.com/docs/loki/latest/configure/): per-stream rate limits, label limits
-- [Loki 2.9 configuration](https://grafana.com/docs/loki/v2.9.x/configure/): chunk sizes, idle period and age, `max_label_names_per_series`, `allow_structured_metadata`
+- [Loki configuration](https://grafana.com/docs/loki/latest/configure/): chunk sizes, idle period and age, `max_label_names_per_series`, `allow_structured_metadata`
 - [Loki architecture](https://grafana.com/docs/loki/latest/get-started/architecture/): the index, chunks and blocks, TSDB
 - [Promtail](https://grafana.com/docs/loki/latest/send-data/promtail/): end of life, March 2, 2026, and the move to Alloy
-- [Grafana Alloy: introduction](https://grafana.com/docs/alloy/latest/introduction/) and [`loki.source.syslog`](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.syslog/)
+- [Grafana Alloy: introduction](https://grafana.com/docs/alloy/latest/introduction/) and [`loki.source.syslog`](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.syslog/): the labs' shipper and its syslog listener
+- [Grafana Alloy: migrate from Promtail](https://grafana.com/docs/alloy/latest/set-up/migrate/from-promtail/): `alloy convert --source-format=promtail`, best-effort
+- [Loki 3.0 upgrade notes](https://grafana.com/docs/loki/latest/setup/upgrade/): the `service_name` label and `unknown_service`
 - [Loki 3.0 release notes](https://grafana.com/docs/loki/latest/release-notes/v3-0/): structured metadata on by default, OTLP
 - [Loki: structured metadata](https://grafana.com/docs/loki/latest/get-started/labels/structured-metadata/) and [OpenTelemetry ingestion](https://grafana.com/docs/loki/latest/send-data/otel/)

@@ -144,3 +144,60 @@ def test_frr_ospf_point_to_point_has_no_role():
            '"10.255.0.3":[{"nbrState":"Full/Backup","ifaceName":"eth1:10.0.10.1","ifaceAddress":"10.0.10.3"}]}}'
     ends = peers._frr("r1", {"OSPF": text})
     assert [(e["if"], e["state"], e["role"]) for e in ends] == [("eth2", "Full", ""), ("eth1", "Full", "BDR")]
+
+
+def _membership(node, proto, ifaces, groups):
+    return peers._membership(node, proto, fixture_text("peers", ifaces), fixture_text("peers", groups))
+
+
+def test_igmp_querier_and_non_querier_on_the_shared_lan():
+    """r1 and r2 share 192.168.2.0/24: the lower address (r1) is the querier, r2 listens. Interfaces that run PIM
+    only (mtraceOnly) and the loopback get no chip."""
+    r1 = _membership("r1", "igmp", "frr_ip_igmp_interface_r1.json", "frr_ip_igmp_groups_r1.json")
+    assert [(e["if"], e["state"], e["level"], e["peer"]) for e in r1] == [("eth2", "Querier · 2 groups", "up", "192.168.2.1")]
+    r2 = _membership("r2", "igmp", "frr_ip_igmp_interface_r2.json", "frr_ip_igmp_groups_r2.json")
+    assert [(e["if"], e["state"].split(" · ")[0], e["level"], e["peer"]) for e in r2] == [("eth1", "Non-querier", "steady", "192.168.2.1")]
+
+
+def test_mld_counts_only_groups_wider_than_link_local():
+    """MLD nests interfaces under the VRF; the router's own ff02:: groups (solicited-node, all-routers) aren't counted."""
+    ends = _membership("r1", "mld", "frr_ipv6_mld_interface_r1.json", "frr_ipv6_mld_groups_r1.json")
+    assert [(e["proto"], e["if"], e["state"], e["level"]) for e in ends] == [("mld", "eth2", "Querier · 2 groups", "up")]
+    assert peers._mcast_scope("ff02::16") == 2 and peers._mcast_scope("ff0e::1") == 14 and peers._mcast_scope("239.1.1.1") == -1
+
+
+def test_lldpcli_neighbors_name_the_far_device_and_its_port_in_lab_names():
+    ends = peers._lldp("sw2", fixture_text("peers", "lldpcli_neighbors.json"))
+    assert [(e["if"], e["peer"], e["state"], e["level"]) for e in ends] == [("eth2", "sw1", "sw1 e1-1", "up"), ("eth1", "sw1", "sw1 e1-2", "up")]
+
+
+def test_lldpcli_one_interface_is_an_object_and_a_mac_port_id_falls_back_to_its_description():
+    text = ('{"lldp": {"interface": {"eth1": {"chassis": {"pc1": {}}, '
+            '"port": {"id": {"type": "mac", "value": "aa:c1:ab:00:00:01"}, "descr": "eth0"}}}}}')
+    assert [(e["if"], e["state"]) for e in peers._lldp("sw2", text)] == [("eth1", "pc1 eth0")]
+    assert peers._lldp("sw2", "unable to connect to socket") == []
+
+
+def test_srl_lldp_neighbors_on_their_ports():
+    ends = peers._parse_srl("sw1", fixture_text("peers", "srl_lldp.txt"))
+    assert [(e["proto"], e["if"], e["peer"], e["state"]) for e in ends] == \
+        [("lldp", "e1-1", "sw2", "sw2 eth2"), ("lldp", "e1-2", "sw2", "sw2 eth1")]
+
+
+def test_rpki_rtr_session_to_the_cache_with_its_vrp_count():
+    ends = peers._rpki("edge", fixture_text("peers", "frr_rpki_cache_connection.json"), '{"ipv4PrefixCount":2,"ipv6PrefixCount":1}')
+    assert [(e["proto"], e["addr"], e["state"], e["level"]) for e in ends] == [("rpki", "192.168.9.10", "up · 3 VRPs", "up")]
+    down = '{"connections":[{"host":"192.168.9.10","state":"disconnected"}]}'
+    assert [(e["state"], e["level"]) for e in peers._rpki("edge", down, "")] == [("down", "down")]
+    assert peers._rpki("edge", "% RPKI is not configured", "") == []
+
+
+def test_bmp_session_from_show_bmp_text():
+    ends = peers._bmp("edge", fixture_text("peers", "frr_show_bmp.txt"))
+    assert [(e["proto"], e["addr"], e["state"], e["level"]) for e in ends] == [("bmp", "192.168.9.10", "up · 18 sent", "up")]
+    waiting = "  Targets \"mon\":\n    Outbound connections:\n remote  state  timer  local\n ----\n 192.168.9.10:11019   RetryWait   Connection refused   00:00:04   (unspec)\n"
+    assert [(e["state"], e["level"]) for e in peers._bmp("edge", waiting)] == [("RetryWait", "down")]
+
+
+def test_rpki_and_bmp_sessions_are_placed_like_bgp():
+    assert {"rpki", "bmp"} <= peers.SESSION_PROTOS

@@ -1,0 +1,63 @@
+{
+  "lldp": {
+    "interface": [
+      {
+        "eth2": {
+          "via": "LLDP",
+          "rid": "1",
+          "age": "0 day, 00:00:21",
+          "chassis": {
+            "sw1": {
+              "id": {
+                "type": "mac",
+                "value": "1a:06:02:ff:00:00"
+              },
+              "descr": "SRLinux-v25.10.1-399-g90c1dbe35ef sw1 6.8.0-155-generic #155-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 12:46:24 UTC 2026",
+              "capability": {
+                "type": "Router",
+                "enabled": true
+              }
+            }
+          },
+          "port": {
+            "id": {
+              "type": "ifname",
+              "value": "ethernet-1/1"
+            },
+            "descr": "sw2 eth2",
+            "ttl": "120"
+          }
+        }
+      },
+      {
+        "eth1": {
+          "via": "LLDP",
+          "rid": "1",
+          "age": "0 day, 00:00:21",
+          "chassis": {
+            "sw1": {
+              "id": {
+                "type": "mac",
+                "value": "1a:06:02:ff:00:00"
+              },
+              "descr": "SRLinux-v25.10.1-399-g90c1dbe35ef sw1 6.8.0-155-generic #155-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 12:46:24 UTC 2026",
+              "capability": {
+                "type": "Router",
+                "enabled": true
+              }
+            }
+          },
+          "port": {
+            "id": {
+              "type": "ifname",
+              "value": "ethernet-1/2"
+            },
+            "descr": "sw2 eth1",
+            "ttl": "120"
+          }
+        }
+      }
+    ]
+  }
+}
+

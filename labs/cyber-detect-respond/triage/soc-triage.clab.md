@@ -14,7 +14,7 @@ The lab starts here when you deploy it.
 - Say what a firewall, an intrusion detection system and a server's authentication log each can and can't see of one attack
 - Log dropped and newly allowed packets with nftables to NFLOG, and write them as JSON with ulogd
 - Forward a program's log file with rsyslog imfile and a syslog facility with omfwd, over TCP with a queue
-- Ship files into Loki with Promtail, give each stream job and host labels, and query them with logcli
+- Ship files into Loki with Grafana Alloy's loki.source.file, give each stream job and host labels, and query them with logcli
 
 ## Before you start
 
@@ -36,7 +36,7 @@ On the internet, `mallory` will attack `srv1`, and `scan1`, a research scanner, 
 | srv1 | web server: nginx, sshd, rsyslog | eth1 192.168.20.10/24 | America/Chicago |
 | ids | Suricata | eth1 sensor (no address), eth2 192.168.40.20/24 | UTC |
 | mon1 | monitoring server | eth1 192.168.40.30/24 | UTC |
-| siem | rsyslog collector, Promtail, Loki, Alertmanager, Grafana | eth1 192.168.40.10/24 | UTC |
+| siem | rsyslog collector, Grafana Alloy, Loki, Alertmanager, Grafana | eth1 192.168.40.10/24 | UTC |
 
 The addresses on the internet side, 203.0.113.0/24, are a block reserved for documentation by Request for Comments (RFC) 5737, so nothing here can reach a real network.
 
@@ -46,7 +46,7 @@ The addresses on the internet side, 203.0.113.0/24, are a block reserved for doc
 
 > *A diagram here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#soc-triage-collect).*
 
-Each hop does one job. The program on the device writes what it knows. The device's rsyslog takes each new line and sends it over the network. The collector on `siem` writes it to a file per host, so nothing is lost if Loki is down. **Promtail**, Loki's shipping agent, reads those files and pushes each line into Loki. You could skip hops (Promtail can run on each device), but keeping syslog as the transport is what most sites already have, and the files on `siem` stay readable with plain tools.
+Each hop does one job. The program on the device writes what it knows. The device's rsyslog takes each new line and sends it over the network. The collector on `siem` writes it to a file per host, so nothing is lost if Loki is down. **Grafana Alloy**, Grafana Labs' open source collector, reads those files and pushes each line into Loki. You could skip hops (Alloy can run on each device), but keeping syslog as the transport is what most sites already have, and the files on `siem` stay readable with plain tools.
 
 Collecting everything onto one machine is not just convenient. The incident response guide of the National Institute of Standards and Technology (NIST), Special Publication (SP) 800-61 Rev. 3, recommends exactly this shape for correlating information from multiple sources: constantly transfer the log data from other sources to a relatively small number of log servers, then use correlation tools there ([SP 800-61r3 §3.2, Table 3, DE.AE-03](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf)). The cost is that the log server becomes the one place an outage or an intruder can blind you, which is why its own logs and health matter.
 
@@ -218,44 +218,70 @@ A note on `srv1`'s SSH settings. OpenSSH 10 has **PerSourcePenalties**: after fa
 
 Three sources now land as three files on `siem`. You could search them with `grep`, but you'd need to know each file's name and format, and you couldn't ask "everything about this address, in time order" across them. That is what Loki is for.
 
-**Promtail's configuration**, in four parts:
+**Alloy's configuration** is a set of **components**, each a small block that does one job. A component has a type and a name you choose, such as `loki.source.file "auth"`; its settings go between the braces; and what it makes, such as a place to send lines (its `receiver`), is passed to the next one by name. Chained together, they form the pipeline. Two types are enough here:
 
-- `positions`: a file where Promtail notes how far it has read each log, so a restart doesn't send lines twice.
-- `clients`: where to push, Loki's push address on `siem` itself.
-- `scrape_configs`: one job per source. `static_configs` give each job its labels; the special label `__path__` is the file to read, and isn't stored.
-- `server: disable: true`: Promtail has no web page of its own here.
+- `loki.source.file`: reads files. Each entry in `targets` is one file: the special label `__path__` is the file to read, and the other labels (`job`, `host`) go with every line. `__path__` itself isn't stored: Alloy keeps the file's name as the label `filename` instead. The `file_match` block makes it look for the file again every 10 seconds, so a file that doesn't exist yet is read as soon as it appears.
+- `loki.write`: pushes what it receives to Loki, here Loki's push address on `siem` itself.
+
+One `loki.source.file` per source keeps each source's settings apart; the next lab gives each one steps of its own. Each also remembers how far it has read its file, in a **positions** file under Alloy's storage directory (`--storage.path`), so a restart doesn't send lines twice.
+
+Alloy took over from **Promtail**, Loki's first shipping agent, which many older guides still show: Promtail reached its end of life on 2 March 2026, and Grafana Labs puts all new work into Alloy. `alloy convert --source-format=promtail` turns an old Promtail file into an Alloy one.
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#soc-triage-collect).*
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#soc-triage-collect).*
 
-**Task 3.** On `siem`, have Promtail ship the three files to Loki, with `job` and `host` labels:
+**Task 3.** On `siem`, have Alloy ship the three files to Loki, with `job` and `host` labels:
 
 ```sh terminal=siem
-cat > /etc/promtail/promtail.yaml <<'YML'
-server:
-  disable: true
-positions:
-  filename: /var/lib/promtail/positions.yaml
-clients:
-  - url: http://127.0.0.1:3100/loki/api/v1/push
-scrape_configs:
-  - job_name: firewall
-    static_configs:
-      - targets: [localhost]
-        labels: {job: firewall, host: fw1, __path__: /var/log/remote/fw1/firewall.json}
-  - job_name: suricata
-    static_configs:
-      - targets: [localhost]
-        labels: {job: suricata, host: ids, __path__: /var/log/remote/ids/suricata.json}
-  - job_name: auth
-    static_configs:
-      - targets: [localhost]
-        labels: {job: auth, host: srv1, __path__: /var/log/remote/srv1/auth.log}
-YML
-pkill -x promtail; for i in $(seq 50); do pgrep -x promtail >/dev/null || break; sleep 0.2; done
-nohup promtail -config.file=/etc/promtail/promtail.yaml >/var/log/promtail.log 2>&1 &
+mkdir -p /etc/alloy /var/lib/alloy
+cat > /etc/alloy/config.alloy <<'ALLOY'
+// Alloy on siem: tail the three files the collector writes and push every line to Loki.
+// One loki.source.file per source. In each target, __path__ is the file to read (it isn't stored);
+// job and host become the labels of the line's stream. file_match checks for the file every 10 s, so a
+// file the collector hasn't written yet is read as soon as it appears.
+loki.source.file "firewall" {
+  targets    = [{__path__ = "/var/log/remote/fw1/firewall.json", job = "firewall", host = "fw1"}]
+  file_match {
+    enabled = true
+  }
+  forward_to = [loki.write.siem.receiver]
+}
+
+loki.source.file "suricata" {
+  targets    = [{__path__ = "/var/log/remote/ids/suricata.json", job = "suricata", host = "ids"}]
+  file_match {
+    enabled = true
+  }
+  forward_to = [loki.write.siem.receiver]
+}
+
+loki.source.file "auth" {
+  targets    = [{__path__ = "/var/log/remote/srv1/auth.log", job = "auth", host = "srv1"}]
+  file_match {
+    enabled = true
+  }
+  forward_to = [loki.write.siem.receiver]
+}
+
+// Where to push: Loki's push address on siem itself
+loki.write "siem" {
+  endpoint {
+    url = "http://127.0.0.1:3100/loki/api/v1/push"
+  }
+}
+ALLOY
+pkill -x alloy; for i in $(seq 50); do pgrep -x alloy >/dev/null || break; sleep 0.2; done
+nohup alloy run --server.http.listen-addr=127.0.0.1:12345 --storage.path=/var/lib/alloy --disable-reporting \
+  /etc/alloy/config.alloy >/var/log/alloy.log 2>&1 &
 ```
+
+| Part of the command | Meaning |
+|---|---|
+| `alloy run` | run Alloy in the foreground with this configuration file (`nohup ... &` keeps it running in the background) |
+| `--server.http.listen-addr=127.0.0.1:12345` | Alloy's own small web server, for its status page and its metrics, on `siem` itself only |
+| `--storage.path=/var/lib/alloy` | where components keep their state, such as the positions files |
+| `--disable-reporting` | send no usage reports to Grafana Labs: nothing in this lab leaves it |
 
 Ask Loki for the newest two lines from the `auth` job with `logcli`, Loki's command line client:
 
@@ -275,30 +301,30 @@ The answer starts with two lines about the query: the address `logcli` asked, an
 
 ```text
 2026/12/18 05:24:30 http://127.0.0.1:3100/loki/api/v1/query_range?direction=BACKWARD&end=...&limit=2&query=...
-2026/12/18 05:24:30 Common labels: {filename="/var/log/remote/srv1/auth.log", host="srv1", job="auth"}
+2026/12/18 05:24:30 Common labels: {filename="/var/log/remote/srv1/auth.log", host="srv1", job="auth", service_name="auth"}
 2026-12-18T05:24:17Z {} Dec 17 23:24:17 srv1 sshd-session[631]: Received disconnect from 203.0.113.66 port 48188:11: disconnected by user
 2026-12-18T05:24:17Z {} Dec 17 23:24:17 srv1 sshd-session[631]: Disconnected from user deploy 203.0.113.66 port 48188
 ```
 
-`filename` is a label Promtail adds by itself: the file the line came from.
+`filename` is a label Alloy adds by itself: the file the line came from. `service_name` is one Loki 3 adds to every stream that has none: it copies the first label it finds from a list that includes `job`, so here it repeats the job.
 
 **In the browser.** [Open Grafana](web:siem:3000) (user `admin`, password `pyite-lab`, a lab-only test credential), choose **Explore**, pick the **Loki** data source and type `{host="fw1"}`. The **siem: what Loki holds, per job** test counts the lines in each job.
 
-**What happened.** Promtail found the three files, read them from the start, and pushed every line to Loki with the labels from its job. Loki made one stream per label set: three here.
+**What happened.** Each `loki.source.file` found its file, read it from the start, and passed every line to `loki.write`, which pushed it to Loki with the target's labels. Loki made one stream per label set: three here.
 
-Look at the first column of the answer above: it says `05:24:17Z`, the moment Promtail read the line, while the line itself says `23:24:17` on `srv1`'s Chicago clock. Here they agree because the line was read at once. A line read late, after a backlog, would be stored at the wrong time. That is the next lab.
+Look at the first column of the answer above: it says `05:24:17Z`, the moment Alloy read the line, while the line itself says `23:24:17` on `srv1`'s Chicago clock. Here they agree because the line was read at once. A line read late, after a backlog, would be stored at the wrong time. That is the next lab.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#soc-triage-collect).*
 
 ## Summary
 
-- A log line travels four hops in this lab: the program that writes it, the device's rsyslog, the collector on the SIEM server, and Promtail, which pushes it into Loki.
+- A log line travels four hops in this lab: the program that writes it, the device's rsyslog, the collector on the SIEM server, and Grafana Alloy, which pushes it into Loki.
 - You made the firewall log what it drops and which new SSH connections it lets in, each with its own prefix, through ulogd and as JSON.
 - You sent the IDS's alerts and the web server's logins to the same collector, tagged so that each lands in its own file.
 - TCP resends lost packets, but only an rsyslog action queue keeps messages while the collector is down.
 - Loki indexes labels and nothing else. A label says which pile a line is in, and the text is searched when you ask.
 - Each source knows something the others don't: the firewall saw the connections, the IDS saw the burst, and only the server knew that a guess worked.
-- Without further instructions, Promtail stores a line at the moment it read it, which can be later than the moment it was written.
+- Without further instructions, Alloy stores a line at the moment it read it, which can be later than the moment it was written.
 
 ### Key terms
 
@@ -306,7 +332,8 @@ Look at the first column of the answer above: it says `05:24:17Z`, the moment Pr
 |---|---|---|
 | Collector | The server that receives every device's log lines and files them | Concepts for this lab |
 | Action queue | rsyslog's store of messages waiting for a destination that is down | Concepts for this lab |
-| Promtail | Loki's shipping agent: reads files and pushes each line | Concepts for this lab |
+| Grafana Alloy | Grafana Labs' collector: here it reads files and pushes each line to Loki | Concepts for this lab |
+| Component | One block of an Alloy configuration that does one job, such as reading a file or pushing to Loki | Part 3 |
 | Stream | All the lines that share one set of labels, in time order | Concepts for this lab |
 | Label | A short name and value that Loki indexes, such as the job or the host | Concepts for this lab |
 | NFLOG | A numbered kernel channel that hands copies of packets to a program | Part 1 |
@@ -335,7 +362,7 @@ Each check runs **Test your defense: scan and SSH guesses from mallory** first, 
 ## Further consideration
 
 1. You mirror the DMZ link to the IDS. Where else could the sensor sit, and what would it see or miss there: on the outside of `fw1`, or on the SOC LAN?
-2. The collector writes files and Promtail reads them. What do you gain and lose compared with Promtail on each device pushing straight to Loki?
+2. The collector writes files and Alloy reads them. What do you gain and lose compared with Alloy on each device pushing straight to Loki?
 
 ## Background
 
@@ -355,9 +382,13 @@ The post says the data sits in an object store, so it should be cheap to run, bu
 - [RFC 5426 §4](https://www.rfc-editor.org/rfc/rfc5426.html#section-4), A. Okmianski, March 2009: lost datagrams, no congestion control, no sequenced delivery (Concepts).
 - [NIST SP 800-61 Rev. 3](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf), §3.2, Table 3, DE.AE-03: transfer log data to a relatively small number of log servers and correlate there (Concepts).
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html): 203.0.113.0/24 reserved for documentation (Scenario).
-- [Suricata 7.0.7, EVE JSON output](https://docs.suricata.io/en/suricata-7.0.7/output/eve/eve-json-output.html) and [thresholding](https://docs.suricata.io/en/suricata-7.0.7/rules/thresholding.html): the alert record, and `threshold: type both, track by_src` (Part 2).
+- [Suricata 8.0.8, EVE JSON format](https://docs.suricata.io/en/suricata-8.0.8/output/eve/eve-json-format.html#event-type-alert) and [thresholding](https://docs.suricata.io/en/suricata-8.0.8/rules/thresholding.html): the alert record, and `threshold: type both, track by_src` (Part 2).
 - [sshd_config(5), PerSourcePenalties](https://manpages.debian.org/trixie/openssh-server/sshd_config.5.en.html): the per-address penalty, `authfail` 5 s and `min` 15 s by default (Part 2).
-- [Grafana Loki 2.9, Promtail configuration](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/configuration/): `positions`, `clients`, `scrape_configs`, `static_configs` and `__path__` (Part 3).
+- [Grafana Alloy, Components](https://grafana.com/docs/alloy/latest/get-started/components/): components, their names and labels, arguments and exports, and `forward_to` linking them into a pipeline (Part 3).
+- [Grafana Alloy, loki.source.file](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.file/): `targets` with an absolute `__path__`, the `file_match` block (a new look every 10 s by default), the `filename` label, labels starting with `__` dropped, positions under `--storage.path` (Part 3).
+- [Grafana Alloy, alloy run](https://grafana.com/docs/alloy/latest/reference/cli/run/): `--server.http.listen-addr` (127.0.0.1:12345 by default), `--storage.path`, `--disable-reporting` (Part 3).
+- [Grafana Loki, Promtail](https://grafana.com/docs/loki/latest/send-data/promtail/) and [Grafana Alloy, Migrate from Promtail](https://grafana.com/docs/alloy/latest/set-up/migrate/from-promtail/): Promtail's end of life on 2 March 2026, future work in Alloy, `alloy convert --source-format=promtail` (Part 3).
+- [Grafana Loki, Upgrade to 3.0](https://grafana.com/docs/loki/latest/setup/upgrade/): the `service_name` label Loki 3 assigns, from a list of labels, or `unknown_service` (Part 3).
 - [Grafana Loki 2.9, Labels](https://grafana.com/docs/loki/v2.9.x/get-started/labels/): labels, streams and the index (Concepts).
 - Goutham Veeramachaneni, ["Loki: Prometheus-inspired, open source logging for cloud natives"](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/), Grafana Labs blog, 13 December 2018: cheap logs, "just support grep", shared metadata with Prometheus, Promtail using Prometheus's relabeling configuration, the querier grepping the matching chunks (Background).
 - [Grafana Loki 2.9, LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `logcli query` and its options (Part 3).
@@ -372,7 +403,7 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 - Tell event time from ingest time, and say why a timeline built on ingest time misleads
 - Read an RFC 3339 time with an offset, a UTC time and an RFC 3164 syslog stamp, and convert each to UTC
-- Parse a line with Promtail's json and regex stages and set its time with the timestamp stage, including the zone a stamp leaves out
+- Parse a line with Alloy's stage.json and stage.regex and set its time with stage.timestamp, including the zone a stamp leaves out
 - Normalize the source address into one label across sources, and weigh what a label costs Loki
 
 ## Before you start
@@ -383,7 +414,7 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 ## Scenario
 
-The security operations center (SOC) has one rule for evidence: every line keeps the time it was written. Right now Loki stores each line at the moment Promtail read it from the file, not the moment the device wrote it. As long as Promtail keeps up, the two are a second apart. After any backlog, a restart, a network break or a full queue, they are not, and a timeline built from the stored times would put events in the wrong order.
+The security operations center (SOC) has one rule for evidence: every line keeps the time it was written. Right now Loki stores each line at the moment Grafana Alloy read it from the file, not the moment the device wrote it. As long as Alloy keeps up, the two are a second apart. After any backlog, a restart, a network break or a full queue, they are not, and a timeline built from the stored times would put events in the wrong order.
 
 There is a second gap. You want to ask "everything from 203.0.113.66" across all three sources, but in Loki the address is only text inside each line, written three different ways.
 
@@ -397,43 +428,44 @@ The network is the one from `soc-triage-collect`:
 | srv1 | web server, writes syslog | 192.168.20.10 | America/Chicago |
 | ids | Suricata, writes `eve.json` | 192.168.40.20 | UTC |
 | mon1 | monitoring server | 192.168.40.30 | UTC |
-| siem | collector, Promtail, Loki, Grafana | 192.168.40.10 | UTC |
+| siem | collector, Grafana Alloy, Loki, Grafana | 192.168.40.10 | UTC |
 
 ## Concepts for this lab
 
-**Event time and ingest time.** Every line in a log store has two times. The **event time** is when the thing happened, as the device wrote it in the line. The **ingest time** is when the store received the line. Promtail, with no instructions, gives Loki the ingest time: the moment it read the line. Loki then sorts and searches by that one stored time. So if the stored time is the ingest time, every question you ask about "when" is really about "when did Promtail read it".
+**Event time and ingest time.** Every line in a log store has two times. The **event time** is when the thing happened, as the device wrote it in the line. The **ingest time** is when the store received the line. Alloy, with no instructions, gives Loki the ingest time: the moment it read the line. Loki then sorts and searches by that one stored time. So if the stored time is the ingest time, every question you ask about "when" is really about "when did Alloy read it".
 
-**Promtail's pipeline.** Each Promtail job can have `pipeline_stages`: steps applied to every line, in order, before it is sent. Stages that matter here:
+**Alloy's pipeline.** A `loki.process` component sits between a source and `loki.write` and runs every line through its **stages**, in the order they are written, before passing it on. Stages that matter here:
 
 | Stage | What it does |
 |---|---|
-| `json` | parses the line as JSON and copies the fields you name into **extracted values**, a scratch map for later stages |
-| `regex` | matches a regular expression against the line; each named group `(?P<name>...)` becomes an extracted value |
-| `timestamp` | sets the line's stored time from an extracted value, parsed with a `format` |
-| `labels` | turns extracted values into labels on the line's stream |
+| `stage.json` | parses the line as JSON and copies the fields you name into **extracted values**, a scratch map for later stages |
+| `stage.regex` | matches a regular expression against the line; each named group `(?P<name>...)` becomes an extracted value |
+| `stage.timestamp` | sets the line's stored time from an extracted value, parsed with a `format` |
+| `stage.labels` | turns extracted values into labels on the line's stream |
 
-Extracted values are not stored. They live only while the line passes through the pipeline, unless a `labels` stage (or another output stage) keeps them.
+Extracted values are not stored. They live only while the line passes through one `loki.process`, unless `stage.labels` (or another stage that writes) keeps them.
 
-**Go's reference time.** Promtail is written in Go, and its `timestamp` stage uses Go's way of describing a time format: you write one fixed date, `Mon Jan 2 15:04:05 MST 2006`, in the layout your logs use. Each part of that date stands for its field: `2006` is the year, `01` the month, `02` the day, `15` the hour, `04` the minute, `05` the second, `-0700` the offset. `.999999` is up to six digits of fractions, and `_2` is a day padded with a space.
+**Go's reference time.** Alloy is written in Go, and `stage.timestamp` hands a custom `format` to Go's own time parser, so it uses Go's way of describing a time format: you write one fixed date, `Mon Jan 2 15:04:05 MST 2006`, in the layout your logs use. Each part of that date stands for its field: `2006` is the year, `01` the month, `02` the day, `15` the hour, `04` the minute, `05` the second, `-0700` the offset. `.999999` is up to six digits of fractions, and `_2` is a day padded with a space.
 
 The date looks arbitrary until you write it the way Go's own documentation does, "in numerical order": 01/02 03:04:05PM '06 -0700. Month 1, day 2, hour 3 (15 on a 24-hour clock), minute 4, second 5, year 6, and a zone seven hours west of Greenwich.
 
 The package describes the model as demonstrating what the reference time looks like formatted your way ([Go, package time](https://pkg.go.dev/time#pkg-constants)). The cost of that design is the mistake it invites: in a layout written with any other date, the parts Go doesn't recognize as the reference time are treated as literal text, echoed verbatim when formatting and expected verbatim when parsing. The layout then doesn't match your lines, and the failure rule below decides what time they get.
 
-**When parsing fails.** If the time can't be parsed, the `timestamp` stage's `action_on_failure` decides: the default, `fudge`, keeps the time of the previous line from the same file plus a nanosecond; `skip` keeps the ingest time. Neither is an error you'll see unless you look. And a format with no year makes Promtail use the current year.
+**When parsing fails.** If the time can't be parsed, or the value is missing, `stage.timestamp`'s `action_on_failure` decides: the default, `fudge`, gives the line the last time the stage knows plus a nanosecond; `skip` keeps the ingest time. Neither is an error you'll see unless you look. And a format with no year makes Alloy use the current year.
 
 ## Part 1 — The time written in each line
 
-First, see the gap. Stop Promtail on `siem` for a minute, run **Test your defense: scan and SSH guesses from mallory** (a port scan and Secure Shell (SSH) password guesses) from **Tests**, then start Promtail again:
+First, see the gap. Stop Alloy on `siem` for a minute, run **Test your defense: scan and SSH guesses from mallory** (a port scan and Secure Shell (SSH) password guesses) from **Tests**, then start Alloy again:
 
 ```sh terminal=siem
-pkill -x promtail
+pkill -x alloy
 ```
 
 When the attack has finished, start it again:
 
 ```sh terminal=siem
-nohup promtail -config.file=/etc/promtail/promtail.yaml >/var/log/promtail.log 2>&1 &
+nohup alloy run --server.http.listen-addr=127.0.0.1:12345 --storage.path=/var/lib/alloy --disable-reporting \
+  /etc/alloy/config.alloy >/var/log/alloy.log 2>&1 &
 ```
 
 Then ask Loki for the newest failed logins in the `auth` job, with their stored times:
@@ -449,79 +481,114 @@ logcli --addr=http://127.0.0.1:3100 --quiet query --since=10m --limit=3 --output
 | `--limit=3` | only the three newest lines |
 | `\|= "Failed password"` | only lines with this text (a line filter, more in `soc-triage-timeline`) |
 
-One line of a measured answer, with Promtail stopped for 45 seconds:
+One line of a measured answer, with the shipper stopped for 45 seconds:
 
 ```text
 {"labels":{},"line":"Dec 17 23:27:46 srv1 sshd-session[720]: Failed password for monitor from 192.168.40.30 port 39064 ssh2","timestamp":"2026-12-18T05:28:24.362644277Z"}
 ```
 
-The line says `23:27:46` on `srv1`'s Chicago clock, which is `05:27:46` UTC the next day. Loki stored it at `05:28:24`, when Promtail started again and read the backlog. The other lines written while Promtail was stopped, 40 seconds of them, were all stored within the same millisecond: in Loki, they happened at once.
+The line says `23:27:46` on `srv1`'s Chicago clock, which is `05:27:46` UTC the next day. Loki stored it at `05:28:24`, when the shipper started again and read the backlog. The other lines written while it was stopped, 40 seconds of them, were all stored within the same millisecond: in Loki, they happened at once.
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#soc-triage-time).*
 
-**Task 1.** On `siem`, give each job a pipeline that reads the time written in the line and stores the line at that time. For `fw1` and `ids`, parse the JSON field `timestamp`; for `srv1`, take the syslog stamp at the start of the line, and set the zone to America/Chicago.
+**Task 1.** On `siem`, give each source a pipeline that reads the time written in the line and stores the line at that time. For `fw1` and `ids`, parse the JSON field `timestamp`; for `srv1`, take the syslog stamp at the start of the line, and set the zone to America/Chicago.
 
-While you're there, also extract the source address into a value called `src_ip` in each job: from the JSON field `src_ip`, and from the word after ` from ` in the syslog line.
+While you're there, also extract the source address into a value called `src_ip` in each pipeline: from the JSON field `src_ip`, and from the word after ` from ` in the syslog line.
 
 ```sh
-cat > /etc/promtail/promtail.yaml <<'YML'
-server:
-  disable: true
-positions:
-  filename: /var/lib/promtail/positions.yaml
-clients:
-  - url: http://127.0.0.1:3100/loki/api/v1/push
-scrape_configs:
-  - job_name: firewall
-    static_configs:
-      - targets: [localhost]
-        labels: {job: firewall, host: fw1, __path__: /var/log/remote/fw1/firewall.json}
-    pipeline_stages:
-      - json:
-          expressions: {time: timestamp, src_ip: src_ip}
-      - timestamp:
-          source: time
-          format: "2006-01-02T15:04:05.999999-0700"
-  - job_name: suricata
-    static_configs:
-      - targets: [localhost]
-        labels: {job: suricata, host: ids, __path__: /var/log/remote/ids/suricata.json}
-    pipeline_stages:
-      - json:
-          expressions: {time: timestamp, src_ip: src_ip}
-      - timestamp:
-          source: time
-          format: "2006-01-02T15:04:05.999999-0700"
-  - job_name: auth
-    static_configs:
-      - targets: [localhost]
-        labels: {job: auth, host: srv1, __path__: /var/log/remote/srv1/auth.log}
-    pipeline_stages:
-      - regex:
-          expression: '^(?P<time>[A-Z][a-z]{2} [ 0-9][0-9] [0-9]{2}:[0-9]{2}:[0-9]{2}) '
-      - regex:
-          expression: ' from (?P<src_ip>[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+) port '
-      - timestamp:
-          source: time
-          format: "Jan _2 15:04:05"
-          location: America/Chicago
-YML
-pkill -x promtail; for i in $(seq 50); do pgrep -x promtail >/dev/null || break; sleep 0.2; done
-nohup promtail -config.file=/etc/promtail/promtail.yaml >/var/log/promtail.log 2>&1 &
+cat > /etc/alloy/config.alloy <<'ALLOY'
+// Alloy on siem: the same three sources, now each through a loki.process pipeline that stores the line
+// at the time written in it.
+loki.source.file "firewall" {
+  targets    = [{__path__ = "/var/log/remote/fw1/firewall.json", job = "firewall", host = "fw1"}]
+  file_match {
+    enabled = true
+  }
+  forward_to = [loki.process.firewall.receiver]
+}
+
+loki.process "firewall" {
+  // ulogd's JSON: take two fields out of the object
+  stage.json {
+    expressions = {time = "timestamp", src_ip = "src_ip"}
+  }
+  // the time with its offset from UTC, as Go's reference time 2006-01-02 15:04:05 -0700
+  stage.timestamp {
+    source = "time"
+    format = "2006-01-02T15:04:05.999999-0700"
+  }
+  forward_to = [loki.write.siem.receiver]
+}
+
+loki.source.file "suricata" {
+  targets    = [{__path__ = "/var/log/remote/ids/suricata.json", job = "suricata", host = "ids"}]
+  file_match {
+    enabled = true
+  }
+  forward_to = [loki.process.suricata.receiver]
+}
+
+loki.process "suricata" {
+  stage.json {
+    expressions = {time = "timestamp", src_ip = "src_ip"}
+  }
+  stage.timestamp {
+    source = "time"
+    format = "2006-01-02T15:04:05.999999-0700"
+  }
+  forward_to = [loki.write.siem.receiver]
+}
+
+loki.source.file "auth" {
+  targets    = [{__path__ = "/var/log/remote/srv1/auth.log", job = "auth", host = "srv1"}]
+  file_match {
+    enabled = true
+  }
+  forward_to = [loki.process.auth.receiver]
+}
+
+loki.process "auth" {
+  // syslog's stamp, such as "Dec 17 23:24:17": no year and no zone
+  stage.regex {
+    expression = `^(?P<time>[A-Z][a-z]{2} [ 0-9][0-9] [0-9]{2}:[0-9]{2}:[0-9]{2}) `
+  }
+  stage.regex {
+    expression = ` from (?P<src_ip>[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+) port `
+  }
+  // the zone the stamp leaves out: srv1's clock keeps Chicago time
+  stage.timestamp {
+    source   = "time"
+    format   = "Jan _2 15:04:05"
+    location = "America/Chicago"
+  }
+  forward_to = [loki.write.siem.receiver]
+}
+
+loki.write "siem" {
+  endpoint {
+    url = "http://127.0.0.1:3100/loki/api/v1/push"
+  }
+}
+ALLOY
+pkill -x alloy; for i in $(seq 50); do pgrep -x alloy >/dev/null || break; sleep 0.2; done
+nohup alloy run --server.http.listen-addr=127.0.0.1:12345 --storage.path=/var/lib/alloy --disable-reporting \
+  /etc/alloy/config.alloy >/var/log/alloy.log 2>&1 &
 ```
 
-The `for` loop waits, for up to 10 seconds, until the old `promtail` has exited, so the new one does not start while the old one still holds its port or socket.
+The `for` loop waits, for up to 10 seconds, until the old `alloy` has exited, so the new one does not start while the old one still holds its port and its positions files.
+
+Each `loki.source.file` keeps its name from `soc-triage-collect`, and so its positions file: Alloy reads on from where it stopped instead of sending every line again. Only `forward_to` changed: lines now go to a `loki.process` of the same name, and from there to `loki.write`.
 
 What each new part means:
 
-- `json: expressions: {time: timestamp, src_ip: src_ip}`: copy the JSON field `timestamp` into the extracted value `time`, and `src_ip` into `src_ip`.
-- `timestamp: source: time`: set the stored time from the extracted value `time`. `format: "2006-01-02T15:04:05.999999-0700"` is the layout of both JSON sources: date, `T`, time with fractions, and the offset.
-- The first `regex` takes the 15 characters at the start of the syslog line: month name, a space-padded day, time. The second takes the address after ` from `; a line with no such address (a session closing, say) just doesn't get one.
-- `format: "Jan _2 15:04:05"` is syslog's layout, and `location: America/Chicago` is the zone `srv1`'s clock keeps. Without `location`, Promtail would read the stamp as UTC, six hours early.
+- `stage.json { expressions = {time = "timestamp", src_ip = "src_ip"} }`: copy the JSON field `timestamp` into the extracted value `time`, and `src_ip` into `src_ip`.
+- `stage.timestamp { source = "time" ... }`: set the stored time from the extracted value `time`. `format: "2006-01-02T15:04:05.999999-0700"` is the layout of both JSON sources: date, `T`, time with fractions, and the offset.
+- The two regular expressions are written between backticks, Alloy's raw strings, so a backslash such as `\.` reaches the regular expression as it is. The first `stage.regex` takes the 15 characters at the start of the syslog line: month name, a space-padded day, time. The second takes the address after ` from `; a line with no such address (a session closing, say) just doesn't get one.
+- `format: "Jan _2 15:04:05"` is syslog's layout, and `location: America/Chicago` is the zone `srv1`'s clock keeps. Without `location`, Alloy would read the stamp as UTC, six hours early.
 
 Run **Test your defense: scan and SSH guesses from mallory** again, then the same `logcli` query. The stored `timestamp` of the new lines now matches the time in the line, converted to UTC: for example `Dec 17 23:26:33` in the line, `2026-12-18T05:26:33Z` stored.
 
-**What happened.** For each new line, Promtail ran the job's stages in order. The `json` or `regex` stage pulled out the time as text; the `timestamp` stage parsed it with the layout, applied the offset in the line (JSON sources) or the zone you gave (syslog), and replaced the read time with the result.
+**What happened.** For each new line, Alloy ran the source's `loki.process` stages in order. `stage.json` or `stage.regex` pulled out the time as text; `stage.timestamp` parsed it with the layout, applied the offset in the line (JSON sources) or the zone you gave (syslog), and replaced the read time with the result.
 
 Loki stores and sorts by that time, so lines from three devices with two clock settings now interleave in the true order. Lines read before this change keep their old stored times: Loki doesn't rewrite what it has.
 
@@ -529,7 +596,7 @@ Loki stores and sorts by that time, so lines from three devices with two clock s
 
 ## Part 2 — One name for the source address
 
-Every job now extracts the source address into `src_ip`, but it is thrown away at the end of the pipeline. To search by it, it must become a **label**.
+Every pipeline now extracts the source address into `src_ip`, but it is thrown away at the end of the pipeline. To search by it, it must become a **label**.
 
 **What a label costs.** Loki keeps one **stream** per distinct set of labels, and indexes only the labels. Adding `src_ip` splits each job's stream into one stream per address. On this lab's network that's a handful. On a busy internet-facing site, it could be millions, each a stream of its own, which Loki's label guidance warns against: labels should have few, bounded values.
 
@@ -537,14 +604,15 @@ The alternative is to keep the address in the line and parse it at query time (`
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#soc-triage-time).*
 
-**Task 2.** In each of the three jobs, add a `labels` stage after the `timestamp` stage that makes `src_ip` a label:
+**Task 2.** In each of the three `loki.process` blocks, add a `stage.labels` after `stage.timestamp` that makes `src_ip` a label:
 
-```yaml
-      - labels:
-          src_ip:
+```text
+  stage.labels {
+    values = {src_ip = ""}
+  }
 ```
 
-`labels:` takes a map of label names to extracted values; an empty value means "the extracted value with the same name". Restart Promtail as in Task 1. Then ask Loki which values the label has:
+`values` is a map from label names to extracted values; an empty value means "the extracted value with the same name". Restart Alloy as in Task 1. Then ask Loki which values the label has:
 
 ```sh terminal=siem
 logcli --addr=http://127.0.0.1:3100 --quiet labels --since=10m src_ip
@@ -558,15 +626,15 @@ logcli --addr=http://127.0.0.1:3100 --quiet query --since=10m --limit=5 '{src_ip
 
 **In the browser.** In [Grafana](web:siem:3000) **Explore**, the label browser now offers `src_ip` beside `job` and `host`.
 
-**What happened.** The `labels` stage copied each line's extracted `src_ip` onto the line's labels before it was pushed. Loki filed it in the stream for that label set, created on first use. Because the firewall's, the IDS's and the server's lines all use the same label name with the same form of value, the selector `{src_ip="203.0.113.66"}` picks them from every job at once. This is normalization, done at the one point where every line passes.
+**What happened.** `stage.labels` copied each line's extracted `src_ip` onto the line's labels before it was pushed. Loki filed it in the stream for that label set, created on first use. Because the firewall's, the IDS's and the server's lines all use the same label name with the same form of value, the selector `{src_ip="203.0.113.66"}` picks them from every job at once. This is normalization, done at the one point where every line passes.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#soc-triage-time).*
 
 ## Summary
 
 - Every line has an event time, when it was written, and an ingest time, when the store received it. Without instructions, Loki keeps the second.
-- You stopped Promtail for a while and saw the backlog stored within one millisecond, as if everything had happened at once.
-- A Promtail pipeline runs each line through stages in order: pull out values, set the time, add labels.
+- You stopped Alloy for a while and saw the backlog stored within one millisecond, as if everything had happened at once.
+- An Alloy `loki.process` runs each line through stages in order: pull out values, set the time, add labels.
 - A time layout is Go's fixed reference date, written the way your logs write time. A stamp without an offset also needs the zone it was written in.
 - A time that can't be parsed raises no error you will notice. By default the line gets the previous line's time plus a nanosecond.
 - You turned the source address into a label with the same name in all three jobs, so one selector finds an address everywhere.
@@ -578,7 +646,7 @@ logcli --addr=http://127.0.0.1:3100 --quiet query --since=10m --limit=5 '{src_ip
 |---|---|---|
 | Event time | When the thing happened, as the device wrote it in the line | Concepts for this lab |
 | Ingest time | When the store received the line | Concepts for this lab |
-| Pipeline | The stages a Promtail job applies to every line, in order | Concepts for this lab |
+| Pipeline | The stages a `loki.process` applies to every line, in order | Concepts for this lab |
 | Extracted value | A value a stage copied out of the line, kept only while the line is in the pipeline | Concepts for this lab |
 | Reference time | The one fixed date Go uses to describe any time layout | Concepts for this lab |
 | Failure action | What the timestamp stage does when a time can't be parsed | Concepts for this lab |
@@ -603,19 +671,19 @@ Each check runs **Test your defense: scan and SSH guesses from mallory** first.
 
 ## Further consideration
 
-1. RFC 3164 stamps have no year. What happens to `srv1`'s lines written on 31 December and read by Promtail after midnight on 1 January?
+1. RFC 3164 stamps have no year. What happens to `srv1`'s lines written on 31 December and read by Alloy after midnight on 1 January?
 2. `fudge` hides a parse failure by giving the line the previous line's time. When would you rather have `skip`, and how would you find lines that failed?
 
 ## Reference
 
-- [Grafana Loki 2.9, Promtail stages: timestamp](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/stages/timestamp/): `source`, `format` in Go's reference layout, `location`, `action_on_failure` with `fudge` as the default, the current year for formats without one, and the read time when there is no stage (Concepts, Part 1).
-- [Grafana Loki 2.9, Promtail stages: json](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/stages/json/), [regex](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/stages/regex/) and [labels](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/stages/labels/): extracted values and turning them into labels (Concepts, Parts 1 and 2).
+- [Grafana Alloy, loki.process](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.process/): stages run in order and share the extracted map; `stage.json` and `stage.regex` (named groups, RE2) fill it, `stage.labels` with an empty value meaning the same name; `stage.timestamp` with `source`, `format` (Go's `time.Parse` layout), `location`, `action_on_failure` with `fudge` as the default, the current year for formats without one, and the upstream time when there is no timestamp stage (Concepts, Parts 1 and 2).
+- [Grafana Alloy, Types and values](https://grafana.com/docs/alloy/latest/get-started/configuration-syntax/expressions/types_and_values/): raw strings between backticks, with no escape sequences (Part 1).
 - [Go, package time: constants](https://pkg.go.dev/time#pkg-constants): the reference time `Mon Jan 2 15:04:05 MST 2006`, `_2` for a space-padded day, fractional seconds; the Layout constant written "in numerical order", and the model of showing the reference time formatted your way; text not recognized as part of the reference time is echoed verbatim (Concepts).
 - [Grafana Loki 2.9, Label best practices](https://grafana.com/docs/loki/v2.9.x/get-started/labels/bp-labels/): bounded label values, too many streams, filtering at query time instead (Part 2, Security lens).
 - [Grafana Loki 2.9, LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `query`, `labels`, `--output=jsonl` (Parts 1 and 2).
 - [RFC 3164 §4.1.2](https://www.rfc-editor.org/rfc/rfc3164.html#section-4.1.2): the `Mmm dd hh:mm:ss` local-time stamp with no year or zone (Part 1).
 - [RFC 3339 §5.6](https://www.rfc-editor.org/rfc/rfc3339.html#section-5.6): date and time with an offset from UTC (Part 1).
-- [Suricata 7.0.7, EVE JSON output](https://docs.suricata.io/en/suricata-7.0.7/output/eve/eve-json-output.html): the `timestamp` and `src_ip` fields of an alert (Part 1).
+- [Suricata 8.0.8, EVE JSON format](https://docs.suricata.io/en/suricata-8.0.8/output/eve/eve-json-format.html#common-section): the `timestamp` and `src_ip` fields of an alert (Part 1).
 - [Grafana Loki 2.9, Configuration: limits_config](https://grafana.com/docs/loki/v2.9.x/configure/#limits_config): per-tenant stream limits (Security lens).
 
 ## Lab 3 of 5: One timeline across three sources
@@ -670,7 +738,7 @@ So a timeline kept this way can be sorted by any tool, even one that knows nothi
 | `\|~ "regex"` | match the regular expression |
 | `!~ "regex"` | don't match it |
 
-**Stored time and the time in the line.** Since `soc-triage-time`, new lines are stored at their written time. Lines Loki took in before that change keep the time Promtail read them. So for evidence, the time written in the line is what counts, and you read it from the line itself.
+**Stored time and the time in the line.** Since `soc-triage-time`, new lines are stored at their written time. Lines Loki took in before that change keep the time the shipper read them. So for evidence, the time written in the line is what counts, and you read it from the line itself.
 
 ## Part 1 — Everything about one address
 

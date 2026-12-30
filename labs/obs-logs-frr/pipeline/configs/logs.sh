@@ -1,12 +1,12 @@
 # logs: the collector and log store, in UTC. Running at start: rsyslog as the receiver (UDP 514, TCP 514 and,
-# with a lab certificate, TLS 6514), Promtail (receives RFC 5424 from rsyslog and labels each line), Loki (the
+# with a lab certificate, TLS 6514), Grafana Alloy (receives RFC 5424 from rsyslog and labels each line), Loki (the
 # log store, with its ruler), Prometheus (metrics, and a receiver for the ruler's), Alertmanager and Grafana.
 pkill lldpd 2>/dev/null
 sysctl -qw net.ipv6.conf.all.disable_ipv6=1
 ip addr add 192.168.20.10/24 dev eth1 2>/dev/null
 ip route del default dev eth0 2>/dev/null || true
 ip route replace 192.168.0.0/16 via 192.168.20.1
-mkdir -p /var/log/remote /etc/loki/rules/fake /var/lib/loki /etc/promtail /var/lib/promtail /etc/prometheus \
+mkdir -p /var/log/remote /etc/loki/rules/fake /var/lib/loki /etc/alloy /var/lib/alloy /etc/prometheus \
   /var/lib/prometheus /etc/alertmanager /var/lib/alertmanager /etc/grafana/provisioning/datasources \
   /var/lib/grafana /var/log/grafana /etc/rsyslog.d/tls /srv/lab
 
@@ -27,10 +27,13 @@ cp /etc/rsyslog.d/tls/ca.pem /srv/lab/ca.pem
 pgrep -f 'http.server 8080' >/dev/null || nohup python3 -m http.server 8080 -d /srv/lab >/dev/null 2>&1 &
 
 # The receiver. Every line from relay is kept as it came in /var/log/remote/<host>.log (the archive) and sent
-# on to Promtail as RFC 5424 over TCP, with octet counting. Rate limiting is off: losses are the lesson.
+# on to Alloy as RFC 5424 over TCP, with octet counting. Rate limiting is off: losses are the lesson.
 tls=""
 [ -f /usr/lib/rsyslog/lmnsd_gtls.so ] && tls=yes
 {
+  # rsyslog 8.2610 drops its Linux capabilities at start through libcap-ng; the VM's AppArmor profile for rsyslogd
+  # refuses that in a lab container and rsyslogd exits (Gitea #2791), so it keeps the container's set
+  echo 'global(libcapng.enable="off")'
   echo 'module(load="imudp")'
   if [ -n "$tls" ]; then
     echo 'global(DefaultNetstreamDriverCAFile="/etc/rsyslog.d/tls/ca.pem" DefaultNetstreamDriverCertFile="/etc/rsyslog.d/tls/logs.pem"'
@@ -40,15 +43,15 @@ tls=""
 module(load="imtcp" maxSessions="50")
 template(name="archive" type="string" string="/var/log/remote/%hostname%.log")
 # RFC 5424 as it came, minus the line feed the relay's framing carries at the end of each message: one line per
-# message in the archive, and none at all in what Promtail gets (octet counting needs no end marker)
+# message in the archive, and none at all in what Alloy gets (octet counting needs no end marker)
 template(name="line-5424" type="string"
   string="<%PRI%>1 %TIMESTAMP:::date-rfc3339% %HOSTNAME% %APP-NAME% %PROCID% %MSGID% %STRUCTURED-DATA% %msg:::drop-last-lf%\n")
-template(name="to-promtail" type="string"
+template(name="to-alloy" type="string"
   string="<%PRI%>1 %TIMESTAMP:::date-rfc3339% %HOSTNAME% %APP-NAME% %PROCID% %MSGID% %STRUCTURED-DATA% %msg:::drop-last-lf%")
 ruleset(name="from-relay") {
   action(type="omfile" dynaFile="archive" template="line-5424")
   action(type="omfwd" target="127.0.0.1" port="1514" protocol="tcp" TCP_Framing="octet-counted"
-         template="to-promtail" queue.type="LinkedList" queue.size="20000")
+         template="to-alloy" queue.type="LinkedList" queue.size="20000")
 }
 input(type="imudp" port="514" ruleset="from-relay" rateLimit.interval="0")
 input(type="imtcp" port="514" ruleset="from-relay")
@@ -138,35 +141,62 @@ analytics:
 YML
 pgrep -x loki >/dev/null || nohup loki -config.file=/etc/loki/loki.yaml >/var/log/loki.log 2>&1 &
 
-# Promtail: listens for RFC 5424 from rsyslog on 127.0.0.1:1514 and turns four header fields into labels
-cat > /etc/promtail/promtail.yaml <<'YML'
-# Promtail on logs: receives syslog from rsyslog and pushes it to Loki. Its labels are the line's host, app
-# (APP-NAME), severity and facility; the rest of the line stays text. Nothing is sent outside the lab.
-server:
-  http_listen_address: 127.0.0.1
-  http_listen_port: 9080
-  grpc_listen_port: 0
-  log_level: warn
-positions:
-  filename: /var/lib/promtail/positions.yaml
-clients:
-  - url: http://127.0.0.1:3100/loki/api/v1/push
-scrape_configs:
-  - job_name: syslog
-    syslog:
-      listen_address: 127.0.0.1:1514
-      listen_protocol: tcp
-      idle_timeout: 300s
-      use_incoming_timestamp: true     # the time the sender wrote, not the time it arrived
-      labels:
-        job: syslog
-    relabel_configs:
-      - {source_labels: [__syslog_message_hostname], target_label: host}
-      - {source_labels: [__syslog_message_app_name], target_label: app}
-      - {source_labels: [__syslog_message_severity], target_label: severity}
-      - {source_labels: [__syslog_message_facility], target_label: facility}
-YML
-pgrep -x promtail >/dev/null || nohup promtail -config.file=/etc/promtail/promtail.yaml >/var/log/promtail.log 2>&1 &
+# Grafana Alloy: listens for RFC 5424 from rsyslog on 127.0.0.1:1514 and turns four header fields into labels.
+# Its own web page (a graph of its components, each one's health) and its /metrics are on 127.0.0.1:12345.
+cat > /etc/alloy/config.alloy <<'ALLOY'
+// Grafana Alloy on logs: receives syslog from rsyslog and pushes it to Loki. Each line's labels are its host,
+// app (APP-NAME), severity and facility; the rest of the line stays text. Nothing is sent outside the lab.
+// Alloy runs components wired into a pipeline: each one's forward_to names the receiver of the next.
+logging {
+  level = "warn"
+}
+
+// 1. Listen for RFC 5424 from rsyslog, over TCP with octet counting, on 127.0.0.1:1514
+loki.source.syslog "from_rsyslog" {
+  listener {
+    address                = "127.0.0.1:1514"
+    protocol               = "tcp"
+    syslog_format          = "rfc5424"
+    idle_timeout           = "300s"
+    use_incoming_timestamp = true          // the time the sender wrote, not the time it arrived
+    labels                 = { job = "syslog" }
+  }
+  relabel_rules = loki.relabel.syslog_header.rules
+  forward_to    = [loki.write.local_loki.receiver]
+}
+
+// 2. Turn four RFC 5424 header fields into labels. The listener offers each field as a __syslog_message_*
+//    label and drops every label that starts with __, unless a rule here copies it to a label of its own.
+loki.relabel "syslog_header" {
+  forward_to = []                          // only its rules are used, by the listener above
+  rule {
+    source_labels = ["__syslog_message_hostname"]
+    target_label  = "host"
+  }
+  rule {
+    source_labels = ["__syslog_message_app_name"]
+    target_label  = "app"
+  }
+  rule {
+    source_labels = ["__syslog_message_severity"]
+    target_label  = "severity"
+  }
+  rule {
+    source_labels = ["__syslog_message_facility"]
+    target_label  = "facility"
+  }
+}
+
+// 3. Push every line to the Loki on this machine
+loki.write "local_loki" {
+  endpoint {
+    url = "http://127.0.0.1:3100/loki/api/v1/push"
+  }
+}
+ALLOY
+# --disable-reporting: no usage reports to Grafana Labs. --storage.path: where Alloy's components keep their data.
+pgrep -x alloy >/dev/null || nohup alloy run --server.http.listen-addr=127.0.0.1:12345 --storage.path=/var/lib/alloy \
+  --disable-reporting /etc/alloy/config.alloy >/var/log/alloy.log 2>&1 &
 
 # Prometheus: scrapes itself and Loki, accepts the ruler's results by remote write, alerts through Alertmanager
 cat > /etc/prometheus/prometheus.yml <<'YML'
@@ -183,8 +213,8 @@ scrape_configs:
     static_configs: [{targets: ["127.0.0.1:9090"]}]
   - job_name: loki
     static_configs: [{targets: ["127.0.0.1:3100"]}]
-  - job_name: promtail
-    static_configs: [{targets: ["127.0.0.1:9080"]}]
+  - job_name: alloy
+    static_configs: [{targets: ["127.0.0.1:12345"]}]
 YML
 mkdir -p /etc/prometheus/rules
 pgrep -x prometheus >/dev/null || nohup prometheus --config.file=/etc/prometheus/prometheus.yml \
@@ -251,14 +281,14 @@ YML
 pgrep -x grafana >/dev/null || nohup grafana server --homepath /usr/share/grafana --config /etc/grafana/grafana.ini \
   >/var/log/grafana/stdout.log 2>&1 &
 
-# svc restart loki|promtail: stop one of the log store's programs and start it again with its configuration
+# svc restart loki|alloy: stop one of the log store's programs and start it again with its configuration
 cat > /usr/local/bin/svc <<'SH'
 #!/bin/sh
-[ "$1" = restart ] || { echo "usage: svc restart loki|promtail" >&2; exit 2; }
+[ "$1" = restart ] || { echo "usage: svc restart loki|alloy" >&2; exit 2; }
 case "$2" in
   loki) cmd="loki -config.file=/etc/loki/loki.yaml" ;;
-  promtail) cmd="promtail -config.file=/etc/promtail/promtail.yaml" ;;
-  *) echo "usage: svc restart loki|promtail" >&2; exit 2 ;;
+  alloy) cmd="alloy run --server.http.listen-addr=127.0.0.1:12345 --storage.path=/var/lib/alloy --disable-reporting /etc/alloy/config.alloy" ;;
+  *) echo "usage: svc restart loki|alloy" >&2; exit 2 ;;
 esac
 pkill -x "$2"; while pgrep -x "$2" >/dev/null; do sleep 0.2; done
 nohup $cmd >>/var/log/$2.log 2>&1 &

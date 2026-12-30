@@ -114,7 +114,8 @@ checks:
     node: files
     via: sh
     cmd: 'nft list ruleset'
-    contains: "frag-needed"
+    # nftables 1.0.9 prints the ICMP code by name (frag-needed), 1.1 (Alpine 3.25) as its number, 4
+    regex: 'icmp code (frag-needed|4) .*drop'
     hint: "Do not modify the firewall on files; solve Ticket 3 in the network."
   - name: "Baseline: small pings work across all three paths"
     node: client

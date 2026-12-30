@@ -17,6 +17,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -135,10 +136,13 @@ class Tree:
 
     def __init__(self):
         self.e: dict[str, tuple[tarfile.TarInfo, bytes | None]] = {}
+        self.scripts: list[str] = []   # the packages' install scripts: only their users and groups are used
 
-    def apk(self, path: Path) -> None:
-        with tarfile.open(path, "r:gz", ignore_zeros=True) as t:
+    def apk(self, path: Path, mode: str = "r:gz") -> None:
+        with tarfile.open(path, mode, ignore_zeros=True) as t:
             for m in t:
+                if m.name in (".pre-install", ".post-install"):
+                    self.scripts.append(t.extractfile(m).read().decode(errors="replace"))
                 if m.name.startswith("."):
                     continue
                 data = t.extractfile(m).read() if m.isreg() else None
@@ -168,6 +172,43 @@ class Tree:
     def append(self, name: str, text: str) -> None:
         ti, data = self.e[name]
         self.file(name, (data or b"") + text.encode(), ti.mode)
+
+    def users(self) -> None:
+        """The system users and groups the packages' install scripts add (addgroup -S / adduser -S), as apk would."""
+        def table(name):
+            return {ln.split(":")[0]: ln.split(":") for ln in (self.e[name][1] or b"").decode().splitlines() if ln}
+        groups, users = table("etc/group"), table("etc/passwd")
+        nxt = 200
+        def gid(g):
+            nonlocal nxt
+            if g not in groups:
+                groups[g] = [g, "x", str(nxt), ""]; nxt += 1
+            return groups[g][2]
+        for script in self.scripts:
+            for line in script.replace("\\\n", " ").splitlines():
+                try:
+                    w = shlex.split(line.split("2>")[0], comments=True)
+                except ValueError:   # a line of some other shell construct
+                    continue
+                if any("$" in x for x in w):   # a shell loop's variable (frr's groups): added by hand in rootfs()
+                    continue
+                if len(w) >= 3 and w[0] == "addgroup" and "-S" in w:
+                    gid(w[-1])
+                elif len(w) >= 3 and w[0] == "adduser" and "-S" in w:
+                    o = {w[i]: w[i + 1] for i in range(1, len(w) - 1) if w[i] in ("-h", "-s", "-G", "-g", "-u")}
+                    u = w[-1]
+                    if u not in users:
+                        if "-H" not in w and o.get("-h", "/dev/null") not in ("/dev/null", "/"):   # adduser makes the home
+                            self.dir(o["-h"].lstrip("/"))
+                        g = gid(o.get("-G", u))
+                        users[u] = [u, "x", o.get("-u", str(nxt)), g, o.get("-g", u), o.get("-h", "/dev/null"), o.get("-s", "/sbin/nologin")]
+                        nxt += 1
+                elif len(w) == 3 and w[0] == "adduser" and not w[1].startswith("-"):   # adduser <user> <group>
+                    gid(w[2])
+                    members = [x for x in groups[w[2]][3].split(",") if x]
+                    groups[w[2]][3] = ",".join(members + [w[1]] * (w[1] not in members))
+        self.file("etc/group", "".join(":".join(v) + "\n" for v in groups.values()).encode())
+        self.file("etc/passwd", "".join(":".join(v) + "\n" for v in users.values()).encode())
 
     def drop(self, patterns: list[str]) -> None:
         rx = [re.compile(x) for x in patterns]
@@ -209,11 +250,74 @@ def initramfs(tree: Tree, kver: str) -> bytes:
     for a in ["sh", "mount", "insmod", "switch_root", "umount", "cat", "mkdir", "echo"]:
         add("bin/" + a, stat.S_IFLNK | 0o777, target="busybox")
     for m in INITRD_MODS:
-        add("mods/" + m.split("/")[-1] + ".ko", stat.S_IFREG | 0o644,
-            gzip.decompress(tree.e[f"lib/modules/{kver}/kernel/{m}.ko.gz"][1]))
+        add("mods/" + m.split("/")[-1] + ".ko", stat.S_IFREG | 0o644, tree.e[f"lib/modules/{kver}/kernel/{m}.ko"][1])
     add("init", stat.S_IFREG | 0o755, (HERE / "guest-init").read_bytes())
     add("TRAILER!!!", 0)
     return gzip.compress(cpio.getvalue(), 9, mtime=MTIME)
+
+
+KDIR = HERE / "kernel"
+
+
+def kernel_inputs() -> tuple[str, dict[str, bytes]]:
+    """What goes into the kernel build (browser/kernel), and its sha256: a change to any of it means a rebuild."""
+    k = PINS["alpine"]["kernel"]
+    with tarfile.open(fetch(k["base"]["url"], k["base"]["sha256"]), "r:gz", ignore_zeros=True) as t:
+        base = t.extractfile(k["base"]["config"]).read()
+    files = {"base.config": base, "config-fragment": (KDIR / "config-fragment").read_bytes(),
+             "build.sh": (KDIR / "build.sh").read_bytes()}
+    h = hashlib.sha256(json.dumps({x: k[x] for x in ("source", "builder", "version")}, sort_keys=True).encode())
+    for n, b in sorted(files.items()):
+        h.update(n.encode() + b"\0" + hashlib.sha256(b).digest())
+    return h.hexdigest(), files
+
+
+def kernel_tar() -> Path:
+    """The kernel tar build_kernel() made for the pinned inputs, from the cache."""
+    k = PINS["alpine"]["kernel"]
+    inputs, _ = kernel_inputs()
+    if inputs != k["inputs"]:
+        raise SystemExit(f"build: the kernel's inputs changed (now {inputs}): run build.py --kernel, then pin what it prints")
+    p = CACHE / "dl" / f"linux-{k['version']}-{k['sha256'][:16]}.tar"
+    if not p.exists() or sha256(p) != k["sha256"]:
+        raise SystemExit(f"build: {p.name} isn't in {CACHE / 'dl'}: run build.py --kernel (it needs Docker), "
+                         "or copy the cache from a machine that built it")
+    return p
+
+
+def build_kernel() -> None:
+    """Cross-compile the kernel in the pinned Debian container. PYITE_DOCKER is the docker command
+    (on the Mac: limactl shell pyite -- docker). Inputs go in on stdin and the tar comes back on stdout,
+    so the docker host needs no access to this checkout."""
+    k = PINS["alpine"]["kernel"]
+    inputs, files = kernel_inputs()
+    files["linux.tar.xz"] = fetch(k["source"]["url"], k["source"]["sha256"]).read_bytes()
+    feed = io.BytesIO()
+    with tarfile.open(fileobj=feed, mode="w") as t:
+        for n, b in files.items():
+            ti = tarfile.TarInfo(n)
+            ti.size, ti.mode, ti.mtime = len(b), 0o755, MTIME
+            t.addfile(ti, io.BytesIO(b))
+    b = k["builder"]
+    cpus = os.environ.get("PYITE_KERNEL_CPUS", "6")
+    snap = "http://snapshot.debian.org/archive"   # the image's own updates come from -updates and -security
+    lists = "\\n".join(f"deb [check-valid-until=no] {snap}/{a}/{b['snapshot']} {d} main" for a, d in
+                       (("debian", "trixie"), ("debian", "trixie-updates"), ("debian-security", "trixie-security")))
+    script = (f"set -e; rm -f /etc/apt/sources.list.d/*; printf '{lists}\\n' > /etc/apt/sources.list; "
+              f"apt-get -qq update >&2; DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends "
+              f"{' '.join(b['packages'])} >&2; mkdir /in; tar -x -C /in; "
+              f"SOURCE_DATE_EPOCH={MTIME} JOBS={cpus} nice -n 19 sh /in/build.sh /in/linux.tar.xz /in/base.config /in/config-fragment /out.tar >&2; cat /out.tar")
+    cmd = [*shlex.split(os.environ.get("PYITE_DOCKER", "docker")), "run", "--rm", "-i", f"--cpus={cpus}", b["image"], "sh", "-c", script]
+    tmp = CACHE / "dl" / "linux-build.tar.part"
+    log(f"kernel: building {k['version']} in {b['image'].split('@')[0]} ({cpus} CPUs)")
+    with open(tmp, "wb") as out:
+        subprocess.run(cmd, input=feed.getvalue(), stdout=out, check=True)
+    got = sha256(tmp)
+    tmp.rename(CACHE / "dl" / f"linux-{k['version']}-{got[:16]}.tar")
+    print(json.dumps({"inputs": inputs, "sha256": got}))
+
+
+HOST_SCRIPTS = ("nf-services", "nf-traffic", "nf-srv6")   # the host image CMD, the UI's traffic buttons, SRv6 hosts
 
 
 def rootfs(out: Path, labs_dir: Path) -> list[str]:
@@ -224,12 +328,26 @@ def rootfs(out: Path, labs_dir: Path) -> list[str]:
     for p, lic in locked_apks():
         tree.apk(p)
         lics.append(f"{p.name} {lic}")
-    tree.apk(fetch(k["url"], k["sha256"]))
-    lics.append(f"{k['url'].rsplit('/', 1)[-1]} GPL-2.0-only")
+    tree.apk(kernel_tar(), "r:")
+    lics.append(f"linux {k['version']} GPL-2.0-only: {k['source']['url']} with browser/kernel/config-fragment "
+                f"over Alpine's {k['base']['config']} (the config is boot/config-{k['version']} in this image, and kernel-config.txt)")
     tree.tree(HERE / "guest")
+    for f in HOST_SCRIPTS:   # what the host image runs itself (images/host), unchanged
+        tree.file(f"usr/local/bin/{f}", (REPO / "images" / "host" / f).read_bytes(), 0o755)
+    # the clab `exec:` setup scripts, unchanged: nf-links (host: SRv6, rp_filter, VRF strict mode) and pyite-links.sh
+    # (FRR: forwarding, SRv6 and MPLS on every data interface), run where a lab's topology lists them (#2854)
+    tree.file("usr/local/bin/nf-links", (REPO / "images" / "host" / "nf-links").read_bytes(), 0o755)
+    tree.file("usr/lib/frr/pyite-links.sh", (REPO / "images" / "frr" / "pyite-links.sh").read_bytes(), 0o755)
     tree.tree(labs_dir, "pyite/labs")
+    # a tester node's defense tests, as core.clab_topology mounts them; the browser's own copies
+    # (browser/defense-tests) take their place and run the full one, renamed <name>.vm, for the rest
+    tree.tree(REPO / "security" / "defense-tests", "opt/defense-tests")
+    for f in sorted(f for f in (HERE / "defense-tests").iterdir() if f.is_file()):
+        tree.file(f"opt/defense-tests/{f.name}.vm", (REPO / "security" / "defense-tests" / f.name).read_bytes(), 0o755)
+        tree.file(f"opt/defense-tests/{f.name}", f.read_bytes(), 0o755)
     tree.append("etc/passwd", "frr:x:100:101:frr:/var/run/frr:/sbin/nologin\n")
     tree.append("etc/group", "frr:x:101:frr\nfrrvty:x:102:frr\n")
+    tree.users()
     for d in ["proc", "sys", "dev", "run", "tmp", "root", "var/log/frr", "var/log/pyite", "var/lib/pyite/nodes", "etc/netns"]:
         tree.dir(d)
     tree.file("boot/initramfs-virt", initramfs(tree, k["version"]))   # before drop: it takes fs/9p and fs/netfs
@@ -238,12 +356,19 @@ def rootfs(out: Path, labs_dir: Path) -> list[str]:
     return lics
 
 
+def work_dir(dist: Path) -> Path:
+    """This output folder's own scratch space in the cache: builds in other worktrees (or the CI gate's) at the same
+    time must not share a lab tree or root filesystem (#2858)."""
+    w = CACHE / "work" / hashlib.sha256(str(dist.resolve()).encode()).hexdigest()[:12]
+    w.mkdir(parents=True, exist_ok=True)
+    return w
+
+
 def image(dist: Path, labs_dir: Path) -> None:
     """dist/image/: fs.json (the 9p index) and flat/<sha256>.bin.zst, one file per file, fetched lazily."""
     src = {f: fetch(PINS["v86_src"]["base"] + f, sha, "v86-" + f.replace("/", "-"))
            for f, sha in PINS["v86_src"]["files"].items()}
-    work = CACHE / "work"
-    work.mkdir(parents=True, exist_ok=True)
+    work = work_dir(dist)
     tar = work / "rootfs.tar"
     lics = rootfs(tar, labs_dir)
     img = dist / "image"
@@ -255,7 +380,16 @@ def image(dist: Path, labs_dir: Path) -> None:
                    check=True, capture_output=True)
     subprocess.run([*py, str(src["tools/copy-to-sha256.py"]), "--zstd", str(tar), str(img / "flat")],
                    check=True, capture_output=True)
+    tar.unlink()
     (img / "PACKAGES.txt").write_text("\n".join(lics) + "\n")
+    # GPL-2.0: the kernel's corresponding source is the pinned kernel.org tarball plus this config
+    k = PINS["alpine"]["kernel"]
+    with tarfile.open(kernel_tar()) as t:
+        (img / "kernel-config.txt").write_bytes(t.extractfile(f"boot/config-{k['version']}").read())
+    (img / "KERNEL-SOURCE.txt").write_text(
+        f"Linux {k['version']} (GPL-2.0-only), built from\n  {k['source']['url']}\n  sha256 {k['source']['sha256']}\n"
+        f"with the configuration in kernel-config.txt: Alpine Linux 3.21's linux-virt config ({k['base']['url']}),\n"
+        "plus browser/kernel/config-fragment in the PYITE repository. browser/kernel/build.sh is the build script.\n")
     # v86 itself: the engine, its wasm, and SeaBIOS / VGABIOS from the same commit
     v = dist / "v86"
     v.mkdir(parents=True, exist_ok=True)
@@ -301,15 +435,18 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--relock", action="store_true", help="resolve the Alpine packages again and rewrite apk.lock")
     ap.add_argument("--out", default=str(HERE / "dist"))
-    ap.add_argument("--no-image", action="store_true", help="rebuild only the labs and the page, keep dist/image")
+    ap.add_argument("--kernel", action="store_true", help="build the kernel (browser/kernel) in Docker, cache it, and print its pins")
+    ap.add_argument("--no-image", action="store_true", help="rebuild the page and the labs' JSON only: dist/image, and with it every lab's up.sh, configs and solutions in /pyite/labs, stays as it was")
     args = ap.parse_args()
+    if args.kernel:
+        return build_kernel()
     if args.relock or not LOCK.exists():
         relock()
     dist = Path(args.out)
     dist.mkdir(parents=True, exist_ok=True)
     sys.path.insert(0, str(HERE))
     import labbundle
-    labs_dir = CACHE / "work" / "labs"
+    labs_dir = work_dir(dist) / "labs"
     t0 = time.time()
     built = labbundle.build(labs_dir, dist)
     page(dist, built)

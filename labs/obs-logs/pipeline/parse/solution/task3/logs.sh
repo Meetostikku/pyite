@@ -6,9 +6,9 @@ grep -q '^compactor:' /etc/loki/loki.yaml || cat >> /etc/loki/loki.yaml <<'YML'
 
 compactor:
   working_directory: /var/lib/loki/compactor
-  shared_store: filesystem
   compaction_interval: 10m
   retention_enabled: true
+  delete_request_store: filesystem
   retention_delete_delay: 2h
 YML
 svc restart loki

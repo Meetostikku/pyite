@@ -43,4 +43,9 @@ NFT
 
 # ulogd is installed but not configured or started; its plugins are in /usr/lib/ulogd.
 mkdir -p /var/log/ulogd /var/spool/rsyslog /etc/rsyslog.d
+cat > /etc/rsyslog.d/00-capabilities.conf <<'CONF'
+# rsyslog 8.2610 drops its Linux capabilities at start through libcap-ng; the VM's AppArmor profile for rsyslogd
+# refuses that in a lab container and rsyslogd exits (Gitea #2791), so it keeps the container's set
+global(libcapng.enable="off")
+CONF
 true

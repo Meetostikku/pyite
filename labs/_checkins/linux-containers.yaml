@@ -17,7 +17,7 @@ questions:
       - Both boot their own kernel from their image
     lab: containers-reading-vms
     why: A hypervisor such as KVM with QEMU gives the guest virtual hardware to boot its own kernel on; a container is processes of the host kernel.
-  - q: "podman pull alpine fails on srv1, but podman pull reg1:5000/library/alpine:3.20 works. Why?"
+  - q: "podman pull alpine fails on srv1, but podman pull reg1:5000/library/alpine:3.25 works. Why?"
     options:
       - The short name resolves to docker.io, which srv1 can't reach; the full name says which registry to use
       - alpine is not a valid image name

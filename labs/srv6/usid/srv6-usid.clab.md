@@ -124,7 +124,7 @@ Step through r2's locator flooding through the IS-IS backbone.
 
 ### Reading `ip -6 route show`
 
-On `r2`, `ip -6 route show fc00:0:2::/48` prints `encap seg6local action End flavors next-csid lblen 32 nflen 16 dev lo proto isis`. Read it piece by piece:
+On `r2`, `ip -6 route show fc00:0:2::/48` prints `encap seg6local action End flavors next-csid lblen 32 nflen 16 dev sr0 proto isis`. Read it piece by piece:
 
 | Piece | Meaning |
 |---|---|
@@ -163,7 +163,7 @@ The address is the same, but the two descriptions are not equal. The RFC says th
 
 **Predict.** In the classic SRv6 series, `r2`'s local `End` route in Linux was a `/128` (`fc00:0:2::/128`). Why must `r2`'s **`uN`** route in Linux be a **`/48`** (`fc00:0:2::/48`) instead of a `/128`?
 
-**Task 1.** Configure F3216 uSID locators (`prefix fc00:0:<i>::/48 block-len 32 node-len 16 func-bits 16`, `format usid-f3216`, `behavior usid`) and enable IS-IS SRv6 (`locator MAIN`, `interface lo`) on all five routers (`r1`–`r5`).
+**Task 1.** Configure F3216 uSID locators (`prefix fc00:0:<i>::/48 block-len 32 node-len 16 func-bits 16`, `format usid-f3216`, `behavior usid`) and enable IS-IS SRv6 (`locator MAIN`, `interface sr0`) on all five routers (`r1`–`r5`).
 
 ```sh terminal=r1
 vtysh
@@ -185,7 +185,7 @@ exit
 router isis core
 segment-routing srv6
 locator MAIN
-interface lo
+interface sr0
 exit
 exit
 end
@@ -216,7 +216,7 @@ exit
 router isis core
 segment-routing srv6
 locator MAIN
-interface lo
+interface sr0
 exit
 exit
 end
@@ -243,7 +243,7 @@ exit
 router isis core
 segment-routing srv6
 locator MAIN
-interface lo
+interface sr0
 exit
 exit
 end
@@ -270,7 +270,7 @@ exit
 router isis core
 segment-routing srv6
 locator MAIN
-interface lo
+interface sr0
 exit
 exit
 end
@@ -297,7 +297,7 @@ exit
 router isis core
 segment-routing srv6
 locator MAIN
-interface lo
+interface sr0
 exit
 exit
 end
@@ -317,7 +317,7 @@ sh -c 'ip -6 route show fc00:0:2::/48'
 ```
 
 ```text
-fc00:0:2::/48 nhid 28 encap seg6local action End flavors next-csid lblen 32 nflen 16 dev lo proto isis metric 20 pref medium
+fc00:0:2::/48 nhid 28 encap seg6local action End flavors next-csid lblen 32 nflen 16 dev sr0 proto isis metric 20 pref medium
 ```
 
 ### What happened
@@ -583,8 +583,8 @@ sh -c 'ip -6 route show | grep -E "fc00:0:5"'
 ```text
 fc00:0:5:e000::/64 nhid 31  encap seg6local action End.X nh6 fe80::... flavors next-csid lblen 32 nflen 16 dev eth2 proto isis metric 20 pref medium
 fc00:0:5:e001::/64 nhid 32  encap seg6local action End.X nh6 fe80::... flavors next-csid lblen 32 nflen 16 dev eth1 proto isis metric 20 pref medium
-fc00:0:5:fe06::/64 nhid 41  encap seg6local action End.DT6 table main dev lo proto 196 metric 20 pref medium
-fc00:0:5::/48 nhid 30  encap seg6local action End flavors next-csid lblen 32 nflen 16 dev lo proto isis metric 20 pref medium
+fc00:0:5:fe06::/64 nhid 41  encap seg6local action End.DT6 table main dev sr0 proto 196 metric 20 pref medium
+fc00:0:5::/48 nhid 30  encap seg6local action End flavors next-csid lblen 32 nflen 16 dev sr0 proto isis metric 20 pref medium
 ```
 
 > *A diagram here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#srv6-usid-udt6-decap).*

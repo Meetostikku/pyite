@@ -29,8 +29,8 @@ server {
 NG
 nginx -t && nginx -s reload && sleep 1
 [ -f /etc/lego/certificates/shop.pyite.lab.crt ] || \
-  LEGO_CA_CERTIFICATES=/etc/pyite/root.crt lego --server https://ca.pyite.lab/acme/acme/directory \
+  LEGO_CA_CERTIFICATES=/etc/pyite/root.crt lego run --server https://ca.pyite.lab/acme/acme/directory \
     --email ops@pyite.lab --accept-tos --domains shop.pyite.lab \
-    --http --http.webroot /var/www/acme --path /etc/lego run
+    --http --http.webroot /var/www/acme --path /etc/lego
 sed -i 's#/etc/nginx/tls/shop.crt#/etc/lego/certificates/shop.pyite.lab.crt#; s#/etc/nginx/tls/shop.key#/etc/lego/certificates/shop.pyite.lab.key#' /etc/nginx/http.d/shop.conf
 nginx -t && nginx -s reload && sleep 1

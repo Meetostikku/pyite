@@ -6,6 +6,7 @@
 52.3 labctl/tests/test_packs.py
 34.2 labctl/tests/test_mgmt_route.py
 32.6 labctl/tests/test_clabsrc.py
+26.4 labctl/tests/test_plugins.py
 25.5 labctl/tests/test_image_pins.py
 22.7 labctl/tests/test_progress_time.py
 20.1 labctl/tests/test_q69_tooling.py

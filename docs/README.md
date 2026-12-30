@@ -21,6 +21,7 @@ Start with the [README](../README.md) at the top of the repository. The docs her
 | [AUTHOR_QUICKSTART](AUTHOR_QUICKSTART.md) | your first lab, from an empty folder to a pull request |
 | [LAB_FORMAT](LAB_FORMAT.md) | the files a lab is made of, `lab.yaml` field by field, and the platform's known gotchas |
 | [WORKBOOK_ICD](WORKBOOK_ICD.md) | how a workbook is written: the rules every lab follows, and what `labctl validate` checks |
+| [PLUGINS](PLUGINS.md) | Python packages that add an importer, a lesson generator, a Labs-menu panel or settings (ADR-0021) |
 | [MOVING_CONTENT](MOVING_CONTENT.md) | moving a lab, series or module, and renaming a lab, without losing anyone's progress |
 | [VIDEOS](VIDEOS.md) | narrated lesson videos: script, voice, recording, `videos.yaml` |
 | [SECURITY](SECURITY.md) | the security model: what the VM and the UI expose, and what they don't |

@@ -26,7 +26,7 @@ checks:
     via: sh
     cmd: "ip -6 route show fc00:0:3::"
     contains: "encap seg6local action End"
-    hint: "Check `ip -6 route show fc00:0:3::` on r3; FRR IS-IS needs `interface lo` under `segment-routing srv6` to program the kernel End route."
+    hint: "Check `ip -6 route show fc00:0:3::` on r3; FRR IS-IS needs `interface sr0` under `segment-routing srv6` to program the kernel End route."
 
   - name: "Task 1: r2 allocates dynamic End.X SIDs for all three IS-IS adjacencies"
     node: r2

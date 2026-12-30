@@ -9,6 +9,11 @@ ip addr add 192.168.40.20/24 dev eth2 2>/dev/null
 ip route del default dev eth0 2>/dev/null || true
 ip route replace default via 192.168.40.1
 mkdir -p /etc/suricata/rules /var/log/suricata /var/spool/rsyslog /etc/rsyslog.d
+cat > /etc/rsyslog.d/00-capabilities.conf <<'CONF'
+# rsyslog 8.2610 drops its Linux capabilities at start through libcap-ng; the VM's AppArmor profile for rsyslogd
+# refuses that in a lab container and rsyslogd exits (Gitea #2791), so it keeps the container's set
+global(libcapng.enable="off")
+CONF
 
 # A small configuration of our own: the DMZ is home, alerts only in eve.json, one capture thread.
 cat > /etc/suricata/pyite.yaml <<'YML'

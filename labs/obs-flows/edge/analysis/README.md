@@ -37,7 +37,7 @@ pmacct's guide suggests peering the collector as a route-reflector client ([quic
 
 Addresses the site owns have no AS path at all: nfacctd writes AS 0 for them.
 
-**Two collectors, one stream.** softflowd 1.1.0 sends each message to one destination unless you list several, and a second exporter process per interface would double the work on `edge`. nfcapd can pass every datagram it receives on to another address and port (`-R`), and with `-A` keep the exporter's own source address on the copy ([nfcapd(1), nfdump 1.7.3](https://github.com/phaag/nfdump/blob/v1.7.3/man/nfcapd.1)). nfacctd then sees `edge`'s address, which is what `bgp_agent_map` matches.
+**Two collectors, one stream.** softflowd 1.1.0 sends each message to one destination unless you list several, and a second exporter process per interface would double the work on `edge`. nfcapd can pass every datagram it receives on to another address and port (`-R`), and with `-A` keep the exporter's own source address on the copy ([nfcapd(1), nfdump 1.7.10](https://github.com/phaag/nfdump/blob/v1.7.10/man/nfcapd.1)). nfacctd then sees `edge`'s address, which is what `bgp_agent_map` matches.
 
 **Templates again.** A collector that starts or restarts has no templates, and can't read a data set until a template for it arrives ([RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html) §8.4: an exporter over the User Datagram Protocol (UDP) must resend them "at regular intervals"). softflowd sends them in its first message and then once every 16 messages ([softflowd 1.1.0 ipfix.c](https://raw.githubusercontent.com/irino/softflowd/softflowd-v1.1.0/ipfix.c), `IPFIX_DEFAULT_TEMPLATE_INTERVAL`). On a quiet exporter that can be many minutes. `softflowctl send-template` makes the next message carry them ([softflowctl(8)](https://raw.githubusercontent.com/irino/softflowd/softflowd-v1.1.0/softflowctl.8)).
 
@@ -178,9 +178,13 @@ nfacctd listens, but nothing sends to UDP 2100 yet.
 
 ```bash on:collector
 kill $(cat /run/nfcapd.pid); sleep 1
-nfcapd -D -w /var/lib/flows -p 4739 -t 10 -P /run/nfcapd.pid -R 192.168.50.10/2100 -A
+nfcapd -D -w /var/lib/flows -p 4739 -t 10 -P /run/nfcapd.pid -R 192.168.50.10/2100 -A -4
 pgrep -a nfcapd
 ```
+
+`-4` keeps nfcapd on IPv4. nfdump 1.7.10 otherwise listens on IPv4 and IPv6 with one socket, where `edge`'s
+IPv4 address arrives in IPv6 form, and `-A` copies only IPv4 source addresses: in this lab's trial nfcapd logged
+`Note: packet spoofing only works for IPv4 addresses` and repeated nothing.
 
 Both collectors now start with no templates: nfcapd because it restarted, nfacctd because it is new. On `edge`, ask both exporters to send theirs with the next message:
 
@@ -456,5 +460,5 @@ labctl check flow-edge-analysis
 - [pmacct 1.7.8, quick start guide](https://github.com/pmacct/pmacct/blob/1.7.8/QUICKSTART): the BGP daemon and peering a collector as a route-reflector client (Concepts).
 - [RFC 4456, BGP Route Reflection](https://www.rfc-editor.org/rfc/rfc4456.html): §6, what a reflector passes to its clients (Concepts).
 - [RFC 7011, IPFIX](https://www.rfc-editor.org/rfc/rfc7011.html): §8.4, template retransmission over UDP (Concepts, Part 2).
-- [nfcapd(1), nfdump 1.7.3](https://github.com/phaag/nfdump/blob/v1.7.3/man/nfcapd.1): `-R`, the repeater, and `-A`, its source address (Concepts, Part 2).
+- [nfcapd(1), nfdump 1.7.10](https://github.com/phaag/nfdump/blob/v1.7.10/man/nfcapd.1): `-R`, the repeater, `-A`, its source address, and `-4`, IPv4 only (Concepts, Part 2).
 - [softflowd 1.1.0, ipfix.c](https://raw.githubusercontent.com/irino/softflowd/softflowd-v1.1.0/ipfix.c) and [softflowctl(8)](https://raw.githubusercontent.com/irino/softflowd/softflowd-v1.1.0/softflowctl.8): the 16-message template interval and `send-template` (Concepts, Part 2).

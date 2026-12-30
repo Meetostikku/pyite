@@ -29,7 +29,7 @@ and never written into SIP at all.
 | `eve` | a laptop on the office LAN that listens | `10.0.1.66/24`, gateway `10.0.1.1` |
 | `sw1` | office LAN switch, floods every frame to every port | — |
 | `r1` | router (FRR) | eth1 `10.0.10.1/24` → pbx; eth2 `10.0.1.1/24` → office LAN |
-| `pbx` | Asterisk 20 PBX, TLS on port 5061 | `10.0.10.10/24`, gateway `10.0.10.1` |
+| `pbx` | Asterisk 22 PBX, TLS on port 5061 | `10.0.10.10/24`, gateway `10.0.10.1` |
 
 > **What's real here.** The DTLS handshakes, the SRTP and the SDP are real: Asterisk with OpenSSL on
 > the PBX, and pjsua 2.14.1 built with DTLS-SRTP on the phones. As in the earlier labs, the phones
@@ -264,7 +264,7 @@ asterisk -rx "pjsip show endpoint 1001" | grep -E "^ (media_encryption|dtls_)"
  dtls_private_key                   : /etc/asterisk/keys/pbx.key
  dtls_rekey                         : 0
  dtls_setup                         : actpass
- dtls_verify                        : Yes
+ dtls_verify                        : Fingerprint
  media_encryption                   : dtls
  media_encryption_optimistic        : false
 ```
@@ -292,7 +292,7 @@ The PBX's log (`grep ERROR /var/log/asterisk/messages | tail -n 1`) says why, as
 
 - **No fallback.** Like `sdes` in the last lab, `dtls` is a requirement, not a preference
   (`media_encryption_optimistic` stays `no`). An offer with only `a=crypto` gets `488 Not Acceptable Here`.
-- **`dtls_verify` shows as `Yes`.** Asterisk 20 printed `Yes` for `fingerprint` here. The documented
+- **`dtls_verify` shows as `Fingerprint`**, the value set (Asterisk 20 printed `Yes` for it). The documented
   values are `no`, `fingerprint`, `certificate` (check the certificate itself, against a CA, certificate
   authority, given in `dtls_ca_file`) and `yes` (both).
 - **The PBX's certificate does double duty.** It already identifies the PBX on its TLS transport; now

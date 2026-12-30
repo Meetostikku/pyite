@@ -1,6 +1,6 @@
 # srv1: the office's container server, with three tickets open against it. It has no route to the internet:
 # the only registry it can reach is reg1, the lab registry on the LAN.
-# Every app and image here was made for the PYITE lab: small shell scripts on alpine 3.20, built at start from the
+# Every app and image here was made for the PYITE lab: small shell scripts on alpine 3.25, built at start from the
 # sources in /opt/office and pushed to reg1, so the services pull them from there.
 ip link set eth1 mtu 1500
 ip addr add 192.168.1.10/24 dev eth1
@@ -19,7 +19,7 @@ insecure = true
 EOF2
 
 # Wait for reg1's registry to hold the base image (reg1 seeds it at start).
-for t in $(seq 90); do curl -sf http://reg1:5000/v2/library/alpine/tags/list 2>/dev/null | grep -q '"3.20"' && break; sleep 1; done
+for t in $(seq 90); do curl -sf http://reg1:5000/v2/library/alpine/tags/list 2>/dev/null | grep -q '"3.25"' && break; sleep 1; done
 
 # deploy: a normal user (no sudo) who runs the reports container rootless; linger so their systemd user manager
 # runs without a login.
@@ -48,7 +48,7 @@ done
 EOF2
 cat > /opt/office/orders-sync/Containerfile <<'EOF2'
 # orders-sync: alpine plus one script (made for the PYITE lab).
-FROM reg1:5000/library/alpine:3.20
+FROM reg1:5000/library/alpine:3.25
 COPY orders-sync /usr/local/bin/orders-sync
 RUN chmod 755 /usr/local/bin/orders-sync
 CMD ["/usr/local/bin/orders-sync"]
@@ -71,7 +71,7 @@ cat /srv/status/index.html
 EOF2
 cat > /opt/office/status-page/Containerfile <<'EOF2'
 # status-page: alpine plus two scripts (made for the PYITE lab).
-FROM reg1:5000/library/alpine:3.20
+FROM reg1:5000/library/alpine:3.25
 COPY status-page status-reply /usr/local/bin/
 RUN chmod 755 /usr/local/bin/status-page /usr/local/bin/status-reply
 EXPOSE 8080
@@ -93,7 +93,7 @@ done
 EOF2
 cat > /opt/office/report-export/Containerfile <<'EOF2'
 # report-export: alpine plus one script, run as its own user, not root (made for the PYITE lab).
-FROM reg1:5000/library/alpine:3.20
+FROM reg1:5000/library/alpine:3.25
 RUN adduser -D -u 1000 reporter && mkdir -p /exports
 COPY report-export /usr/local/bin/report-export
 RUN chmod 755 /usr/local/bin/report-export

@@ -27,3 +27,7 @@ table ip quicknat {
   }
 }
 NFT
+# rsyslog 8.2610 drops its Linux capabilities at start through libcap-ng; the VM's AppArmor profile for rsyslogd
+# refuses that in a lab container and rsyslogd exits (Gitea #2791), so the evidence step's rsyslogd keeps the container's set
+mkdir -p /etc/rsyslog.d
+printf '%s\n' 'global(libcapng.enable="off")' > /etc/rsyslog.d/00-capabilities.conf

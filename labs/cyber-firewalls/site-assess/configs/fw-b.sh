@@ -389,6 +389,9 @@ level=LOG_NOTICE
 U
 # rsyslog sends those lines to log1 over TCP, and queues them in memory while log1 can't be reached
 mkdir -p /etc/rsyslog.d
+# rsyslog 8.2610 drops its Linux capabilities at start through libcap-ng; the VM's AppArmor profile for rsyslogd
+# refuses that in a lab container and rsyslogd exits (Gitea #2791), so it keeps the container's set
+printf '%s\n' 'global(libcapng.enable="off")' > /etc/rsyslog.d/00-capabilities.conf
 cat > /etc/rsyslog.d/to-log1.conf <<'R'
 local1.* action(type="omfwd" target="10.9.20.10" port="514" protocol="tcp"
                 queue.type="LinkedList" queue.size="10000" action.resumeRetryCount="-1" action.resumeInterval="1")

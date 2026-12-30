@@ -1,0 +1,56 @@
+    interface ethernet-1/1 {
+        neighbor 02:00:00:00:0B:22 {
+            first-message "2026-12-30T05:13:04.638Z (24 seconds ago)"
+            last-update "2026-12-30T05:13:09.621Z (19 seconds ago)"
+            system-name sw2
+            system-description "Alpine Linux v3.25 Linux 6.8.0-155-generic #155-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 12:46:24 UTC 2026 aarch64"
+            chassis-id 02:00:00:00:0B:22
+            chassis-id-type MAC_ADDRESS
+            port-id eth2
+            port-id-type INTERFACE_NAME
+            port-description eth2
+            management-address 172.20.20.11 {
+                type IPv4
+            }
+            capability MAC_BRIDGE {
+                enabled true
+            }
+            capability ROUTER {
+                enabled true
+            }
+            capability STATION_ONLY {
+                enabled false
+            }
+            capability WLAN_ACCESS_POINT {
+                enabled false
+            }
+        }
+    }
+    interface ethernet-1/2 {
+        neighbor 02:00:00:00:0B:22 {
+            first-message "2026-12-30T05:13:04.640Z (24 seconds ago)"
+            last-update "2026-12-30T05:13:09.621Z (19 seconds ago)"
+            system-name sw2
+            system-description "Alpine Linux v3.25 Linux 6.8.0-155-generic #155-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 12:46:24 UTC 2026 aarch64"
+            chassis-id 02:00:00:00:0B:22
+            chassis-id-type MAC_ADDRESS
+            port-id eth1
+            port-id-type INTERFACE_NAME
+            port-description eth1
+            management-address 172.20.20.11 {
+                type IPv4
+            }
+            capability MAC_BRIDGE {
+                enabled true
+            }
+            capability ROUTER {
+                enabled true
+            }
+            capability STATION_ONLY {
+                enabled false
+            }
+            capability WLAN_ACCESS_POINT {
+                enabled false
+            }
+        }
+    }

@@ -1,7 +1,7 @@
 title: "A network's logs, end to end"
 uid: 01MAQECZP58TH4NZV7KEDK2CQ3
 level: advanced
-tags: [syslog, rsyslog, relay, rfc5424, rfc3164, udp, tcp, disk-queue, loki, promtail, logql, grafana, prometheus, alertmanager, frr, bgp]
+tags: [syslog, rsyslog, relay, rfc5424, rfc3164, udp, tcp, disk-queue, loki, alloy, logql, grafana, prometheus, alertmanager, frr, bgp]
 summary: "Send four FRR routers' syslog through a relay to a collector, rewrite the old format into RFC 5424 and filter by program on the way, compare UDP and TCP with numbered messages and watch the relay's disk queue ride out a collector outage, turn BGP lines into fields with LogQL, and count them into a metric with an alert and a dashboard that links back to the lines."
 web:
   - {node: logs, port: 3000, label: Grafana}

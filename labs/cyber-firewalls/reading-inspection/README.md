@@ -461,7 +461,7 @@ The path-traversal example later in this section shows why.
 
 Suricata does both. As an IPS on Linux it can sit behind nftables' `queue` statement (NFQUEUE: the
 kernel hands each packet to Suricata and waits for a verdict) or between two interfaces with
-AF_PACKET in IPS copy mode, forwarding only the frames it accepts (Suricata 7.0.7 documentation,
+AF_PACKET in IPS copy mode, forwarding only the frames it accepts (Suricata 8.0.8 documentation,
 "Setting up IPS/inline for Linux"). `firewall-inspection-ips` does the first, for one zone, after
 the firewall policy has run, so Suricata spends its time only on traffic the policy allows.
 
@@ -780,8 +780,8 @@ cases, and also that rules written for routed traffic could apply to frames that
 - [RFC 6314 §3](https://www.rfc-editor.org/rfc/rfc6314.html#section-3): NAT traversal practices for SIP, on ALGs
 - [RFC 5853](https://www.rfc-editor.org/rfc/rfc5853.html): requirements from SIP Session Border Control deployments
 - [NIST SP 800-94, Guide to Intrusion Detection and Prevention Systems (IDPS)](https://csrc.nist.gov/pubs/sp/800/94/final): February 2007
-- [Suricata 7.0.7: Setting up IPS/inline for Linux](https://docs.suricata.io/en/suricata-7.0.7/setting-up-ipsinline-for-linux.html): NFQUEUE, `bypass`, AF_PACKET IPS mode
-- [Suricata 7.0.7: HTTP keywords](https://docs.suricata.io/en/suricata-7.0.7/rules/http-keywords.html): `http.uri` and `http.uri.raw`
+- [Suricata 8.0.8: Setting up IPS/inline for Linux](https://docs.suricata.io/en/suricata-8.0.8/ips/setting-up-ipsinline-for-linux.html): NFQUEUE, `bypass`, AF_PACKET IPS mode
+- [Suricata 8.0.8: HTTP keywords](https://docs.suricata.io/en/suricata-8.0.8/rules/http-keywords.html): `http.uri` and `http.uri.raw`
 - [Kernel Newbies, Linux 5.3](https://kernelnewbies.org/Linux_5.3#Networking): native connection tracking for the bridge
 - [RFC 5961 §1 and §1.2](https://www.rfc-editor.org/rfc/rfc5961.html#section-1): blind attacks on TCP connections, and why the attacker needs only a sequence number inside the window
 - [Kernel commit 3c171f496ef5, "netfilter: bridge: add connection tracking system"](https://github.com/torvalds/linux/commit/3c171f496ef57774f8e5d509923372549734877f), Pablo Neira Ayuso, May 2019: conntrack should not drop packets; native bridge tracking, reassembly and refragmentation

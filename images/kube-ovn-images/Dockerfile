@@ -18,7 +18,7 @@
 # registry:3 (multi-architecture index digest)
 FROM registry@sha256:5632e29d4a6e320ed59c1a137df0eb5180f5902d27f737f7ff0e337b5c4efa04 AS reg
 
-FROM alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc AS fill
+FROM alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS fill
 ARG TARGETARCH
 RUN apk add --no-cache skopeo tar curl
 COPY --from=reg /bin/registry /bin/registry

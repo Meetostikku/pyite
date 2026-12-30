@@ -23,7 +23,7 @@ checks:
     cmd: |
       flowtop src_ip,dst_as dst_port=5201 2>/dev/null | awk '($1 == "192.168.11.10" && $2 == "65101" || $1 == "192.168.12.10" && $2 == "65102") && $NF > 5000000 {n++} END {print n+0, "of 2"}'
     regex: '^2 of 2'
-    hint: "Is nfcapd repeating to nfacctd (pgrep -a nfcapd: -R and -A)? Does nfacctd know the templates (on edge: softflowctl send-template, for each exporter)? Then run both iperf3 transfers again and give the records a minute."
+    hint: "Is nfcapd repeating to nfacctd (pgrep -a nfcapd: -R, -A and -4)? Does nfacctd know the templates (on edge: softflowctl send-template, for each exporter)? Then run both iperf3 transfers again and give the records a minute."
   - name: "Task 3: customer A's transfer to srv1 left through AS 65102"
     node: collector
     via: sh

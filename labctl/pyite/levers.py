@@ -67,6 +67,20 @@ Convergence runs (06-ospf, 07-isis; convergence.py) add two things:
             default: "on"
             choices: [{value: "on", label: "On"}, {value: "off", label: "Off"}]
 
+  A knob's choice in a convergence run may add `before_fault: {seconds: N, cmd: {node: [lines]}}` (0.1–30 s): the
+  run types those lines into each node's CLI N seconds before the fault, after the network has settled, and its
+  event strip marks when they were sent. The choice's own `cmd` is the state before them: applied with the levers
+  and typed again right after the repair, so the next run starts from it. For work that begins just before a
+  change has taken effect (a drain started 2 s before the router freezes):
+
+            choices:
+              - value: late
+                label: "Drained 2 s before the freeze"
+                cmd: {core2: ["configure terminal", "router ospf", " no max-metric router-lsa administrative", "end"]}
+                before_fault:
+                  seconds: 2
+                  cmd: {core2: ["configure terminal", "router ospf", " max-metric router-lsa administrative", "end"]}
+
 Commands are the lab's own text with `{id}` placeholders (`{v}` is the lever's own value, `{seconds}` a
 run's length). A value goes into a command only after it is checked: a number inside the lever's range
 (written as plain digits), or one of the lever's declared choices (an identifier). So nothing a browser
@@ -291,6 +305,9 @@ def validate(lab) -> list[str]:
                     errs.append(f"{where}: default must be a number inside its range")
                 if "step" in l and (not _num(l["step"]) or l["step"] <= 0):
                     errs.append(f"{where}: step must be a positive number")
+            for c in l.get("choices") or []:
+                if isinstance(c, dict) and "before_fault" in c:
+                    errs += _before_fault_errors(lab, s, c, f"{where}: choice {c.get('value')!r}")
             cmds = [l.get("cmd")] + [c.get("cmd") for c in l.get("choices") or [] if isinstance(c, dict)]
             has_sh = any(_lines(c) for c in cmds if not isinstance(c, dict))
             if has_sh and l.get("node") not in lab.nodes:
@@ -352,6 +369,48 @@ def validate(lab) -> list[str]:
     from . import measure
     errs += measure.validate(lab, s, known)
     return errs
+
+
+def _before_fault_errors(lab, s: dict, c: dict, where: str) -> list[str]:
+    bf = c["before_fault"]
+    if s.get("workload") != "convergence":
+        return [f"{where}: before_fault is for convergence runs (workload: convergence)"]
+    if not isinstance(bf, dict) or set(bf) - {"seconds", "cmd"}:
+        return [f"{where}: before_fault must be {{seconds: N, cmd: {{node: [lines]}}}}"]
+    errs = []
+    n = bf.get("seconds")
+    if not (_num(n) and 0.1 <= n <= BEFORE_FAULT_MAX):
+        errs.append(f"{where}: before_fault seconds must be a number from 0.1 to {BEFORE_FAULT_MAX}")
+    cmd = bf.get("cmd")
+    if not isinstance(cmd, dict) or not cmd:
+        return errs + [f"{where}: before_fault cmd must map a router to the lines typed into its CLI"]
+    for node, lines in cmd.items():
+        if node not in lab.nodes or lab.nodes[node].get("kind") == "host":
+            errs.append(f"{where}: before_fault names {node!r}, which is no router or switch in the topology")
+        if not (isinstance(lines, str) or isinstance(lines, list) and lines and all(isinstance(x, str) for x in lines)):
+            errs.append(f"{where}: before_fault lines for {node!r} must be a line or a list of lines")
+    return errs
+
+
+BEFORE_FAULT_MAX = 30
+
+
+def before_fault(s: dict, values: dict) -> list[dict]:
+    """The chosen choices' `before_fault` blocks, longest lead first: {seconds, label, blocks: [(node, lines)]},
+    and `restore`: (node, lines) of the same choices' own cmd, typed after the repair."""
+    out = []
+    for l in s["levers"]:
+        if l["kind"] != "knob" or not l.get("choices"):
+            continue
+        c = next((c for c in l["choices"] if c["value"] == values.get(l["id"])), None)
+        bf = (c or {}).get("before_fault")
+        if not bf:
+            continue
+        own = c.get("cmd") if isinstance(c.get("cmd"), dict) else {}
+        lines = lambda m: [(n, [render(t, values, values[l["id"]]) for t in ([v] if isinstance(v, str) else v)]) for n, v in m.items()]
+        out.append({"seconds": float(bf["seconds"]), "label": c.get("label", c["value"]), "lever": l.get("label", l["id"]),
+                    "blocks": lines(bf["cmd"]), "restore": lines(own)})
+    return sorted(out, key=lambda b: -b["seconds"])
 
 
 # ---------------------------------------------------------------- checking a value (each request)

@@ -34,6 +34,10 @@ What the probe lost after the repair (restore_loss), the adjacency and route cha
 was back as before go into the result's `restore` and its event strip (kinds radj, rroute, rlost, rback,
 settled); the tiles and the fault's verdict stay the fault's own.
 
+A choice with `before_fault: {seconds: N, cmd: ...}` (levers.py) has its lines typed N seconds before the fault,
+after the settle: the probe starts PRE seconds before them, the strip gets a `pre` event at minus N, and right
+after the repair the choice's own `cmd` is typed again so the next run starts from it.
+
 `watch_routes:` (optional, #316) adds core routes to "back as before", for what the probe's ends don't show
 (LDP-IGP synchronization keeps the repaired link at its maximum metric until LDP is ready):
 
@@ -1266,6 +1270,48 @@ def macs_of(lab) -> dict:
 
 
 # ---------------------------------------------------------------- one run
+def _secs(n: float) -> str:
+    return f"{n:g} s"
+
+
+def send_before_fault(lab, pre: list[dict], lead: float) -> list[dict]:
+    """Type each before_fault block into its node's CLI at (fault - its seconds), the fault being `lead` seconds
+    from now; each in its own thread, so a slow CLI doesn't move the fault. Returns when the fault is due:
+    one entry per block and node, {t (when it was sent), node, block, thread, result}."""
+    from . import core
+    t0, sent = time.time(), []
+    for b in pre:
+        time.sleep(max(0.0, t0 + lead - b["seconds"] - time.time()))
+        for node, lines in b["blocks"]:
+            x = {"t": time.time(), "node": node, "block": b, "result": None}
+
+            def go(x=x, node=node, lines=lines):
+                try:
+                    r = core.run_lines(lab, node, lines, timeout=30)
+                    x["result"] = (r.stdout or "") + (r.stderr or "")
+                except Exception as e:   # noqa: BLE001 - reported on the strip, the run goes on
+                    x["result"] = f"Error: {e}"
+            x["thread"] = threading.Thread(target=go, daemon=True)
+            x["thread"].start()
+            sent.append(x)
+    time.sleep(max(0.0, t0 + lead - time.time()))
+    return sent
+
+
+def before_fault_events(sent: list[dict], t_fault: float) -> list[dict]:
+    """Strip events for the commands sent before the fault (negative times: before it)."""
+    out = []
+    for x in sent:
+        b, bad = x["block"], levers.CLI_ERROR.search(x.get("result") or "")
+        text = f"{b['lever']}: {b['label']} — typed on {x['node']} {_secs(b['seconds'])} before the fault"
+        if bad:
+            line = next((ln for ln in (x["result"] or "").splitlines() if levers.CLI_ERROR.search(ln)), "")
+            text += f" (the CLI refused it: {line.strip()[:120]})"
+        out.append({"t_ms": round((x["t"] - t_fault) * 1000, 1), "kind": "pre", "node": x["node"], "text": text,
+                    "src": "the run's own clock: when the lines were sent to the CLI"})
+    return out
+
+
 def run(lab, s: dict, values: dict, job: dict) -> dict:
     from . import core, faults, history, measure
     protocol = s.get("protocol", "ospf")
@@ -1352,9 +1398,15 @@ def run(lab, s: dict, values: dict, job: dict) -> dict:
     probe = None
     t_fault = t_restore = None
     noted = None
+    pre = levers.before_fault(s, values)   # a choice's commands that start N s before the fault (after the settle)
+    lead = pre[0]["seconds"] if pre else 0.0
+    sent = []
     try:
-        probe = Probe(lab, pr["node"], dst, PRE + secs + TAIL + 2 + after)
+        probe = Probe(lab, pr["node"], dst, PRE + lead + secs + TAIL + 2 + after)
         time.sleep(PRE)
+        if pre:
+            job.update(state="running", note=f"{pre[0]['label']}: started {_secs(lead)} before the fault")
+            sent = send_before_fault(lab, pre, lead)
         job.update(state="running", t0=time.time(), seconds=secs, note=f"{fault['label']}: waiting for traffic to come back")
         t_fault = time.time()
         faults.apply(lab, "node" if fault["fault"] == "hang" else "link", fault.get("node") or fault["link"],
@@ -1391,6 +1443,11 @@ def run(lab, s: dict, values: dict, job: dict) -> dict:
         spf1 = {n: spf_state(lab, n, protocol) for n in frr}   # before the repair: its own SPF runs are not the failure's
         for fid in faults.restore_all(lab):
             pass
+        for x in sent:
+            x["thread"].join(timeout=60)
+        for b in pre:   # the choice's own state again, so the next run starts from it, not from the late change
+            for node, lines in b["restore"]:
+                core.run_lines(lab, node, lines, timeout=30)
         t_cut = time.time()               # where the fault's part of the probe ends (it used to stop here)
         settled_at, still, polls = None, None, []
         if after and probe and t_fault:    # after_repair (#275): keep probing until the network is back as before
@@ -1436,6 +1493,8 @@ def run(lab, s: dict, values: dict, job: dict) -> dict:
         except core.LabError:
             pass
     out = build(links, fault, t_fault, t_restore, pm, log_events, captured, macs, monitors, spf, timers, routers, src, dst, protocol, ips)
+    if sent:
+        out["events"] = sorted(out["events"] + before_fault_events(sent, t_fault), key=lambda e: (e["t_ms"], e["kind"] != "fault"))
     out.update(protocol=protocol, fault=fault, probe={"node": pr["node"], "dst": dst, "src": src, "interval_ms": 10,
                                                       "sent": pm.get("sent"), "lost": pm.get("lost"), "down_s": pm.get("down_s"),
                                                       "back": bool(pm.get("back_at") or pm.get("brief_back")) or pm.get("down_s") == 0},

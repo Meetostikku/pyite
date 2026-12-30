@@ -38,9 +38,9 @@ RUN case "${TARGETARCH:-$(apk --print-arch)}" in \
     echo "/usr/local/bin/otelcol-k8s $OTELCOL_VERSION $(sha256sum /usr/local/bin/otelcol-k8s | cut -d' ' -f1)" >> /opt/pyite/binaries.txt && \
     echo "/usr/local/bin/jaeger $JAEGER_VERSION $(sha256sum /usr/local/bin/jaeger | cut -d' ' -f1)" >> /opt/pyite/binaries.txt
 # The venv sees Alpine's packages (--system-site-packages): requests and typing-extensions, which the SDK and its
-# exporter need, come from Alpine 3.20, pinned here and in lock.txt; the wheels are installed with --no-deps.
+# exporter need, come from Alpine 3.25, pinned here and in lock.txt; the wheels are installed with --no-deps.
 COPY requirements.txt /opt/pyite/requirements.txt
-RUN apk add --no-cache py3-requests=2.33.1-r0 py3-typing-extensions=4.11.0-r1 && \
+RUN apk add --no-cache py3-requests=2.34.2-r0 py3-typing-extensions=4.16.0-r0 && \
     python3 -m venv --system-site-packages /opt/pyite/venv && \
     /opt/pyite/venv/bin/pip install --no-cache-dir --disable-pip-version-check --no-deps --require-hashes \
       --only-binary :all: -r /opt/pyite/requirements.txt && \

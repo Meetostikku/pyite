@@ -1731,6 +1731,12 @@ A lab's Runs tab comes from `views: - runs:` (the full declaration is in the doc
   keeps probing until each is as it was, and the verdict says when each came back. Use it where the probe's
   own ends don't show the recovery: the routes between the PEs' loopbacks while the IGP holds a repaired
   link at its maximum metric. Runs without it behave as before.
+* **`before_fault:`** on a knob's choice (`{seconds: N, cmd: {router: [lines]}}`, N from 0.1 to 30) types those
+  lines into each router's CLI N seconds before the fault, after the network has settled, for work that begins
+  just before a change has taken effect. The event strip marks when they were sent (a dashed mark left of the
+  fault line, and a `−N s` row in the event list), with the CLI's refusal if it refused them. The choice's own
+  `cmd` is the state before them: applied with the levers and typed again right after the repair, so the next
+  run starts from it. Runs without it behave as before.
 
 ```yaml
 views:

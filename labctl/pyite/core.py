@@ -329,6 +329,9 @@ class Lab:
         if own.exists() or not self.data.get("variant"):
             return own
         base = self.data.get("_readme_from")
+        if not base:   # loaded on its own (a series step from load_series) and never indexed: ask the index, which
+            # sees left-out labs too, so an FRR-only install still finds a base that needs SR Linux (#2807)
+            base = next((l.data.get("_readme_from") for l in all_labs(include_off=True) if l.path == self.path), None)
         if not base and self.data.get("variant_of"):
             try:
                 base = str(find_lab(self.data["variant_of"]).path)
@@ -913,6 +916,7 @@ def deploy(lab: Lab) -> str:
         raise LabError(f"{lab.id} {sets_note(missing)}")
     kernel_preflight(lab)
     image_preflight(lab)
+    leftover = orphan_disks_release()   # a gone lab's RAID array would answer to this one's array name (#2803)
     render(lab)
     mark = lab.run_dir / "deploying"   # labctl agent leaves this deploy's post_deploy to labctl
     mark.write_text(f"{time.time():.0f}")
@@ -923,7 +927,7 @@ def deploy(lab: Lab) -> str:
         record_setup(lab, r.stdout + r.stderr)
     finally:
         mark.unlink(missing_ok=True)
-    return r.stdout + r.stderr   # a failed setup script leaves the lab up, to look at: labctl start reports it (#1948)
+    return r.stdout + r.stderr + leftover   # a failed setup script leaves the lab up, to look at: labctl start reports it (#1948)
 
 
 def image_preflight(lab: Lab) -> None:
@@ -1244,7 +1248,7 @@ def post_destroy(lab: Lab) -> str:
     out += f"\n{STOP_NOTE}reset the VM clock frequency this lab left at {left:+.1f} ppm" if left else ""
     from . import radios   # the kernel removes the lab's radios with its nodes: say so if one is left (ADR-0018)
     out += radios.after_destroy(lab)
-    return out + disks_release(lab)
+    return out + disks_release(lab) + orphan_disks_release()
 
 
 # ---------------------------------------------------------------- AppArmor namespaces of lab nodes (32-linux-security)
@@ -1358,6 +1362,47 @@ def disks_release(lab: Lab) -> str:
     loops = lab_loops(lab)
     if not loops:
         return ""
+    done = _release_loops(loops)
+    left = lab_loops(lab)
+    note = f"\n{STOP_NOTE}released the disks this lab left attached to the VM: {done}"
+    return note + (f"\n{STOP_NOTE}still attached: {', '.join(left)}" if left else "")
+
+
+def orphan_loops() -> list[str]:
+    """Loop devices of lab disks whose container is gone (Gitea #2803): a lab removed without labctl (a killed test
+    run that CI tore down with containerlab destroy) leaves its disks, and a RAID array on them keeps its name, so
+    the next run of that lab finds the old array under it. A disk's backing file is DISKS_DIR/<container name>/...,
+    so a device is an orphan when Docker says no container, running or not, has that name. Only that answer counts:
+    a docker that fails or says nothing leaves every device alone, as do devices that are not lab disks."""
+    named: dict[str, str] = {}
+    for d in sorted(SYS_BLOCK.glob("loop*")):
+        try:
+            backing = Path((d / "loop" / "backing_file").read_text().strip().removesuffix(" (deleted)"))
+        except OSError:
+            continue
+        if backing.is_relative_to(DISKS_DIR) and len(backing.parts) > len(Path(DISKS_DIR).parts) + 1:
+            named[d.name] = backing.parts[len(Path(DISKS_DIR).parts)]
+    if not named:
+        return []
+    # asked after reading the devices: a container whose disks were attached by then exists for this answer
+    r = sh(["docker", "container", "inspect", "--format", "{{.Name}}", *sorted(set(named.values()))])
+    gone = set(re.findall(r"No such container: (\S+)", r.stderr or ""))
+    return [k for k, name in named.items() if name in gone]
+
+
+def orphan_disks_release() -> str:
+    """Release the disks of labs that are gone (orphan_loops); "" when there are none."""
+    loops = orphan_loops()
+    if not loops:
+        return ""
+    done = _release_loops(loops)
+    left = [k for k in orphan_loops() if k in loops]
+    note = f"\n{STOP_NOTE}released disks a lab that is gone left attached to the VM: {done}"
+    return note + (f"\n{STOP_NOTE}still attached: {', '.join(left)}" if left else "")
+
+
+def _release_loops(loops: list[str]) -> str:
+    """Release these loop devices and what is built on them. Returns what was released, for a note."""
     bases = [k for loop in loops for k in [loop] + sorted(p.name for p in (SYS_BLOCK / loop).glob(f"{loop}p*"))]
     dms: list[str] = []
 
@@ -1396,10 +1441,7 @@ def disks_release(lab: Lab) -> str:
         sh(["dmsetup", "remove", "--retry", dm_name.get(k, k)])
     for loop in loops:
         sh(["losetup", "-d", f"/dev/{loop}"])
-    left = lab_loops(lab)
-    done = ", ".join(k if ":" in k else f"/dev/{k}" for k in swaps + dms + loops)
-    note = f"\n{STOP_NOTE}released the disks this lab left attached to the VM: {done}"
-    return note + (f"\n{STOP_NOTE}still attached: {', '.join(left)}" if left else "")
+    return ", ".join(k if ":" in k else f"/dev/{k}" for k in swaps + dms + loops)
 
 
 # ---------------------------------------------------------------- the VM's shared clock (Gitea #19, #30)
@@ -1833,7 +1875,8 @@ def lab_features(lab: Lab) -> dict:
     Looks at the startup configs and every solution step (for a series step: the series' configs and
     the solutions up to this step). A host node is a switch when its files create a Linux bridge;
     `vlans` when one of those bridges filters VLANs; `pim`, `vrrp`, `ptp`, `ntp`, `isis`, `ospf6`, `ldp`,
-    `bfd`, `msdp`, `lacp`, `ospf` (OSPFv2) and `bgp` when any node's files configure them. The UI legend uses this to list every mark the lab may draw while it runs,
+    `bfd`, `msdp`, `lacp`, `ospf` (OSPFv2), `bgp`, `igmp`, `mld`, `rpki` (an RPKI-RTR cache), `bmp` and `lldp` (a
+    lab that works with lldpcli) when any node's files configure them. The UI legend uses this to list every mark the lab may draw while it runs,
     not only those drawn right now.
     """
     out = {"switches": set(), "vlans": False, **{k: False for k in FEATURE_PATTERNS}}
@@ -1851,7 +1894,9 @@ def lab_features(lab: Lab) -> dict:
 FEATURE_PATTERNS = {"pim": r"\bip pim\b|\bipv6 pim\b|\brouter pim\b", "vrrp": r"^\s*vrrp\s+\d+", "ptp": r"\bptp4l\b",
                     "ntp": r"\bchronyd\b|\bntpd\b", "isis": r"\bisis\b", "ospf6": r"\bospf6\b|\bospfv3\b|\bospf-v3\b",
                     "ldp": r"\bmpls ldp\b|\bprotocols ldp\b", "bfd": r"\bbfd\b", "msdp": r"\bmsdp\b", "lacp": r"\blacp\b|802\.3ad",
-                    "ospf": r"\brouter ospf\b|\bip ospf\b", "bgp": r"\brouter bgp\b"}
+                    "ospf": r"\brouter ospf\b|\bip ospf\b", "bgp": r"\brouter bgp\b",
+                    "igmp": r"\bip igmp\b", "mld": r"\bipv6 mld\b", "lldp": r"\blldpcli\b",
+                    "rpki": r"\brpki cache\b", "bmp": r"\bbmp targets\b"}
 # node_protocols: the same, plus SR Linux's `protocols ospf`/`protocols bgp` and MPLS (labels on a router, by LDP,
 # segment routing or static LSPs), which the legend doesn't use
 NODE_PATTERNS = {**FEATURE_PATTERNS, "ospf": FEATURE_PATTERNS["ospf"] + r"|\bprotocols ospf\b",

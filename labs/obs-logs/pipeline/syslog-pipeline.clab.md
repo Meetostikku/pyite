@@ -25,7 +25,7 @@ The lab starts here when you deploy it.
 
 ## Scenario
 
-A small provider runs four routers in a line: three FRRouting (FRR) routers, `r1`, `r2` and `r3`, and one Nokia SR Linux router, `srl1`, each in its own autonomous system and joined by external Border Gateway Protocol (BGP) sessions. Each router has a second port on a log local area network (LAN) to `relay`, the site's syslog relay. Behind the relay sits `logs`, the collector: rsyslog receives, keeps an archive per host, and hands every line to Promtail, which labels it and pushes it into Loki, the log store.
+A small provider runs four routers in a line: three FRRouting (FRR) routers, `r1`, `r2` and `r3`, and one Nokia SR Linux router, `srl1`, each in its own autonomous system and joined by external Border Gateway Protocol (BGP) sessions. Each router has a second port on a log local area network (LAN) to `relay`, the site's syslog relay. Behind the relay sits `logs`, the collector: rsyslog receives, keeps an archive per host, and hands every line to Grafana Alloy, which labels it and pushes it into Loki, the log store.
 
 Half of this is working. `r2` and `r3` already send their logs to the relay, and the relay already keeps a copy per sender. But the relay forwards nothing to `logs`, `r1` logs only to itself, and `srl1` sends nothing at all. Your job: finish the path, then find one failure from both ends in a single query.
 
@@ -36,7 +36,7 @@ Half of this is working. `r2` and `r3` already send their logs to the relay, and
 | r3 | FRR, AS 65003 | 10.255.0.3 | eth1 10.0.23.1/31 → r2, eth2 10.0.34.0/31 → srl1, eth3 192.168.13.2/24 → relay |
 | srl1 | SR Linux, AS 65004 | 10.255.0.4 | e1-1 10.0.34.1/31 → r3, e1-2 192.168.14.2/24 → relay |
 | relay | Debian, rsyslog | | eth1–eth4 192.168.11.1, .12.1, .13.1, .14.1 (one per router), eth5 192.168.20.1/24 → logs |
-| logs | rsyslog, Promtail, Loki, Prometheus, Alertmanager, Grafana | | eth1 192.168.20.10/24 |
+| logs | rsyslog, Grafana Alloy, Loki, Prometheus, Alertmanager, Grafana | | eth1 192.168.20.10/24 |
 
 Every node keeps Coordinated Universal Time (UTC). The routers' BGP timers are 3 seconds keepalive and 9 seconds hold, so a session comes back within seconds of a reset.
 
@@ -69,7 +69,17 @@ The cost: one more machine to run and watch. If the relay stops, every device be
 
 Every line is written with the template `pyite-5424`, which puts the fields in RFC 5424 order: the PRI and version 1, the time the sender reported, the name from the table, the program, a hyphen each for the process ID, the message ID and the structured data (none given), and the text.
 
-**What `logs` does with a line.** rsyslog on `logs` listens on UDP 514 and TCP 514. It writes each line to `/var/log/remote/<host>.log`, the **archive**, named by the HOSTNAME field the relay filled in. Then it passes the line to Promtail on the same machine. Promtail reads the RFC 5424 header and turns four of its fields into Loki **labels**: `host` (HOSTNAME), `app` (APP-NAME), `severity` and `facility` (both from the PRI). The rest of the line stays text. You'll query by those labels in Part 4.
+**What `logs` does with a line.** rsyslog on `logs` listens on UDP 514 and TCP 514. It writes each line to `/var/log/remote/<host>.log`, the **archive**, named by the HOSTNAME field the relay filled in. Then it passes the line, over TCP to 127.0.0.1:1514, to Grafana Alloy on the same machine. Alloy reads the RFC 5424 header and turns four of its fields into Loki **labels**: `host` (HOSTNAME), `app` (APP-NAME), `severity` and `facility` (both from the PRI). The rest of the line stays text. You'll query by those labels in Part 4.
+
+**The program that labels the lines.** On `logs` that's Grafana Alloy, which Grafana describes as an open source telemetry collector ([Alloy introduction](https://grafana.com/docs/alloy/latest/introduction/)). It took over from Promtail, the program earlier versions of this lab ran: Grafana's Promtail page says Promtail reached end of life on March 2, 2026, and that new work goes into Alloy ([Promtail](https://grafana.com/docs/loki/latest/send-data/promtail/)). Alloy's configuration, `/etc/alloy/config.alloy` on `logs`, is a set of **components**, small blocks that each do one job, wired into a pipeline by naming each other ([Alloy components](https://grafana.com/docs/alloy/latest/get-started/components/)). Here there are three in a line:
+
+| Component | Its job here |
+|---|---|
+| `loki.source.syslog "from_rsyslog"` | listens on 127.0.0.1:1514 for RFC 5424 over TCP, and keeps the time the sender wrote (`use_incoming_timestamp = true`) |
+| `loki.relabel "syslog_header"` | its rules copy the header fields the listener offers as `__syslog_message_hostname`, `__syslog_message_app_name`, `__syslog_message_severity` and `__syslog_message_facility` into `host`, `app`, `severity` and `facility` |
+| `loki.write "local_loki"` | pushes each line to Loki on 127.0.0.1:3100 |
+
+The listener's `forward_to = [loki.write.local_loki.receiver]` is the wiring: a component's name and label, then the value it offers, here its receiver. The relabel rules matter because the listener drops every label that starts with `__` unless a rule copies it to one of its own ([`loki.source.syslog`](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.syslog/)).
 
 ## Part 1 — From the relay to the collector
 
@@ -186,7 +196,7 @@ Now make `r1` log something: on `r2`, restart its session to `r1` with `clear bg
 
 That is RFC 3164 as BusyBox writes it: the PRI (189 = 23 × 8 + 5, `local7` and notice), the time without a year or a time zone, the tag and the text. There is no host name, so the relay's table is the only thing that knows this came from `r1`.
 
-**What happened.** FRR's daemons on `r1` now hand their messages to syslogd, which keeps them and forwards them. The relay looked up 192.168.11.2, wrote `r1`'s first file in `/var/log/senders/`, and forwarded through your Task 1 rule. On `logs`, Promtail gave the lines the labels `host="r1"` and `app="bgpd"`, which is what the check asks Loki for.
+**What happened.** FRR's daemons on `r1` now hand their messages to syslogd, which keeps them and forwards them. The relay looked up 192.168.11.2, wrote `r1`'s first file in `/var/log/senders/`, and forwarded through your Task 1 rule. On `logs`, Alloy gave the lines the labels `host="r1"` and `app="bgpd"`, which is what the check asks Loki for.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#syslog-pipeline-collect).*
 
@@ -227,14 +237,14 @@ logcli --addr=http://127.0.0.1:3100 --quiet series --since=10m '{job="syslog"}'
 ```
 
 ```text
-{app="sr_bgp_mgr", facility="local6", host="srl1", job="syslog", severity="notice"}
-{app="sr_bgp_mgr", facility="local6", host="srl1", job="syslog", severity="warning"}
-{app="bgpd", facility="local7", host="r3", job="syslog", severity="informational"}
-{app="bgpd", facility="local7", host="r2", job="syslog", severity="informational"}
-{app="bgpd", facility="local7", host="r1", job="syslog", severity="informational"}
+{app="sr_bgp_mgr", facility="local6", host="srl1", job="syslog", service_name="sr_bgp_mgr", severity="notice"}
+{app="sr_bgp_mgr", facility="local6", host="srl1", job="syslog", service_name="sr_bgp_mgr", severity="warning"}
+{app="bgpd", facility="local7", host="r3", job="syslog", service_name="bgpd", severity="informational"}
+{app="bgpd", facility="local7", host="r2", job="syslog", service_name="bgpd", severity="informational"}
+{app="bgpd", facility="local7", host="r1", job="syslog", service_name="bgpd", severity="informational"}
 ```
 
-Five streams: one per FRR router, and two for `srl1`, because its lines came at two severities. Every label came from the RFC 5424 header the relay wrote, which is why fixing the format at the relay pays off here.
+Five streams: one per FRR router, and two for `srl1`, because its lines came at two severities. Every label but one came from the RFC 5424 header the relay wrote, which is why fixing the format at the relay pays off here. The one more, `service_name`, Loki 3 adds by itself: it looks for a service name among a stream's labels, finds `app`, and copies it ([Loki 3.0 upgrade notes](https://grafana.com/docs/loki/latest/setup/upgrade/)). It never adds a stream, because it always has the same value as `app`.
 
 **Asking with LogQL.** LogQL is Loki's query language. Because Loki indexes only labels and compresses the raw lines into chunks, every query is a two-stage pipeline.
 
@@ -273,7 +283,7 @@ In Grafana (**Open Grafana**, user `admin`, password `pyite-lab`, a lab-only tes
 
 **What happened.** `neighbor 10.0.34.1 shutdown` made `r3` send a BGP NOTIFICATION, the message that closes a session (Cease, administrative shutdown) and close the session. `r3`'s bgpd logged it; `srl1`'s BGP manager logged the NOTIFICATION it received and the closed connection.
 
-Both lines took different paths to the relay, one RFC 3164 and one RFC 5424, came out of it in one format, and were labeled the same way by Promtail. One selector over the `host` label and one filter over the peer addresses found the event from both sides.
+Both lines took different paths to the relay, one RFC 3164 and one RFC 5424, came out of it in one format, and were labeled the same way by Alloy. One selector over the `host` label and one filter over the peer addresses found the event from both sides.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#syslog-pipeline-collect).*
 
@@ -285,7 +295,7 @@ Both lines took different paths to the relay, one RFC 3164 and one RFC 5424, cam
 - The forward to the collector runs over TCP with octet counting, and an action queue holds messages in memory while the collector is away.
 - SR Linux sends RFC 5424 itself, host name included, and can choose what to send by subsystem and priority.
 - Filtering at the sender saves traffic, but the relay's archive never sees what was left out.
-- Promtail turns host, program, severity and facility into Loki labels, so two vendors' lines can be picked with one selector.
+- Grafana Alloy turns host, program, severity and facility into Loki labels, so two vendors' lines can be picked with one selector.
 - A selector uses the index; a line filter has to read the lines it selected.
 
 ### Key terms
@@ -342,9 +352,12 @@ The relay and the collector both run rsyslog. Rainer Gerhards, who also wrote RF
 - [RFC 5426 §4.3](https://www.rfc-editor.org/rfc/rfc5426.html#section-4.3): why UDP syslog, which lacks congestion control, is restricted to managed networks (Concepts).
 - [RFC 6587 §3.4](https://www.rfc-editor.org/rfc/rfc6587.html#section-3.4): octet counting and non-transparent framing over TCP (Part 1).
 - [Nokia SR Linux 25.7, Logging](https://documentation.nokia.com/srlinux/25-7/books/config-basics/logg.html): remote servers and their network instance, subsystems, priorities and the default facility `local6` (Part 3).
-- [Grafana Loki 2.9, Promtail syslog target](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/configuration/#syslog): the `__syslog_message_*` fields turned into labels (Concepts).
-- [Grafana Loki 2.9, Log queries](https://grafana.com/docs/loki/v2.9.x/query/log_queries/): stream selectors and line filters (Part 4).
-- [Grafana Loki 2.9, LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `logcli query` and `logcli series` (Part 4).
+- [Grafana Alloy, `loki.source.syslog`](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.syslog/): the listener's settings, the `__syslog_message_*` fields, and `__` labels dropped unless relabeled (Concepts).
+- [Grafana Alloy, Components](https://grafana.com/docs/alloy/latest/get-started/components/) and [introduction](https://grafana.com/docs/alloy/latest/introduction/): components, their labels and exports, and how one names another (Concepts).
+- [Grafana Loki, Promtail](https://grafana.com/docs/loki/latest/send-data/promtail/): Promtail's end of life on March 2, 2026, and the move to Alloy (Concepts).
+- [Grafana Loki, Upgrade notes for 3.0](https://grafana.com/docs/loki/latest/setup/upgrade/): the `service_name` label Loki 3 adds (Part 4).
+- [Grafana Loki, Log queries](https://grafana.com/docs/loki/latest/query/log_queries/): stream selectors and line filters (Part 4).
+- [Grafana Loki, LogCLI](https://grafana.com/docs/loki/latest/query/logcli/): `logcli query` and `logcli series` (Part 4).
 
 ## Lab 2 of 4: UDP, TCP, TLS and a queue that rides out an outage
 
@@ -687,7 +700,7 @@ They're expected here: the relay has no certificate of its own, because only the
 
 **What happened.** After the restart, the relay's forward opened a TCP connection to `logs` on 6514 and ran a TLS handshake over it. `logs` sent its certificate; the relay checked that the lab CA signed it and that it names `logs`, then both ends agreed on keys.
 
-From then on each syslog line, with its length in front, went inside encrypted TLS records. `logs` decrypted them and filed the lines in the archive exactly as before, so everything after the relay, Promtail and Loki included, saw no difference.
+From then on each syslog line, with its length in front, went inside encrypted TLS records. `logs` decrypted them and filed the lines in the archive exactly as before, so everything after the relay, Alloy and Loki included, saw no difference.
 
 Here only the relay checks the other end. `logs` takes TLS from anyone (`streamDriver.authMode="anon"` on its input), so a stranger who can reach 6514 can still send lines. A site that wants only its relays to send gives each relay a certificate of its own and has the collector check it too: **mutual TLS**.
 
@@ -769,7 +782,7 @@ Press **Next lab** on the canvas when you finish lab 2 (or run `sudo labctl next
 
 - Tell what belongs in a Loki label and what stays in the line, by how many values it can take
 - Extract fields at query time with the pattern and regexp parsers, filter on them and count with them
-- Add a label at ingestion with Promtail match stages and static_labels, and say why the peer address isn't one
+- Add a label at ingestion with Alloy's loki.process, stage.match and stage.static_labels, wired in by forward_to, and say why the peer address isn't one
 - Turn on retention in Loki's compactor, with a default period and a shorter one for one stream selector
 
 ## Before you start
@@ -787,7 +800,7 @@ You'll pull fields out of the lines when you ask, add one small label when the l
 | Node | Role in this step |
 |---|---|
 | r2 | its session to `r1` goes down and up; then all its sessions restart |
-| logs | Loki and Promtail: queries, a Promtail stage, Loki's retention |
+| logs | Loki and Grafana Alloy: queries, an Alloy processing stage, Loki's retention |
 
 ## Concepts for this lab
 
@@ -820,7 +833,7 @@ After a parser, a **label filter** such as `| state="Down"` keeps only lines who
 
 **Retention.** Loki keeps lines until something deletes them. Its **compactor** merges the index files and, with `retention_enabled: true`, deletes chunks older than their **retention period**. That period comes from `retention_period` in `limits_config` for everything, and `retention_stream` entries, each a stream selector with its own period, for the streams that should live shorter or longer.
 
-Deletion isn't instant: the compactor runs every `compaction_interval`, and marks chunks for deletion first, deleting them `retention_delete_delay` later (2 hours here); Loki's documentation says the delay leaves a short window to cancel chunk deletion after a configuration mistake ([Loki 2.9, Retention](https://grafana.com/docs/loki/v2.9.x/operations/storage/retention/)).
+Deletion isn't instant: the compactor runs every `compaction_interval`, and marks chunks for deletion first, deleting them `retention_delete_delay` later (2 hours here); Loki's documentation says the delay leaves a short window to cancel chunk deletion after a configuration mistake ([Loki, Retention](https://grafana.com/docs/loki/latest/operations/storage/retention/)).
 
 ## Part 1 — Fields at query time
 
@@ -895,30 +908,61 @@ Some questions come up so often that picking the right streams from the index, b
 
 Adding a label `kind` with only two fixed values (`session` and `update`) is a deliberate trade-off: because it is strictly bounded, it at most doubles the BGP streams, yet it buys two major wins. Queries for session changes skip update lines using the index alone, and Part 3 can give noisy update lines a 24-hour retention period while keeping session changes for a month.
 
-**Promtail's pipeline.** Promtail takes the same relabeling configuration as Prometheus: matching metadata between metrics and logs was critical to its makers, and they wrote that the shared configuration is how they made sure it matches ([Veeramachaneni, 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)).
+**Where a label can be added.** Loki's makers wanted the labels on a log line to match the labels on the metrics from the same place: Promtail, the shipper that Alloy has since replaced, took the same relabeling configuration as Prometheus, and they wrote that the shared configuration is how they made sure the two match ([Veeramachaneni, 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)).
 
-After its relabeling, the rules that turned the header's fields into labels, Promtail runs each line through `pipeline_stages`. A `match` stage applies its own stages only to lines its **selector** picks, and the selector can include line filters. A `static_labels` stage adds a label with a fixed value.
+Alloy keeps that relabeling in a component of its own, `loki.relabel`: on `logs` its rules are the ones that turned the header's fields into `host`, `app`, `severity` and `facility`. Relabeling sees only a line's labels, never its text ([`loki.relabel`](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.relabel/)). For a label decided by what a line says, Alloy has a second kind of component, `loki.process`. It runs each line through its `stage` blocks, in the order they're written ([`loki.process`](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.process/)):
+
+| Block | What it does |
+|---|---|
+| `stage.match` | applies the stages inside it only to the lines its **selector** picks. The selector is a LogQL stream selector, and it may add line filters |
+| `stage.static_labels` | adds a label with a fixed value |
+
+The new component has to sit in the pipeline. On `logs` the syslog listener sends straight to `loki.write` today; after Task 2 it sends to `loki.process "kind"`, which sends on to `loki.write`.
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#syslog-pipeline-parse).*
 
-**Task 2.** On `logs`, add two match stages to Promtail's syslog job, then restart Promtail:
+**Task 2.** On `logs`, put a `loki.process` component between the syslog listener and `loki.write`, then restart Alloy. The `sed` rewires the listener: its `forward_to` now names the new component's receiver. The `cat` adds the component at the end of the file, sending on to `loki.write`:
 
 ```sh terminal=logs
-cat >> /etc/promtail/promtail.yaml <<'YML'
-    pipeline_stages:
-      - match:
-          selector: '{app="bgpd"} |= "bgp_update_receive"'
-          stages:
-            - static_labels: {kind: update}
-      - match:
-          selector: '{app="bgpd"} |~ "%ADJCHANGE|%NOTIFICATION"'
-          stages:
-            - static_labels: {kind: session}
-YML
-svc restart promtail
+sed -i 's/^  forward_to    = \[loki.write.local_loki.receiver\]$/  forward_to    = [loki.process.kind.receiver]/' /etc/alloy/config.alloy
+cat >> /etc/alloy/config.alloy <<'ALLOY'
+
+// 4. kind: a label with two fixed values, decided by what a BGP line says
+loki.process "kind" {
+  stage.match {
+    selector = "{app=\"bgpd\"} |= \"bgp_update_receive\""
+    stage.static_labels {
+      values = { kind = "update" }
+    }
+  }
+  stage.match {
+    selector = "{app=\"bgpd\"} |~ \"%ADJCHANGE|%NOTIFICATION\""
+    stage.static_labels {
+      values = { kind = "session" }
+    }
+  }
+  forward_to = [loki.write.local_loki.receiver]
+}
+ALLOY
+svc restart alloy
 ```
 
-`pipeline_stages` belongs to the `syslog` job, beside its `relabel_configs`, which is why it's indented by four spaces: the file ends with that job. `svc restart promtail` stops Promtail and starts it again with its configuration.
+Read the wiring back:
+
+```sh terminal=logs
+grep -n forward_to /etc/alloy/config.alloy
+```
+
+```text
+3:// Alloy runs components wired into a pipeline: each one's forward_to names the receiver of the next.
+19:  forward_to    = [loki.process.kind.receiver]
+25:  forward_to = []                          // only its rules are used, by the listener above
+65:  forward_to = [loki.write.local_loki.receiver]
+```
+
+Line 3 is a comment. The listener (line 19) sends to `loki.process.kind`, the relabel rules send nowhere (the listener only borrows them), and `loki.process.kind` sends to `loki.write`. Both steps are needed. In Alloy a line reaches a component only if another one forwards to it, so the `loki.process` block alone would run with nothing passing through it. The selectors are LogQL strings inside an Alloy string, which is why their own double quotes have backslashes in front.
+
+`svc restart alloy` stops Alloy and starts it again with its configuration. Alloy reads the whole file first and refuses to start on a mistake in it: if `svc` says Alloy did not start, `tail /var/log/alloy.log` shows the line and column it couldn't use, such as `component "loki.process.kinds.receiver" does not exist or is out of scope` for a misspelled name.
 
 New labels apply to lines that arrive from now on, so make `r2` log both kinds: `clear bgp *` on `r2`. Then list the streams that have a `kind`:
 
@@ -927,13 +971,13 @@ logcli --addr=http://127.0.0.1:3100 --quiet series --since=10m '{kind=~".+"}'
 ```
 
 ```text
-{app="bgpd", facility="local7", host="r2", job="syslog", kind="update", severity="informational"}
-{app="bgpd", facility="local7", host="r2", job="syslog", kind="session", severity="informational"}
+{app="bgpd", facility="local7", host="r2", job="syslog", kind="update", service_name="bgpd", severity="informational"}
+{app="bgpd", facility="local7", host="r2", job="syslog", kind="session", service_name="bgpd", severity="informational"}
 ```
 
 (along with the same for `r1` and `r3`, whose sessions to `r2` restarted too: six streams with a `kind` in the measured run). `{kind="session"}` now picks session changes from the index alone.
 
-**What happened.** Each line from rsyslog came into Promtail's syslog listener, got its `host`, `app`, `severity` and `facility` labels from the relabeling, then went through the two match stages. A line that matched a selector left with a `kind`; a line that matched neither left as before. Because `kind` changes the label set, FRR's lines that used to share one stream per router now go into two.
+**What happened.** Each line from rsyslog came into Alloy's syslog listener, got its `host`, `app`, `severity` and `facility` labels from the relabel rules, then went to `loki.process "kind"` and through its two `stage.match` blocks. A line that matched a selector left with a `kind`; a line that matched neither left as before. Because `kind` changes the label set, FRR's lines that used to share one stream per router now go into two.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#syslog-pipeline-parse).*
 
@@ -958,9 +1002,9 @@ and a new section at the end:
 ```yaml
 compactor:
   working_directory: /var/lib/loki/compactor
-  shared_store: filesystem
   compaction_interval: 10m
   retention_enabled: true
+  delete_request_store: filesystem
   retention_delete_delay: 2h
 ```
 
@@ -972,9 +1016,9 @@ cat >> /etc/loki/loki.yaml <<'YML'
 
 compactor:
   working_directory: /var/lib/loki/compactor
-  shared_store: filesystem
   compaction_interval: 10m
   retention_enabled: true
+  delete_request_store: filesystem
   retention_delete_delay: 2h
 YML
 svc restart loki
@@ -985,8 +1029,8 @@ svc restart loki
 | `retention_period: 744h` | delete lines older than 31 days |
 | `retention_stream` | per-selector periods; `{kind="update"}` keeps 24 hours, the shortest period Loki allows. `priority` decides between several selectors that match one stream: the highest wins |
 | `compactor: retention_enabled: true` | the compactor applies retention; without it, the periods do nothing |
-| `shared_store: filesystem` | where the compactor finds the chunks and index (this Loki keeps them on its disk) |
 | `compaction_interval: 10m` | how often the compactor runs |
+| `delete_request_store: filesystem` | where the compactor keeps delete requests, the ones made through Loki's application programming interface (API) for deleting log lines. Loki 3 refuses to start with retention on and this unset (`compactor.delete-request-store should be configured when retention is enabled`) |
 | `retention_delete_delay: 2h` | how long chunks stay marked before they are deleted |
 
 Ask Loki what it's running with:
@@ -996,12 +1040,15 @@ wget -qO- http://127.0.0.1:3100/config | grep -E 'retention_(enabled|period)|sel
 ```
 
 ```text
+  enforce_retention_period: false
   retention_enabled: true
   retention_period: 31d
     selector: '{kind="update"}'
+  retention_period: 0s
+- retention_period
 ```
 
-Loki shows 744h as `31d`. Nothing is deleted yet: no line in this lab is older than a day. The compactor will mark the oldest update lines when they pass 24 hours, and delete them two hours after that.
+Loki shows 744h as `31d`. (The other three lines are settings elsewhere in Loki's configuration whose names hold the same words, left at their defaults.) Nothing is deleted yet: no line in this lab is older than a day. The compactor will mark the oldest update lines when they pass 24 hours, and delete them two hours after that.
 
 **What happened.** Loki read the new limits and started its compactor. Every 10 minutes the compactor goes through the index, and for each chunk compares the chunk's age with the period for its stream: 24 hours if the stream's labels match `{kind="update"}`, otherwise 744 hours.
 
@@ -1009,7 +1056,7 @@ That's why the `kind` label from Part 2 mattered: retention picks streams by the
 
 **Going deeper: how the compactor handles overlapping rules and timing**
 
-When more than one retention_stream rule matches a stream, Loki picks the rule with the highest priority value (a larger number means a higher priority), not the shortest or longest period. That lets you write a broad short-retention rule (such as 24 hours for noisy updates) and override it with a higher-priority rule for particular streams. Because the compactor runs on an interval and waits out the delete delay after marking chunks, chunks can stay in storage somewhat past the configured retention period ([Loki 2.9, Retention](https://grafana.com/docs/loki/v2.9.x/operations/storage/retention/)).
+When more than one retention_stream rule matches a stream, Loki picks the rule with the highest priority value (a larger number means a higher priority), not the shortest or longest period. That lets you write a broad short-retention rule (such as 24 hours for noisy updates) and override it with a higher-priority rule for particular streams. Because the compactor runs on an interval and waits out the delete delay after marking chunks, chunks can stay in storage somewhat past the configured retention period ([Loki, Retention](https://grafana.com/docs/loki/latest/operations/storage/retention/)).
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#syslog-pipeline-parse).*
 
@@ -1034,7 +1081,8 @@ When more than one retention_stream rule matches a stream, Loki picks the rule w
 | Extracted label | A label made by a parser, which exists only for that query | Concepts for this lab |
 | Label filter | Keeps only lines whose label has a given value | Concepts for this lab |
 | Metric query | A query that counts lines over a time window instead of returning them | Concepts for this lab |
-| Match stage | A Promtail step that applies its own stages only to the lines its selector picks | Part 2 |
+| Component | One block of Alloy's configuration that does one job, wired to the next by its `forward_to` | Part 2 |
+| Match stage | A `stage.match` block in Alloy's `loki.process`, which applies its own stages only to the lines its selector picks | Part 2 |
 | Static label | A label with a fixed value, added as the line arrives | Part 2 |
 | Retention period | How long Loki keeps the lines of a stream | Part 3 |
 | Compactor | The part of Loki that merges index files and deletes chunks past their period | Concepts for this lab |
@@ -1051,14 +1099,14 @@ labctl check syslog-pipeline-parse
 ## Security lens
 
 - **What an attacker could do:** a sender that can make Loki create streams can make it create very many: one that logs with a new host name or program in every line makes a new stream each time, and fills the index. Over the network, anything that reaches the collector's port 514 can try.
-- **How you'd notice:** the number of streams per label. `logcli --addr=http://127.0.0.1:3100 series --since=1h --analyze-labels '{job="syslog"}'` lists each label with how many values it has. In the measured run, after Task 2: 18 streams; `app` 8 values, `host` 4, `severity` 3, `kind` 2, `facility` 2. A `host` with thousands of values is not your network.
+- **How you'd notice:** the number of streams per label. `logcli --addr=http://127.0.0.1:3100 series --since=1h --analyze-labels '{job="syslog"}'` lists each label with how many values it has. In the measured run, after Task 2: 18 streams; `app` 8 values, `service_name` 8 (Loki 3 copies it from `app`, so it adds no streams), `host` 4, `severity` 3, `kind` 2, `facility` 2. A `host` with thousands of values is not your network.
 - **How you'd stop it:** label only from values you control (here, the relay's sender table names every host), keep each label's values few, and let Loki's own limits refuse what grows too fast.
 - **Retention is evidence:** an investigation can only go back as far as your shortest retention for the lines it needs. Decide retention by what you'd need after an incident, not only by disk space; keep security-relevant streams longer.
 
 ## Further consideration
 
 1. A Down line names the peer by address on FRR and by address on SR Linux, but the reason only on FRR. Which question can you answer for FRR's sessions and not for SR Linux's, and where would you get the missing part?
-2. You could parse at ingestion instead: a Promtail `regex` stage could extract the state and keep it as a label. When is that better than parsing when you ask, and when is it worse?
+2. You could parse at ingestion instead: an Alloy `stage.regex` could extract the state and a `stage.labels` keep it as a label. When is that better than parsing when you ask, and when is it worse?
 3. Some sites keep a month of logs in Loki and years in cheap storage elsewhere. Which of these lines would you send to long storage, and which would you let go after a day?
 
 ## Background
@@ -1069,15 +1117,17 @@ Pulling fields out of a sentence is an old chore, and syslog's inventor has owne
 
 ## Reference
 
-- [Grafana Loki 2.9, Labels](https://grafana.com/docs/loki/v2.9.x/get-started/labels/) and [label best practices](https://grafana.com/docs/loki/v2.9.x/get-started/labels/bp-labels/): streams, bounded labels and cardinality (Concepts).
-- [Grafana Loki 2.9, Log queries](https://grafana.com/docs/loki/v2.9.x/query/log_queries/): parsers (`pattern`, `regexp`, `logfmt`, `json`), label filters and `line_format` (Part 1).
-- [Grafana Loki 2.9, Metric queries](https://grafana.com/docs/loki/v2.9.x/query/metric_queries/): `count_over_time` and `sum by` (Part 1).
-- [Grafana Loki 2.9, Promtail pipelines](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/pipelines/) and [stages](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/stages/): `match` and `static_labels` (Part 2).
-- [Grafana Loki 2.9, Retention](https://grafana.com/docs/loki/v2.9.x/operations/storage/retention/): the compactor, `retention_period`, `retention_stream` and priority, and the delete delay and its reason (Part 3).
+- [Grafana Loki, Labels](https://grafana.com/docs/loki/latest/get-started/labels/) and [label best practices](https://grafana.com/docs/loki/latest/get-started/labels/bp-labels/): streams, bounded labels and cardinality (Concepts).
+- [Grafana Loki, Log queries](https://grafana.com/docs/loki/latest/query/log_queries/): parsers (`pattern`, `regexp`, `logfmt`, `json`), label filters and `line_format` (Part 1).
+- [Grafana Loki, Metric queries](https://grafana.com/docs/loki/latest/query/metric_queries/): `count_over_time` and `sum by` (Part 1).
+- [Grafana Alloy, `loki.process`](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.process/): stages run in order, `stage.match` and its selector, `stage.static_labels` (Part 2).
+- [Grafana Alloy, `loki.relabel`](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.relabel/): relabeling rewrites a line's labels (Part 2).
+- [Grafana Loki, Retention](https://grafana.com/docs/loki/latest/operations/storage/retention/): the compactor, `retention_period`, `retention_stream` and priority, the delete delay and its reason, and `delete_request_store` (Part 3).
+- [Grafana Loki, Upgrade notes for 3.0](https://grafana.com/docs/loki/latest/setup/upgrade/): `delete_request_store` required with retention, the compactor's `shared_store` removed, and the `service_name` label (Parts 2 and 3).
 - [Grafana Loki, Overview](https://grafana.com/docs/loki/latest/get-started/overview/): Loki indexes only labels, inspired by Prometheus; compressed chunks (Concepts).
-- [Goutham Veeramachaneni, "Loki: Prometheus-inspired, open source logging for cloud natives"](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/), Grafana Labs blog, December 2018: what Loki's makers needed, and why Promtail relabels as Prometheus does (Background, Part 2).
+- [Goutham Veeramachaneni, "Loki: Prometheus-inspired, open source logging for cloud natives"](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/), Grafana Labs blog, December 2018: what Loki's makers needed, and why Promtail, Alloy's predecessor, relabeled as Prometheus does (Background, Part 2).
 - [Eric Allman, "Sendmail"](https://aosabook.org/en/v1/sendmail.html), in *The Architecture of Open Source Applications*, Volume 1: what syslog's inventor would change (Background).
-- [Grafana Loki 2.9, LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `query`, `instant-query` and `series` (Parts 1 and 2).
+- [Grafana Loki, LogCLI](https://grafana.com/docs/loki/latest/query/logcli/): `query`, `instant-query` and `series` (Parts 1 and 2).
 
 ## Lab 4 of 4: From log lines to a metric, an alert and a dashboard
 
@@ -1328,8 +1378,8 @@ labctl check syslog-pipeline-metrics
 
 ## Reference
 
-- [Grafana Loki 2.9, Alerting and recording rules](https://grafana.com/docs/loki/v2.9.x/alert/): the ruler, rule files, remote write of recording rules, and alerts to Alertmanager (Concepts, Parts 1 and 2).
-- [Grafana Loki 2.9, Metric queries](https://grafana.com/docs/loki/v2.9.x/query/metric_queries/): `count_over_time` and `sum by` (Part 1).
+- [Grafana Loki, Alerting and recording rules](https://grafana.com/docs/loki/latest/alert/): the ruler, rule files, remote write of recording rules, and alerts to Alertmanager (Concepts, Parts 1 and 2).
+- [Grafana Loki, Metric queries](https://grafana.com/docs/loki/latest/query/metric_queries/): `count_over_time` and `sum by` (Part 1).
 - [Prometheus, Recording rules](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/) and [naming best practices for recording rules](https://prometheus.io/docs/practices/rules/): rule groups and the `level:metric:operations` form (Concepts, Part 1).
 - [Prometheus, Alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/): `labels`, `annotations`, templates and pending versus firing (Part 2).
 - [Prometheus, Remote write receiver](https://prometheus.io/docs/prometheus/latest/querying/api/#remote-write-receiver): `--web.enable-remote-write-receiver` (Concepts).

@@ -15,7 +15,7 @@ checks:
     via: sh
     cmd: 'asterisk -rx "channel originate Local/600@office application Wait 2" >/dev/null 2>&1; sleep 4; tail -n 3 /var/log/asterisk/cdr-custom/Master.csv 2>&1'
     regex: '"600",[^\n]*"Echo",[^\n]*"ANSWERED"'
-    hint: 'Set enable=yes in /etc/asterisk/cdr.conf, write the [mappings] line into /etc/asterisk/cdr_custom.conf, then `asterisk -rx "module reload cdr"` and `asterisk -rx "module reload cdr_custom.so"`. The check places a test call to 600.'
+    hint: 'Set enable=yes in /etc/asterisk/cdr.conf, write the [mappings] line into /etc/asterisk/cdr_custom.conf, then `asterisk -rx "module reload cdr"` and `asterisk -rx "module load cdr_custom.so"` (it declined to load at start, before its file existed). The check places a test call to 600.'
   - name: "Task 2: carol's phone turns calls away as busy"
     node: pbx
     via: sh

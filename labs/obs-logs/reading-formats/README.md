@@ -29,7 +29,7 @@ flowchart LR
   C --> L["log store<br/>parses the fields"]
 ```
 
-Why care about a format at all? Because every tool after the relay reads fields by position. In this module's lab, Promtail, the program on `logs` that labels each line for the store, turns the RFC 5424 HOSTNAME, APP-NAME and the two halves of PRI (all explained below) into the labels `host`, `app`, `severity` and `facility`. If a field is in the wrong place, the label is wrong, and every query that picks streams by that label misses the line. A format mistake doesn't make a line disappear: it files it under the wrong name, which is harder to notice.
+Why care about a format at all? Because every tool after the relay reads fields by position. In this module's lab, Grafana Alloy, the program on `logs` that labels each line for the store, turns the RFC 5424 HOSTNAME, APP-NAME and the two halves of PRI (all explained below) into the labels `host`, `app`, `severity` and `facility`. If a field is in the wrong place, the label is wrong, and every query that picks streams by that label misses the line. A format mistake doesn't make a line disappear: it files it under the wrong name, which is harder to notice.
 
 ```show
 title: One message, rewritten on its way to the store
@@ -60,8 +60,8 @@ simulate:
     send:
       - {path: [relay, logs], label: "RFC 5424", color: "#1c7ed6"}
     tables: {"the message": {set: [[framing, "UDP, TCP or TLS"]]}}
-  - caption: "On logs, every field is where RFC 5424 says. Promtail reads host, app, severity and facility by position and makes them labels."
-    tables: {"the message": {set: [[framing, "octet counting to Promtail"]]}}
+  - caption: "On logs, every field is where RFC 5424 says. Alloy reads host, app, severity and facility by position and makes them labels."
+    tables: {"the message": {set: [[framing, "octet counting to Alloy"]]}}
 ```
 
 ```quiz
@@ -185,7 +185,7 @@ Here is a message the relay in this module's lab sent, captured on the wire. Unl
 
 **The rules RFC 5424 adds** (§6.2.3). The `T` and `Z` must be upper case; at most six digits after the second; leap seconds must not be used; and a sender with no clock at all must send `-` rather than invent a time. RFC 3339 also has a way to say "I know UTC but not my local offset", `-00:00` (§4.3), different from `Z` or `+00:00`, which say UTC is the reference.
 
-**Which time the store keeps.** In this module's lab, Promtail is set with `use_incoming_timestamp: true`, so Loki stores the time in the message, not the time it arrived. That's what lets a queued backlog land in the right place. It also means a wrong sender clock lands lines in the wrong place, and nothing downstream corrects it.
+**Which time the store keeps.** In this module's lab, Alloy's syslog listener is set with `use_incoming_timestamp = true`, so Loki stores the time in the message, not the time it arrived. That's what lets a queued backlog land in the right place. It also means a wrong sender clock lands lines in the wrong place, and nothing downstream corrects it.
 
 </details>
 
@@ -613,6 +613,6 @@ simulate:
 - [rsyslog omfwd](https://docs.rsyslog.com/doc/configuration/modules/omfwd.html): `TCP_Framing`, `StreamDriver`, `StreamDriverMode`
 - [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339.html): date and time on the Internet, local offsets and the unknown-offset convention (§4.2–§4.4)
 - [rsyslog pmrfc3164](https://docs.rsyslog.com/doc/configuration/modules/pmrfc3164.html): the RFC 3164 parser and its options
-- [Grafana Alloy: `loki.source.syslog`](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.syslog/): syslog fields, structured data as labels
+- [Grafana Alloy: `loki.source.syslog`](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.syslog/): syslog fields, structured data as labels, `use_incoming_timestamp`
 - [FRR: extended logging targets](https://docs.frrouting.org/en/latest/extlog.html): RFC 5424 output, and its local targets (Implementation notes)
 - [SR Linux 25.7: Logging](https://documentation.nokia.com/srlinux/25-7/books/config-basics/logg.html): remote servers, their format and transport (Implementation notes)

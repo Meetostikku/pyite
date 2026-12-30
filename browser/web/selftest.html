@@ -39,7 +39,7 @@ window.selftest = {done: false, ua: navigator.userAgent, labs: []};
       }
       const sol = await lab.solve();
       for (const s of sol) if (s.rc) r.problems.push(`solution task${s.task} ${s.node}: exit ${s.rc}\n${s.out.slice(-400)}`);
-      const after = await lab.checks(+(P.get("wait") || 30));
+      const after = await lab.checks(+(P.get("wait") || 180));   // 180 s, as scripts/test-labs.py (WAIT)
       for (const c of after) if (!c.ok) r.problems.push(`after: "${c.name}" fails: ${c.detail}\n${c.output.slice(-400)}`);
       r.checks = after.map(c => ({name: c.name, ok: c.ok}));
     } catch (e) { r.problems.push(`${e}\n${e.stack || ""}`); }

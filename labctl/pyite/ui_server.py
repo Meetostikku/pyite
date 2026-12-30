@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import builder, checkins, conditions, conversations, core, exchanges, faults, flows, history, levers, measure, packs, peers, probes, progress, protocols, resources, routing, runs, search, streams, videos
+from . import builder, checkins, conditions, conversations, core, exchanges, faults, flows, history, levers, measure, packs, peers, plugins, probes, progress, protocols, resources, routing, runs, search, streams, videos
 from .vblocks import workbook_of
 from .core import LabError
 from . import webproxy   # lab web pages (own listener, own origin)
@@ -362,6 +362,10 @@ class Handler(BaseHTTPRequestHandler):
         f = (STATIC / name).resolve()
         if STATIC not in f.parents or not f.is_file():
             return self._json({"error": "not found"}, 404)
+        return self._file(f)
+
+    def _file(self, f: Path):
+        """A static file with the UI's headers: ETag revalidation, no-cache."""
         ctype = STATIC_TYPES.get(f.suffix[1:], "application/octet-stream")
         # The browser keeps each file and asks again on every load (no-cache) with the ETag it has: an unchanged
         # file costs a 304 and no body, a changed one has a new ETag and comes whole. That is the cache-busting,
@@ -710,6 +714,32 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         return self._json({"error": "not found"}, 404)
 
+    def _plugins(self, method, rest):
+        """Installed plugins (ADR-0021): the list, an importer run, a job's progress, settings."""
+        if method == "GET" and not rest:
+            return self._json(plugins.listing())
+        if not rest or rest[0] not in plugins.discover()["plugins"]:
+            return self._json({"error": "not found"}, 404)
+        name = rest[0]
+        if method == "POST" and rest[1:] == ["import"]:
+            b = self._body()
+            params = b.get("params") or {}
+            if not isinstance(params, dict):
+                raise LabError("params are a JSON object")
+            jid = plugins.start_job("import", lambda log: plugins.import_from(
+                name, params, replace=bool(b.get("replace")), allow=bool(b.get("allow")), log_lines=log), name)
+            return self._json({"job": jid})
+        if method == "GET" and len(rest) == 3 and rest[1] == "jobs":
+            j = plugins.JOBS.get(rest[2])
+            if not j or j["plugin"] != name:
+                return self._json({"error": "not found"}, 404)
+            return self._json({k: j[k] for k in ("kind", "state", "log", "result")})
+        if rest[1:] == ["settings"]:
+            if method == "GET":
+                return self._json(plugins.settings_public(name))
+            return self._json(plugins.save_settings(name, self._body()))
+        return self._json({"error": "not found"}, 404)
+
     def _builder(self, method, action):
         if method == "GET" and action == "kinds":
             ks, off = core.kinds(), core.kinds_off()   # the builder offers only kinds this install runs
@@ -746,6 +776,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._video_file("/".join(parts[1:]))
             if method == "GET" and parts and parts[0] == "docs":
                 return self._doc(parts[1:])
+            if method == "GET" and parts and parts[0] == "plugins":   # a plugin panel's own files (ADR-0021)
+                f = plugins.static_file(parts[1], "/".join(parts[2:])) if len(parts) > 2 else None
+                return self._file(f) if f else self._json({"error": "not found"}, 404)
             if method == "GET" and (not parts or parts[0] != "api"):
                 return self._static("/".join(parts) or "index.html")
             if parts == ["api", "labs"]:
@@ -759,7 +792,8 @@ class Handler(BaseHTTPRequestHandler):
                 sets = {"sets": [{"id": k, "title": v.get("title", k), "size": v.get("size"), "required": bool(v.get("required")),
                                   "off": k in sets_off} for k, v in spec.items()],
                         "sets_add": {k: core.sets_add_cmd([k]) for k in sets_off}}
-                return self._json({"kinds_off": off, **sets, **(dict(zip(("srl_back", "srl_cmd"), core.srl_back_parts())) if "srl" in off else {})})
+                from .cli import version_line   # the release and commit (labctl --version), for Report a problem
+                return self._json({"kinds_off": off, "version": version_line().removeprefix("PYITE "), **sets, **(dict(zip(("srl_back", "srl_cmd"), core.srl_back_parts())) if "srl" in off else {})})
             if parts == ["api", "docs"] and method == "GET":   # the guides the Help panel can show
                 return self._json(sorted(f.name for f in DOCS.glob("*.md") if doc_file([f.name])))
             if parts == ["api", "areas"]:
@@ -778,6 +812,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._packs(method, parts[2:])
             if parts[:2] == ["api", "search"]:
                 return self._search(method, parts[2:], q)
+            if parts[:2] == ["api", "plugins"]:
+                return self._plugins(method, parts[2:])
             if parts[:2] == ["api", "builder"]:
                 return self._builder(method, parts[2] if len(parts) > 2 else "")
             if len(parts) < 3 or parts[1] != "labs":
@@ -787,6 +823,12 @@ class Handler(BaseHTTPRequestHandler):
 
             if method == "GET" and action == "":
                 return self._json(lab_detail(lab))
+            if method == "POST" and action == "lessons":   # a plugin's lesson generator (ADR-0021)
+                gen = str(self._body().get("generator") or "")
+                if "generator" not in plugins.discover()["plugins"].get(gen, {}):
+                    return self._json({"error": f"no lesson generator called '{gen}'"}, 404)
+                return self._json({"job": plugins.start_job("lessons", lambda log: plugins.lessons(lab.id, gen, log), gen),
+                                   "plugin": gen})
             if method == "GET" and action == "job":
                 return self._json(JOBS.get(lab.id) or {})
             if method == "GET" and action == "links":

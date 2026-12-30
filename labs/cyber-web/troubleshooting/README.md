@@ -345,4 +345,4 @@ labctl check websec-troubleshooting
 - [Fetch standard: HTTP-redirect fetch](https://fetch.spec.whatwg.org/#http-redirect-fetch): a network error after 20 redirects (Concepts)
 - [RFC 9110 §15.4](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4): redirection status codes and `Location` (Concepts)
 - [RFC 6797](https://www.rfc-editor.org/rfc/rfc6797.html): HTTP Strict Transport Security (Scenario)
-- [OpenSSL: openssl-s_client](https://docs.openssl.org/3.3/man1/openssl-s_client/): `-showcerts`, `-CAfile`, `-verify_return_error`, `-servername` (Concepts, Part 3)
+- [OpenSSL: openssl-s_client](https://docs.openssl.org/3.5/man1/openssl-s_client/): `-showcerts`, `-CAfile`, `-verify_return_error`, `-servername` (Concepts, Part 3)

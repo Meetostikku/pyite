@@ -12,21 +12,21 @@
 # registry:3 (multi-architecture index digest)
 FROM registry@sha256:5632e29d4a6e320ed59c1a137df0eb5180f5902d27f737f7ff0e337b5c4efa04 AS reg
 
-# The debug toolbox for `kubectl debug` ephemeral containers (pyite.test/toolbox:1): Alpine 3.20 with dig and
+# The debug toolbox for `kubectl debug` ephemeral containers (pyite.test/toolbox:1): Alpine 3.25 with dig and
 # nslookup (bind-tools), curl, tcpdump, ip and ss (iproute2), plus BusyBox's ping, wget, nc and sh. About 10 MB
 # compressed (36 Alpine packages, 26 MB on disk), against 27 MB for wbitt/network-multitool's minimal image (which
 # also starts nginx on port 80 inside the pod it joins) and 165 MB for nicolaka/netshoot. Its command is /bin/sh,
 # so `kubectl debug -it <pod> --image=pyite.test/toolbox:1 --profile=netadmin` opens a shell (netadmin gives tcpdump
-# NET_ADMIN and NET_RAW). The top-level packages are pinned to their Alpine 3.20 versions. pyite.test is a name
+# NET_ADMIN and NET_RAW). The top-level packages are pinned to their Alpine 3.25 versions. pyite.test is a name
 # reserved for testing (RFC 2606), so it never resolves to a real registry: a lab's registries.yaml mirrors it to
 # reg. The image is put together from this stage's files in the fill stage below (one layer, no Docker needed).
-FROM alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc AS toolbox
-RUN apk add --no-cache bind-tools=9.18.49-r0 curl=8.14.1-r2 tcpdump=4.99.4-r1 iproute2-minimal=6.9.0-r0 \
-      iproute2-ss=6.9.0-r0 && \
+FROM alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS toolbox
+RUN apk add --no-cache bind-tools=9.20.30-r1 curl=8.24.0-r0 tcpdump=4.99.7-r0 iproute2-minimal=7.3.0-r0 \
+      iproute2-ss=7.3.0-r0 && \
     for t in dig nslookup curl tcpdump ip ss; do command -v "$t" >/dev/null || exit 1; done && \
-    ip -V | grep -q 6.9.0 && rm -rf /var/cache/apk/*
+    ip -V | grep -q 7.3.0 && rm -rf /var/cache/apk/*
 
-FROM alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc AS fill
+FROM alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS fill
 ARG TARGETARCH
 RUN apk add --no-cache skopeo tar
 COPY --from=toolbox / /toolbox/
@@ -83,7 +83,7 @@ LIST
 mkdir -p /tmp/tb && cd /tmp/tb
 tar --numeric-owner --sort=name --mtime=@0 -C /toolbox --exclude='./proc/*' --exclude='./sys/*' --exclude='./dev/*' -cf layer.tar .
 diff=$(sha256sum layer.tar | cut -d' ' -f1)
-printf '{"architecture":"%s","os":"linux","config":{"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["/bin/sh"],"Labels":{"org.opencontainers.image.title":"PYITE debug toolbox","org.opencontainers.image.base.name":"docker.io/library/alpine:3.20"}},"rootfs":{"type":"layers","diff_ids":["sha256:%s"]}}' \
+printf '{"architecture":"%s","os":"linux","config":{"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["/bin/sh"],"Labels":{"org.opencontainers.image.title":"PYITE debug toolbox","org.opencontainers.image.base.name":"docker.io/library/alpine:3.25"}},"rootfs":{"type":"layers","diff_ids":["sha256:%s"]}}' \
   "$TARGETARCH" "$diff" > config.json
 printf '[{"Config":"config.json","RepoTags":["pyite.test/toolbox:1"],"Layers":["layer.tar"]}]' > manifest.json
 tar -cf /tmp/toolbox.tar manifest.json config.json layer.tar

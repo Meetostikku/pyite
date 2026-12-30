@@ -59,7 +59,7 @@ carelessly, it keeps a real outage from waking anyone either.
 The people: **you** hold the pager, **jo** and **lee** are the escalation steps, **priya** owns the shop as a
 service. Each has a Gitea account with a test password for this lab only: `<name>-lab-pw1`.
 
-> **What's real here.** Prometheus, Alertmanager 0.27 and `amtool`, ntfy and Gitea are the real programs.
+> **What's real here.** Prometheus, Alertmanager 0.35 and `amtool`, ntfy and Gitea are the real programs.
 > `pyite-pager` is PYITE's small stand-in for a paging service. `oncall-heartbeat` is this lab's stand-in
 > for a heartbeat service (a "dead man's switch" such as Healthchecks.io): about 150 lines of Python on
 > `mon` that read one ntfy topic. `oncall-change` starts the lab's two changes, and `oncall-alerts` puts
@@ -418,15 +418,19 @@ grep 'receiver=heartbeat' /var/log/alertmanager.log | tail -n 2
 > Alertmanager's log say, and how long until the watcher calls the heartbeat stale?
 
 ```text
-ts=2026-12-25T23:37:54.910Z caller=notify.go:848 level=warn component=dispatcher receiver=heartbeat integration=webhook[0] aggrGroup="{}/{alertname=\"Watchdog\"}:{alertname=\"Watchdog\"}" msg="Notify attempt failed, will retry later" attempts=1 err="Post \"<redacted>\": dial tcp 127.0.0.1:9095: connect: connection refused"
-ts=2026-12-25T23:38:04.853Z caller=notify.go:848 level=warn component=dispatcher receiver=heartbeat integration=webhook[0] aggrGroup="{}/{alertname=\"Watchdog\"}:{alertname=\"Watchdog\"}" msg="Notify attempt failed, will retry later" attempts=1 err="Post \"<redacted>\": dial tcp 127.0.0.1:9095: connect: connection refused"
+time=2026-12-29T17:44:01.592Z level=WARN source=retry_stage.go:174 msg="Notify attempt failed, will retry later" component=dispatcher receiver=heartbeat integration=webhook[0] aggrGroup="{}/{alertname=\"Watchdog\"}:{alertname=\"Watchdog\"}" attempts=1 reason=other err="Post \"<redacted>\": dial tcp 127.0.0.1:9095: connect: connection refused"
+time=2026-12-29T17:44:11.595Z level=WARN source=retry_stage.go:174 msg="Notify attempt failed, will retry later" component=dispatcher receiver=heartbeat integration=webhook[0] aggrGroup="{}/{alertname=\"Watchdog\"}:{alertname=\"Watchdog\"}" attempts=1 reason=other err="Post \"<redacted>\": dial tcp 127.0.0.1:9095: connect: connection refused"
 ```
 
-These two lines are from the lab's first stop of the pager, at 23:37:43. Alertmanager is working: it tries
-the heartbeat receiver on time, finds nothing listening on port 9095 (`connection refused`), logs a
-warning, `will retry later`, and tries again 10 s on. It writes `<redacted>` in place of the webhook's
-address. Nothing in Alertmanager tells a person: a warning in
-a log file is not a page.
+These two lines are from a run of this lab on Alertmanager 0.35, after the pager was stopped at
+17:42:59. The tries come 10 s apart. It writes `<redacted>` in place of the webhook's address. Just
+before each, two `ERROR` lines (`msg="Notify failed"` and `msg="Notify for alerts failed"`) say
+`notify retry canceled after 6 attempts` (7 the next time): Alertmanager gives up on one round of
+retries and starts the next at `attempts=1`.
+
+Alertmanager is working: it tries the heartbeat receiver on time, finds nothing listening on port 9095
+(`connection refused`), logs a warning, `will retry later`, and tries again. Nothing in Alertmanager
+tells a person: a warning in a log file is not a page.
 
 Wait for the watcher's limit to pass, and look again:
 
@@ -1022,7 +1026,7 @@ CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md)).
   (default 30s), `group_interval` (5m, "a recurring timer that starts as soon as group_wait has elapsed"),
   `repeat_interval` (4h, "How long to wait before repeating the last notification"), and "it should be a
   multiple of the group_interval", rounded up otherwise; inhibit rules (Concepts, Part 1). Read Dec 25; the
-  lab runs Alertmanager 0.27.
+  lab runs Alertmanager 0.35 (measured Dec 29).
 - [Alertmanager: overview, Silences and Inhibition](https://prometheus.io/docs/alerting/latest/alertmanager/):
   "Silences are a straightforward way to simply mute alerts for a given time"; "configured based on matchers,
   just like the routing tree"; an alert must match all the matchers of an active silence (Concepts, Parts 2–3).
@@ -1032,6 +1036,9 @@ CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md)).
 - [Alertmanager CHANGELOG](https://github.com/prometheus/alertmanager/blob/main/CHANGELOG.md): 0.0.2
   (2015-06-09), "Fixed silences.json permissions in Docker image"; 0.1.0 (2016-02-23), "a full rewrite of the
   Alertmanager" (Background). Read Dec 26.
+- [Alertmanager 0.35 `notify/retry_stage.go`](https://github.com/prometheus/alertmanager/blob/v0.35.0/notify/retry_stage.go):
+  the `log/slog` calls `"Notify attempt failed, will retry later"` with `attempts`, `reason` and `err`,
+  and `"Notify success"` (Concepts: the log sample). Read Dec 29.
 - [Alertmanager README: amtool](https://github.com/prometheus/alertmanager/blob/main/README.md): `amtool
   silence add`, `query`, `query -q`, `expire`, `-o extended`, and the config file's `author`, "unset defaults
   to your username" (Parts 2–3).

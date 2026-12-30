@@ -753,15 +753,17 @@ So the name is readable in QUIC too, from the first packet, but only by a classi
 derivation and parses the result. What a given classifier does with QUIC is a fact to look up for its version,
 or to measure.
 
-Suricata 7.0.7 parses QUIC: its rule documentation lists three QUIC keywords
+Suricata 8.0.8, the labs' version, parses QUIC: its rule documentation lists three QUIC keywords
 (`quic.version`, and `quic.cyu.hash` and `quic.cyu.string` for a fingerprint of Google's older QUIC
-versions), and the QUIC fields its event-log documentation lists are the version, that fingerprint, and JA3
-and JA4 fingerprints of the handshake. Neither list names a server name.
+versions), none of them for a server name. The QUIC fields its event-log documentation lists are the version,
+that fingerprint, and JA3 and JA4 fingerprints of the handshake; its output reference for the `quic` event also
+has an `sni` field, the Server Name Indication.
 
-Measured, Suricata does more than its documentation says: fed the sample client Initial of RFC 9001 Appendix A.2, Suricata 7.0.7's `quic` event did carry
-the name (`"sni":"example.com"`), so it does decrypt the Initial.
+Measured in a run on Dec 25, on the labs' earlier Suricata 7.0.7, whose event-log documentation listed no
+such field: fed the sample client Initial of RFC 9001 Appendix A.2, its `quic` event did carry
+the name (`"sni":"example.com"`), so that version did decrypt the Initial.
 
-A rule can't steer on it the TLS way, though:
+A rule couldn't steer on it the TLS way, though: in the same run,
 a `tls.sni` rule on QUIC traffic was refused ("can't set rule app proto to tls: already set to quic"), while an
 `alert quic` rule fired. `apps-steer-sni`'s rule uses `tls.sni`, so that lab steers by name for TLS over TCP;
 its Further consideration shows the QUIC run.
@@ -787,7 +789,7 @@ simulate:
         pdu: {proto: QUIC Initial, destination port: 443, Dest. Conn. ID: in the header, ClientHello: protected}
   - caption: "A classifier that implements RFC 9001's derivation, as RFC 9312 §3.4.1 describes, computes the Initial keys, removes the protection and reads server_name: docs.example, from the first packet."
     ports: {br1:pc1: {text: SNI docs.example, tone: ok}}
-  - caption: "A classifier without it sees UDP to port 443 and a QUIC version. Suricata 7.0.7 does derive the keys and logs the name, but a name rule written for TLS (tls.sni) is refused on QUIC."
+  - caption: "A classifier without it sees UDP to port 443 and a QUIC version. In a Dec 25 run, the labs' earlier Suricata 7.0.7 derived the keys and logged the name, but refused a name rule written for TLS (tls.sni) on QUIC."
     ports: {br1:pc1: {text: "QUIC, no name", tone: warn}}
   - caption: "In the end the name was there for anyone to read; whether the edge reads it depends on its classifier. The other answer is to make the browser use TCP."
     send:
@@ -1449,7 +1451,7 @@ Sullivan and Christopher A. Wood wrote RFC 9849, the specification of ECH (Stand
 - [dnsmasq(8)](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html): `--nftset` (sets must exist, `4#`/`6#` for A or AAAA records, domain matching as `--address`), `--max-cache-ttl`, `--max-ttl`, `--address` with no address (NXDOMAIN) or `#` (null addresses)
 - [nft(8)](https://www.netfilter.org/projects/nftables/manpage.html): named sets, the `timeout` flag and per-element timeout, `ct mark set`, `meta mark`; Meta and Conntrack expressions (packet and connection metadata), set flags and policy (kernel picks the representation, no intervals with packet-path insertion), garbage collection of timed-out elements
 - [ip-rule(8)](https://man7.org/linux/man-pages/man8/ip-rule.8.html): the `fwmark` selector
-- [Suricata 7.0.7: TLS keywords](https://docs.suricata.io/en/suricata-7.0.7/rules/tls-keywords.html) (`tls.sni`); [QUIC keywords](https://docs.suricata.io/en/suricata-7.0.7/rules/quic-keywords.html) (`quic.version`, `quic.cyu.hash`, `quic.cyu.string`); [event log (EVE JSON) format](https://docs.suricata.io/en/suricata-7.0.7/output/eve/eve-json-format.html) (TLS `sni` field; the QUIC fields `version`, `cyu`, `ja3`, `ja3s`, `ja4`)
+- [Suricata 8.0.8: TLS keywords](https://docs.suricata.io/en/suricata-8.0.8/rules/tls-keywords.html) (`tls.sni`); [QUIC keywords](https://docs.suricata.io/en/suricata-8.0.8/rules/quic-keywords.html) (`quic.version`, `quic.cyu.hash`, `quic.cyu.string`); [event log (EVE JSON) format](https://docs.suricata.io/en/suricata-8.0.8/output/eve/eve-json-format.html) (TLS `sni` field; the QUIC fields `version`, `cyu`, `ja3`, `ja3s`, `ja4`, and `sni` in the QUIC output reference)
 - ntop, [nDPI](https://github.com/ntop/nDPI): README (an open source DPI library; accuracy disclaimer); [README.license.md](https://github.com/ntop/nDPI/blob/6.0/README.license.md) (core under LGPLv3); [configuration parameters, nDPI 6.0](https://github.com/ntop/nDPI/blob/6.0/doc/configuration_parameters.rst) (`packets_limit_per_flow` 32, `dpi.guess_on_giveup` by port and IP, TLS and QUIC sub-classification)
 - Mozilla, [Canary domain: use-application-dns.net](https://support.mozilla.org/kb/canary-domain-use-application-dnsnet): what answers turn Firefox's default DoH off, and that a user's own choice is not overridden
 - Mozilla, [Firefox enterprise policy templates](https://mozilla.github.io/policy-templates/): `DNSOverHTTPS` (`Enabled`, `Locked`)

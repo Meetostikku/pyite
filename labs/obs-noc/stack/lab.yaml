@@ -2,7 +2,7 @@ title: "Every signal on one network, provisioned from one inventory"
 uid: 01MAKF4DSRN953GGX8P11SZMFZ
 level: advanced
 duration: 50
-tags: [observability, noc, inventory, provisioning, prometheus, loki, promtail, rsyslog, snmptrapd, softflowd, nfcapd, grafana, alertmanager, blackbox, frr, bgp]
+tags: [observability, noc, inventory, provisioning, prometheus, loki, alloy, rsyslog, snmptrapd, softflowd, nfcapd, grafana, alertmanager, blackbox, frr, bgp]
 summary: "Run every pipeline of the area on one host for a four-router network: add a router to the inventory that drives all the collectors, check each source with an event you cause yourself (a link you take down, a transfer of a known size), and turn the flow exporter's active timeout to see how late each signal arrives."
 objectives:
   - Say which pipeline carries each signal from a router to the noc host, and whose clock stamps it

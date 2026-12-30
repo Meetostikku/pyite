@@ -16,7 +16,7 @@ In this lab you move the shop's security headers to one file on waf, so every an
 |---|---|---|---|
 | `client` | eth1 | `192.168.1.10/24` | alice's computer; curl stands in for her browser and prints the headers it gets |
 | `fw1` | eth4 | `192.168.10.1` | lets anyone reach waf on 80 and 443 |
-| `waf` | eth1 / eth2 | `192.168.10.10/24` / `192.168.20.1/24` | nginx 1.26 at `shop.pyite.lab`; every security header in this lab is set here |
+| `waf` | eth1 / eth2 | `192.168.10.10/24` / `192.168.20.1/24` | nginx 1.30.9 at `shop.pyite.lab`; every security header in this lab is set here |
 | `shop` | eth1 | `192.168.20.10/24` | Juice Shop 20.5.0 on port 3000, behind waf |
 
 The others (`auditor`, `ca`) are as in `websec-tls-acme` and take no part.
@@ -121,7 +121,7 @@ simulate:
 nginx's `add_header` (ngx_http_headers_module) has three rules that this lab turns into tasks:
 
 1. **Only on good answers, unless `always`.** Without it, the header goes only on 200, 201, 204, 206, 301, 302, 303, 304, 307 and 308. A 403, a 404 or a 502 gets none of it. `always` (nginx 1.7.5 and later) adds it whatever the status.
-2. **A level with its own `add_header` inherits none.** Headers are inherited from the level above "if and only if there are no `add_header` directives defined on the current level". One `add_header` in a `location` drops every header the `server` block set, HSTS included. nginx 1.29.3 added `add_header_inherit merge` to keep them; waf runs 1.26.3, which doesn't have it (`nginx -v` shows the version).
+2. **A level with its own `add_header` inherits none.** Headers are inherited from the level above "if and only if there are no `add_header` directives defined on the current level". One `add_header` in a `location` drops every header the `server` block set, HSTS included. nginx 1.29.3 added `add_header_inherit merge` to keep them; waf runs 1.30.9, which has the directive, but its default is `add_header_inherit on`, the rule just described, and this lab doesn't change it (`nginx -v` shows the version).
 3. **It adds; it doesn't replace.** If the application already sends a header, the proxy's `add_header` sends a second one. `proxy_hide_header` drops the application's copy first.
 
 ## Part 1 — HSTS is a commitment
@@ -474,7 +474,7 @@ choices:
     correct: true
     why: "location / now has an add_header of its own, so it inherits none. The fix is the same include in that location."
   - text: "It keeps the server block's headers and gains X-Robots-Tag"
-    why: "That is add_header_inherit merge, nginx 1.29.3 and later. waf runs 1.26.3."
+    why: "That is what add_header_inherit merge does (nginx 1.29.3 and later). waf's 1.30.9 has it, but the default, add_header_inherit on, is the rule that drops them."
   - text: "nginx -t fails, since a header is defined at two levels"
     why: "The configuration is valid; nginx never warns about dropped inheritance."
 ```
@@ -714,6 +714,7 @@ The idea of a content policy goes back to at least 2007, when Gervase Markham of
 - [OWASP HTTP Headers Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html): recommended values (HSTS, X-Frame-Options DENY or frame-ancestors, nosniff, strict-origin-when-cross-origin, Cache-Control no-store, X-XSS-Protection), the nginx inheritance example, proxy_hide_header, add_header_inherit (Parts 1–4, Security lens)
 - [OWASP Secure Headers Project](https://owasp.org/www-project-secure-headers/) and its [headers_add.json](https://github.com/OWASP/secure-headers-project/blob/master/ci/headers_add.json): its list of headers and values, including HSTS max-age=63072000; includeSubDomains and Referrer-Policy no-referrer (Parts 1, 2, Further consideration)
 - [nginx ngx_http_headers_module](https://nginx.org/en/docs/http/ngx_http_headers_module.html): add_header, its list of status codes, `always` (1.7.5), the inheritance rule, `add_header_inherit` (1.29.3) (Concepts, Parts 1–3)
+- [nginx CHANGES-1.30](https://nginx.org/en/CHANGES-1.30): the 1.30 stable branch's changes, with `add_header_inherit` in 1.29.3 (Concepts)
 - [nginx proxy_hide_header](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_hide_header): dropping the application's header (Part 2)
 - [RFC 7034](https://www.rfc-editor.org/rfc/rfc7034.html): X-Frame-Options: §2.1 DENY, SAMEORIGIN, ALLOW-FROM and its uneven support; clickjacking (Concepts, Part 2)
 - [Fetch Standard §3.6](https://fetch.spec.whatwg.org/#x-content-type-options-header): X-Content-Type-Options: nosniff; §3.6.1 which requests it blocks (Concepts, Part 2)

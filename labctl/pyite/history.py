@@ -18,6 +18,8 @@ recorder.pid and stopped by stop(lab) when the lab is destroyed.
 """
 from __future__ import annotations
 
+import fcntl
+import json
 import os
 import re
 import signal
@@ -58,6 +60,61 @@ _lock = threading.Lock()
 
 def _dir(lab: core.Lab) -> Path:
     return lab.run_dir / "history"
+
+
+# ---------------------------------------------------------------- disk used (the resource meter)
+# A lab's history files stay after it stops (until its next start). Adding them up for every lab that ever
+# ran is slow (13,311 files in 1,510 lab folders took 23 s over the Mac's shared folder, Dec 29), so each
+# lab's total is written once when it stops, into one small index next to the labs' folders, and the meter
+# reads that. Running labs are scanned by the meter itself, every 30 s.
+SIZES_NAME = "history-sizes.json"
+
+
+def disk_bytes(run_dir: Path) -> int:
+    """Bytes of flow-history files in one lab's run folder (<run_dir>/history/<link>/*.pcap*)."""
+    total = 0
+    try:
+        links = list(os.scandir(run_dir / "history"))
+    except OSError:
+        return 0
+    for e in links:
+        try:
+            if not e.is_dir(follow_symlinks=False):
+                continue
+            for f in os.scandir(e.path):
+                if ".pcap" in f.name:
+                    total += f.stat(follow_symlinks=False).st_size
+        except OSError:
+            continue
+    return total
+
+
+def recorded_sizes(run_root: Path | None = None) -> dict:
+    """{run folder name: bytes} as written at each lab's stop, and "_all": True once every older folder was added."""
+    try:
+        d = json.loads(((run_root or core.RUN_DIR) / SIZES_NAME).read_text())
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def note_sizes(run_root: Path, update: dict) -> None:
+    """Merge `update` into the index ({name: bytes}; None removes a name), under a lock: labctl and the UI
+    server both stop labs."""
+    try:
+        with open(run_root / f".{SIZES_NAME}.lock", "a") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            d = recorded_sizes(run_root)
+            for k, v in update.items():
+                if v is None:
+                    d.pop(k, None)
+                else:
+                    d[k] = v
+            tmp = run_root / f".{SIZES_NAME}.tmp"
+            tmp.write_text(json.dumps(d, sort_keys=True))
+            tmp.replace(run_root / SIZES_NAME)
+    except OSError:
+        pass
 
 
 def view_kinds(lab: core.Lab) -> set[str]:
@@ -180,6 +237,8 @@ def stop(lab: core.Lab):
         except OSError:
             pass
     (_dir(lab) / "data.until").unlink(missing_ok=True)
+    if _dir(lab).is_dir():   # what it leaves on disk, for the resource meter
+        note_sizes(lab.run_dir.parent, {lab.run_dir.name: disk_bytes(lab.run_dir)})
 
 
 def clear(lab: core.Lab):
@@ -187,6 +246,8 @@ def clear(lab: core.Lab):
     stop(lab)
     for f in _dir(lab).glob("*/*.pcap*"):
         f.unlink(missing_ok=True)
+    if lab.run_dir.name in recorded_sizes(lab.run_dir.parent):
+        note_sizes(lab.run_dir.parent, {lab.run_dir.name: None})
 
 
 def _parse(path: Path) -> list[tuple]:

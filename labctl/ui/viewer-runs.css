@@ -85,6 +85,9 @@ body.vnoside #vSide { display: none; }
 .rv-events tr.k-fault td:first-child, .rv-events tr.k-back td:first-child { color: var(--ink); font-weight: 600; }
 .rv-rst { stroke: var(--accent); stroke-dasharray: 3 3; opacity: .7; }   /* after_repair: where the fault was repaired (#275) */
 .rv-rst.pin { opacity: .3; }
+.rv-pre { stroke: var(--warn); stroke-dasharray: 2 3; stroke-width: 1.5; }   /* a choice's command sent before the fault */
+.rv-pre.pin { opacity: .35; }
+.rv-strip-svg .rv-ev.k-pre { fill: var(--warn); }
 /* runs declared in data (workload: probes, #1476): bars, lanes, probe outputs; the Live panel (#1477) */
 .rv-bars .rv-bar-r, .rv-lanes .rv-lane-r { opacity: .85; }
 .rv-bar-r.rv-c0, .rv-lane-r.rv-c0 { fill: var(--ok); }

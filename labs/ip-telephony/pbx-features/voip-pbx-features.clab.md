@@ -39,9 +39,9 @@ show that it's there.
 | `bob` | desk phone, extension 1002 (pjsua), rings until answered | `10.0.2.12/24`, gateway `10.0.2.1` |
 | `carol` | desk phone, extension 1003 (pjsua), rings until answered | `10.0.3.13/24`, gateway `10.0.3.1` |
 | `r1` | router (FRR) | eth1 `10.0.10.1/24` → pbx; eth2 `10.0.1.1/24` → alice; eth3 `10.0.2.1/24` → bob; eth4 `10.0.3.1/24` → carol |
-| `pbx` | Asterisk 20 PBX: registrar, dial plan, media | `10.0.10.10/24`, gateway `10.0.10.1` |
+| `pbx` | Asterisk 22 PBX: registrar, dial plan, media | `10.0.10.10/24`, gateway `10.0.10.1` |
 
-**What's real here, and what stands in.** The PBX is a real Asterisk 20, and the voicemail, the
+**What's real here, and what stands in.** The PBX is a real Asterisk 22, and the voicemail, the
 files and the SIP (Session Initiation Protocol) messages are what Asterisk really produces. What
 stands in:
 
@@ -334,7 +334,7 @@ file is twice the size of the sound that crossed the network. A 5-second message
 
 **Why did the 15-second call leave nothing?** It hung up 5 seconds into the 13-second greeting,
 before the beep, so recording never started. The `minsecs` setting can also throw away messages
-shorter than a minimum, but its default is no minimum (`voicemail.conf` sample, Asterisk 20). Size
+shorter than a minimum, but its default is no minimum (`voicemail.conf` sample, Asterisk 22). Size
 test calls to ring time + greeting + the message you want.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#voip-pbx-features-voicemail).*
@@ -520,7 +520,7 @@ SIP's user mobility and rendezvous features
 
 - [Asterisk docs: Dial](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/Dial/): the timeout, `DIALSTATUS` values (Parts 1, 2)
 - [Asterisk docs: VoiceMail](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/VoiceMail/): mailbox@context, the `u`, `b` and `s` options, `VMSTATUS` (Parts 1, 2)
-- [Asterisk 20 sample voicemail.conf](https://github.com/asterisk/asterisk/blob/20/configs/samples/voicemail.conf.sample): mailbox lines, `format`, `minsecs`, `maxsilence`, the example box 1234 (Part 2, Security lens)
+- [Asterisk 22 sample voicemail.conf](https://github.com/asterisk/asterisk/blob/22/configs/samples/voicemail.conf.sample): mailbox lines, `format`, `minsecs`, `maxsilence`, the example box 1234 (Part 2, Security lens)
 - [Asterisk docs: res_pjsip](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip/): `mailboxes` on the endpoint (unsolicited) and the AOR (subscriptions) (Part 3)
 - `asterisk -h` (in the lab): `-r` connects to the running Asterisk, `-x` runs one command (Parts 1, 3)
 - [GNU sed manual](https://www.gnu.org/software/sed/manual/sed.html): `-i`, the `s` and `a` commands (Parts 1, 3)
@@ -564,7 +564,7 @@ also watch what the phone that *didn't* get the call is told, and why that matte
 | `bob` | desk phone, extension 1002, rings until answered | `10.0.2.12/24`, gateway `10.0.2.1` |
 | `carol` | desk phone, extension 1003, rings until answered | `10.0.3.13/24`, gateway `10.0.3.1` |
 | `r1` | router (FRR) | eth1 `10.0.10.1/24` → pbx; eth2 → alice; eth3 → bob; eth4 → carol (`.1` in each phone's local area network, LAN) |
-| `pbx` | Asterisk 20 PBX | `10.0.10.10/24`, gateway `10.0.10.1` |
+| `pbx` | Asterisk 22 PBX | `10.0.10.10/24`, gateway `10.0.10.1` |
 
 bob and carol's phones ring and wait. To pick up, run **bob answers** or **carol answers** from
 **Tests**, or on the phone:
@@ -579,7 +579,7 @@ means "picked up".
 
 ### What's real here
 
-The PBX is real Asterisk 20, and every SIP message you capture really crossed the links. Two things
+The PBX is real Asterisk 22, and every SIP message you capture really crossed the links. Two things
 stand in for the real world:
 
 - **The phones are programs, not handsets.** Each phone node runs `pjsua`, a command-line phone from
@@ -1034,13 +1034,13 @@ give it some music, build the queue, then change how it picks who answers.
 | `bob` | desk phone, extension 1002, rings until answered (an agent) | `10.0.2.12/24`, gateway `10.0.2.1` |
 | `carol` | desk phone, extension 1003, rings until answered (an agent) | `10.0.3.13/24`, gateway `10.0.3.1` |
 | `r1` | router (FRR) | eth1 `10.0.10.1/24` → pbx; eth2 → alice; eth3 → bob; eth4 → carol |
-| `pbx` | Asterisk 20 PBX | `10.0.10.10/24`, gateway `10.0.10.1` |
+| `pbx` | Asterisk 22 PBX | `10.0.10.10/24`, gateway `10.0.10.1` |
 
 To pick up a ringing call, run **bob answers** or **carol answers** from **Tests**.
 
 ### What's real here
 
-The PBX is real Asterisk 20 with its real queue and music-on-hold modules, and the music is
+The PBX is real Asterisk 22 with its real queue and music-on-hold modules, and the music is
 Asterisk's own sample recordings. Every message and audio packet you capture really crossed the
 links. Two things stand in for the real world:
 
@@ -1087,7 +1087,7 @@ Asterisk's queue module, `app_queue`, does this. The queues are defined in
 
 ### Ring strategy
 
-How the queue picks an agent is its **strategy** (from the Asterisk 20 sample `queues.conf`):
+How the queue picks an agent is its **strategy** (from the Asterisk 22 sample `queues.conf`):
 
 | Strategy | Who rings |
 |---|---|
@@ -1104,7 +1104,7 @@ strategy:
 
 The sample file describes one more timer that matters in a real call center, wrap-up time: how long
 the queue waits after a successful call before it sends that member another one. Its default is 0,
-no delay ([Asterisk 20 sample queues.conf](https://github.com/asterisk/asterisk/blob/20/configs/samples/queues.conf.sample)).
+no delay ([Asterisk 22 sample queues.conf](https://github.com/asterisk/asterisk/blob/22/configs/samples/queues.conf.sample)).
 This lab's own reasoning, not a sourced claim: without it, an agent who has just hung up can be rung again at once.
 
 ### Music on hold
@@ -1445,9 +1445,9 @@ labctl check voip-pbx-features-call-queue
 ## Reference
 
 - [Asterisk docs: Queue](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/Queue/): arguments, the timeout, that it doesn't answer the call, `QUEUESTATUS` (Parts 2, 3)
-- [Asterisk 20 sample queues.conf](https://github.com/asterisk/asterisk/blob/20/configs/samples/queues.conf.sample): strategies, `timeout`, `retry`, `ringinuse`, `musicclass`, `member =>` syntax (Parts 2, 3); wrap-up time and its default of 0 (Concepts)
+- [Asterisk 22 sample queues.conf](https://github.com/asterisk/asterisk/blob/22/configs/samples/queues.conf.sample): strategies, `timeout`, `retry`, `ringinuse`, `musicclass`, `member =>` syntax (Parts 2, 3); wrap-up time and its default of 0 (Concepts)
 - [Technion, Erlang B/C/A in the QED Regime](https://serveng.technion.ac.il/files/Lectures/ErlangABC.pdf): Erlang-B as P(Blocked) for M/M/N/N, Erlang-C as P(Wait > 0) for M/M/N (lecture notes; text read from the PDF stream) (Concepts)
-- [Asterisk 20 sample musiconhold.conf](https://github.com/asterisk/asterisk/blob/20/configs/samples/musiconhold.conf.sample): classes, `mode=files`, `directory` (Part 1)
+- [Asterisk 22 sample musiconhold.conf](https://github.com/asterisk/asterisk/blob/22/configs/samples/musiconhold.conf.sample): classes, `mode=files`, `directory` (Part 1)
 - [Asterisk docs: Answer](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/Answer/): answering a call in the dial plan (Part 2)
 - [FBI: Telephony denial of service attacks can disrupt emergency call center operations (2021)](https://www.ic3.gov/PSA/2021/PSA210217): TDoS (Security lens)
 
@@ -1477,7 +1477,8 @@ The commands you'll use most, all on `pbx`:
 ```text
 asterisk -rx "cdr show status"                       whether CDRs are on, and where they go
 asterisk -rx "module reload cdr"                     reread cdr.conf after an edit
-asterisk -rx "module reload cdr_custom.so"           reread cdr_custom.conf after an edit
+asterisk -rx "module load cdr_custom.so"             start the backend once cdr_custom.conf exists
+asterisk -rx "module reload cdr_custom.so"           reread cdr_custom.conf after a later edit
 cat /var/log/asterisk/cdr-custom/Master.csv          every record so far, one line each
 ```
 
@@ -1498,11 +1499,11 @@ that end three different ways: answered, busy and unanswered. Then you read what
 | `bob` | desk phone, extension 1002 (pjsua), rings until answered | `10.0.2.12/24`, gateway `10.0.2.1` |
 | `carol` | desk phone, extension 1003 (pjsua), rings until answered (busy from Task 2 until the end of Task 3) | `10.0.3.13/24`, gateway `10.0.3.1` |
 | `r1` | router (FRR) | eth1 `10.0.10.1/24` → pbx; eth2 → alice; eth3 → bob; eth4 → carol |
-| `pbx` | Asterisk 20 PBX | `10.0.10.10/24`, gateway `10.0.10.1` |
+| `pbx` | Asterisk 22 PBX | `10.0.10.10/24`, gateway `10.0.10.1` |
 
 ### What's real here
 
-The PBX is a real Asterisk 20 with its own CDR engine and the `cdr_custom` backend from Alpine Linux's
+The PBX is a real Asterisk 22 with its own CDR engine and the `cdr_custom` backend from Alpine Linux's
 Asterisk package. Every record is what Asterisk writes. Two things stand in:
 
 - **The phones are programs.** Each phone node runs `pjsua`, a command-line SIP (Session Initiation
@@ -1578,8 +1579,8 @@ The specification's values:
 ### Choosing the columns: cdr_custom
 
 `cdr_custom` reads `/etc/asterisk/cdr_custom.conf`. In its `[mappings]` section, each line names a
-file and gives the text of one line of it, written with dial-plan functions (Asterisk 20's sample
-`cdr_custom.conf`):
+file and gives the text of one line of it, written with dial-plan functions. Asterisk 22's sample
+`cdr_custom.conf` calls this a *legacy mapping*:
 
 ```text
 [mappings]
@@ -1595,12 +1596,22 @@ Master.csv => ${CSV_QUOTE(${CDR(uniqueid)})},${CSV_QUOTE(${CDR(linkedid)})},${CS
 
 So each line holds the twelve fields of the table above, in that order, each in quotes.
 
+Asterisk 22 also has *advanced mappings*: a section named after the file, with `format = dsv` (or
+`json`), a separator and quote character, and `fields =` listing the field names without the
+dial-plan functions. The sample says a legacy mapping needs an expensive function replacement at
+runtime for every record, and an advanced one far less. A legacy mapping like this one,
+with commas between the fields and only `CSV_QUOTE` and `CDR`, the module tries to turn into an
+advanced mapping itself. This lab keeps the legacy form, because each piece of it reads as what it does.
+
 ## Part 1 — Turning the records on
 
 ### The idea
 
 Today the engine is off and nothing is written. Two files change that: `cdr.conf` says "log", and
-`cdr_custom.conf` says what to write. Then both modules reread their files.
+`cdr_custom.conf` says what to write. Then the engine rereads its file, and the backend starts. It isn't
+running yet: when Asterisk 22 started, `cdr_custom.conf` didn't exist, so the module declined to load
+(the PBX log says `cdr_custom declined to load`). A reload only rereads a module that is running, so
+the backend needs `module load` this first time.
 
 **Task 1.** On `pbx`:
 
@@ -1608,10 +1619,10 @@ Today the engine is off and nothing is written. Two files change that: `cdr.conf
 2. Write the `[mappings]` section from **Concepts** into `/etc/asterisk/cdr_custom.conf` (the file
    doesn't exist yet).
 
-Then reload both and look at the status:
+Then reload the engine, load the backend and look at the status:
 
 ```sh terminal=pbx
-asterisk -rx "module reload cdr"; asterisk -rx "module reload cdr_custom.so"
+asterisk -rx "module reload cdr"; asterisk -rx "module load cdr_custom.so"
 ```
 
 ```sh terminal=pbx
@@ -1905,6 +1916,6 @@ Since then no part of Asterisk edits a CDR directly, and the behavior between se
 
 - [Asterisk documentation: CDR Specification](https://docs.asterisk.org/Configuration/Reporting/Call-Detail-Records-CDR/CDR-Specification/): the fields, Party A and B, dispositions, when one call leaves several records (Concepts, Parts 1–3); the overview: why CDRs struggled with multi-party calls, the Asterisk 12 rewrite, CEL from Asterisk 1.8 (Background)
 - [Asterisk documentation: cdr.conf](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/cdr/): `enable`, `unanswered`, `congestion`, `initiatedseconds` (Concepts, Part 1, Further consideration)
-- [Asterisk 20.9.3 sample cdr_custom.conf](https://github.com/asterisk/asterisk/blob/20.9.3/configs/samples/cdr_custom.conf.sample): `[mappings]`, `CDR()` and `CSV_QUOTE()`, the cdr-custom directory (Concepts)
+- [Asterisk 22.11.0 sample cdr_custom.conf](https://github.com/asterisk/asterisk/blob/22.11.0/configs/samples/cdr_custom.conf.sample): legacy `[mappings]` with `CDR()` and `CSV_QUOTE()`, advanced mappings with `fields =`, the cdr-custom directory (Concepts)
 - [Asterisk documentation: Channel Event Logging (CEL)](https://docs.asterisk.org/Configuration/Reporting/Channel-Event-Logging-CEL/) and [CEL Specification](https://docs.asterisk.org/Configuration/Reporting/Channel-Event-Logging-CEL/CEL-Specification/): the events, and CEL compared with CDRs (Going further)
 - [RFC 3261 §21.4.24](https://www.rfc-editor.org/rfc/rfc3261.html#section-21.4.24): `486 Busy Here` (Part 2)

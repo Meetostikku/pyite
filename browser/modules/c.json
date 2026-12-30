@@ -1,0 +1,15 @@
+{
+  "title": "C. Routing",
+  "labs": [
+    "labs/routing-frr/static",
+    "labs/routing-frr/route-selection",
+    "labs/routing-frr/ipv6-nd",
+    "labs/routing/vrrp",
+    "labs/ospf-frr/adjacencies/hellos",
+    "labs/ospf-frr/adjacencies/dr-bdr",
+    "labs/ospf-frr/adjacencies/p2p",
+    "labs/ospf-frr/adjacencies/mtu-exstart",
+    "labs/ospf-frr/lsdb-spf/spf-costs",
+    "labs/ospf-frr/lsdb-spf/ecmp"
+  ]
+}

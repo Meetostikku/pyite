@@ -18,7 +18,7 @@ You look after `srv1`, the office's container server on the office's local area 
 2. **Ticket 2, everyone:** "Nobody can open the new status page at `http://192.168.1.10:8080` from their desks. The service on srv1 says it is running."
 3. **Ticket 3, the finance team:** "The orders report export runs as the user `deploy`, rootless. Since its folder was moved to `/home/deploy/exports` on Monday, no report has shown up there. Its service is running."
 
-Every app and image in this lab was made for the lab: short shell scripts on alpine 3.20. Their sources and Containerfiles are in `/opt/office`. The services are Quadlet files: two of root's in `/etc/containers/systemd`, and one of `deploy`'s in `/home/deploy/.config/containers/systemd`.
+Every app and image in this lab was made for the lab: short shell scripts on alpine 3.25. Their sources and Containerfiles are in `/opt/office`. The services are Quadlet files: two of root's in `/etc/containers/systemd`, and one of `deploy`'s in `/home/deploy/.config/containers/systemd`.
 
 Your job: fix each ticket at its cause, in the file the service is built from, so that it stays fixed after a restart. Don't rebuild the images.
 
@@ -33,7 +33,7 @@ Your job: fix each ticket at its cause, in the file the service is built from, s
 > - Every PYITE lab node runs as a privileged container. That gives `srv1` the rights to make namespaces, mounts and control groups for the containers inside it.
 > - `reg1` doubles as "a user's desk". It is the other host on the LAN, so a request from it travels the way a user's would.
 >
-> **No internet.** `srv1` has no route to the internet. Alpine 3.20, the base image, is stored as an archive inside PYITE's lab image, and `reg1` loads it into its registry at start. When the lab starts, `srv1` builds the office's images from the sources in `/opt/office`, pushes them to `reg1:5000/office`, and the services pull them from there. `reg1` serves plain Hypertext Transfer Protocol (HTTP), so `/etc/containers/registries.conf.d/50-reg1.conf` marks it `insecure`. No command in this lab pulls from the internet.
+> **No internet.** `srv1` has no route to the internet. Alpine 3.25, the base image, is stored as an archive inside PYITE's lab image, and `reg1` loads it into its registry at start. When the lab starts, `srv1` builds the office's images from the sources in `/opt/office`, pushes them to `reg1:5000/office`, and the services pull them from there. `reg1` serves plain Hypertext Transfer Protocol (HTTP), so `/etc/containers/registries.conf.d/50-reg1.conf` marks it `insecure`. No command in this lab pulls from the internet.
 >
 > **On a real server** Podman runs straight on the machine's own kernel, and systemd is the machine's real process 1. Images come from a public registry or a company mirror, normally over an encrypted connection. The tickets, the commands and how to read their output are the same.
 
@@ -96,10 +96,10 @@ A few codes come from Podman itself, not from the program (podman-run(1), "Exit 
 These two runs, captured on `srv1` with the plain alpine image, show the difference. In each, `echo "exit code: $?"` prints the exit code of the `podman run` before it. The first program exits with its own code, 3. The second command doesn't exist in the image:
 
 ```console
-$ podman run --rm reg1:5000/library/alpine:3.20 sh -c "echo the program ends with its own code; exit 3"; echo "exit code: $?"
+$ podman run --rm reg1:5000/library/alpine:3.25 sh -c "echo the program ends with its own code; exit 3"; echo "exit code: $?"
 the program ends with its own code
 exit code: 3
-$ podman run --rm reg1:5000/library/alpine:3.20 no-such-command; echo "exit code: $?"
+$ podman run --rm reg1:5000/library/alpine:3.25 no-such-command; echo "exit code: $?"
 Error: crun: executable file `no-such-command` not found in $PATH: No such file or directory: OCI runtime attempted to invoke a command that was not found
 exit code: 127
 ```

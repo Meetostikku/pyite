@@ -37,10 +37,10 @@ DNS hostname of the server, as understood by the client".
 
 In TLS 1.3, everything the server sends after its
 ServerHello is encrypted (RFC 8446 §1.2), but the ClientHello itself isn't, so a classifier on the path can
-read the name and nothing else. Suricata's `tls.sni` keyword matches it: its rule documentation describes it
-as a "sticky buffer to match specifically and only on the TLS SNI buffer". A **sticky buffer** names one part of the traffic, and the keywords after it in the rule
+read the name and nothing else. Suricata's `tls.sni` keyword matches it: on the lab's Suricata 8.0.8,
+`suricata --list-keywords=tls.sni` describes it as a "sticky buffer to match specifically and only on the TLS SNI buffer". A **sticky buffer** names one part of the traffic, and the keywords after it in the rule
 apply to that part only
-([Suricata: Rules Format](https://docs.suricata.io/en/suricata-7.0.7/rules/intro.html)).
+([Suricata: Rules Format](https://docs.suricata.io/en/suricata-8.0.8/rules/intro.html)).
 
 ```text
 alert tls $HOME_NET any -> $EXTERNAL_NET 443 (msg:"steer: docs.example by server name"; tls.sni; content:"docs.example"; startswith; endswith; nocase; metadata:steer sni_v4; sid:1000101; rev:1;)
@@ -306,8 +306,8 @@ labctl check apps-steer-sni
 1. Suricata also parses QUIC (its name began as Quick UDP Internet Connections), the encrypted transport under
    Hypertext Transfer Protocol (HTTP) version 3.
 
-   In a run of this lab, `pc1` sent the sample client Initial packet
-   of RFC 9001 Appendix A.2 to `docs.example`'s address on UDP port 443, and Suricata 7.0.7's `quic` event named
+   In a run of this lab on Dec 25, on the lab's earlier Suricata 7.0.7, `pc1` sent the sample client Initial packet
+   of RFC 9001 Appendix A.2 to `docs.example`'s address on UDP port 443, and Suricata's `quic` event named
    the server (`"sni":"example.com"`). A `tls.sni` rule on QUIC, however, was refused ("can't set rule app
    proto to tls: already set to quic").
 
@@ -329,12 +329,12 @@ Simon Blake-Wilson, Magnus Nystrom, David Hopwood, Jan Mikkelsen and Tim Wright
 - [RFC 8446 §1.2](https://www.rfc-editor.org/rfc/rfc8446.html#section-1.2): what TLS 1.3 encrypts (Concepts)
 - [RFC 7413](https://www.rfc-editor.org/rfc/rfc7413.html): TCP Fast Open, data in the SYN (Concepts)
 - [RFC 9849](https://www.rfc-editor.org/rfc/rfc9849.html): Encrypted Client Hello (Part 2 quiz)
-- [Suricata 7.0.7: Rules Format](https://docs.suricata.io/en/suricata-7.0.7/rules/intro.html): what a sticky buffer is (Concepts)
-- [Suricata 7.0.7: TLS keywords](https://docs.suricata.io/en/suricata-7.0.7/rules/tls-keywords.html#tls-sni): `tls.sni` (Concepts, Task 1)
-- [Suricata 7.0.7: meta keywords](https://docs.suricata.io/en/suricata-7.0.7/rules/meta.html): `metadata`, `sid`, `rev` (Concepts)
+- [Suricata 8.0.8: Rules Format](https://docs.suricata.io/en/suricata-8.0.8/rules/intro.html): what a sticky buffer is (Concepts)
+- [Suricata 8.0.8: TLS keywords](https://docs.suricata.io/en/suricata-8.0.8/rules/tls-keywords.html#tls-sni): `tls.sni` (Concepts, Task 1)
+- [Suricata 8.0.8: meta keywords](https://docs.suricata.io/en/suricata-8.0.8/rules/meta.html): `metadata`, `sid`, `rev` (Concepts)
 - [sidallocation.org](https://sidallocation.org/): signature ID ranges, 1000000–1999999 reserved for local use (Concepts)
-- [Suricata 7.0.7: command line options](https://docs.suricata.io/en/suricata-7.0.7/command-line-options.html): `-k`, `-S`, `--af-packet`, `-q` (Task 1)
-- [Suricata 7.0.7: EVE JSON output](https://docs.suricata.io/en/suricata-7.0.7/output/eve/eve-json-output.html): alert and TLS events (Task 1, Security lens)
+- [Suricata 8.0.8: command line options](https://docs.suricata.io/en/suricata-8.0.8/command-line-options.html): `-k`, `-S`, `--af-packet`, `-q` (Task 1)
+- [Suricata 8.0.8: EVE JSON output](https://docs.suricata.io/en/suricata-8.0.8/output/eve/eve-json-output.html): alert and TLS events (Task 1, Security lens)
 - [tc-mirred(8)](https://man7.org/linux/man-pages/man8/tc-mirred.8.html): mirroring packets to another interface (Task 1)
 - Trial T6, Dec 24: inline with `nfq_set_mark` and beside the edge with `eve.json`; the verdict came at the client's fourth packet, 6 to 84 ms after the flow's first (Concepts, Part 1)
 - [RFC 9001 Appendix A.2](https://www.rfc-editor.org/rfc/rfc9001.html#appendix-A.2): the sample QUIC client Initial, server name `example.com` (Further consideration)

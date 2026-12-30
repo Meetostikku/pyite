@@ -3,7 +3,7 @@ uid: 01MAQED4VAJ3ZH868YAZ8HWXFT
 variant_of: 01MAJX7AE1QPH1X1046C262D6P
 level: advanced
 duration: 60
-tags: [syslog, troubleshooting, rsyslog, relay, loki, promtail, logql, alertmanager, frr, bgp]
+tags: [syslog, troubleshooting, rsyslog, relay, loki, alloy, logql, alertmanager, frr, bgp]
 summary: "Work three tickets on a site's log path: a router whose lines stopped reaching Loki, a session that Loki shows going down but never coming back up, and a flapping alert that never fires. Follow each from the router through the relay and the collector to the query, and fix it where it broke."
 objectives:
   - Follow a router's log line hop by hop (the router, the relay's listener, its archive, the forward, Loki) and say where it stopped

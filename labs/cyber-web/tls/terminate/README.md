@@ -20,7 +20,7 @@ The shop sells to customers on the internet side, and so far it does so over pla
 | `waf` | eth1 / eth2 | `192.168.10.10/24` / `192.168.20.1/24` | the reverse proxy; `shop.pyite.lab` is its address |
 | `shop` | eth1 | `192.168.20.10/24` | Juice Shop 20.5, the shop's application, plain HTTP on port 3000 |
 
-**What's real here.** nginx 1.26, OpenSSL 3.3, step-ca 0.25 and curl are the real tools, so every handshake and error is genuine. Some things are set up for the lab:
+**What's real here.** nginx 1.30.9, OpenSSL 3.5.10, step-ca 0.30.2 and curl are the real tools, so every handshake and error is genuine. Some things are set up for the lab:
 
 - The lab has no Domain Name System (DNS) server. Every node finds `shop.pyite.lab` and `ca.pyite.lab` in its `/etc/hosts` (`cyber-dns-email` teaches DNS).
 - `ca` makes a new root and intermediate at every lab start. A start-up script put the root's certificate into each node's trust store, as an administrator would after checking its fingerprint (Task 1 has you check it), or as a browser ships with public roots.

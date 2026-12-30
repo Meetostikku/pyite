@@ -21,6 +21,9 @@
 //                           workbook's paste buttons, Play, and a node window's CLI and Shell tabs.
 //   onNextLab(fn)           fn(nextId): the Checks panel's and the workbook's Next lab ▶ (nextId may be null)
 //   onDownload(fn)          fn({url, name, seconds}): a capture's ".pcap" file, saved by the host, not by the browser
+//   panels.register(id, {title, module})  a panel of its own in the Labs menu (ADR-0021): module is a same-origin
+//                           ES module URL whose mount(element, api) fills the panel; {} or null removes it.
+//                           Installed plugins' panels (GET /api/plugins) are registered this way by app.js.
 //   onWireshark(fn, {label, title})  fn({node, iface}): a capture's Wireshark button, with that label and tooltip,
 //                           instead of the menu of a link handler and commands to copy
 //
@@ -42,7 +45,7 @@
 "use strict";
 window.pyite = window.pyite || {};
 window.pyite.hooks = window.pyite.hooks || (function () {
-  const host = {}, opts = {}, presets = {}, impl = {}, subs = new Set();
+  const host = {}, opts = {}, presets = {}, impl = {}, subs = new Set(), own = new Map(), ownSubs = new Set();
   let queued = false;
   const reg = name => (fn, o) => { host[name] = typeof fn === "function" ? fn : null; opts[name] = o || {}; };
   const ask = (part, fn, none) => (...a) => impl[part] && impl[part][fn] ? impl[part][fn](...a) : none();
@@ -72,12 +75,19 @@ window.pyite.hooks = window.pyite.hooks || (function () {
       openNode: ask("panels", "openNode", () => null),
       openCapture: ask("panels", "openCapture", () => null),
       list: ask("panels", "list", () => []),
+      register(id, spec) {
+        if (spec && spec.module) own.set(String(id), {id: String(id), title: String(spec.title || id), module: String(spec.module)});
+        else own.delete(String(id));
+        ownSubs.forEach(fn => { try { fn(); } catch (e) { console.error("PYITE hook panels:", e); } });
+      },
     },
     topology: {links: ask("topology", "links", () => [])},
     // ---- app.js's side, not for hosts
     _host: name => host[name] || null,
     _opts: name => opts[name] || {},
     _preset: name => presets[name] || null,
+    _ownPanels: () => [...own.values()],
+    _onOwnPanels(fn) { ownSubs.add(fn); },
     _provide(parts) { Object.assign(impl, parts); },
     _changed() {   // the lab's state changed: subscribers hear once, after the change is done
       if (queued) return;

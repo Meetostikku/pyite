@@ -1,9 +1,9 @@
 # noc: the network operations center's host, in UTC, on a management LAN to each router (eth1-eth4) and to probe1
 # (eth5). One host runs every pipeline of this area; each program's file is written here and started once:
-#   rsyslog       syslog from the routers on UDP 514: names each sender, archives it, passes it to Promtail
-#   snmptrapd     traps on UDP 162; its handler writes one line per trap for Promtail
-#   nfcapd        IPFIX on UDP 4739 from r1; flow2loki turns each closed file into lines for Promtail
-#   Promtail      ships the three kinds of lines to Loki, with the labels job and host
+#   rsyslog       syslog from the routers on UDP 514: names each sender, archives it, passes it to Alloy
+#   snmptrapd     traps on UDP 162; its handler writes one line per trap for Alloy
+#   nfcapd        IPFIX on UDP 4739 from r1; flow2loki turns each closed file into lines for Alloy
+#   Alloy         ships the three kinds of lines to Loki, with the labels job and host
 #   Loki          the log store (and its ruler, for rules on log lines)
 #   Prometheus    scrapes the routers' exporters and probe1's probes; the SLO and network alert rules
 #   Alertmanager  groups the alerts and sends them to pager, a stand-in for a paging service
@@ -15,8 +15,8 @@ pkill lldpd 2>/dev/null
 sysctl -qw net.ipv6.conf.all.disable_ipv6=1
 for i in 1 2 3 4 5; do ip addr add 192.168.10$i.10/24 dev eth$i 2>/dev/null; done
 ip route del default dev eth0 2>/dev/null || true
-mkdir -p /etc/noc /etc/rsyslog.d /var/log/noc /var/log/remote /var/lib/flows /etc/loki/rules/fake /var/lib/loki /etc/promtail \
-  /var/lib/promtail /etc/prometheus/targets /etc/prometheus/rules /var/lib/prometheus /etc/alertmanager \
+mkdir -p /etc/noc /etc/rsyslog.d /var/log/noc /var/log/remote /var/lib/flows /etc/loki/rules/fake /var/lib/loki /etc/alloy \
+  /var/lib/alloy /etc/prometheus/targets /etc/prometheus/rules /var/lib/prometheus /etc/alertmanager \
   /var/lib/alertmanager /etc/grafana/provisioning/datasources /etc/grafana/provisioning/dashboards \
   /var/lib/grafana/dashboards /var/log/grafana /srv/lab
 
@@ -81,9 +81,12 @@ chmod 755 /usr/local/bin/noc-render
 
 # --- syslog: rsyslog receives RFC 3164 from the routers' BusyBox syslogd, names the sender by its address
 # (BusyBox sends no host name), archives each line with both times (the router's and its own), and passes
-# it to Promtail as RFC 5424 over TCP, with the router's time.
+# it to Alloy as RFC 5424 over TCP, with the router's time.
 cat > /etc/rsyslog.conf <<'CONF'
 # rsyslog on noc (rsyslog's own path: the VM's AppArmor profile for rsyslogd reads no other config file)
+# rsyslog 8.2610 drops its Linux capabilities at start through libcap-ng; the VM's AppArmor profile for rsyslogd
+# refuses that in a lab container and rsyslogd exits (Gitea #2791), so it keeps the container's set
+global(libcapng.enable="off")
 module(load="imudp")
 lookup_table(name="senders" file="/etc/rsyslog.d/senders.json")
 # the archive: one line per message, the time noc received it, then the time the router wrote
@@ -94,8 +97,8 @@ template(name="archive" type="list") {
   property(name="programname") constant(value=": ")
   property(name="msg" droplastlf="on" position.from="2") constant(value="\n")
 }
-# to Promtail: RFC 5424 with the router's time and the sender's name
-template(name="to-promtail" type="list") {
+# to Alloy: RFC 5424 with the router's time and the sender's name
+template(name="to-alloy" type="list") {
   constant(value="<") property(name="pri") constant(value=">1 ")
   property(name="timereported" dateFormat="rfc3339") constant(value=" ")
   property(name="$.host") constant(value=" ")
@@ -106,7 +109,7 @@ ruleset(name="from-routers") {
   set $.host = lookup("senders", $fromhost-ip);
   action(type="omfile" dynaFile="archive-file" template="archive")
   action(type="omfwd" target="127.0.0.1" port="1514" protocol="tcp" TCP_Framing="octet-counted"
-         template="to-promtail" queue.type="LinkedList" queue.size="20000")
+         template="to-alloy" queue.type="LinkedList" queue.size="20000")
 }
 input(type="imudp" port="514" ruleset="from-routers" rateLimit.interval="0")
 CONF
@@ -228,38 +231,93 @@ ruler:
 analytics: {reporting_enabled: false}   # no usage reports to Grafana Labs
 YML
 
-# --- Promtail: three jobs, each line labeled with job and host
-cat > /etc/promtail/promtail.yaml <<'YML'
-# Promtail on noc: ships syslog (from rsyslog), trap lines and flow lines to Loki. Every line gets job and host
-# (for flows, the exporter), the same host names Prometheus uses. Nothing is sent outside the lab.
-server: {http_listen_address: 127.0.0.1, http_listen_port: 9080, grpc_listen_port: 0, log_level: warn}
-positions: {filename: /var/lib/promtail/positions.yaml}
-clients: [{url: "http://127.0.0.1:3100/loki/api/v1/push"}]
-scrape_configs:
-  - job_name: syslog
-    syslog:
-      listen_address: 127.0.0.1:1514
-      listen_protocol: tcp
-      idle_timeout: 300s
-      use_incoming_timestamp: true     # the time the router wrote, not the time it arrived
-      labels: {job: syslog}
-    relabel_configs:
-      - {source_labels: [__syslog_message_hostname], target_label: host}
-      - {source_labels: [__syslog_message_app_name], target_label: app}
-      - {source_labels: [__syslog_message_severity], target_label: severity}
-  - job_name: traps
-    static_configs: [{targets: [localhost], labels: {job: traps, __path__: /var/log/noc/traps.log}}]
-    pipeline_stages:
-      - logfmt: {mapping: {ts: ts, host: host, trap: trap}}
-      - labels: {host: "", trap: ""}
-      - timestamp: {source: ts, format: RFC3339Nano}
-  - job_name: flows
-    static_configs: [{targets: [localhost], labels: {job: flows, __path__: /var/log/noc/flows.log}}]
-    pipeline_stages:
-      - logfmt: {mapping: {ts: ts, exporter: exporter, link: link}}
-      - labels: {host: exporter, link: ""}
-      - timestamp: {source: ts, format: RFC3339Nano}
-YML
+# --- Alloy: three pipelines, each line labeled with job and host
+cat > /etc/alloy/config.alloy <<'ALLOY'
+// Alloy on noc: ships syslog (from rsyslog), trap lines and flow lines to Loki. Every line gets job and host
+// (for flows, the exporter), the same host names Prometheus uses. Nothing is sent outside the lab.
+// Alloy wires components together: each one's forward_to names where its lines go next.
+
+logging {
+  level = "warn"
+}
+
+// syslog: rsyslog passes each router line on as RFC 5424 over TCP; keep the time the router wrote
+loki.source.syslog "from_rsyslog" {
+  listener {
+    address                = "127.0.0.1:1514"
+    protocol               = "tcp"
+    idle_timeout           = "300s"
+    use_incoming_timestamp = true     // the time the router wrote, not the time it arrived
+    labels                 = {job = "syslog"}
+  }
+  relabel_rules = loki.relabel.syslog_header.rules
+  forward_to    = [loki.write.to_loki.receiver]
+}
+
+// three syslog header fields become labels; Alloy drops the __syslog_ ones before sending
+loki.relabel "syslog_header" {
+  forward_to = []
+  rule {
+    source_labels = ["__syslog_message_hostname"]
+    target_label  = "host"
+  }
+  rule {
+    source_labels = ["__syslog_message_app_name"]
+    target_label  = "app"
+  }
+  rule {
+    source_labels = ["__syslog_message_severity"]
+    target_label  = "severity"
+  }
+}
+
+// traps: tail trap-to-loki's file; host and trap become labels, ts the line's time (noc's, at receipt)
+loki.source.file "traps_log" {
+  targets    = [{__path__ = "/var/log/noc/traps.log", job = "traps"}]
+  forward_to = [loki.process.traps_labels.receiver]
+}
+
+loki.process "traps_labels" {
+  stage.logfmt {
+    mapping = {ts = "ts", host = "host", trap = "trap"}
+  }
+  stage.labels {
+    values = {host = "", trap = ""}
+  }
+  stage.timestamp {
+    source = "ts"
+    format = "RFC3339Nano"
+  }
+  forward_to = [loki.write.to_loki.receiver]
+}
+
+// flows: tail flow2loki's file; the exporter becomes host, the link a label, ts the flow's end (r1's clock)
+loki.source.file "flows_log" {
+  targets    = [{__path__ = "/var/log/noc/flows.log", job = "flows"}]
+  forward_to = [loki.process.flows_labels.receiver]
+}
+
+loki.process "flows_labels" {
+  stage.logfmt {
+    mapping = {ts = "ts", exporter = "exporter", link = "link"}
+  }
+  stage.labels {
+    values = {host = "exporter", link = ""}
+  }
+  stage.timestamp {
+    source = "ts"
+    format = "RFC3339Nano"
+  }
+  forward_to = [loki.write.to_loki.receiver]
+}
+
+// Loki, on this host
+loki.write "to_loki" {
+  endpoint {
+    url = "http://127.0.0.1:3100/loki/api/v1/push"
+  }
+}
+ALLOY
 
 # --- Prometheus: the targets come from noc-render's files; probe1 probes web1 for the SLO
 cat > /etc/prometheus/prometheus.yml <<'YML'
@@ -571,7 +629,9 @@ pgrep -x nfcapd >/dev/null || nfcapd -D -w /var/lib/flows -p 4739 -t 10 -P /run/
 pgrep -f /usr/local/bin/flow2loki >/dev/null || setsid /usr/local/bin/flow2loki >/var/log/noc/flow2loki.log 2>&1 < /dev/null &
 pgrep -f /usr/local/bin/pager >/dev/null || setsid /usr/local/bin/pager >/var/log/noc/pager.log 2>&1 < /dev/null &
 pgrep -x loki >/dev/null || nohup loki -config.file=/etc/loki/loki.yaml >/var/log/loki.log 2>&1 &
-pgrep -x promtail >/dev/null || nohup promtail -config.file=/etc/promtail/promtail.yaml >/var/log/promtail.log 2>&1 &
+# Alloy: its UI and /metrics on 127.0.0.1:12345, the files' read positions under /var/lib/alloy, no usage reports
+pgrep -x alloy >/dev/null || nohup alloy run --server.http.listen-addr=127.0.0.1:12345 --storage.path=/var/lib/alloy \
+  --disable-reporting /etc/alloy/config.alloy >/var/log/alloy.log 2>&1 &
 pgrep -x prometheus >/dev/null || nohup prometheus --config.file=/etc/prometheus/prometheus.yml \
   --storage.tsdb.path=/var/lib/prometheus --web.listen-address=127.0.0.1:9090 --web.enable-lifecycle \
   >/var/log/prometheus.log 2>&1 &

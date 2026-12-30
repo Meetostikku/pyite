@@ -578,16 +578,16 @@ not for the old keys' disappearance.
 
 ## Reference
 
-- [BIND 9.18: DNSSEC guide](https://bind9.readthedocs.io/en/v9.18.41/dnssec-guide.html): key states, rollovers, CDS, `parental-agents` (Concepts, Parts 1–2)
-- [BIND 9.18 ARM: rndc](https://bind9.readthedocs.io/en/v9.18.41/manpages.html#rndc-name-server-control-utility): `dnssec -status`, `-rollover -key`, `-checkds` (Parts 1–2)
-- [BIND 9.18 ARM: dnssec-loadkeys-interval](https://bind9.readthedocs.io/en/v9.18.41/reference.html#namedconf-statement-dnssec-loadkeys-interval): how often keys are checked (Concepts)
-- [BIND 9.18 ARM: dnssec-policy](https://bind9.readthedocs.io/en/v9.18.41/reference.html#dnssec-policy-grammar): TTLs, delays and safeties, and their defaults (Concepts)
+- [BIND 9.20: DNSSEC guide](https://bind9.readthedocs.io/en/v9.20.30/dnssec-guide.html): key states, rollovers, CDS, `parental-agents` (Concepts, Parts 1–2)
+- [BIND 9.20 ARM: rndc](https://bind9.readthedocs.io/en/v9.20.30/manpages.html#rndc-name-server-control-utility): `dnssec -status`, `-rollover -key`, `-checkds` (Parts 1–2)
+- [BIND 9.20 ARM: dnssec-loadkeys-interval](https://bind9.readthedocs.io/en/v9.20.30/reference.html#namedconf-statement-dnssec-loadkeys-interval): how often keys are checked (Concepts)
+- [BIND 9.20 ARM: dnssec-policy](https://bind9.readthedocs.io/en/v9.20.30/reference.html#dnssec-policy-block-grammar): TTLs, delays and safeties, and their defaults (Concepts)
 - [RFC 6781 §4.1](https://www.rfc-editor.org/rfc/rfc6781.html#section-4.1): pre-publish ZSK and KSK rollovers (Concepts, Part 1)
 - [RFC 7583 §3](https://www.rfc-editor.org/rfc/rfc7583.html#section-3): rollover timelines, double-KSK (Concepts, Part 2)
 - [RFC 7344](https://www.rfc-editor.org/rfc/rfc7344.html): CDS and CDNSKEY, and what the parent must check (Part 2)
 - [RFC 8078](https://www.rfc-editor.org/rfc/rfc8078.html): §4 the delete request (Concepts, Part 2)
 - [RFC 4035 §5.3.1](https://www.rfc-editor.org/rfc/rfc4035.html#section-5.3.1): expired signatures fail (Part 3)
-- [delv(1)](https://bind9.readthedocs.io/en/v9.18.41/manpages.html#delv-dns-lookup-and-validation-utility): `-a`, `+root` (Part 2, `cds-sync`)
+- [delv(1)](https://bind9.readthedocs.io/en/v9.20.30/manpages.html#delv-dns-lookup-and-validation-utility): `-a`, `+root` (Part 2, `cds-sync`)
 - [unbound-control(8)](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound-control.html): `flush_bogus` (Part 3)
 - [BusyBox date](https://busybox.net/downloads/BusyBox.html#date): `-D` input format (Part 3)
 - [NIST SP 800-81 Rev. 3](https://csrc.nist.gov/pubs/sp/800/81/r3/final): §3.8.1 key lifetimes, §3.8.2 validity periods (Scenario, Part 3)

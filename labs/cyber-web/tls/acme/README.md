@@ -13,9 +13,9 @@ In this lab the lab CA learns the Automatic Certificate Management Environment (
 | Node | Interface | Address | Role |
 |---|---|---|---|
 | `client` | eth1 | `192.168.1.10/24` | alice's computer |
-| `ca` | eth1 | `192.168.3.10/24` | step-ca 0.25 at `ca.pyite.lab`; its log is `/var/log/step-ca.log` |
+| `ca` | eth1 | `192.168.3.10/24` | step-ca 0.30.2 at `ca.pyite.lab`; its log is `/var/log/step-ca.log` |
 | `fw1` | eth3 / eth4 | `192.168.3.1` / `192.168.10.1` | lets anyone reach waf on 80 and 443, and ca on 443 |
-| `waf` | eth1 | `192.168.10.10/24` | nginx and lego 4.16, the ACME client |
+| `waf` | eth1 | `192.168.10.10/24` | nginx and lego 5.5.2, the ACME client |
 
 ## Concepts for this lab
 
@@ -139,7 +139,9 @@ The port-80 site redirects everything to HTTPS since `websec-tls-terminate`. RFC
 | `--domains shop.pyite.lab` | the name to order |
 | `--http --http.webroot /var/www/acme` | answer HTTP-01 by writing the file under nginx's webroot |
 | `--path /etc/lego` | where to keep the account and the certificates |
-| `run` | register if needed, order, prove, finalize, save |
+| `run` | get a certificate (register if needed, order, prove, finalize, save), or renew it when it is due |
+| `--renew-days 30` | renew when fewer than this many days are left; without it lego decides from the certificate's lifetime (Task 3) |
+| `--deploy-hook "nginx -s reload"` | a command to run after a certificate is created or renewed (Task 3) |
 
 ```show
 title: The CA fetches the token over plain HTTP
@@ -220,9 +222,9 @@ nginx -t && nginx -s reload
 Then the certificate, and the switch:
 
 ```bash on:waf
-LEGO_CA_CERTIFICATES=/etc/pyite/root.crt lego --server https://ca.pyite.lab/acme/acme/directory \
+LEGO_CA_CERTIFICATES=/etc/pyite/root.crt lego run --server https://ca.pyite.lab/acme/acme/directory \
   --email ops@pyite.lab --accept-tos --domains shop.pyite.lab \
-  --http --http.webroot /var/www/acme --path /etc/lego run
+  --http --http.webroot /var/www/acme --path /etc/lego
 sed -i 's#/etc/nginx/tls/shop.crt#/etc/lego/certificates/shop.pyite.lab.crt#; s#/etc/nginx/tls/shop.key#/etc/lego/certificates/shop.pyite.lab.key#' /etc/nginx/http.d/shop.conf
 nginx -t && nginx -s reload
 ```
@@ -281,7 +283,7 @@ choices:
 
 ### The idea
 
-lego renews a certificate when fewer than `--days` days are left. With a 24-hour certificate and the default 30, every run renews. Renewal is a whole new order: new key, new challenge, new serial number. nginx must then load the new files, which `--renew-hook` does, and only when a renewal happened. A daily job does the rest.
+`lego run` also renews: when a certificate already exists, it renews it if it is due. Without `--renew-days`, lego 5 renews a short-lived certificate only once about half its life has passed. So the lab passes `--renew-days 30`, "renew when fewer than 30 days are left", and with a 24-hour certificate every run renews. Renewal is a whole new order: new key, new challenge, new serial number. nginx must then load the new files, which `--deploy-hook` does, and only after a certificate was created or renewed. A daily job does the rest.
 
 ```show
 title: A 24-hour certificate on a daily renewal
@@ -291,19 +293,19 @@ scene:
   type: lanes
   from: "throwaway run of websec-tls-acme (Tasks 2-3): lego, step-ca.log, step certificate inspect"
   lanes: [{a: certificate A}, {b: certificate B}, {lego: lego on waf}]
-  slots: [{run: "19:25:14 lego run"}, {renew: "19:25:23 lego renew"}, {cron: daily at 03:17}, {end: "Dec 20: expires"}]
+  slots: [{run: "19:25:14 lego run"}, {renew: "19:25:23 lego run again"}, {cron: daily at 03:17}, {end: "Dec 20: expires"}]
 simulate:
   - caption: "lego run orders the first certificate from the acme provisioner. step-ca signs certificate A."
     pins: {now: run}
     mark: {lego.run: {text: new order, tone: info}, a.run: {text: serial 3326…4535, tone: ok}}
   - caption: "A is valid from 19:24:14 to 19:25:14 the next day: 24 hours, plus the minute step-ca back-dates."
     mark: {a.end: {text: "to 2026-12-20T19:25:14Z", tone: info}}
-  - caption: "Task 3's lego renew: lego prints \"Trying renewal with 23 hours remaining\", under its 30 days, so it orders again. New key, new challenge, new serial."
+  - caption: "Task 3's second lego run: lego logs \"Trying renewal\" with about 24 hours left, under its --renew-days 30, so it orders again. New key, new challenge, new serial."
     pins: {now: renew}
-    mark: {lego.renew: {text: 23 hours remaining, tone: warn}, b.renew: {text: serial 3151…7885, tone: ok}, a.renew: {text: replaced, tone: muted}}
-  - caption: "The renew hook reloads nginx, and client now gets certificate B, valid until 19:25:23 the next day."
+    mark: {lego.renew: {text: about 24 hours left, tone: warn}, b.renew: {text: serial 3151…7885, tone: ok}, a.renew: {text: replaced, tone: muted}}
+  - caption: "The deploy hook reloads nginx, and client now gets certificate B, valid until 19:25:23 the next day."
     mark: {b.end: {text: "to 2026-12-20T19:25:23Z", tone: ok}, a.end: {text: "to 2026-12-20T19:25:14Z", tone: muted}}
-  - caption: "crond runs the same renew every day at 03:17 (17 3 * * *). Each run renews; a run that fails leaves B in use until it expires (its NotAfter date), so a gap longer than that is an outage."
+  - caption: "crond runs the same command every day at 03:17 (17 3 * * *). Each run renews; a run that fails leaves B in use until it expires (its NotAfter date), so a gap longer than that is an outage."
     pins: {now: cron}
     mark: {lego.cron: {text: 17 3 * * *, tone: info}}
 ```
@@ -313,18 +315,30 @@ simulate:
 **Task 3.** Renew now, with nginx reloaded by the hook, then schedule it every day:
 
 ```bash on:waf
-LEGO_CA_CERTIFICATES=/etc/pyite/root.crt lego --server https://ca.pyite.lab/acme/acme/directory \
+LEGO_CA_CERTIFICATES=/etc/pyite/root.crt lego run --server https://ca.pyite.lab/acme/acme/directory \
   --email ops@pyite.lab --accept-tos --domains shop.pyite.lab \
   --http --http.webroot /var/www/acme --path /etc/lego \
-  renew --days 30 --no-random-sleep --renew-hook "nginx -s reload"
+  --renew-days 30 --no-random-sleep --deploy-hook "nginx -s reload"
 cat > /etc/crontabs/root <<'EOF'
-# renew shop.pyite.lab's certificate every day at 03:17 (lego renews when under 30 days are left)
-17 3 * * * LEGO_CA_CERTIFICATES=/etc/pyite/root.crt lego --server https://ca.pyite.lab/acme/acme/directory --email ops@pyite.lab --accept-tos --domains shop.pyite.lab --http --http.webroot /var/www/acme --path /etc/lego renew --days 30 --renew-hook "nginx -s reload"
+# renew shop.pyite.lab's certificate every day at 03:17 (--renew-days 30: lego renews when under 30 days are left)
+17 3 * * * LEGO_CA_CERTIFICATES=/etc/pyite/root.crt lego run --server https://ca.pyite.lab/acme/acme/directory --email ops@pyite.lab --accept-tos --domains shop.pyite.lab --http --http.webroot /var/www/acme --path /etc/lego --renew-days 30 --deploy-hook "nginx -s reload"
 EOF
 pidof crond >/dev/null || crond
 ```
 
-lego prints `Trying renewal with 23 hours remaining`. `--no-random-sleep` skips the random wait lego adds before a renewal (about a minute in our run): useful by hand, but the cron line keeps it, so thousands of servers on the same schedule don't hit a CA at the same second.
+lego logs the renewal:
+
+```text
+INFO  Renewing certificate cert-name=shop.pyite.lab
+INFO  Trying renewal. cert-name=shop.pyite.lab time-remaining=23h59m52s356260588ns
+INFO  Obtaining bundled SAN certificate. domains=shop.pyite.lab
+INFO  http01: Trying to solve HTTP-01. domain=shop.pyite.lab
+INFO  The server validated our request. domain=shop.pyite.lab
+INFO  Server responded with a certificate. domains=shop.pyite.lab
+INFO  Writing file. filepath=/etc/lego/certificates/shop.pyite.lab.crt
+```
+
+lego also prints a `WARN` line that the server does not advertise a renewal info endpoint: lego 5 asks the CA first (ACME Renewal Information, RFC 9773), and the lab CA has none. `--no-random-sleep` skips the random wait lego adds before a renewal (over a minute in our run): useful by hand, but the cron line keeps it, so thousands of servers on the same schedule don't hit a CA at the same second.
 
 ### What happened
 
@@ -335,15 +349,15 @@ grep provisioner=acme /var/log/step-ca.log | grep -o 'serial=[0-9]*'
 Two serial numbers now (`4371…4259`, then `4619…5838` in our run), and `step certificate inspect https://shop.pyite.lab --short` on client shows the second. Nobody touched a password, and nobody will in 24 hours. What still needs a person is watching that it keeps happening: lego's exit status and the certificate's end date are what a monitor should read.
 
 ```quiz
-question: "Why does the cron line use --renew-hook rather than a plain nginx -s reload after lego?"
+question: "Why does the cron line use --deploy-hook rather than a plain nginx -s reload after lego?"
 choices:
   - text: "The hook runs only when a certificate was renewed, so nginx isn't reloaded for nothing"
     correct: true
-    why: "lego's own help: the hook runs only when the certificates are effectively renewed."
+    why: "lego's flags reference: the hook runs after a certificate is successfully created or renewed."
   - text: "nginx can't read lego's files without the hook"
     why: "nginx reads the files at every reload; the hook only decides when to reload."
   - text: "The hook makes lego renew earlier"
-    why: "When to renew is --days; the hook runs after."
+    why: "When to renew is --renew-days; the hook runs after."
 ```
 
 ## Part 4 — Mutual TLS for the admin data
@@ -421,9 +435,9 @@ simulate:
     send:
       - {from: waf, to: client, label: "settings (EncryptedExtensions)"}
       - {from: waf, to: client, label: "send yours (CertificateRequest)", at: 0.8, pdu: {proto: TLS 1.3 CertificateRequest, length: "0x6d"}}
-  - caption: "Then waf proves itself: its certificate chain for CN=shop.pyite.lab, a signature with its key over the handshake (CertificateVerify), and its end of the handshake (Finished)."
+  - caption: "Then waf proves itself: its certificate chain for shop.pyite.lab (the name in the certificate's subject alternative name: lego 5 leaves the subject empty unless told `--enable-cn`), a signature with its key over the handshake (CertificateVerify), and its end of the handshake (Finished)."
     send:
-      - {from: waf, to: client, label: "its cert, CN=shop.pyite.lab"}
+      - {from: waf, to: client, label: "its cert, for shop.pyite.lab"}
       - {from: waf, to: client, label: "signature, done (Verify, Finished)", at: 0.8}
   - caption: "client answers with alice's certificate (CN=alice@pyite.lab, 30 days from the staff provisioner) and a signature with her private key over the handshake so far (CertificateVerify)."
     send:
@@ -556,7 +570,7 @@ choices:
 | Challenge | One way the client may prove control of a name | Concepts for this lab |
 | Key authorization | The token, a dot and a hash of the account's public key | Concepts for this lab |
 | Account key | The key pair that signs every request the ACME client makes | Concepts for this lab |
-| Renew hook | A command that runs only when a certificate was renewed | Part 3 — Renewal without a person |
+| Deploy hook | A command that runs only after a certificate was created or renewed | Part 3 — Renewal without a person |
 | Mutual TLS | TLS in which the server also asks the client for a certificate | Part 4 — Mutual TLS for the admin data |
 | Subject | The name in a certificate, here checked against a list of who may enter | Part 4 — Mutual TLS for the admin data |
 | Case-insensitive location | An nginx path rule that ignores upper and lower case, as the application does | Part 4 — Mutual TLS for the admin data |
@@ -585,7 +599,9 @@ The people behind ACME wanted the cost of getting a certificate gone for everyon
 - [RFC 8446 §4.3.2, §4.4.2](https://www.rfc-editor.org/rfc/rfc8446.html#section-4.3.2): CertificateRequest, the client's Certificate and CertificateVerify (Part 4)
 - [step-ca ACME basics](https://smallstep.com/docs/step-ca/acme-basics/) and [provisioners](https://smallstep.com/docs/step-ca/provisioners/): the ACME provisioner and its claims (Part 1)
 - [step ca provisioner add](https://smallstep.com/docs/step-cli/reference/ca/provisioner/add/): `--type ACME`, `--x509-default-dur`, `--x509-max-dur`, and the reload by SIGHUP (Part 1)
-- [lego CLI documentation](https://go-acme.github.io/lego/usage/cli/): `run`, `renew`, `--http.webroot`, `--renew-hook`, `LEGO_CA_CERTIFICATES` (Parts 2, 3)
+- [lego CLI documentation](https://go-acme.github.io/lego/usage/cli/): `run`, `--renew-days`, `--http.webroot`, `--deploy-hook`, `LEGO_CA_CERTIFICATES` (Parts 2, 3)
+- [lego CLI migration guide](https://go-acme.github.io/lego/migration/cli/): lego 5 moves the options after the command, removes `renew` (`run` renews), renames `--days` to `--renew-days` and `--renew-hook` to `--deploy-hook` (Parts 2, 3)
+- [lego flags reference](https://go-acme.github.io/lego/references/ref-flags/index.html): `--renew-days` and its default, `--deploy-hook`, `--no-random-sleep` (Part 3)
 - [nginx ngx_http_ssl_module](https://nginx.org/en/docs/http/ngx_http_ssl_module.html): `ssl_verify_client`, `ssl_client_certificate`, `ssl_verify_depth`, `$ssl_client_verify`, `$ssl_client_s_dn` (Part 4)
 - [nginx ngx_http_map_module](https://nginx.org/en/docs/http/ngx_http_map_module.html): `map` (Part 4)
 - [nginx `location`](https://nginx.org/en/docs/http/ngx_http_core_module.html#location): prefix and `~*` (case-insensitive) regular-expression locations (Part 4)

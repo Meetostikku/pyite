@@ -24,7 +24,7 @@ questions:
       - ulogd is what drops the packets
     lab: soc-triage-collect
     why: A log group is a queue in the kernel; something must read it and turn each packet into a record.
-  - q: Loki stores a line at the moment Promtail read it, not at the time written in the line. What goes wrong in an investigation?
+  - q: Loki stores a line at the moment Alloy read it, not at the time written in the line. What goes wrong in an investigation?
     options:
       - Lines that were sent late or in a batch land at the wrong place in the timeline
       - Nothing, because the two times are always the same

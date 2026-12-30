@@ -1,4 +1,4 @@
-# shipper: the site's log server (Alpine, rsyslog 8.2404 with its Elasticsearch output, which also writes to
+# shipper: the site's log server (Alpine, rsyslog 8.2610 with its Elasticsearch output, which also writes to
 # OpenSearch). It receives syslog from r1 and r2 over UDP 514 on its two log-LAN ports, names each sender,
 # and keeps a copy per sender in /var/log/senders/. Task 2 adds the output to OpenSearch: it replaces
 # /etc/rsyslog.d/store.conf, whose ruleset to-store from-routers calls. search (OpenSearch) is at
@@ -34,6 +34,9 @@ ruleset(name="to-store") { }
 CONF
 cat > /etc/rsyslog.conf <<'CONF'
 # shipper's rsyslog: syslog from the routers on UDP 514, handled by the ruleset from-routers
+# rsyslog 8.2610 drops its Linux capabilities at start through libcap-ng; the VM's AppArmor profile for rsyslogd
+# refuses that in a lab container and rsyslogd exits (Gitea #2791), so it keeps the container's set
+global(libcapng.enable="off")
 module(load="imudp")
 lookup_table(name="senders" file="/etc/rsyslog.d/senders.json")
 template(name="per-sender-line" type="string"

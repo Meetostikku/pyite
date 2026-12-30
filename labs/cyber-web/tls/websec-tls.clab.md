@@ -36,7 +36,7 @@ The shop sells to customers on the internet side, and so far it does so over pla
 | `waf` | eth1 / eth2 | `192.168.10.10/24` / `192.168.20.1/24` | the reverse proxy; `shop.pyite.lab` is its address |
 | `shop` | eth1 | `192.168.20.10/24` | Juice Shop 20.5, the shop's application, plain HTTP on port 3000 |
 
-**What's real here.** nginx 1.26, OpenSSL 3.3, step-ca 0.25 and curl are the real tools, so every handshake and error is genuine. Some things are set up for the lab:
+**What's real here.** nginx 1.30.9, OpenSSL 3.5.10, step-ca 0.30.2 and curl are the real tools, so every handshake and error is genuine. Some things are set up for the lab:
 
 - The lab has no Domain Name System (DNS) server. Every node finds `shop.pyite.lab` and `ca.pyite.lab` in its `/etc/hosts` (`cyber-dns-email` teaches DNS).
 - `ca` makes a new root and intermediate at every lab start. A start-up script put the root's certificate into each node's trust store, as an administrator would after checking its fingerprint (Task 1 has you check it), or as a browser ships with public roots.
@@ -438,13 +438,13 @@ Press **Next lab** on the canvas when you finish lab 1 (or run `sudo labctl next
 
 ## Scenario
 
-waf's HTTPS works, but nobody has decided *which* Transport Layer Security (TLS) it speaks. The site includes `/etc/nginx/tls-policy.conf`, a file inherited from an earlier team, and the protocol versions come from Alpine's packaged `nginx.conf`. An audit is coming. In this lab you find out what waf really accepts, bring it in line with Mozilla's "intermediate" profile, compare that with what the National Institute of Standards and Technology (NIST) asks of United States government servers, and prove the result from outside.
+waf's HTTPS works, but nobody has decided *which* Transport Layer Security (TLS) it speaks. The site includes `/etc/nginx/tls-policy.conf`, a file inherited from an earlier team. Its protocol versions and its cipher order were copied from Alpine's packaged `nginx.conf` of the time. An audit is coming. In this lab you find out what waf really accepts, bring it in line with Mozilla's "intermediate" profile, compare that with what the National Institute of Standards and Technology (NIST) asks of United States government servers, and prove the result from outside.
 
 | Node | Interface | Address | Role |
 |---|---|---|---|
-| `client` | eth1 | `192.168.1.10/24` | OpenSSL 3.3 client: tries one version or suite at a time |
+| `client` | eth1 | `192.168.1.10/24` | OpenSSL 3.5.10 client: tries one version or suite at a time |
 | `auditor` | eth1 | `192.168.2.10/24` | Debian 13 with testssl.sh 3.2.1 (the command is `testssl`) |
-| `waf` | eth1 | `192.168.10.10/24` | nginx 1.26 with OpenSSL 3.3, `shop.pyite.lab` |
+| `waf` | eth1 | `192.168.10.10/24` | nginx 1.30.9 with OpenSSL 3.5.10, `shop.pyite.lab` |
 
 The others (`ca`, `fw1`, `shop`) are as in `websec-tls-terminate`.
 
@@ -470,7 +470,7 @@ The cost is that the range has a bottom end. Whatever you still accept is what a
 
 OpenSSL refuses some things whatever the application asks, by its **security level** (`SSL_CTX_set_security_level(3)`). From level 1 up, OpenSSL 3 disables TLS 1.0 and 1.1 and refuses signatures made with the old hashes Message Digest 5 (MD5) and SHA-1; unless it was built otherwise, the default is level 2. A cipher string can change the level: `@SECLEVEL=0` at its end means "everything is permitted". That is exactly what someone may add to let an old client in.
 
-The level exists because the safe way used to be tedious: an application had to set its ciphers, curves, key sizes and signature algorithms one by one, and some couldn't be checked at all. One number now covers them all, and it holds whatever the application asks for: with a cipher string of ALL, only the suites that meet the level are allowed ([OpenSSL, SSL_CTX_set_security_level](https://docs.openssl.org/3.3/man3/SSL_CTX_set_security_level/)).
+The level exists because the safe way used to be tedious: an application had to set its ciphers, curves, key sizes and signature algorithms one by one, and some couldn't be checked at all. One number now covers them all, and it holds whatever the application asks for: with a cipher string of ALL, only the suites that meet the level are allowed ([OpenSSL, SSL_CTX_set_security_level](https://docs.openssl.org/3.5/man3/SSL_CTX_set_security_level/)).
 
 Lowering it is just as sweeping. It relaxes every one of those limits, not just the one the old client tripped over.
 
@@ -506,19 +506,23 @@ Field measurements found that a significant number of middleboxes, the firewalls
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-tls-policy).*
 
-**Predict.** Alpine's `nginx.conf` says `ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;`. Will waf accept TLS 1.1 from a client that allows it?
+**Predict.** The inherited policy file says `ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;`. Will waf accept TLS 1.1 from a client that allows it?
 
 Look at what is loaded, then try:
 
 ```sh terminal=waf
-nginx -T 2>/dev/null | grep -n -E 'ssl_protocols|ssl_ciphers|ssl_prefer_server_ciphers'
+nginx -T 2>/dev/null | grep -E 'ssl_protocols|ssl_ciphers|ssl_prefer_server_ciphers'
 ```
 
 ```text
-57:	ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;
-65:	ssl_prefer_server_ciphers on;
-237:ssl_ciphers HIGH:!aNULL:!MD5:@SECLEVEL=0;
+	#ssl_protocols TLSv1.2 TLSv1.3;
+	#ssl_ciphers HIGH:!aNULL:!MD5;
+ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;
+ssl_prefer_server_ciphers on;
+ssl_ciphers HIGH:!aNULL:!MD5:@SECLEVEL=0;
 ```
+
+The first two lines are from Alpine's `nginx.conf`, and they are commented out (`#`). The other three are from `/etc/nginx/tls-policy.conf`, and those are the ones nginx uses.
 
 ```sh terminal=client
 timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab -tls1_1 -cipher 'DEFAULT:@SECLEVEL=0' -brief </dev/null
@@ -535,12 +539,13 @@ Verification: OK
 
 Without `-cipher`, the client itself refuses (`no protocols available`): today's OpenSSL protects its own users. The server is the one with the hole.
 
-**Task 1.** Name the versions in the policy file, so the shop doesn't depend on a distribution's default:
+**Task 1.** Replace the inherited versions in the policy file with the two the shop means to accept:
 
 ```sh terminal=waf
 cat > /etc/nginx/tls-policy.conf <<'EOF'
 # TLS settings for every site on waf.
 ssl_protocols TLSv1.2 TLSv1.3;
+ssl_prefer_server_ciphers on;
 # 2025-03: the warehouse's old handheld scanners could not connect. Lowered OpenSSL's
 # security level so they can.
 ssl_ciphers HIGH:!aNULL:!MD5:@SECLEVEL=0;
@@ -559,9 +564,11 @@ tls1_3: accepted
 
 ### What happened
 
-The answer to the Predict was yes, and not because of `ssl_protocols` alone. Alpine's file enabled TLS 1.1, and at OpenSSL's default security level it would still have been refused; the `@SECLEVEL=0` added for the scanners removed that second guard. Two settings in two files, each harmless on its own.
+The answer to the Predict was yes, and not because of `ssl_protocols` alone. The line copied from Alpine enabled TLS 1.1, and at OpenSSL's default security level it would still have been refused; the `@SECLEVEL=0` added for the scanners removed that second guard. Two settings added at different times, each harmless on its own.
 
-Now `ssl_protocols` in the site's own policy says what the shop accepts, and a TLS 1.1 client gets the alert `protocol version` (alert number 70, RFC 8446 §6.2). The scanners need a separate answer: a separate name and policy for them, or new scanners.
+Alpine's own package used to set exactly the two lines the earlier team copied: in Alpine 3.20, `nginx.conf` has `ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;` and `ssl_prefer_server_ciphers on;` ([aports, 3.20-stable](https://gitlab.alpinelinux.org/alpine/aports/-/blob/3.20-stable/main/nginx/nginx.conf)). Alpine 3.25's no longer does: it comments `ssl_protocols` out and relies on nginx's default, and has no `ssl_prefer_server_ciphers` line ([aports, 3.25-stable](https://gitlab.alpinelinux.org/alpine/aports/-/blob/3.25-stable/main/nginx/nginx.conf)). The package moved on and the copy didn't. A copied default outlives the package that set it, so the copy needs an owner and a review like any other setting.
+
+Now `ssl_protocols` in the site's own policy says what the shop chose, not what it once copied, and a TLS 1.1 client gets the alert `protocol version` (alert number 70, RFC 8446 §6.2). The scanners need a separate answer: a separate name and policy for them, or new scanners.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-tls-policy).*
 
@@ -586,7 +593,7 @@ The CBC problem is one of order. The receiver has to decrypt and remove the padd
 
 ### Who chooses
 
-The client lists suites in its order of preference; the server picks one. With `ssl_prefer_server_ciphers on` (Alpine's setting) the server walks its own list instead. Mozilla's intermediate profile sets it off: every suite on its list is strong, so the client may choose, for example ChaCha20-Poly1305 on a phone without AES hardware.
+The client lists suites in its order of preference; the server picks one. With `ssl_prefer_server_ciphers on` (the inherited policy file's setting) the server walks its own list instead. Mozilla's intermediate profile sets it off: every suite on its list is strong, so the client may choose, for example ChaCha20-Poly1305 on a phone without AES hardware.
 
 ### The three rulebooks
 
@@ -599,7 +606,9 @@ The client lists suites in its order of preference; the server picks one. With `
 | Server order | `server_preferred_order: false` | the server may choose (§3.3.1) | servers MUST prefer `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256` over weaker suites when offered (§4.2.1) |
 | Key exchange groups | `X25519MLKEM768`, `X25519`, `prime256v1`, `secp384r1` | at least one of P-256 and P-384 (§3.4.2.2) | |
 
-They agree on the core (TLS 1.2 and 1.3, ECDHE, AEAD) and differ at the edges. A government server following NIST would drop the ChaCha20 suites; Mozilla drops CBC, which NIST still allows. Mozilla's first group, `X25519MLKEM768`, is a hybrid that adds a post-quantum key exchange to X25519. OpenSSL 3.3 doesn't have it: `ssl_ecdh_curve X25519MLKEM768:…` makes `nginx -t` fail with `SSL_CTX_set1_curves_list(...) failed` (measured), so this lab uses the other three. An auditor would ask about that gap, so it is in the Implementation notes.
+They agree on the core (TLS 1.2 and 1.3, ECDHE, AEAD) and differ at the edges. A government server following NIST would drop the ChaCha20 suites; Mozilla drops CBC, which NIST still allows.
+
+Mozilla's first group, `X25519MLKEM768`, is a hybrid. It runs two key exchanges at once, X25519 and ML-KEM-768, and joins their two shared secrets into one, so the session's keys stay safe as long as either of the two holds ([RFC 10024 §3, §4](https://www.rfc-editor.org/rfc/rfc10024.html)). ML-KEM, the Module-Lattice-Based Key-Encapsulation Mechanism, is the one NIST standardized in Federal Information Processing Standard (FIPS) 203 (August 2024); its security is believed to hold even against a quantum computer, and ML-KEM-768 is the middle of its three sizes ([FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)). A list of groups is ordered most preferred first ([RFC 8446 §4.2.7](https://www.rfc-editor.org/rfc/rfc8446.html#section-4.2.7)), so the hybrid at the head of the list is the one used when both sides have it, as Task 2 shows. A client without it still offers X25519 or P-256, and gets one of those. waf's OpenSSL 3.5.10 has it (`openssl list -tls-groups` lists `X25519MLKEM768`).
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-tls-policy).*
 
@@ -611,13 +620,13 @@ They agree on the core (TLS 1.2 and 1.3, ECDHE, AEAD) and differ at the edges. A
 timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab -tls1_2 -cipher 'ECDHE-ECDSA-AES128-SHA:@SECLEVEL=0' -brief </dev/null
 ```
 
-**Task 2.** Replace the policy with Mozilla's intermediate profile (less the group OpenSSL 3.3 lacks):
+**Task 2.** Replace the policy with Mozilla's intermediate profile:
 
 ```sh terminal=waf
 cat > /etc/nginx/tls-policy.conf <<'EOF'
 # TLS settings for every site on waf: Mozilla's "intermediate" profile, guidelines 6.0.
 ssl_protocols TLSv1.2 TLSv1.3;
-ssl_ecdh_curve X25519:prime256v1:secp384r1;
+ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1:secp384r1;
 ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
 ssl_prefer_server_ciphers off;
 EOF
@@ -631,6 +640,22 @@ Run the CBC-only command again (`ssl/tls alert handshake failure`, alert number 
 ```sh terminal=client
 timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab -tls1_2 -cipher 'ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES256-GCM-SHA384' -brief </dev/null
 ```
+
+Then the key exchange group in TLS 1.3, first with client's own groups, then with only X25519, as a client without the hybrid would offer:
+
+```sh terminal=client
+timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab -brief </dev/null 2>&1 | grep -E 'Protocol|group|Temp Key'
+timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab -groups X25519 -brief </dev/null 2>&1 | grep -E 'Protocol|group|Temp Key'
+```
+
+```text
+Protocol version: TLSv1.3
+Negotiated TLS1.3 group: X25519MLKEM768
+Protocol version: TLSv1.3
+Peer Temp Key: X25519, 253 bits
+```
+
+Both connect: client's OpenSSL 3.5.10 offers the hybrid and gets it, and the X25519-only client falls back to X25519.
 
 ### What happened
 
@@ -688,14 +713,14 @@ python3 -c "import json; [print(x['severity'], x['id'], x['finding']) for x in j
 
 We ran the same scan before Tasks 1 and 2 (12 seconds). It rated three findings `LOW`: `TLS1_1 offered (deprecated)`, `cipherlist_OBSOLETED offered` (the CBC suites), and `FS_TLS12_sig_algs`, because waf would sign TLS 1.2 handshakes with SHA-1 (`ECDSA+SHA1`) under `@SECLEVEL=0`.
 
-Now none is left. The one `WARN`, `engine_problem`, is about auditor's own OpenSSL lacking an old cryptographic engine, not about waf. Curves offered went from `prime256v1 secp384r1 secp521r1 X25519 X448` plus five finite-field groups to the three in the policy. testssl.sh shows protocol 1.1 as `offered (deprecated)`, not `NOT ok`: read its severity, not only its words.
+Now none is left. The one `WARN`, `engine_problem`, is about auditor's own OpenSSL lacking an old cryptographic engine, not about waf. The groups offered went from `X25519MLKEM768`, the curves `prime256v1 secp384r1 secp521r1 X25519 X448` and the finite-field groups `ffdhe2048 ffdhe3072` to the four in the policy. testssl.sh shows protocol 1.1 as `offered (deprecated)`, not `NOT ok`: read its severity, not only its words.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-tls-policy).*
 
 ## Implementation notes
 
-- Alpine's nginx package sets `ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;` and `ssl_prefer_server_ciphers on;` in its `http` block. nginx's own default is `TLSv1.2 TLSv1.3` (since 1.23.4) with server order off.
-- OpenSSL 3.3 in pyite/host has no post-quantum hybrid groups, so Mozilla's first group can't be configured; OpenSSL 3.5 (in auditor's Debian 13) has it.
+- The inherited `/etc/nginx/tls-policy.conf` sets `ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;` and `ssl_prefer_server_ciphers on;`, copied from Alpine 3.20's `nginx.conf`. Alpine 3.25's `nginx.conf` sets neither, so without the file nginx's own default applies: `TLSv1.2 TLSv1.3` (since 1.23.4) with server order off.
+- The hybrid group is for TLS 1.3 only ([RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html) defines it for TLS 1.3). A TLS 1.2 handshake from client with its default groups got `X25519` in our run.
 - Mozilla's profile also asks for Online Certificate Status Protocol stapling (`ocsp_staple: true`); the lab CA runs no status responder, so it isn't set here.
 
 ## Security lens
@@ -709,7 +734,7 @@ Now none is left. The one `WARN`, `engine_problem`, is about auditor's own OpenS
 
 - In TLS the client offers and the server picks. A server's policy is the list it picks from: versions, cipher suites and key exchange groups.
 - Whatever you still accept is what an attacker or a forgotten old client will get, so a policy is the decision about where the bottom is.
-- TLS 1.0 and 1.1 are deprecated and must not be negotiated. You found waf accepting 1.1 because two settings in two files combined, and closed it by naming the versions in the shop's own policy.
+- TLS 1.0 and 1.1 are deprecated and must not be negotiated. You found waf accepting 1.1 because two settings, added at different times, combined, and closed it by naming the versions in the shop's own policy.
 - OpenSSL's security level is a second guard. Lowering it for one old client relaxes every limit it sets, for everyone.
 - A TLS 1.2 suite name lists the key exchange, the certificate's key type, the cipher and mode, and the hash.
 - An ephemeral key exchange gives forward secrecy: a key stolen later can't open recorded sessions. An authenticated mode leaves no separate integrity check to attack.
@@ -749,11 +774,15 @@ labctl check websec-tls-policy
 - [RFC 9325](https://www.rfc-editor.org/rfc/rfc9325.html): BCP 195, §3.1.1 versions, §4.1 forward secrecy, §4.2 and §4.2.1 suites and CBC (Parts 1, 2)
 - [NIST SP 800-52 Rev. 2](https://csrc.nist.gov/pubs/sp/800/52/r2/final) ([PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-52r2.pdf)): §3.1 versions, §3.3.1 suites and preferences, §3.3.1.2 TLS 1.3 suites, §3.4.2.2 supported groups; the page's planning note of 2026-11-19 on Rev. 3 (Concepts, Part 2)
 - [Mozilla, Server Side TLS](https://wiki.mozilla.org/Security/Server_Side_TLS) and [guidelines 6.0](https://ssl-config.mozilla.org/guidelines/latest.json): the intermediate profile's versions, suites, groups, server order, oldest clients (Part 2)
+- [Alpine aports, nginx.conf in 3.20-stable](https://gitlab.alpinelinux.org/alpine/aports/-/blob/3.20-stable/main/nginx/nginx.conf) and [in 3.25-stable](https://gitlab.alpinelinux.org/alpine/aports/-/blob/3.25-stable/main/nginx/nginx.conf): the two lines the inherited file copied, and the newer package that no longer sets them (Part 1)
 - [nginx ngx_http_ssl_module](https://nginx.org/en/docs/http/ngx_http_ssl_module.html): `ssl_protocols`, `ssl_ciphers`, `ssl_prefer_server_ciphers`, `ssl_ecdh_curve` and their defaults (Parts 1, 2)
-- [OpenSSL SSL_CTX_set_security_level](https://docs.openssl.org/3.3/man3/SSL_CTX_set_security_level/): security levels (Concepts)
-- [OpenSSL ciphers(1)](https://docs.openssl.org/3.3/man1/openssl-ciphers/): cipher strings and `-v` columns (Part 2)
+- [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html) (August 2026, formerly draft-ietf-tls-ecdhe-mlkem): `X25519MLKEM768`, §3 what a hybrid is, §4 how its two shares and secrets are joined (Part 2)
+- [NIST FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) (August 2024): ML-KEM and its three parameter sets (Part 2)
+- [RFC 8446 §4.2.7](https://www.rfc-editor.org/rfc/rfc8446.html#section-4.2.7): supported groups, most preferred first (Part 2)
+- [OpenSSL SSL_CTX_set_security_level](https://docs.openssl.org/3.5/man3/SSL_CTX_set_security_level/): security levels (Concepts)
+- [OpenSSL ciphers(1)](https://docs.openssl.org/3.5/man1/openssl-ciphers/): cipher strings and `-v` columns (Part 2)
 - [testssl.sh documentation](https://github.com/testssl/testssl.sh/blob/3.2/doc/testssl.1.md): options and severities (Part 3)
-- [OpenSSL SSL_CTX_set_security_level](https://docs.openssl.org/3.3/man3/SSL_CTX_set_security_level/), Notes: why the levels exist, and that they apply whatever else is set (Concepts)
+- [OpenSSL SSL_CTX_set_security_level](https://docs.openssl.org/3.5/man3/SSL_CTX_set_security_level/), Notes: why the levels exist, and that they apply whatever else is set (Concepts)
 - [RFC 8996 §1](https://www.rfc-editor.org/rfc/rfc8996.html#section-1): K. Moriarty, S. Farrell, 2021: the reasons for deprecating TLS 1.0 and 1.1 (Part 1)
 - [RFC 9846 §1.2](https://www.rfc-editor.org/rfc/rfc9846.html#section-1.2): the 2026 TLS 1.3 specification forbids negotiating TLS 1.0 and 1.1 (Part 1)
 - [RFC 7568 §4.1](https://www.rfc-editor.org/rfc/rfc7568.html#section-4.1): why SSL 3.0 could not be repaired (Part 1)
@@ -785,9 +814,9 @@ In this lab the lab CA learns the Automatic Certificate Management Environment (
 | Node | Interface | Address | Role |
 |---|---|---|---|
 | `client` | eth1 | `192.168.1.10/24` | alice's computer |
-| `ca` | eth1 | `192.168.3.10/24` | step-ca 0.25 at `ca.pyite.lab`; its log is `/var/log/step-ca.log` |
+| `ca` | eth1 | `192.168.3.10/24` | step-ca 0.30.2 at `ca.pyite.lab`; its log is `/var/log/step-ca.log` |
 | `fw1` | eth3 / eth4 | `192.168.3.1` / `192.168.10.1` | lets anyone reach waf on 80 and 443, and ca on 443 |
-| `waf` | eth1 | `192.168.10.10/24` | nginx and lego 4.16, the ACME client |
+| `waf` | eth1 | `192.168.10.10/24` | nginx and lego 5.5.2, the ACME client |
 
 ## Concepts for this lab
 
@@ -873,7 +902,9 @@ The port-80 site redirects everything to HTTPS since `websec-tls-terminate`. RFC
 | `--domains shop.pyite.lab` | the name to order |
 | `--http --http.webroot /var/www/acme` | answer HTTP-01 by writing the file under nginx's webroot |
 | `--path /etc/lego` | where to keep the account and the certificates |
-| `run` | register if needed, order, prove, finalize, save |
+| `run` | get a certificate (register if needed, order, prove, finalize, save), or renew it when it is due |
+| `--renew-days 30` | renew when fewer than this many days are left; without it lego decides from the certificate's lifetime (Task 3) |
+| `--deploy-hook "nginx -s reload"` | a command to run after a certificate is created or renewed (Task 3) |
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-tls-acme).*
 
@@ -916,9 +947,9 @@ nginx -t && nginx -s reload
 Then the certificate, and the switch:
 
 ```sh terminal=waf
-LEGO_CA_CERTIFICATES=/etc/pyite/root.crt lego --server https://ca.pyite.lab/acme/acme/directory \
+LEGO_CA_CERTIFICATES=/etc/pyite/root.crt lego run --server https://ca.pyite.lab/acme/acme/directory \
   --email ops@pyite.lab --accept-tos --domains shop.pyite.lab \
-  --http --http.webroot /var/www/acme --path /etc/lego run
+  --http --http.webroot /var/www/acme --path /etc/lego
 sed -i 's#/etc/nginx/tls/shop.crt#/etc/lego/certificates/shop.pyite.lab.crt#; s#/etc/nginx/tls/shop.key#/etc/lego/certificates/shop.pyite.lab.key#' /etc/nginx/http.d/shop.conf
 nginx -t && nginx -s reload
 ```
@@ -967,7 +998,7 @@ The certificate is valid for 24 hours and one minute, as step-ca back-dates `Val
 
 ### The idea
 
-lego renews a certificate when fewer than `--days` days are left. With a 24-hour certificate and the default 30, every run renews. Renewal is a whole new order: new key, new challenge, new serial number. nginx must then load the new files, which `--renew-hook` does, and only when a renewal happened. A daily job does the rest.
+`lego run` also renews: when a certificate already exists, it renews it if it is due. Without `--renew-days`, lego 5 renews a short-lived certificate only once about half its life has passed. So the lab passes `--renew-days 30`, "renew when fewer than 30 days are left", and with a 24-hour certificate every run renews. Renewal is a whole new order: new key, new challenge, new serial number. nginx must then load the new files, which `--deploy-hook` does, and only after a certificate was created or renewed. A daily job does the rest.
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-tls-acme).*
 
@@ -976,18 +1007,30 @@ lego renews a certificate when fewer than `--days` days are left. With a 24-hour
 **Task 3.** Renew now, with nginx reloaded by the hook, then schedule it every day:
 
 ```sh terminal=waf
-LEGO_CA_CERTIFICATES=/etc/pyite/root.crt lego --server https://ca.pyite.lab/acme/acme/directory \
+LEGO_CA_CERTIFICATES=/etc/pyite/root.crt lego run --server https://ca.pyite.lab/acme/acme/directory \
   --email ops@pyite.lab --accept-tos --domains shop.pyite.lab \
   --http --http.webroot /var/www/acme --path /etc/lego \
-  renew --days 30 --no-random-sleep --renew-hook "nginx -s reload"
+  --renew-days 30 --no-random-sleep --deploy-hook "nginx -s reload"
 cat > /etc/crontabs/root <<'EOF'
-# renew shop.pyite.lab's certificate every day at 03:17 (lego renews when under 30 days are left)
-17 3 * * * LEGO_CA_CERTIFICATES=/etc/pyite/root.crt lego --server https://ca.pyite.lab/acme/acme/directory --email ops@pyite.lab --accept-tos --domains shop.pyite.lab --http --http.webroot /var/www/acme --path /etc/lego renew --days 30 --renew-hook "nginx -s reload"
+# renew shop.pyite.lab's certificate every day at 03:17 (--renew-days 30: lego renews when under 30 days are left)
+17 3 * * * LEGO_CA_CERTIFICATES=/etc/pyite/root.crt lego run --server https://ca.pyite.lab/acme/acme/directory --email ops@pyite.lab --accept-tos --domains shop.pyite.lab --http --http.webroot /var/www/acme --path /etc/lego --renew-days 30 --deploy-hook "nginx -s reload"
 EOF
 pidof crond >/dev/null || crond
 ```
 
-lego prints `Trying renewal with 23 hours remaining`. `--no-random-sleep` skips the random wait lego adds before a renewal (about a minute in our run): useful by hand, but the cron line keeps it, so thousands of servers on the same schedule don't hit a CA at the same second.
+lego logs the renewal:
+
+```text
+INFO  Renewing certificate cert-name=shop.pyite.lab
+INFO  Trying renewal. cert-name=shop.pyite.lab time-remaining=23h59m52s356260588ns
+INFO  Obtaining bundled SAN certificate. domains=shop.pyite.lab
+INFO  http01: Trying to solve HTTP-01. domain=shop.pyite.lab
+INFO  The server validated our request. domain=shop.pyite.lab
+INFO  Server responded with a certificate. domains=shop.pyite.lab
+INFO  Writing file. filepath=/etc/lego/certificates/shop.pyite.lab.crt
+```
+
+lego also prints a `WARN` line that the server does not advertise a renewal info endpoint: lego 5 asks the CA first (ACME Renewal Information, RFC 9773), and the lab CA has none. `--no-random-sleep` skips the random wait lego adds before a renewal (over a minute in our run): useful by hand, but the cron line keeps it, so thousands of servers on the same schedule don't hit a CA at the same second.
 
 ### What happened
 
@@ -1153,7 +1196,7 @@ Without a certificate, in either spelling: `a client certificate from the lab CA
 | Challenge | One way the client may prove control of a name | Concepts for this lab |
 | Key authorization | The token, a dot and a hash of the account's public key | Concepts for this lab |
 | Account key | The key pair that signs every request the ACME client makes | Concepts for this lab |
-| Renew hook | A command that runs only when a certificate was renewed | Part 3 — Renewal without a person |
+| Deploy hook | A command that runs only after a certificate was created or renewed | Part 3 — Renewal without a person |
 | Mutual TLS | TLS in which the server also asks the client for a certificate | Part 4 — Mutual TLS for the admin data |
 | Subject | The name in a certificate, here checked against a list of who may enter | Part 4 — Mutual TLS for the admin data |
 | Case-insensitive location | An nginx path rule that ignores upper and lower case, as the application does | Part 4 — Mutual TLS for the admin data |
@@ -1182,7 +1225,9 @@ The people behind ACME wanted the cost of getting a certificate gone for everyon
 - [RFC 8446 §4.3.2, §4.4.2](https://www.rfc-editor.org/rfc/rfc8446.html#section-4.3.2): CertificateRequest, the client's Certificate and CertificateVerify (Part 4)
 - [step-ca ACME basics](https://smallstep.com/docs/step-ca/acme-basics/) and [provisioners](https://smallstep.com/docs/step-ca/provisioners/): the ACME provisioner and its claims (Part 1)
 - [step ca provisioner add](https://smallstep.com/docs/step-cli/reference/ca/provisioner/add/): `--type ACME`, `--x509-default-dur`, `--x509-max-dur`, and the reload by SIGHUP (Part 1)
-- [lego CLI documentation](https://go-acme.github.io/lego/usage/cli/): `run`, `renew`, `--http.webroot`, `--renew-hook`, `LEGO_CA_CERTIFICATES` (Parts 2, 3)
+- [lego CLI documentation](https://go-acme.github.io/lego/usage/cli/): `run`, `--renew-days`, `--http.webroot`, `--deploy-hook`, `LEGO_CA_CERTIFICATES` (Parts 2, 3)
+- [lego CLI migration guide](https://go-acme.github.io/lego/migration/cli/): lego 5 moves the options after the command, removes `renew` (`run` renews), renames `--days` to `--renew-days` and `--renew-hook` to `--deploy-hook` (Parts 2, 3)
+- [lego flags reference](https://go-acme.github.io/lego/references/ref-flags/index.html): `--renew-days` and its default, `--deploy-hook`, `--no-random-sleep` (Part 3)
 - [nginx ngx_http_ssl_module](https://nginx.org/en/docs/http/ngx_http_ssl_module.html): `ssl_verify_client`, `ssl_client_certificate`, `ssl_verify_depth`, `$ssl_client_verify`, `$ssl_client_s_dn` (Part 4)
 - [nginx ngx_http_map_module](https://nginx.org/en/docs/http/ngx_http_map_module.html): `map` (Part 4)
 - [nginx `location`](https://nginx.org/en/docs/http/ngx_http_core_module.html#location): prefix and `~*` (case-insensitive) regular-expression locations (Part 4)
@@ -1223,7 +1268,7 @@ In this lab you move the shop's security headers to one file on waf, so every an
 |---|---|---|---|
 | `client` | eth1 | `192.168.1.10/24` | alice's computer; curl stands in for her browser and prints the headers it gets |
 | `fw1` | eth4 | `192.168.10.1` | lets anyone reach waf on 80 and 443 |
-| `waf` | eth1 / eth2 | `192.168.10.10/24` / `192.168.20.1/24` | nginx 1.26 at `shop.pyite.lab`; every security header in this lab is set here |
+| `waf` | eth1 / eth2 | `192.168.10.10/24` / `192.168.20.1/24` | nginx 1.30.9 at `shop.pyite.lab`; every security header in this lab is set here |
 | `shop` | eth1 | `192.168.20.10/24` | Juice Shop 20.5.0 on port 3000, behind waf |
 
 The others (`auditor`, `ca`) are as in `websec-tls-acme` and take no part.
@@ -1279,7 +1324,7 @@ Each answer restarts the count for a reason too. The authors expected sites to s
 nginx's `add_header` (ngx_http_headers_module) has three rules that this lab turns into tasks:
 
 1. **Only on good answers, unless `always`.** Without it, the header goes only on 200, 201, 204, 206, 301, 302, 303, 304, 307 and 308. A 403, a 404 or a 502 gets none of it. `always` (nginx 1.7.5 and later) adds it whatever the status.
-2. **A level with its own `add_header` inherits none.** Headers are inherited from the level above "if and only if there are no `add_header` directives defined on the current level". One `add_header` in a `location` drops every header the `server` block set, HSTS included. nginx 1.29.3 added `add_header_inherit merge` to keep them; waf runs 1.26.3, which doesn't have it (`nginx -v` shows the version).
+2. **A level with its own `add_header` inherits none.** Headers are inherited from the level above "if and only if there are no `add_header` directives defined on the current level". One `add_header` in a `location` drops every header the `server` block set, HSTS included. nginx 1.29.3 added `add_header_inherit merge` to keep them; waf runs 1.30.9, which has the directive, but its default is `add_header_inherit on`, the rule just described, and this lab doesn't change it (`nginx -v` shows the version).
 3. **It adds; it doesn't replace.** If the application already sends a header, the proxy's `add_header` sends a second one. `proxy_hide_header` drops the application's copy first.
 
 ## Part 1 — HSTS is a commitment
@@ -1726,6 +1771,7 @@ The idea of a content policy goes back to at least 2007, when Gervase Markham of
 - [OWASP HTTP Headers Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html): recommended values (HSTS, X-Frame-Options DENY or frame-ancestors, nosniff, strict-origin-when-cross-origin, Cache-Control no-store, X-XSS-Protection), the nginx inheritance example, proxy_hide_header, add_header_inherit (Parts 1–4, Security lens)
 - [OWASP Secure Headers Project](https://owasp.org/www-project-secure-headers/) and its [headers_add.json](https://github.com/OWASP/secure-headers-project/blob/master/ci/headers_add.json): its list of headers and values, including HSTS max-age=63072000; includeSubDomains and Referrer-Policy no-referrer (Parts 1, 2, Further consideration)
 - [nginx ngx_http_headers_module](https://nginx.org/en/docs/http/ngx_http_headers_module.html): add_header, its list of status codes, `always` (1.7.5), the inheritance rule, `add_header_inherit` (1.29.3) (Concepts, Parts 1–3)
+- [nginx CHANGES-1.30](https://nginx.org/en/CHANGES-1.30): the 1.30 stable branch's changes, with `add_header_inherit` in 1.29.3 (Concepts)
 - [nginx proxy_hide_header](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_hide_header): dropping the application's header (Part 2)
 - [RFC 7034](https://www.rfc-editor.org/rfc/rfc7034.html): X-Frame-Options: §2.1 DENY, SAMEORIGIN, ALLOW-FROM and its uneven support; clickjacking (Concepts, Part 2)
 - [Fetch Standard §3.6](https://fetch.spec.whatwg.org/#x-content-type-options-header): X-Content-Type-Options: nosniff; §3.6.1 which requests it blocks (Concepts, Part 2)

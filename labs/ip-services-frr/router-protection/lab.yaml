@@ -105,7 +105,7 @@ checks:
   - name: "Task 1: a connection from source port 22 can't reach r1's SSH server either"
     node: attacker
     via: sh
-    cmd: 'ping -c1 -W1 10.255.0.1 >/dev/null && echo reachable; timeout 4 socat -T3 - TCP:10.255.0.1:22,sourceport=22,reuseaddr,connect-timeout=3 </dev/null | head -c 20 | grep -q "SSH\|Exceeded" || echo NO-ANSWER'
+    cmd: 'ping -c1 -W1 10.255.0.1 >/dev/null && echo reachable; timeout 4 socat -T3 - TCP:10.255.0.1:22,sourceport=22,reuseaddr,connect-timeout=3 </dev/null | head -c 20 | grep -q "SSH\|Exceeded\|Not allowed" || echo NO-ANSWER'
     regex: 'reachable\s+NO-ANSWER'
     hint: "On r1: nft list ruleset. Does the SSH rule look at the destination port, the source address, or both?"
   - name: "Task 2: a stranger can't open a TCP connection to r1's BGP port"

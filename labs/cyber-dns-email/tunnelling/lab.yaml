@@ -114,6 +114,6 @@ tests:
   - name: "fw1: the DNS the firewall saw leave (Suricata)"
     node: fw1
     cmd: |
-      tail -n 400 /var/log/suricata/eve.json | jq -r 'select(.event_type=="dns" and .dns.type=="query") | "\(.src_ip) -> \(.dns.rrname) \(.dns.rrtype)"' 2>/dev/null | tail -20
+      tail -n 400 /var/log/suricata/eve.json | jq -r 'select(.event_type=="dns" and .dns.type=="request") | .src_ip as $s | .dns.queries[]? | "\($s) -> \(.rrname) \(.rrtype)"' 2>/dev/null | tail -20
     description: "Suricata's dns events on the uplink. Note the client address: for the tunnel it is the resolver, not ws1, because the firewall only ever sees the resolver's recursion."
 

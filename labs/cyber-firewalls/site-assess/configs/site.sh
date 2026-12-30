@@ -776,6 +776,9 @@ case "$h" in
     # when log1 received it and when the sender says it happened.
     mkdir -p /etc/rsyslog.d /var/log/fw
     cat > /etc/rsyslog.d/collector.conf <<'CONF'
+# rsyslog 8.2610 drops its Linux capabilities at start through libcap-ng; the VM's AppArmor profile for rsyslogd
+# refuses that in a lab container and rsyslogd exits (Gitea #2791), so it keeps the container's set
+global(libcapng.enable="off")
 module(load="imtcp")
 module(load="imudp")
 template(name="Fw" type="string"

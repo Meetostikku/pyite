@@ -17,6 +17,9 @@ fi
 mkdir -p /var/spool/rsyslog
 touch /var/log/suricata/eve.json
 cat > /etc/rsyslog.conf <<'CONF'
+# rsyslog 8.2610 drops its Linux capabilities at start through libcap-ng; the VM's AppArmor profile for rsyslogd
+# refuses that in a lab container and rsyslogd exits (Gitea #2791), so it keeps the container's set
+global(libcapng.enable="off")
 module(load="imfile" statefile.directory="/var/spool/rsyslog")
 input(type="imfile" File="/var/log/suricata/eve.json" Tag="suricata" Facility="local5" Severity="info")
 *.* action(type="omfwd" target="192.168.40.10" port="514" protocol="tcp"

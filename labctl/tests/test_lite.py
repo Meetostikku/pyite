@@ -163,3 +163,18 @@ def test_target_switch_loads_the_lite_copy(tmp_path):
     finally:
         lite.use("vm")
     assert lite.for_target(checks) == checks
+
+
+def test_lite_copy_keeps_the_parents_layout(tmp_path):
+    import json
+    from pyite import loader
+    lab = make(tmp_path)
+    (lab.path / "demo.clab.yml.annotations.json").write_text(json.dumps(
+        {"nodeAnnotations": [{"id": "r1", "position": {"x": 10, "y": 20}}, {"id": "r3", "position": {"x": 5, "y": 5}}]}))
+    lite.use("browser")
+    try:
+        data = {}
+        loader._clab_source(data, lab.path)
+    finally:
+        lite.use("vm")
+    assert data["topology"]["nodes"]["r1"]["pos"] == [10, 20] and "pos" not in data["topology"]["nodes"]["r2"]

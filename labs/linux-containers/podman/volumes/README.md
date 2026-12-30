@@ -40,7 +40,7 @@ The price is speed. Every read and write goes from the kernel to that program an
 
 </details>
 
-PYITE runs without internet access. The only image, Alpine Linux 3.20, comes from `reg1`, which loaded it at start from an archive stored in PYITE's lab image. That includes the copy `deploy` pulls in Part 3: no command here reaches the internet.
+PYITE runs without internet access. The only image, Alpine Linux 3.25, comes from `reg1`, which loaded it at start from an archive stored in PYITE's lab image. That includes the copy `deploy` pulls in Part 3: no command here reaches the internet.
 
 ### A container's own layer goes with it
 
@@ -141,8 +141,8 @@ simulate:
 First see the problem:
 
 ```bash on:srv1
-podman run --rm reg1:5000/library/alpine:3.20 sh -c 'echo hello > /tmp/x; cat /tmp/x'
-podman run --rm reg1:5000/library/alpine:3.20 cat /tmp/x
+podman run --rm reg1:5000/library/alpine:3.25 sh -c 'echo hello > /tmp/x; cat /tmp/x'
+podman run --rm reg1:5000/library/alpine:3.25 cat /tmp/x
 ```
 
 ```text
@@ -158,8 +158,8 @@ The first container wrote `/tmp/x` and read it back. The second couldn't find it
 
 ```bash on:srv1
 podman volume create notes
-podman run --rm -v notes:/data reg1:5000/library/alpine:3.20 sh -c 'echo "first note: volumes outlive containers" > /data/note.txt'
-podman run --rm -v notes:/data reg1:5000/library/alpine:3.20 cat /data/note.txt
+podman run --rm -v notes:/data reg1:5000/library/alpine:3.25 sh -c 'echo "first note: volumes outlive containers" > /data/note.txt'
+podman run --rm -v notes:/data reg1:5000/library/alpine:3.25 cat /data/note.txt
 podman volume inspect notes --format '{{.Mountpoint}}'
 ls -l /var/lib/containers/storage/volumes/notes/_data
 ```
@@ -237,7 +237,7 @@ simulate:
 | `{{range .Mounts}}…{{end}}` | in the `--format` template: for each mount, print its type, source, destination and whether it is writable (`RW`) |
 
 ```bash on:srv1
-podman run -d --name web -v /srv/www:/www:ro reg1:5000/library/alpine:3.20 sleep infinity
+podman run -d --name web -v /srv/www:/www:ro reg1:5000/library/alpine:3.25 sleep infinity
 podman exec web cat /www/index.html
 podman exec web sh -c 'echo defaced > /www/index.html'
 podman inspect web --format '{{range .Mounts}}{{.Type}} {{.Source}} -> {{.Destination}} RW={{.RW}}{{end}}'
@@ -337,9 +337,9 @@ Read `deploy`'s mapping, then write as root inside and as user 1000 inside. You 
 ```bash on:srv1
 id deploy; grep deploy /etc/subuid
 runuser -l deploy -c 'podman unshare cat /proc/self/uid_map'
-runuser -l deploy -c 'podman run --rm -v /home/deploy/out:/out reg1:5000/library/alpine:3.20 sh -c "id -u; touch /out/by-root"'
+runuser -l deploy -c 'podman run --rm -v /home/deploy/out:/out reg1:5000/library/alpine:3.25 sh -c "id -u; touch /out/by-root"'
 ls -ln /home/deploy/out
-runuser -l deploy -c 'podman run --rm --user 1000 -v /home/deploy/out:/out reg1:5000/library/alpine:3.20 sh -c "date > /out/report.txt"'
+runuser -l deploy -c 'podman run --rm --user 1000 -v /home/deploy/out:/out reg1:5000/library/alpine:3.25 sh -c "date > /out/report.txt"'
 ```
 
 ```text
@@ -368,7 +368,7 @@ The first run as `deploy` also printed the pull of alpine into `deploy`'s storag
 
 ```bash on:srv1
 runuser -l deploy -c 'podman unshare chown 1000:1000 /home/deploy/out'
-runuser -l deploy -c 'podman run --rm --user 1000 -v /home/deploy/out:/out reg1:5000/library/alpine:3.20 sh -c "date > /out/report.txt"'
+runuser -l deploy -c 'podman run --rm --user 1000 -v /home/deploy/out:/out reg1:5000/library/alpine:3.25 sh -c "date > /out/report.txt"'
 ls -ldn /home/deploy/out /home/deploy/out/*
 ```
 

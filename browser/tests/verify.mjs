@@ -23,7 +23,7 @@ try {
   const page = await browser.newPage();
   page.on("console", m => console.log(`[${engine}]`, m.text()));
   await page.goto(`http://127.0.0.1:${port}/try/selftest.html${labs ? "?labs=" + labs : ""}`);
-  await page.waitForFunction(() => window.selftest && window.selftest.done, null, {timeout: 15 * 60 * 1000, polling: 1000});
+  await page.waitForFunction(() => window.selftest && window.selftest.done, null, {timeout: 60 * 60 * 1000, polling: 1000});
   const r = await page.evaluate(() => window.selftest);
   ok = r.ok;
   console.log(JSON.stringify({engine, ok: r.ok, boot_ms: r.boot_ms, ms: r.ms,

@@ -22,7 +22,10 @@ install -d /etc/nginx/tls /run/nginx /var/lib/nginx/tmp
 rm -f /etc/nginx/http.d/default.conf
 # the TLS settings file every TLS site on waf includes (lab 2 reviews it)
 cat > /etc/nginx/tls-policy.conf <<'NG'
-# TLS settings for every site on waf. Protocols: the http block of /etc/nginx/nginx.conf (Alpine's default).
+# TLS settings for every site on waf. Protocols and cipher order: copied from Alpine's nginx.conf of the time
+# (Alpine 3.20), so the shop kept them when Alpine's package stopped setting them.
+ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;
+ssl_prefer_server_ciphers on;
 # 2025-03 (ticket OPS-112): the warehouse's old handheld scanners could not connect. Lowered OpenSSL's
 # security level so they can.
 ssl_ciphers HIGH:!aNULL:!MD5:@SECLEVEL=0;

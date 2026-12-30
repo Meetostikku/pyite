@@ -1,4 +1,4 @@
-# ns1: the authoritative server for pyite.lab, on BIND 9.18. The zone is not signed yet.
+# ns1: the authoritative server for pyite.lab, on BIND 9.20. The zone is not signed yet.
 sysctl -qw net.ipv6.conf.all.disable_ipv6=1
 ip link set eth1 mtu 1500
 ip addr add 10.0.0.4/24 dev eth1
@@ -14,6 +14,7 @@ options {
   dnssec-validation no;       // so it has nothing to validate
   pid-file "/run/named/named.pid";
   notify no;
+  allow-transfer { 127.0.0.1; };  // only ns1 itself, for the lab's checks: since BIND 9.20 the default is none (#2798)
   dnssec-loadkeys-interval 1;  // lab timer: BIND's key manager looks at its keys every minute (default 60)
 };
 logging {

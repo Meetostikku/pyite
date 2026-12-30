@@ -79,7 +79,7 @@ simulate:
 
 On fw1, the kernel queued packets to Suricata. On a bridge you can also take the wire apart: give
 Suricata two interfaces and let it copy every frame it accepts from one to the other, the AF_PACKET
-`copy-mode: ips` (Suricata 7.0.7, "AF_PACKET IPS mode"). A frame Suricata drops is simply not
+`copy-mode: ips` (Suricata 8.0.8, "AF_PACKET IPS mode"). A frame Suricata drops is simply not
 copied. Suricata's documentation asks for two dedicated interfaces with the same MTU, the size of
 the largest packet a link carries, and different `cluster-id`s.
 
@@ -294,8 +294,8 @@ Florian Westphal for an initial patchset, added tracking hooks to the bridge's o
 
 - [nft(8) manual](https://www.netfilter.org/projects/nftables/manpage.html): the `bridge` family and its hooks, `ether type` (Concepts, Part 1)
 - [Kernel Newbies, Linux 5.3, Networking](https://kernelnewbies.org/Linux_5.3#Networking): native connection tracking for the bridge, replacing the `br_netfilter` emulation (Concepts)
-- [Suricata 7.0.7: Setting up IPS/inline for Linux, AF_PACKET IPS mode](https://docs.suricata.io/en/suricata-7.0.7/setting-up-ipsinline-for-linux.html): `copy-mode: ips`, two dedicated interfaces, MTU, `cluster-id`, offloads (Concepts, Part 2)
-- [Suricata 7.0.7: Command line options](https://docs.suricata.io/en/suricata-7.0.7/command-line-options.html): `--af-packet`, `--set`, `--runmode`, `-S`, `-D` (Part 2)
+- [Suricata 8.0.8: Setting up IPS/inline for Linux, AF_PACKET IPS mode](https://docs.suricata.io/en/suricata-8.0.8/ips/setting-up-ipsinline-for-linux.html): `copy-mode: ips`, two dedicated interfaces, MTU, `cluster-id`, offloads (Concepts, Part 2)
+- [Suricata 8.0.8: Command line options](https://docs.suricata.io/en/suricata-8.0.8/command-line-options.html): `--af-packet`, `--set`, `--runmode`, `-S`, `-D` (Part 2)
 - [ethtool(8)](https://manpages.debian.org/bookworm/ethtool/ethtool.8.en.html): `-K` offload settings (Part 2)
 - [ip-link(8)](https://manpages.debian.org/bookworm/iproute2/ip-link.8.en.html): veth pairs, `master`, `nomaster`, `promisc` (Part 2)
 - [ebtables project page](https://ebtables.netfilter.org/): frame filtering and the bridge-netfilter code (Background)

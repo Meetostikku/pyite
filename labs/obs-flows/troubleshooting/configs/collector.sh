@@ -80,7 +80,8 @@ print_output_file_append[talkers]: true
 CONF
 echo 'bgp_ip=10.255.0.2 ip=10.0.0.0' > /etc/pmacct/agent.map
 pgrep -x nfacctd >/dev/null || nfacctd -f /etc/pmacct/nfacctd.conf
-# nfcapd comes up a minute after the collector, once its disk is checked
+# nfcapd comes up a minute after the collector, once its disk is checked. -4: nfdump 1.7.10 listens dual-stack
+# otherwise, and -A copies only IPv4 source addresses (#2802)
 pgrep -x nfcapd >/dev/null || setsid sh -c 'sleep 60
-  nfcapd -D -w /var/lib/flows -p 4739 -t 10 -P /run/nfcapd.pid -R 192.168.50.10/2100 -A' >/dev/null 2>&1 < /dev/null &
+  nfcapd -D -w /var/lib/flows -p 4739 -t 10 -P /run/nfcapd.pid -R 192.168.50.10/2100 -A -4' >/dev/null 2>&1 < /dev/null &
 true

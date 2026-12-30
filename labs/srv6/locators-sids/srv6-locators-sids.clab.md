@@ -460,7 +460,7 @@ Step through End and End.X on `r2`, where the `r2–r3` cross-link has metric 50
 ### Reading the `show` output in this lab
 
 - **`show segment-routing srv6 sid`** lists every local SID (`SID`) and its RFC 8986 behavior (`Behavior`). It also shows the link or table the SID binds to (`Context`), the daemon that asked for it (`Daemon/Instance`: `isis(0)`), its `Locator` (`MAIN`), and `AllocationType` (`dynamic` or `explicit`).
-- **`ip -6 route show`** prints the Linux kernel FIB. Remote locators appear as plain `/48` IPv6 routes (`via fe80::... dev eth1 proto isis`). Your own `End` SID appears as a `/128` entry, `encap seg6local action End dev lo proto isis`. `nhid` is Linux's internal ID for the next-hop object.
+- **`ip -6 route show`** prints the Linux kernel FIB. Remote locators appear as plain `/48` IPv6 routes (`via fe80::... dev eth1 proto isis`). Your own `End` SID appears as a `/128` entry, `encap seg6local action End dev sr0 proto isis`. `nhid` is Linux's internal ID for the next-hop object.
 
 ## How IS-IS floods SRv6 locators and SIDs
 
@@ -478,9 +478,9 @@ What one of those LSPs holds, from `show isis database detail r2.00-00` after Ta
 
 **Predict.** The card shows the LSPs flying. After you enable SRv6 on the last router, how soon will `r1` install the three remote `/48` locators: at once, or later? (Hint: each router must first rebuild its own LSP.)
 
-**Task 1.** Enable `segment-routing srv6` with `locator MAIN` and `interface lo` under `router isis core` on `r1`, `r2`, `r3`, and `r4`.
+**Task 1.** Enable `segment-routing srv6` with `locator MAIN` and `interface sr0` under `router isis core` on `r1`, `r2`, `r3`, and `r4`.
 
-In FRRouting (FRR), `interface lo` is required. Without it, FRR tries to attach the local `End` `seg6local` route to a dummy interface named `sr0`. That interface does not exist, so the kernel silently skips installing the route. The name isn't a typo. FRR's documentation expects you to create that interface yourself as a dummy, and this one is just the default. Pointing FRR at the loopback avoids the extra step.
+FRRouting (FRR) installs the router's own SIDs, `End` and `End.X`, as `seg6local` routes in the Linux kernel. Each `End.X` route points out its own link. The `End` route goes on a dummy interface, the one you name with `interface`. FRR's documentation says to create that dummy interface yourself. Its default name is `sr0`. This lab's routers already have one: `configs/sr0.sh` made it when the lab started. Check it with `ip -d link show sr0`.
 
 ```sh terminal=r1
 vtysh
@@ -488,7 +488,7 @@ configure terminal
 router isis core
 segment-routing srv6
 locator MAIN
-interface lo
+interface sr0
 exit
 exit
 end
@@ -505,7 +505,7 @@ configure terminal
 router isis core
 segment-routing srv6
 locator MAIN
-interface lo
+interface sr0
 exit
 exit
 end
@@ -518,7 +518,7 @@ configure terminal
 router isis core
 segment-routing srv6
 locator MAIN
-interface lo
+interface sr0
 exit
 exit
 end
@@ -531,7 +531,7 @@ configure terminal
 router isis core
 segment-routing srv6
 locator MAIN
-interface lo
+interface sr0
 exit
 exit
 end
@@ -594,7 +594,7 @@ And in `r3`'s Linux kernel, remote locators are plain `/48` IPv6 routes (`fc00:0
 ```text
 fc00:0:1::/48 nhid 24 via fe80::... dev eth1 proto isis metric 20 pref medium
 fc00:0:2::/48 nhid 26 proto isis metric 20 pref medium
-fc00:0:3:: nhid 31  encap seg6local action End dev lo proto isis metric 20 pref medium
+fc00:0:3:: nhid 31  encap seg6local action End dev sr0 proto isis metric 20 pref medium
 fc00:0:3:1:: nhid 32  encap seg6local action End.X nh6 fe80::... dev eth3 proto isis metric 20 pref medium
 fc00:0:3:2:: nhid 33  encap seg6local action End.X nh6 fe80::... dev eth1 proto isis metric 20 pref medium
 fc00:0:3:3:: nhid 34  encap seg6local action End.X nh6 fe80::... dev eth2 proto isis metric 20 pref medium
@@ -607,7 +607,7 @@ fc00:0:4::/48 nhid 25 via fe80::... dev eth2 proto isis metric 20 pref medium
 
 RFC 8986 gives the same rule with a router that has 30 neighbors and would usually get 30 such SIDs ([§4.2](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.2)). It gives you a quick check in real life too. If a router shows fewer of these SIDs than it has neighbors, look for an adjacency that isn't up before you suspect SRv6.
 
-Every router flooded TLV 27 and TLV 236. So `r1` installed ordinary `/48` IPv6 routes for `fc00:0:2::/48`, `fc00:0:3::/48` and `fc00:0:4::/48`, with no Multiprotocol Label Switching (MPLS) tables anywhere. They arrived about half a minute after the change, the `lsp-gen-interval` wait. On `r3`, `interface lo` let Zebra install `fc00:0:3::` as a kernel `seg6local action End` entry.
+Every router flooded TLV 27 and TLV 236. So `r1` installed ordinary `/48` IPv6 routes for `fc00:0:2::/48`, `fc00:0:3::/48` and `fc00:0:4::/48`, with no Multiprotocol Label Switching (MPLS) tables anywhere. They arrived about half a minute after the change, the `lsp-gen-interval` wait. On `r3`, `interface sr0` let Zebra install `fc00:0:3::` on `sr0` as a kernel `seg6local action End` entry.
 
 Step through Task 1's results on three routers.
 
@@ -619,7 +619,7 @@ The real lines from `r3`'s kernel after Task 1:
 
 **Going deeper: FRR 10.4 and Linux 6.8 implementation notes**
 
-- **IS-IS `End` kernel interface:** FRR requires explicit `interface lo` under `router isis ... segment-routing srv6`. Without it, FRR tries to install `seg6local action End` on dummy device `sr0` and silently fails if `sr0` does not exist.
+- **IS-IS `End` kernel interface:** `interface NAME` under `router isis ... segment-routing srv6` names the dummy interface FRR installs SRv6 SIDs on. FRR's documentation says to create it by hand (`ip link add sr0 type dummy`, then `ip link set sr0 up`); the default name is `sr0`.
 - **Dynamic `End.X` with link-local `nh6`:** FRR IS-IS advertises `End.X` in TLV 22 sub-TLV 43 and installs `seg6local action End.X nh6 fe80::... dev ethX`. In Linux 6.8, `seg6_local` looks up `nh6` with `oif = 0`, so link-local `fe80::` next hops fail lookup and drop packets; global `nh6` addresses work. This is a reading of the 6.8 source, together with what this lab shows.
 - **Dual TLV 27 + TLV 236 advertisement:** FRR advertises each locator in both TLV 27 and IPv6 Reachability TLV 236 (metric 0), matching RFC 9352 §5 for mixed SRv6/legacy IPv6 cores.
 
@@ -691,7 +691,7 @@ RFC 9352 was published in February 2023, with authors from Cisco, Orange and Hua
 - [RFC 8491 §1, §2](https://www.rfc-editor.org/rfc/rfc8491.html#section-1): Signaling Maximum SID Depth (MSD) using IS-IS (Node MSD sub-TLV 23); why a controller needs each node's limit
 - [RFC 8986 §4.1–§4.2, §10.2](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.1): `End` and `End.X` endpoint behaviors; Endpoint Behavior codepoints
 - [RFC 9352 §2, §4, §5, §7–§9](https://www.rfc-editor.org/rfc/rfc9352.html#section-7): IS-IS extensions for SRv6 — Capabilities sub-TLV 25, SRv6 MSD types 41/42/44/45, locator in TLV 236 and which copy wins, Locator TLV 27, End SID sub-TLV 5, End.X SID sub-TLV 43 and LAN End.X sub-TLV 44 and their flags (§8.1, §8.2), and SID Structure sub-sub-TLV 1
-- [FRRouting 10.4 IS-IS SRv6 Documentation](https://docs.frrouting.org/en/latest/isisd.html): `segment-routing srv6`, `locator`, and `interface lo`
+- [FRRouting 10.4 IS-IS SRv6 Documentation](https://docs.frrouting.org/en/latest/isisd.html): `segment-routing srv6`, `locator`, and `interface` (the dummy interface, `sr0` by default, which you create by hand)
 - [Linux net/ipv6/seg6_local.c](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/net/ipv6/seg6_local.c): `input_action_end_x_finish` looks up the route to `nh6`
 - [FRR isisd source, isis_constants.h and isis_lsp.c](https://github.com/FRRouting/frr/blob/stable/10.4/isisd/isis_constants.h): `DEFAULT_MIN_LSP_GEN_INTERVAL 30`, and `_lsp_regenerate_schedule()` waiting out that interval since the last generation
 - [RFC 9352 §9](https://www.rfc-editor.org/rfc/rfc9352.html#section-9): the SID Structure sub-sub-TLV is for informational use by the control and management planes and not for forwarding at a transit node

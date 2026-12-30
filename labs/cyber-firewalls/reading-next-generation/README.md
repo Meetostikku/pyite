@@ -86,7 +86,7 @@ file-sharing service, not just TLS").
 
 Suricata, which the `firewall-inspection` labs run inline, detects the application-layer protocol of
 every flow from its content, not its port, and its rules can ask for it with the `app-layer-protocol`
-keyword (Suricata 7.0.7 documentation, "Application Layer"):
+keyword (Suricata 8.0.8 documentation, "Application Layer"):
 
 | Rule option | Matches |
 |---|---|
@@ -157,7 +157,7 @@ differ in how they introduce themselves, even when what follows is encrypted. Th
 same in both: a fingerprint describes the software, not the intent, so it is a good reason to look closer and a
 poor reason to block on its own.
 
-In `firewall-inspection-ips`, Suricata 7.0.7 dropped TLS handshakes naming `admin.example.net` by SNI
+In a run of `firewall-inspection-ips` on the lab's earlier image, Suricata 7.0.7 dropped TLS handshakes naming `admin.example.net` by SNI
 while `www.example.net` on the same address and port worked, and logged JA4
 `t13d3112h2_e8f1e7e78f70_6bebaf5329ac` for `curl` and `t13d181100_85036bcba153_7452fd1b1717` for a
 Python script, then alerted on the second. Nothing was decrypted.
@@ -287,7 +287,7 @@ text: Step through how a next-generation firewall and the open-source pattern ea
 simplifies: "One encrypted flow, not decrypted; how vendors build and sell their lists is left out."
 scene:
   type: lanes
-  from: "this section; Suricata 7.0.7 TLS keywords (tls.sni)"
+  from: "this section; Suricata 8.0.8 TLS keywords (tls.sni)"
   lanes: [{ngfw: "vendor firewall"}, {oss: open source}]
   slots: [{rule: the rule names}, {name: the name comes from}, {look: looked up in}, {sees: it never sees}]
 simulate:
@@ -511,9 +511,9 @@ FoxIO, whose JA4+ README names him as its creator ([salesforce/ja3](https://gith
 
 - K. Moore, [RFC 3205, "On the use of HTTP as a Substrate"](https://www.rfc-editor.org/rfc/rfc3205.html), BCP 56, February 2002: firewalls make new applications harder to deploy and give designers an incentive to layer them over HTTP (§2.4); new protocols should not circumvent firewall policies by masquerading as existing ones (§9)
 - Salman A. Baset and Henning Schulzrinne, ["An Analysis of the Skype Peer-to-Peer Internet Telephony Protocol"](https://arxiv.org/abs/cs/0412017), Columbia University, December 2004: Skype 0.97 listening on TCP 80 and 443 and encrypting messages end to end (§2, §2.1), the login order UDP, TCP, TCP 80, TCP 443, most firewalls allowing outgoing TCP 80 and 443, TCP only behind a UDP-restricted firewall (§4.2)
-- [Suricata 7.0.7: Application Layer keywords](https://docs.suricata.io/en/suricata-7.0.7/rules/app-layer.html): `app-layer-protocol`, `!` and `failed`
-- [Suricata 7.0.7: TLS keywords](https://docs.suricata.io/en/suricata-7.0.7/rules/tls-keywords.html): `tls.sni`
-- [Suricata 7.0.7: JA3 and JA4 keywords](https://docs.suricata.io/en/suricata-7.0.7/rules/ja-keywords.html): `ja3.hash`, `ja4.hash`
+- [Suricata 8.0.8: Application Layer keywords](https://docs.suricata.io/en/suricata-8.0.8/rules/app-layer.html): `app-layer-protocol`, `!` and `failed`
+- [Suricata 8.0.8: TLS keywords](https://docs.suricata.io/en/suricata-8.0.8/rules/tls-keywords.html): `tls.sni`
+- [Suricata 8.0.8: JA3 and JA4 keywords](https://docs.suricata.io/en/suricata-8.0.8/rules/ja-keywords.html): `ja3.hash`, `ja4.hash`
 - [nDPI](https://github.com/ntop/nDPI): ntop's open-source DPI library, LGPL-3.0
 - [salesforce/ja3](https://github.com/salesforce/ja3): JA3, the fields it hashes; archived
 - [FoxIO JA4+](https://github.com/FoxIO-LLC/ja4): JA4's format, its creator, Chromium's 2023 extension randomization, licenses

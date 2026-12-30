@@ -25,7 +25,7 @@ In this lab you build the image and see what it is made of. You push it to `reg1
 
 The build, the image and the registry are all real; only the setting is unusual. `srv1` and `reg1` are themselves containers, on the kernel of the virtual machine (VM) PYITE runs in, so the build runs containers inside a container (`containers-podman-run` explains how that works). Because of that, Podman on these nodes stacks its layers with `fuse-overlayfs` instead of the kernel's own overlay driver; the layers and digests come out the same.
 
-PYITE runs without internet access. The base image, Alpine Linux 3.20, was stored as an archive in PYITE's lab image when PYITE was built, and `reg1` loads it into its registry at start. Every pull and push in this lab goes to `reg1`; no command here reaches the internet. On a real server the base image would come from a public registry or a company mirror, and the registry you push to would want a login and an encrypted connection.
+PYITE runs without internet access. The base image, Alpine Linux 3.25, was stored as an archive in PYITE's lab image when PYITE was built, and `reg1` loads it into its registry at start. Every pull and push in this lab goes to `reg1`; no command here reaches the internet. On a real server the base image would come from a public registry or a company mirror, and the registry you push to would want a login and an encrypted connection.
 
 ### A Containerfile is a recipe
 
@@ -108,15 +108,15 @@ tables:
   "podman history":
     columns: [step (created by), image ID, size]
     rows:
-      - ["ADD alpine-minirootfs-3.20.10…", "<missing>", 9.11MB]
+      - ["ADD alpine-minirootfs-3.25.1…", "<missing>", 9.11MB]
       - ["CMD [\"/bin/sh\"]", ab3fe4defd29, 0B]
   "layers":
     columns: [layer (digest), made by]
     rows:
       - ["88b4fb…", alpine]
 simulate:
-  - caption: "FROM reg1:5000/library/alpine:3.20: the new image starts as alpine, with alpine's history and its one layer, 88b4fb…, unchanged."
-    mark: {"podman history": {"CMD [\"/bin/sh\"]": muted, "ADD alpine-minirootfs-3.20.10…": muted}, layers: {"88b4fb…": info}}
+  - caption: "FROM reg1:5000/library/alpine:3.25: the new image starts as alpine, with alpine's history and its one layer, 88b4fb…, unchanged."
+    mark: {"podman history": {"CMD [\"/bin/sh\"]": muted, "ADD alpine-minirootfs-3.25.1…": muted}, layers: {"88b4fb…": info}}
   - caption: "COPY motd.txt /etc/motd changes files, so it adds a layer: 2.56 kB, the /etc directory and the 62-byte file in a tar archive."
     tables:
       "podman history": {set: [["#(nop) COPY file:a3c6325c50ac2f…", "<missing>", 2.56kB]]}
@@ -136,11 +136,11 @@ podman images
 
 ```text
 # The message-of-the-day image: alpine plus one text file.
-FROM reg1:5000/library/alpine:3.20
+FROM reg1:5000/library/alpine:3.25
 COPY motd.txt /etc/motd
 CMD ["cat", "/etc/motd"]
 REPOSITORY                TAG         IMAGE ID      CREATED       SIZE
-reg1:5000/library/alpine  3.20        ab3fe4defd29  8 months ago  9.11 MB
+reg1:5000/library/alpine  3.25        ab3fe4defd29  8 months ago  9.11 MB
 ```
 
 The recipe is the three instructions from Concepts. The only image so far is alpine, the base the recipe starts `FROM`.
@@ -158,7 +158,7 @@ podman history reg1:5000/lab/motd:1
 ### What happened
 
 ```text
-STEP 1/3: FROM reg1:5000/library/alpine:3.20
+STEP 1/3: FROM reg1:5000/library/alpine:3.25
 STEP 2/3: COPY motd.txt /etc/motd
 --> a2fcc3fc9eba
 STEP 3/3: CMD ["cat", "/etc/motd"]
@@ -169,9 +169,9 @@ c7b2312b5d9e0f458f3b7c8bd9af278ecb6faabaae079da66f0c644ad055a0fe
 Welcome to srv1. Maintenance window: Sundays 02:00-04:00 UTC.
 ID            CREATED                 CREATED BY                                     SIZE        COMMENT
 a2fcc3fc9eba  Less than a second ago  /bin/sh -c #(nop) CMD ["cat", "/etc/motd"]     0B          
-<missing>     Less than a second ago  /bin/sh -c #(nop) COPY file:a3c6325c50ac2f...  2.56kB      FROM reg1:5000/library/alpine:3.20
+<missing>     Less than a second ago  /bin/sh -c #(nop) COPY file:a3c6325c50ac2f...  2.56kB      FROM reg1:5000/library/alpine:3.25
 ab3fe4defd29  8 months ago            CMD ["/bin/sh"]                                0B          buildkit.dockerfile.v0
-<missing>     8 months ago            ADD alpine-minirootfs-3.20.10-aarch64.tar....  9.11MB      buildkit.dockerfile.v0
+<missing>     8 months ago            ADD alpine-minirootfs-3.25.1-aarch64.tar....  9.11MB      buildkit.dockerfile.v0
 ```
 
 Read the output in three pieces:
@@ -196,7 +196,7 @@ Times are one of the main obstacles, so there is a common convention for them: a
 The image's layer list shows the sharing directly. `--format '{{.RootFS.Layers}}'` prints just the list of layer digests:
 
 ```bash on:srv1
-podman image inspect reg1:5000/library/alpine:3.20 --format '{{.RootFS.Layers}}'
+podman image inspect reg1:5000/library/alpine:3.25 --format '{{.RootFS.Layers}}'
 podman image inspect reg1:5000/lab/motd:1 --format '{{.RootFS.Layers}}'
 ```
 
@@ -370,7 +370,7 @@ The upload IDs are random; yours will differ.
 Why `b9d22f…` and not `88b4fb…`? On disk Podman names a layer by its unpacked content. In a registry the layer travels compressed with gzip, and the compressed file has a digest of its own. Podman remembered from its pull which compressed blob in `library/alpine` matches that layer, and asked `reg1` to mount it. So only two small uploads were real: your layer and the configuration.
 
 ```quiz
-question: "A colleague runs podman pull reg1:5000/lab/motd:1 on another server that already has alpine 3.20 from reg1. What travels?"
+question: "A colleague runs podman pull reg1:5000/lab/motd:1 on another server that already has alpine 3.25 from reg1. What travels?"
 choices:
   - text: "The manifest, the configuration and the one small layer; alpine's layer is already there, with the same digest"
     correct: true
@@ -460,7 +460,7 @@ curl -s -H 'Accept: application/vnd.oci.image.manifest.v1+json' http://reg1:5000
 
 ```text
 [sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f sha256:7aac4a8c9a01609b2f8b601d0fea04c345c87f9fbec03ecbae4cd2ed89d31b09]
-{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:9d941cb91cc3bd4419877a496fcac43304a443b8b44e375b1fbdc4450525119c","size":1091},"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":"sha256:b9d22f021e433758234d99c4053bf0d04d4b8fed9ec35118338088a3bb12f330","size":4214323},{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":"sha256:be1c0cd6d52d1d50eb7a4346b679bdc0943e7f525ba3d178ac843fef4c88145f","size":219}],"annotations":{"org.opencontainers.image.base.digest":"sha256:1791459059141328ad9561cfd9318bce1c77c76352b784e76b56b81ef08f7dce","org.opencontainers.image.base.name":"reg1:5000/library/alpine:3.20"}}
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:9d941cb91cc3bd4419877a496fcac43304a443b8b44e375b1fbdc4450525119c","size":1091},"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":"sha256:b9d22f021e433758234d99c4053bf0d04d4b8fed9ec35118338088a3bb12f330","size":4214323},{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":"sha256:be1c0cd6d52d1d50eb7a4346b679bdc0943e7f525ba3d178ac843fef4c88145f","size":219}],"annotations":{"org.opencontainers.image.base.digest":"sha256:1791459059141328ad9561cfd9318bce1c77c76352b784e76b56b81ef08f7dce","org.opencontainers.image.base.name":"reg1:5000/library/alpine:3.25"}}
 ```
 
 The first line is Podman's view: alpine's layer `88b4fb…`, then a new one, `7aac4a…`, unlike `motd:1`'s `ca6673…`. The manifest is the registry's view. Read its fields:

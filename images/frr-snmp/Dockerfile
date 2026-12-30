@@ -11,12 +11,12 @@
 #
 # On an FRR bump: FRR_IMAGE must be images/frr's (labctl/tests/test_images.py checks), then pin the new
 # release's source tarball and sha256 here, and check the APKBUILD's configure flags.
-ARG FRR_IMAGE=quay.io/frrouting/frr@sha256:97a281a1473cae1f762ceab87cbcc53a2e102053877421e8b4606422aae45442
+ARG FRR_IMAGE=quay.io/frrouting/frr@sha256:b0faf7c8f3d8b09aea1e38f77603c745a66dbf5e26ef9718527c2fbb53cc3aed
 
 FROM ${FRR_IMAGE} AS snmp-build
-# FRR 10.4.1 (the image's frr-10.4.1_git package), GPL-2.0-or-later
-ARG FRR_TAG=frr-10.4.1 FRR_SHA256=8e4003eaba168626c5ea7a6735f2c85c87b04214e6f8c8f2715b21f8ae40970b
-# build-time only (Alpine 3.20, which gets no more updates); libyang-dev is already in the FRR image
+# FRR 10.4.5 (the image's frr-10.4.5_git package), GPL-2.0-or-later
+ARG FRR_TAG=frr-10.4.5 FRR_SHA256=46187cfcfecb44b378e7fac994138cd62bd93f646a734cf40a7bbf6d2e346caf
+# build-time only (Alpine 3.22, the FRR image's); libyang-dev is already in the FRR image
 RUN apk add --no-cache build-base autoconf automake libtool bison flex gawk perl pkgconf python3-dev \
     linux-headers bsd-compat-headers c-ares-dev json-c-dev readline-dev libcap-dev net-snmp-dev rtrlib-dev \
     protobuf-c-dev protobuf-c-compiler lua5.3-dev pcre2-dev elfutils-dev texinfo ncurses-dev curl

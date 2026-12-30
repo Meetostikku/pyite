@@ -80,6 +80,9 @@ touch /var/log/ulogd/firewall.json
 pgrep -x ulogd >/dev/null || ulogd -d
 # rsyslog: read ulogd's file, tagged firewall, and send each line to siem over TCP
 cat > /etc/rsyslog.d/forward.conf <<'CONF'
+# rsyslog 8.2610 drops its Linux capabilities at start through libcap-ng; the VM's AppArmor profile for rsyslogd
+# refuses that in a lab container and rsyslogd exits (Gitea #2791), so it keeps the container's set
+global(libcapng.enable="off")
 module(load="imfile" statefile.directory="/var/spool/rsyslog")
 input(type="imfile" File="/var/log/ulogd/firewall.json" Tag="firewall" Facility="local6" Severity="info"
       ruleset="to-siem")

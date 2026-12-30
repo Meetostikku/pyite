@@ -31,7 +31,7 @@ In this lab you:
 >
 > "At boot" in this lab means when `srv1`'s container starts and its systemd comes up.
 >
-> **No internet.** `srv1` has no route to the internet. The one image in these labs, Alpine Linux 3.20, is stored as an archive inside PYITE's lab image. When `reg1` starts, it loads that archive into its own registry. Every `Image=` in this lab names `reg1:5000/…`, so no command here pulls from the internet.
+> **No internet.** `srv1` has no route to the internet. The one image in these labs, Alpine Linux 3.25, is stored as an archive inside PYITE's lab image. When `reg1` starts, it loads that archive into its own registry. Every `Image=` in this lab names `reg1:5000/…`, so no command here pulls from the internet.
 >
 > **On a real server** systemd is the machine's own process 1, and "boot" is a power-on. Podman uses the kernel's overlay driver directly. Images come from a public registry or a company mirror, normally over Transport Layer Security (TLS). `reg1` serves plain Hypertext Transfer Protocol (HTTP), which Podman accepts only because the lab marks it `insecure` in `/etc/containers/registries.conf.d/50-reg1.conf`. The Quadlet files, the commands and how to read their output are the same.
 
@@ -178,7 +178,7 @@ cat > /etc/containers/systemd/clock.container <<'EOF'
 Description=The clock container: prints the time every 10 seconds
 
 [Container]
-Image=reg1:5000/library/alpine:3.20
+Image=reg1:5000/library/alpine:3.25
 Exec=sh -c 'while :; do date; sleep 10; done'
 EOF
 systemctl daemon-reload
@@ -190,7 +190,7 @@ podman ps --format '{{.Names}} {{.Status}}'
 | Part of the block | What it does |
 |---|---|
 | `cat > FILE <<'EOF'` … `EOF` | writes every line up to `EOF` into the file. The quotes around `'EOF'` stop the shell from changing anything in those lines |
-| `Image=reg1:5000/library/alpine:3.20` | the image, by its full name in the lab registry |
+| `Image=reg1:5000/library/alpine:3.25` | the image, by its full name in the lab registry |
 | `Exec=sh -c '…'` | the command: a shell loop that prints the date every 10 seconds, forever |
 | `systemctl daemon-reload` | re-reads all units and runs the generators, Quadlet's included |
 | `systemctl start clock.service` | starts the new service now |
@@ -262,7 +262,7 @@ SourcePath=/etc/containers/systemd/clock.container
 KillMode=mixed
 ExecStop=/usr/bin/podman rm -v -f -i --cidfile=%t/%N.cid
 Type=notify
-ExecStart=/usr/bin/podman run --name systemd-%N --cidfile=%t/%N.cid --replace --rm --cgroups=split --sdnotify=conmon -d reg1:5000/library/alpine:3.20 sh -c "while :; do date; sleep 10; done"
+ExecStart=/usr/bin/podman run --name systemd-%N --cidfile=%t/%N.cid --replace --rm --cgroups=split --sdnotify=conmon -d reg1:5000/library/alpine:3.25 sh -c "while :; do date; sleep 10; done"
 ```
 
 The first line is where the unit lives: in `/run`, not in `/etc`. Your four lines became a full service. The key part is the `ExecStart=` line, the `podman run` command the generator built:
@@ -511,7 +511,7 @@ cat > ~/.config/containers/systemd/notes.container <<'EOF'
 Description=deploy's notes container
 
 [Container]
-Image=reg1:5000/library/alpine:3.20
+Image=reg1:5000/library/alpine:3.25
 Exec=sleep infinity
 EOF
 systemctl --user daemon-reload
@@ -624,7 +624,7 @@ The **Checks** panel runs the same checks.
 
 ## Further consideration
 
-1. `clock.service` pulls `reg1:5000/library/alpine:3.20` if it isn't there. What happens at boot if `reg1` is down, and what does Quadlet's `Pull=` key, or a pinned digest in `Image=`, change about that?
+1. `clock.service` pulls `reg1:5000/library/alpine:3.25` if it isn't there. What happens at boot if `reg1` is down, and what does Quadlet's `Pull=` key, or a pinned digest in `Image=`, change about that?
 2. The team now has `ticker`, started by hand in lab 1, and `clock`, a Quadlet service. Write down the three differences you would give a colleague as reasons to move `ticker` to Quadlet.
 
 ## Background

@@ -1,6 +1,6 @@
 # siem: the security team's workstation and log store, as the soc-triage series left it.
 #   rsyslog  collects every sender's lines on TCP 514 into /var/log/remote/<host>/
-#   Promtail ships those files to Loki (labels job and host); Loki keeps them and runs the alert rules
+#   Alloy ships those files to Loki (labels job and host); Loki keeps them and runs the alert rules
 #   Alertmanager holds the alert queue; Grafana shows the logs (Explore) in the browser
 # It also holds the team's incident playbook (/root/playbooks), its cases (/root/cases), an evidence store
 # (/srv/evidence) and an SSH key for the analyst account on srv1 (a lab test key, made for this lab only).
@@ -31,6 +31,9 @@ CONF
 # rsyslog: the collector
 mkdir -p /var/log/remote /etc/rsyslog.d
 cat > /etc/rsyslog.conf <<'CONF'
+# rsyslog 8.2610 drops its Linux capabilities at start through libcap-ng; the VM's AppArmor profile for rsyslogd
+# refuses that in a lab container and rsyslogd exits (Gitea #2791), so it keeps the container's set
+global(libcapng.enable="off")
 module(load="imtcp")
 input(type="imtcp" port="514" ruleset="remote")
 # srv1's lines keep srv1's own time stamp, with the date and year added (RFC 3339)
@@ -62,7 +65,7 @@ common:
   ring: {kvstore: {store: inmemory}}
 schema_config:
   configs:
-    - {from: 2024-01-01, store: boltdb-shipper, object_store: filesystem, schema: v11, index: {prefix: index_, period: 24h}}
+    - {from: 2024-01-01, store: tsdb, object_store: filesystem, schema: v13, index: {prefix: index_, period: 24h}}
 ruler:
   storage: {type: local, local: {directory: /etc/loki/rules}}
   rule_path: /var/lib/loki/rules-temp
@@ -90,21 +93,31 @@ groups:
 YML
 pgrep -x loki >/dev/null || setsid nohup loki -config.file=/etc/loki/loki.yaml >/var/log/loki.log 2>&1 &
 
-# Promtail: one job per kind of log
-mkdir -p /var/lib/promtail
-cat > /etc/loki/promtail.yaml <<'YML'
-server: {http_listen_port: 9080, grpc_listen_port: 0, log_level: warn}
-positions: {filename: /var/lib/promtail/positions.yaml}
-clients: [{url: "http://127.0.0.1:3100/loki/api/v1/push"}]
-scrape_configs:
-  - job_name: remote
-    static_configs:
-      - {targets: [localhost], labels: {job: auth, host: srv1, __path__: /var/log/remote/srv1/auth.log}}
-      - {targets: [localhost], labels: {job: syslog, host: srv1, __path__: /var/log/remote/srv1/syslog.log}}
-      - {targets: [localhost], labels: {job: firewall, host: fw1, __path__: /var/log/remote/fw1/firewall.log}}
-      - {targets: [localhost], labels: {job: suricata, host: ids, __path__: /var/log/remote/ids/eve.log}}
-YML
-pgrep -x promtail >/dev/null || setsid nohup promtail -config.file=/etc/loki/promtail.yaml >/var/log/promtail.log 2>&1 &
+# Grafana Alloy: one loki.source.file for the four files, each with its job and host labels. The file_match
+# block looks for each file again every 10 s, so a file the collector hasn't written yet is picked up later.
+mkdir -p /etc/alloy /var/lib/alloy
+cat > /etc/alloy/config.alloy <<'ALLOY'
+loki.source.file "remote" {
+  targets = [
+    {__path__ = "/var/log/remote/srv1/auth.log",   job = "auth",     host = "srv1"},
+    {__path__ = "/var/log/remote/srv1/syslog.log", job = "syslog",   host = "srv1"},
+    {__path__ = "/var/log/remote/fw1/firewall.log", job = "firewall", host = "fw1"},
+    {__path__ = "/var/log/remote/ids/eve.log",      job = "suricata", host = "ids"},
+  ]
+  file_match {
+    enabled = true
+  }
+  forward_to = [loki.write.siem.receiver]
+}
+
+loki.write "siem" {
+  endpoint {
+    url = "http://127.0.0.1:3100/loki/api/v1/push"
+  }
+}
+ALLOY
+pgrep -x alloy >/dev/null || setsid nohup alloy run --server.http.listen-addr=127.0.0.1:12345 --storage.path=/var/lib/alloy \
+  --disable-reporting /etc/alloy/config.alloy >/var/log/alloy.log 2>&1 &
 
 # Alertmanager: the alert queue (no paging in the lab)
 mkdir -p /etc/alertmanager /var/lib/alertmanager

@@ -59,8 +59,12 @@ also a theft of the key.
 
 BIND keeps your zone file as you wrote it. With `inline-signing yes` it writes the signed copy to
 `pyite.lab.zone.signed`, plus a journal of changes (`.jnl`), and answers from that copy. So you keep
-editing an ordinary zone file. In this lab BIND 9.18 refuses a policy on the zone without inline
-signing.
+editing an ordinary zone file. On BIND 9.20, inline signing is what a zone with a `dnssec-policy`
+gets anyway: "the use of inline signing is determined by the dnssec-policy", and the default is yes
+([BIND 9.20 reference manual: inline-signing](https://bind9.readthedocs.io/en/v9.20.30/reference.html#namedconf-statement-inline-signing)).
+Measured in this lab: with the `inline-signing yes;` line left out, `rndc zonestatus pyite.lab` still
+says `inline signing: yes` and `pyite.lab.zone.signed` appears. This lab writes the line anyway, so
+the zone says what it does.
 
 ### The policy this lab uses
 
@@ -464,11 +468,11 @@ labctl check dnsmail-dnssec-sign
 
 ## Reference
 
-- [BIND 9.18 ARM: dnssec-policy](https://bind9.readthedocs.io/en/v9.18.41/reference.html#dnssec-policy-grammar): `keys`, `nsec3param`, the TTLs, delays and signature timers, and their defaults (Concepts, Part 1)
-- [BIND 9.18 ARM: inline-signing](https://bind9.readthedocs.io/en/v9.18.41/reference.html#namedconf-statement-inline-signing): the signed copy beside the original (Concepts)
-- [BIND 9.18: DNSSEC guide](https://bind9.readthedocs.io/en/v9.18.41/dnssec-guide.html): key states, `rndc dnssec -status`, the key files (Part 1)
-- [BIND 9.18 ARM: sig-signing-type](https://bind9.readthedocs.io/en/v9.18.41/reference.html#namedconf-statement-sig-signing-type): the private record of signing state (Part 2)
-- [dnssec-verify(1)](https://bind9.readthedocs.io/en/v9.18.41/manpages.html#dnssec-verify-dnssec-zone-verification-tool): `-o`, `-z` (Part 2)
+- [BIND 9.20 ARM: dnssec-policy](https://bind9.readthedocs.io/en/v9.20.30/reference.html#dnssec-policy-block-grammar): `keys`, `nsec3param`, the TTLs, delays and signature timers, and their defaults (Concepts, Part 1)
+- [BIND 9.20 ARM: inline-signing](https://bind9.readthedocs.io/en/v9.20.30/reference.html#namedconf-statement-inline-signing): the signed copy beside the original (Concepts)
+- [BIND 9.20: DNSSEC guide](https://bind9.readthedocs.io/en/v9.20.30/dnssec-guide.html): key states, `rndc dnssec -status`, the key files (Part 1)
+- [BIND 9.20 ARM: sig-signing-type](https://bind9.readthedocs.io/en/v9.20.30/reference.html#namedconf-statement-sig-signing-type): the private record of signing state (Part 2)
+- [dnssec-verify(1)](https://bind9.readthedocs.io/en/v9.20.30/manpages.html#dnssec-verify-dnssec-zone-verification-tool): `-o`, `-z` (Part 2)
 - [RFC 4034](https://www.rfc-editor.org/rfc/rfc4034.html): §2 DNSKEY, §3 RRSIG (Part 1)
 - [RFC 4035 §5.3.1](https://www.rfc-editor.org/rfc/rfc4035.html#section-5.3.1): the signature's validity window (Part 1)
 - [RFC 5155](https://www.rfc-editor.org/rfc/rfc5155.html): NSEC3 and NSEC3PARAM (Parts 1 and 2)

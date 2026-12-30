@@ -886,8 +886,15 @@ curl -s -m 3 http://192.168.2.10/
 timeout 3 bash -c "</dev/tcp/192.168.1.10/22" && echo connected || echo blocked
 ```
 
+<!-- only: vm -->
 Now play the attacker. `fake-ack`, a short scapy script on srv (`cat $(which fake-ack)`), sends
 one crafted TCP packet with only ACK set:
+<!-- /only -->
+<!-- only: browser -->
+Now play the attacker. `fake-ack`, a short Python script on srv (`cat $(which fake-ack)`), builds
+one real TCP packet by hand, with only ACK set, and sends it on a raw socket. (The full lab uses scapy for
+this; scapy takes too long to load in the browser.)
+<!-- /only -->
 
 ```bash on:srv
 fake-ack 192.168.1.10 22

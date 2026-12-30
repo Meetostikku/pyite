@@ -1,0 +1,23 @@
+# browser/kernel/config-fragment: merged over Alpine 3.21's linux-virt 6.12.120 config (pins.json kernel.base)
+# by build.sh. Only what the browser labs need beyond Alpine's kernel; HZ stays at Alpine's 100.
+CONFIG_LOCALVERSION="-pyite"
+# SRv6: seg6 and seg6local routes (iproute2 encap seg6, FRR's SRv6), and their HMAC
+CONFIG_IPV6_SEG6_LWTUNNEL=y
+CONFIG_IPV6_SEG6_HMAC=y
+# ETS: the 802.1Qaz enhanced transmission selection qdisc (tc qdisc ... ets)
+CONFIG_NET_SCH_ETS=m
+# mac80211_hwsim: simulated Wi-Fi radios, and the wireless stack under them
+CONFIG_WIRELESS=y
+CONFIG_CFG80211=m
+CONFIG_MAC80211=m
+CONFIG_WLAN=y
+CONFIG_MAC80211_HWSIM=m
+# Alpine signs its modules with its own key (and the lockdown LSM needs signing on). The build makes a throwaway
+# key instead, the kernel's default; its private half never leaves the build container.
+CONFIG_MODULE_SIG_KEY="certs/signing_key.pem"
+# no debug info: it only slows the build and isn't shipped
+# CONFIG_DEBUG_INFO is not set
+CONFIG_DEBUG_INFO_NONE=y
+# modules stay uncompressed: Debian's depmod can't read gzipped ones (kmod without zlib), and the image
+# compresses every file with zstd anyway
+# CONFIG_MODULE_COMPRESS is not set

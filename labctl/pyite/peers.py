@@ -3,8 +3,9 @@
 Each router's own view of its neighbors, read from the router (FRR JSON, SR Linux state tree) and placed
 on the link end it uses: OSPFv2 and OSPFv3 neighbors, IS-IS adjacencies (with their level), BGP, LDP and
 MSDP sessions, BFD sessions. Also, per interface: PIM neighbors and VRRP roles (FRR), LACP on Linux bond
-members, and PTP port states with the clock offset (linuxptp's pmc); and NTP client-to-server
-associations with their stratum (chrony). A session to an address that isn't on a shared link (iBGP or
+members, PTP port states with the clock offset (linuxptp's pmc), IGMP and MLD (querier or not, groups
+joined) and LLDP neighbors (lldpd, SR Linux); RPKI-RTR sessions to a validator cache and BMP sessions to a
+monitoring station (FRR); and NTP client-to-server associations with their stratum (chrony). A session to an address that isn't on a shared link (iBGP or
 LDP between loopbacks, MSDP, multihop BFD) is drawn as a session line. v1 polls; the UI asks about once
 a second, so each node gets one `docker exec` per poll however many protocols it runs.
 Later: router adjacency-change logs, so no step between Down and Full is missed.
@@ -196,12 +197,14 @@ def _srl_cmds(f: dict) -> str:
         cmds.append("info from state bfd network-instance * peer *")
     if f.get("lacp"):
         cmds.append("info from state interface * lag member * lacp")
+    if f.get("lldp"):
+        cmds.append("info from state system lldp interface * neighbor *")
     return "\n".join(cmds) + "\n"
 
 
 def _parse_srl(node, txt: str) -> list:
     """Ends from the output of _srl_cmds: each query prints its own tree, told apart by its path."""
-    ends, ospf, isis, bfd, lacp = [], {}, {}, {}, {}
+    ends, ospf, isis, bfd, lacp, lldp = [], {}, {}, {}, {}, {}
     for path, k, v in _blocks(txt):
         if not path:
             continue
@@ -219,6 +222,8 @@ def _parse_srl(node, txt: str) -> list:
                 isis.setdefault((ifn, last), {})[k] = v
         elif last == "lacp" and len(path) >= 2 and path[-2].startswith("member "):
             lacp.setdefault((path[0].split()[-1], path[-2].split()[1]), {})[k] = v
+        elif len(path) == 2 and path[0].startswith("interface ") and last.startswith("neighbor ") and k in ("system-name", "port-id"):
+            lldp.setdefault((path[0].split()[1], last), {})[k] = v   # `info from state system lldp ...` prints from interface down
         elif len(path) == 2 and path[0].startswith("network-instance ") and last.startswith("peer "):
             bfd.setdefault(last, {})[k] = v   # `info from state bfd ...` prints from network-instance down
     for (ifn, rid), f in ospf.items():
@@ -246,6 +251,10 @@ def _parse_srl(node, txt: str) -> list:
         else:
             st, lvl = "Joining", "progress"
         ends.append({"node": node, "if": _srl_if(member), "proto": "lacp", "peer": lag, "state": st, "role": "", "level": lvl})
+    for (ifn, _), f in lldp.items():
+        name, port = f.get("system-name", ""), _srl_if(f.get("port-id", ""))
+        ends.append({"node": node, "if": _srl_if(ifn), "proto": "lldp", "peer": name, "state": f"{name} {port}".strip() or "seen",
+                     "role": "", "level": "up"})
     return ends
 
 
@@ -272,6 +281,11 @@ _PROBE = r"""
 [ -n "$MSDP" ] && pidof pimd >/dev/null 2>&1 && { echo @@MSDP; vtysh -c 'show ip msdp peer json'; }
 [ -n "$PIM" ] && pidof pimd >/dev/null 2>&1 && { echo @@PIM; vtysh -c 'show ip pim neighbor json'; }
 [ -n "$VRRP" ] && pidof vrrpd >/dev/null 2>&1 && { echo @@VRRP; vtysh -c 'show vrrp json'; }
+[ -n "$IGMP" ] && pidof pimd >/dev/null 2>&1 && { echo @@IGMP; vtysh -c 'show ip igmp interface json'; echo @@IGMPG; vtysh -c 'show ip igmp groups json'; }
+[ -n "$MLD" ] && pidof pim6d >/dev/null 2>&1 && { echo @@MLD; vtysh -c 'show ipv6 mld interface json'; echo @@MLDG; vtysh -c 'show ipv6 mld groups json'; }
+[ -n "$RPKI" ] && pidof bgpd >/dev/null 2>&1 && { echo @@RPKI; vtysh -c 'show rpki cache-connection json'; echo @@RPKIN; vtysh -c 'show rpki prefix-count json'; }
+[ -n "$BMP" ] && pidof bgpd >/dev/null 2>&1 && { echo @@BMP; vtysh -c 'show bmp'; }
+[ -n "$LLDP" ] && pidof lldpd >/dev/null 2>&1 && { echo @@LLDP; lldpcli -f json show neighbors; }
 ls /proc/net/bonding/* >/dev/null 2>&1 && { echo @@LACP; ip -d -j link show type bond_slave; }
 pidof ptp4l >/dev/null 2>&1 && { echo @@PTP; pmc -u -b 0 'GET PORT_PROPERTIES_NP' 'GET TIME_STATUS_NP' 2>/dev/null; }
 pidof chronyd >/dev/null 2>&1 && { echo @@NTP; chronyc -n -c tracking; echo @@SRC; chronyc -n -c sources; }
@@ -320,7 +334,8 @@ def _probe_env(lab, node) -> str:
     auto = frr and f.get("_daemons", {}).get(node) is not None
     on = lambda k: "1" if f.get(k) or auto else ""
     return (f"FRR={'1' if frr else ''} OSPF6={on('ospf6')} ISIS={on('isis')} LDP={on('ldp')} BFD={on('bfd')} "
-            f"MSDP={'1' if f.get('msdp') else ''} PIM={'1' if f.get('pim') else ''} VRRP={'1' if f.get('vrrp') else ''}; ")
+            f"MSDP={'1' if f.get('msdp') else ''} PIM={'1' if f.get('pim') else ''} VRRP={'1' if f.get('vrrp') else ''} "
+            + " ".join(f"{k.upper()}={'1' if f.get(k) else ''}" for k in ("igmp", "mld", "rpki", "bmp", "lldp")) + "; ")
 
 
 # 802.3ad port state bits (Linux reports the actor's and the partner's as numbers)
@@ -347,6 +362,95 @@ def _lacp(node, text: str) -> list:
     return ends
 
 
+def _per_if(d: dict) -> dict:
+    """{ifname: {...}} from FRR's IGMP/MLD JSON, which nests interfaces under a VRF name for MLD ("default")."""
+    out = {}
+    for k, v in (d or {}).items():
+        if not isinstance(v, dict):
+            continue   # "totalGroups", "watermarkLimit"
+        if "name" in v or "state" in v or "groups" in v:
+            out[k] = v
+        else:
+            out.update(_per_if(v))
+    return out
+
+
+def _mcast_scope(group: str) -> int:
+    """ff0e::1 -> 14: an IPv6 multicast group's scope nibble (2 = link-local); -1 when it isn't ffXY::."""
+    g = group.lower()
+    return int(g[3], 16) if len(g) > 4 and g.startswith("ff") and g[4] == ":" else -1
+
+
+def _membership(node, proto: str, ifaces: str, groups: str) -> list:
+    """IGMP or MLD on each router interface it runs on: querier or not, and how many groups hosts joined there.
+    MLD counts only groups wider than link-local: the router's own ff02:: groups (all-routers, solicited-node)
+    would bury the ones a host joined."""
+    joined = {}
+    for ifn, g in _per_if(_json(groups, {})).items():
+        lst = [x.get("group", "") for x in g.get("groups") or []]
+        joined[ifn] = len([x for x in lst if proto == "igmp" or _mcast_scope(x) > 2])
+    ends = []
+    for ifn, i in _per_if(_json(ifaces, {})).items():
+        if i.get("mtraceOnly") or ifn in ("lo", "pimreg", "pim6reg"):   # PIM only, no IGMP/MLD on it
+            continue
+        q, n = bool(i.get("querier")), joined.get(ifn, 0)
+        ends.append({"node": node, "if": ifn, "proto": proto, "peer": i.get("querierIp", ""),
+                     "state": f"{'Querier' if q else 'Non-querier'} · {n} group{'' if n == 1 else 's'}", "role": "",
+                     "level": "up" if q else "steady"})
+    return ends
+
+
+def _lldp(node, text: str) -> list:
+    """LLDP neighbors on each interface, from `lldpcli -f json show neighbors`: who is at the far end, and its port.
+    lldpcli prints a single interface or chassis as an object and several as a list."""
+    one = lambda x: x if isinstance(x, list) else [x] if x else []
+    ends = []
+    for item in one((_json(text, {}).get("lldp") or {}).get("interface")):
+        for ifn, d in (item or {}).items():
+            if not isinstance(d, dict):
+                continue
+            name = next(iter(d.get("chassis") or {}), "")
+            pid = (d.get("port") or {}).get("id") or {}
+            # lldpd's default port id is the MAC: its description is then the interface name
+            port = _srl_if(pid.get("value", "") if pid.get("type") != "mac" else (d.get("port") or {}).get("descr", ""))
+            ends.append({"node": node, "if": ifn, "proto": "lldp", "peer": name,
+                         "state": f"{name} {port}".strip() or "seen", "role": "", "level": "up"})
+    return ends
+
+
+def _rpki(node, conns: str, counts: str) -> list:
+    """The router's RPKI-RTR sessions to its validator caches (`show rpki cache-connection json`), with how many
+    validated prefixes (VRPs) the router holds from them."""
+    c = _json(counts, {})
+    n = (c.get("ipv4PrefixCount") or 0) + (c.get("ipv6PrefixCount") or 0) if isinstance(c, dict) else 0
+    ends = []
+    for x in (_json(conns, {}).get("connections") or []) if isinstance(_json(conns, {}), dict) else []:
+        up = x.get("state") == "connected"
+        ends.append({"node": node, "proto": "rpki", "peer": x.get("host", ""), "addr": x.get("host", ""),
+                     "state": f"up · {n} VRPs" if up else "down", "role": "", "level": "up" if up else "down"})
+    return ends
+
+
+BMP_LEVEL = {"up": "up", "connecting": "progress", "resolving": "progress"}
+_BMP_ROW = re.compile(r"^\s*(\S+):(\d+)\s+(Up|RetryWait|Connecting|Resolving|\?)\b", re.M)
+
+
+def _bmp(node, text: str) -> list:
+    """BMP sessions to monitoring stations, from FRR's `show bmp` (it has no JSON): each outbound target's state,
+    and for a connected one the route-monitoring messages sent so far."""
+    sent = {}
+    for m in re.finditer(r"^\s*(\S+:\d+)\s+\d\S*\s+(\d+)\s+\d+\s+\d+\s+\d+", text.split("connected clients:", 1)[-1], re.M):
+        sent[m.group(1)] = int(m.group(2))
+    ends = []
+    out = text.split("Outbound connections:", 1)[-1].split("connected clients:", 1)[0] if "Outbound connections:" in text else ""
+    for m in _BMP_ROW.finditer(out):
+        host, port, st = m.groups()
+        label = f"up · {sent[f'{host}:{port}']} sent" if st == "Up" and f"{host}:{port}" in sent else st
+        ends.append({"node": node, "proto": "bmp", "peer": host, "addr": host, "state": label, "role": "",
+                     "level": BMP_LEVEL.get(st.lower(), "down")})
+    return ends
+
+
 def _services(lab, node):
     """(ends, ntp) for one node: its routing peers (FRR), PIM/VRRP/LACP/PTP chips on its interfaces,
     and its chrony state."""
@@ -354,6 +458,15 @@ def _services(lab, node):
     ends, ntp = _frr(node, p), None
     if p.get("LACP"):
         ends += _lacp(node, p["LACP"])
+    for proto, key in (("igmp", "IGMP"), ("mld", "MLD")):
+        if p.get(key):
+            ends += _membership(node, proto, p[key], p.get(key + "G", ""))
+    if p.get("LLDP"):
+        ends += _lldp(node, p["LLDP"])
+    if p.get("RPKI"):
+        ends += _rpki(node, p["RPKI"], p.get("RPKIN", ""))
+    if p.get("BMP"):
+        ends += _bmp(node, p["BMP"])
     try:
         for ifn, nbrs in (json.loads(p["PIM"]) if p.get("PIM") else {}).items():
             for addr in nbrs or {}:
@@ -416,7 +529,7 @@ def _ntp_sessions(ntp: dict, addrs: dict) -> list:
 
 # protocols whose sessions are named by the peer's address: placed on a link end when that address is on
 # a link to this router, else drawn as a session line between the two routers
-SESSION_PROTOS = {"bgp", "ldp", "msdp", "bfd"}
+SESSION_PROTOS = {"bgp", "ldp", "msdp", "bfd", "rpki", "bmp"}
 
 
 def _place(ends: list, addrs: dict, links: list) -> list:

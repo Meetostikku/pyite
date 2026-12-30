@@ -117,7 +117,7 @@ further than it needs to?
   are now reachable only from the UI itself.
 - **Secrets in the repo.** None. The only "passwords" are lab teaching material (BGP MD5 and IS-IS
   authentication keys in lab configs).
-- **Images.** SR Linux is pinned to a version. The host image pins `alpine:3.20`, gnmic to a
+- **Images.** SR Linux is pinned to a version. The host image pins `alpine:3.25` by digest, gnmic to a
   version and stayrtr to a digest. FRR builds from a pinned `FRR_IMAGE`.
 
 ## Accepted, or still to do

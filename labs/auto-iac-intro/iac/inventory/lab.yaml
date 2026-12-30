@@ -16,4 +16,4 @@ checks:
     node: controller
     cmd: cd /root/iac/ansible && for r in r1 r2 r3; do jq -r .ansible_hostname facts/$r 2>/dev/null; done | xargs
     contains: "r1 r2 r3"
-    hint: "Turn on the jsonfile fact cache in ansible.cfg (fact_caching, fact_caching_connection = facts), then run the setup module against the routers group."
+    hint: "Turn on the jsonfile fact cache in ansible.cfg (fact_caching, fact_caching_connection = facts; persist_metadata = False in a [jsonfile_cache] section, so each router gets a plain file named after it), then run the setup module against the routers group."

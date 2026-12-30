@@ -83,6 +83,9 @@ header .sep { width: 1px; height: 22px; background: var(--line); margin: 0 2px; 
 #drawer a { display: block; padding: 6px 16px; color: var(--ink); text-decoration: none; border-left: 3px solid transparent; }
 #drawer a:hover { background: var(--bg); }
 #drawer a.active { border-left-color: var(--accent); background: var(--bg); }
+#navplugins:empty { display: none; }   /* plugin panels (ADR-0021): nothing when none is installed */
+.quiz.plugpanel { width: min(760px, 94vw); }
+.plugpanel .plugbody { padding: 4px 0 8px; }
 #drawer a small { display: block; color: var(--muted); font-size: calc(12px * var(--ui-scale, 1)); }
 #drawer a .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-left: 6px; vertical-align: middle; }
 
@@ -147,6 +150,8 @@ header .sep { width: 1px; height: 22px; background: var(--line); margin: 0 2px; 
 .subtabs button { padding: 3px 9px; font-size: calc(12.5px * var(--ui-scale, 1)); }
 .nodehead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .nodehead h3 { margin: 0; }
+.nodehead .widen { margin-left: auto; font-size: 12px; padding: 2px 8px; }
+.nodehead .widen[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 /* lab web pages (webproxy.py): buttons in the node window and the workbook; each opens its own tab */
 .webpages { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 2px; }
 .webbtn { color: var(--accent); }
@@ -355,7 +360,7 @@ abbr.gl:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; b
 /* ---------------------------------------------------------------- profiles and progress */
 #btnProfile { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; }
 header h1 { cursor: pointer; }
-body.home header .group, body.home #state, body.home #labSize, body.home #btnLayout, body.home #btnPanels,
+body.home header .group, body.home #state, body.home #labSize, body.home #btnLayout, body.home #btnPanels, body.home #btnReport,
 body.home header .sep { display: none; }
 #home { position: fixed; top: calc(48px * var(--ui-scale, 1)); left: 0; right: 0; bottom: 0; overflow: auto;
   background: var(--bg); z-index: 40; }
@@ -1098,3 +1103,35 @@ mark.shl { background: #ffd33d66; color: inherit; border-radius: 2px; animation:
 .md .wbbody > :first-child { margin-top: 6px; }
 .md .objectives .oh { display: flex; } .md .objectives .oh .wbsum { margin-left: auto; font-weight: normal; }
 @media (prefers-reduced-motion: reduce) { .md .wbtog::before { transition: none; } }
+
+/* Report a problem (report.js, Gitea #2845): the quiz modal's frame, three choices, a text box */
+header .report-btn { color: var(--muted); }
+header .report-btn:hover { color: var(--ink); }
+@media (max-width: 1800px) { header .report-btn .rplabel { display: none; } }   /* the header is full: the flag alone */
+.quiz.report { width: min(520px, 100%); }
+.report .rpkinds { border: 0; margin: 12px 0 4px; padding: 0; }
+.report .rpkinds label { display: flex; gap: 10px; align-items: center; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; margin: 6px 0; cursor: pointer; }
+.report .rpkinds label:hover { background: var(--bg); }
+.report .rpkinds label:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.report .rpwhat { display: block; font-weight: 600; margin: 12px 0 4px; }
+.report textarea { width: 100%; box-sizing: border-box; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; resize: vertical; }
+.report .rpsent { font-size: calc(12.5px * var(--ui-scale, 1)); line-height: 1.45; margin: 8px 0 0; }
+.report .rpnote:empty { display: none; }
+.report .rpnote { margin: 8px 0 0; font-size: calc(13px * var(--ui-scale, 1)); }
+.report .rpnote.warn { color: var(--warn); }
+.report .rpnote .rpfull { margin-top: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: var(--ink); }
+.report .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Resource meter follow-ups (ROADMAP §2): a capture count on the pill, history and captures rows, the VM table */
+.respill.hascap { grid-template-columns: auto 44px 3.2em auto; }
+.respill .rcap { grid-column: 4; grid-row: 1 / 3; padding-left: 6px; margin-left: 1px; border-left: 1px solid var(--line);
+  color: var(--ink); font-weight: 600; white-space: nowrap; }
+.respill .rcap i { font-style: normal; color: var(--bad); margin-right: 2px; }
+.respop .rrow.rsubrow { grid-template-columns: 64px 1fr; font-size: .92em; }
+.respop .rrow.rsubrow .rl { padding-left: 4px; }
+.respop .rvm { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 6px; }
+.respop .rvm table { width: 100%; border-collapse: collapse; }
+.respop .rvm th, .respop .rvm td { padding: 1px 4px; text-align: right; }
+.respop .rvm th { color: var(--muted); font-weight: 500; }
+.respop .rvm th:first-child, .respop .rvm td:first-child { text-align: left; }
+.respop .rvm td.more { color: var(--warn); }
+.respop .rvm code { white-space: normal; word-break: break-word; }

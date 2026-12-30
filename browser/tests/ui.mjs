@@ -29,7 +29,10 @@ try {
   const base = `http://127.0.0.1:${port}/try/`;   // under a sub-path, as on the site (#2780)
   await page.goto(base);
   const cards = await page.locator("a.card").evaluateAll(as => as.map(a => a.getAttribute("href")));
-  check(cards.length === 3, `index lists ${cards.length} labs`);
+  const mdir = path.join(here, "..", "modules");   // one file per module (modules.py)
+  const want = fs.readdirSync(mdir).filter(f => f.endsWith(".json"))
+    .reduce((n, f) => n + JSON.parse(fs.readFileSync(path.join(mdir, f), "utf8")).labs.length, 0);
+  check(cards.length === want, `index lists ${cards.length} of the ${want} labs in browser/modules`);
   if (shots) { fs.mkdirSync(shots, {recursive: true}); await page.screenshot({path: path.join(shots, "index.png")}); }
   for (const href of cards) {
     const id = decodeURIComponent(href.split("#")[1]);
@@ -47,7 +50,7 @@ try {
     check(true, `${id}: running`);
     // a terminal on the first node
     const node = spec.first;
-    await page.locator("#cy, .topo canvas").first().waitFor();
+    await page.locator(".topo svg [data-node]").first().waitFor();   // the map (topo-svg.js) has drawn its nodes
     await page.evaluate(n => window.openPanel ? null : n, node);
     const termOk = await page.evaluate(async n => {
       // the same WebSocket the node page opens
@@ -70,12 +73,15 @@ try {
     await page.click("#btnSolve");
     await page.waitForTimeout(2000);
     let after = "";
-    for (let i = 0; i < 10; i++) {   // as run_checks: a protocol may need a few seconds after the solution
+    // as selftest.html and test-labs.py (WAIT): a protocol may need a while after the solution (an OSPF DR/BDR
+    // election under v86), so run the checks again until all pass or 180 s go by (#2844)
+    const until = Date.now() + 180000;
+    for (;;) {
       await page.locator("button.go", {hasText: /Run again|Run checks/}).first().click();
       await page.waitForTimeout(500);
       after = await page.waitForSelector("text=/\\d+\\/\\d+ passed/", {timeout: 120000}).then(e => e.textContent());
       const [p, n] = after.split(" ")[0].split("/").map(Number);
-      if (p === n) break;
+      if (p === n || Date.now() > until) break;
       await page.waitForTimeout(3000);
     }
     const [pa, na] = after.split(" ")[0].split("/").map(Number);

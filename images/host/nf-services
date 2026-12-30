@@ -8,8 +8,10 @@ for spec in ${NF_LISTEN//,/ }; do
   proto=${spec%%:*}; port=${spec##*:}
   case "$proto:$port" in
     tcp:80|tcp:8080) (cd /srv && python3 -m http.server "$port" >/dev/null 2>&1 &) ;;
-    tcp:*) socat -T5 "TCP-LISTEN:$port,fork,reuseaddr" SYSTEM:"echo $(hostname) tcp/$port" >/dev/null 2>&1 & ;;
-    udp:*) socat -T5 "UDP-RECVFROM:$port,fork,reuseaddr" SYSTEM:"echo $(hostname) udp/$port" >/dev/null 2>&1 & ;;
+    # one socket for IPv4 and IPv6 ([::], ipv6only=0): socat 1.8.1 binds TCP-LISTEN and UDP-RECVFROM to IPv4 only
+    # (1.8.0 listened on both; #2800). It still serves IPv4 where a lab turns IPv6 off.
+    tcp:*) socat -T5 "TCP6-LISTEN:$port,ipv6only=0,fork,reuseaddr" SYSTEM:"echo $(hostname) tcp/$port" >/dev/null 2>&1 & ;;
+    udp:*) socat -T5 "UDP6-RECVFROM:$port,ipv6only=0,fork,reuseaddr" SYSTEM:"echo $(hostname) udp/$port" >/dev/null 2>&1 & ;;
   esac
 done
 exec sleep infinity

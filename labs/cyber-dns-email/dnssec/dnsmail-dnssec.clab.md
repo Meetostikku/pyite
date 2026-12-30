@@ -75,8 +75,12 @@ also a theft of the key.
 
 BIND keeps your zone file as you wrote it. With `inline-signing yes` it writes the signed copy to
 `pyite.lab.zone.signed`, plus a journal of changes (`.jnl`), and answers from that copy. So you keep
-editing an ordinary zone file. In this lab BIND 9.18 refuses a policy on the zone without inline
-signing.
+editing an ordinary zone file. On BIND 9.20, inline signing is what a zone with a `dnssec-policy`
+gets anyway: "the use of inline signing is determined by the dnssec-policy", and the default is yes
+([BIND 9.20 reference manual: inline-signing](https://bind9.readthedocs.io/en/v9.20.30/reference.html#namedconf-statement-inline-signing)).
+Measured in this lab: with the `inline-signing yes;` line left out, `rndc zonestatus pyite.lab` still
+says `inline signing: yes` and `pyite.lab.zone.signed` appears. This lab writes the line anyway, so
+the zone says what it does.
 
 ### The policy this lab uses
 
@@ -392,11 +396,11 @@ labctl check dnsmail-dnssec-sign
 
 ## Reference
 
-- [BIND 9.18 ARM: dnssec-policy](https://bind9.readthedocs.io/en/v9.18.41/reference.html#dnssec-policy-grammar): `keys`, `nsec3param`, the TTLs, delays and signature timers, and their defaults (Concepts, Part 1)
-- [BIND 9.18 ARM: inline-signing](https://bind9.readthedocs.io/en/v9.18.41/reference.html#namedconf-statement-inline-signing): the signed copy beside the original (Concepts)
-- [BIND 9.18: DNSSEC guide](https://bind9.readthedocs.io/en/v9.18.41/dnssec-guide.html): key states, `rndc dnssec -status`, the key files (Part 1)
-- [BIND 9.18 ARM: sig-signing-type](https://bind9.readthedocs.io/en/v9.18.41/reference.html#namedconf-statement-sig-signing-type): the private record of signing state (Part 2)
-- [dnssec-verify(1)](https://bind9.readthedocs.io/en/v9.18.41/manpages.html#dnssec-verify-dnssec-zone-verification-tool): `-o`, `-z` (Part 2)
+- [BIND 9.20 ARM: dnssec-policy](https://bind9.readthedocs.io/en/v9.20.30/reference.html#dnssec-policy-block-grammar): `keys`, `nsec3param`, the TTLs, delays and signature timers, and their defaults (Concepts, Part 1)
+- [BIND 9.20 ARM: inline-signing](https://bind9.readthedocs.io/en/v9.20.30/reference.html#namedconf-statement-inline-signing): the signed copy beside the original (Concepts)
+- [BIND 9.20: DNSSEC guide](https://bind9.readthedocs.io/en/v9.20.30/dnssec-guide.html): key states, `rndc dnssec -status`, the key files (Part 1)
+- [BIND 9.20 ARM: sig-signing-type](https://bind9.readthedocs.io/en/v9.20.30/reference.html#namedconf-statement-sig-signing-type): the private record of signing state (Part 2)
+- [dnssec-verify(1)](https://bind9.readthedocs.io/en/v9.20.30/manpages.html#dnssec-verify-dnssec-zone-verification-tool): `-o`, `-z` (Part 2)
 - [RFC 4034](https://www.rfc-editor.org/rfc/rfc4034.html): §2 DNSKEY, §3 RRSIG (Part 1)
 - [RFC 4035 §5.3.1](https://www.rfc-editor.org/rfc/rfc4035.html#section-5.3.1): the signature's validity window (Part 1)
 - [RFC 5155](https://www.rfc-editor.org/rfc/rfc5155.html): NSEC3 and NSEC3PARAM (Parts 1 and 2)
@@ -792,9 +796,9 @@ labctl check dnsmail-dnssec-chain
 
 ## Reference
 
-- [dnssec-dsfromkey(1)](https://bind9.readthedocs.io/en/v9.18.41/manpages.html#dnssec-dsfromkey-dnssec-ds-rr-generation-tool): `-2`, `-f` (Concepts, Parts 1–3)
-- [delv(1)](https://bind9.readthedocs.io/en/v9.18.41/manpages.html#delv-dns-lookup-and-validation-utility): `-a`, `+vtrace`, `trust-anchors` with `static-ds` (Part 3)
-- [BIND 9.18 ARM: trust-anchors](https://bind9.readthedocs.io/en/v9.18.41/reference.html#trust-anchors-block-grammar): the `static-ds` form (Part 3)
+- [dnssec-dsfromkey(1)](https://bind9.readthedocs.io/en/v9.20.30/manpages.html#dnssec-dsfromkey-dnssec-ds-rr-generation-tool): `-2`, `-f` (Concepts, Parts 1–3)
+- [delv(1)](https://bind9.readthedocs.io/en/v9.20.30/manpages.html#delv-dns-lookup-and-validation-utility): `-a`, `+vtrace`, `trust-anchors` with `static-ds` (Part 3)
+- [BIND 9.20 ARM: trust-anchors](https://bind9.readthedocs.io/en/v9.20.30/reference.html#trust-anchors-block-grammar): the `static-ds` form (Part 3)
 - [ldns-signzone(1)](https://manpages.debian.org/bookworm/ldnsutils/ldns-signzone.1.en.html): `-o`, `-i`, `-e`, `-f`, `-n` (Concepts, Part 2)
 - [NSD documentation](https://nsd.docs.nlnetlabs.nl/en/latest/): NSD serves zones signed elsewhere (Concepts)
 - [nsd-control(8)](https://nsd.docs.nlnetlabs.nl/en/latest/manpages/nsd-control.html): `reload` (Concepts)
@@ -1541,16 +1545,16 @@ not for the old keys' disappearance.
 
 ## Reference
 
-- [BIND 9.18: DNSSEC guide](https://bind9.readthedocs.io/en/v9.18.41/dnssec-guide.html): key states, rollovers, CDS, `parental-agents` (Concepts, Parts 1–2)
-- [BIND 9.18 ARM: rndc](https://bind9.readthedocs.io/en/v9.18.41/manpages.html#rndc-name-server-control-utility): `dnssec -status`, `-rollover -key`, `-checkds` (Parts 1–2)
-- [BIND 9.18 ARM: dnssec-loadkeys-interval](https://bind9.readthedocs.io/en/v9.18.41/reference.html#namedconf-statement-dnssec-loadkeys-interval): how often keys are checked (Concepts)
-- [BIND 9.18 ARM: dnssec-policy](https://bind9.readthedocs.io/en/v9.18.41/reference.html#dnssec-policy-grammar): TTLs, delays and safeties, and their defaults (Concepts)
+- [BIND 9.20: DNSSEC guide](https://bind9.readthedocs.io/en/v9.20.30/dnssec-guide.html): key states, rollovers, CDS, `parental-agents` (Concepts, Parts 1–2)
+- [BIND 9.20 ARM: rndc](https://bind9.readthedocs.io/en/v9.20.30/manpages.html#rndc-name-server-control-utility): `dnssec -status`, `-rollover -key`, `-checkds` (Parts 1–2)
+- [BIND 9.20 ARM: dnssec-loadkeys-interval](https://bind9.readthedocs.io/en/v9.20.30/reference.html#namedconf-statement-dnssec-loadkeys-interval): how often keys are checked (Concepts)
+- [BIND 9.20 ARM: dnssec-policy](https://bind9.readthedocs.io/en/v9.20.30/reference.html#dnssec-policy-block-grammar): TTLs, delays and safeties, and their defaults (Concepts)
 - [RFC 6781 §4.1](https://www.rfc-editor.org/rfc/rfc6781.html#section-4.1): pre-publish ZSK and KSK rollovers (Concepts, Part 1)
 - [RFC 7583 §3](https://www.rfc-editor.org/rfc/rfc7583.html#section-3): rollover timelines, double-KSK (Concepts, Part 2)
 - [RFC 7344](https://www.rfc-editor.org/rfc/rfc7344.html): CDS and CDNSKEY, and what the parent must check (Part 2)
 - [RFC 8078](https://www.rfc-editor.org/rfc/rfc8078.html): §4 the delete request (Concepts, Part 2)
 - [RFC 4035 §5.3.1](https://www.rfc-editor.org/rfc/rfc4035.html#section-5.3.1): expired signatures fail (Part 3)
-- [delv(1)](https://bind9.readthedocs.io/en/v9.18.41/manpages.html#delv-dns-lookup-and-validation-utility): `-a`, `+root` (Part 2, `cds-sync`)
+- [delv(1)](https://bind9.readthedocs.io/en/v9.20.30/manpages.html#delv-dns-lookup-and-validation-utility): `-a`, `+root` (Part 2, `cds-sync`)
 - [unbound-control(8)](https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound-control.html): `flush_bogus` (Part 3)
 - [BusyBox date](https://busybox.net/downloads/BusyBox.html#date): `-D` input format (Part 3)
 - [NIST SP 800-81 Rev. 3](https://csrc.nist.gov/pubs/sp/800/81/r3/final): §3.8.1 key lifetimes, §3.8.2 validity periods (Scenario, Part 3)

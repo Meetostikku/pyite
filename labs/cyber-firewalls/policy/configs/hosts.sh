@@ -47,6 +47,9 @@ socat -T5 "UDP6-RECVFROM:53,ipv6only=1,fork,reuseaddr" SYSTEM:"echo $h udp/53" >
 if [ "$h" = log1 ]; then
   mkdir -p /etc/rsyslog.d /var/log/remote
   cat > /etc/rsyslog.d/collector.conf <<'CONF'
+# rsyslog 8.2610 drops its Linux capabilities at start through libcap-ng; the VM's AppArmor profile for rsyslogd
+# refuses that in a lab container and rsyslogd exits (Gitea #2791), so it keeps the container's set
+global(libcapng.enable="off")
 module(load="imtcp")
 template(name="PerHost" type="string" string="/var/log/remote/%HOSTNAME%/messages.log")
 ruleset(name="remote") {

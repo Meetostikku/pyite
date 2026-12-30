@@ -361,7 +361,7 @@ labctl check dnsmail-tunnelling
 - [RFC 1035 §3.1, §4.1.2](https://www.rfc-editor.org/rfc/rfc1035.html): DNS labels up to 63 octets, the query name (Concepts, Part 2)
 - [RFC 1034 §4](https://www.rfc-editor.org/rfc/rfc1034.html): recursive resolution, why a resolver fetches any name (Concepts)
 - [RFC 4648 §6](https://www.rfc-editor.org/rfc/rfc4648.html#section-6): Base32, used to make file bytes legal in a DNS name (Part 2)
-- [Suricata: DNS events in EVE JSON](https://docs.suricata.io/en/suricata-7.0.7/output/eve/eve-json-output.html): the `dns` event and its fields (Part 3)
+- [Suricata 8.0.8: DNS events in EVE JSON](https://docs.suricata.io/en/suricata-8.0.8/output/eve/eve-json-format.html#event-type-dns): the `dns` event and its fields (Part 3)
 - [nftables wiki: Quick reference](https://wiki.nftables.org/wiki-nftables/index.php/Quick_reference-nftables_in_10_minutes): chains, policy, counters (Parts 1, 4)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html) and [RFC 2606](https://www.rfc-editor.org/rfc/rfc2606.html): documentation addresses and the `.example` name (Scenario)
 - [RFC 1034 §2.2](https://www.rfc-editor.org/rfc/rfc1034.html#section-2.2): a database maintained in a distributed manner (Concepts)

@@ -1,4 +1,4 @@
-# pyite/kube-ovn-images: the packages in the image (the registry:3 image of pyite/kube-images, nothing added; copied from its lock, Dec 25, 2026).
+# pyite/kube-ovn-images: the packages in the image built for the Alpine 3.25 upgrade (#2758, Dec 28, 2026; full test run pending).
 # Checked at the end of every build by images/pins/pyite-lockcheck. Regenerate: scripts/dev/image-locks.sh
 # arch: aarch64
 alpine-baselayout-3.8.0-r0

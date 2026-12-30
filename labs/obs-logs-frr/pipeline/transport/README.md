@@ -415,7 +415,7 @@ They're expected here: the relay has no certificate of its own, because only the
 
 **What happened.** After the restart, the relay's forward opened a TCP connection to `logs` on 6514 and ran a TLS handshake over it. `logs` sent its certificate; the relay checked that the lab CA signed it and that it names `logs`, then both ends agreed on keys.
 
-From then on each syslog line, with its length in front, went inside encrypted TLS records. `logs` decrypted them and filed the lines in the archive exactly as before, so everything after the relay, Promtail and Loki included, saw no difference.
+From then on each syslog line, with its length in front, went inside encrypted TLS records. `logs` decrypted them and filed the lines in the archive exactly as before, so everything after the relay, Alloy and Loki included, saw no difference.
 
 Here only the relay checks the other end. `logs` takes TLS from anyone (`streamDriver.authMode="anon"` on its input), so a stranger who can reach 6514 can still send lines. A site that wants only its relays to send gives each relay a certificate of its own and has the collector check it too: **mutual TLS**.
 

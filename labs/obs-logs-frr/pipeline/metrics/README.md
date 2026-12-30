@@ -59,7 +59,7 @@ The Alertmanager documentation says grouping is especially useful during larger 
 title: Loki's ruler, writing to Prometheus
 text: "Step through one evaluation of the recording rule after Task 1 (bgp:session_changes:count5m), with the numbers from this lab's measured run."
 simplifies: "One evaluation of the rule; the ruler repeats it every 30 seconds."
-scene: {type: table, from: "syslog-pipeline-metrics-frr, Task 1: Loki 2.9 ruler and Prometheus 2.52 on logs"}
+scene: {type: table, from: "syslog-pipeline-metrics-frr, Task 1: Loki 3.7 ruler and Prometheus 3.13 on logs"}
 tables:
   "the recorded series":
     columns: [host, state, value]
@@ -137,7 +137,7 @@ A session that goes down once may be maintenance. One that goes down three times
 title: The ruler's alert, into Alertmanager's queue
 text: "Step through Task 2: the ruler's view of the alert, then Alertmanager's queue, from this lab's measured run."
 simplifies: "Lines from this lab's measured run, shortened where … stands and the JSON wrapped."
-scene: {type: terminal, host: "root@logs", prompt: "#", from: "syslog-pipeline-metrics-frr, Task 2 on logs (Loki 2.9, Alertmanager)"}
+scene: {type: terminal, host: "root@logs", prompt: "#", from: "syslog-pipeline-metrics-frr, Task 2 on logs (Loki 3.7, Alertmanager)"}
 simulate:
   - caption: "Loki's ruler shows its alerts at a Prometheus-style address. This one is firing, with the rule's labels and its filled-in summary."
     run:
@@ -328,8 +328,8 @@ labctl check syslog-pipeline-metrics-frr
 
 ## Reference
 
-- [Grafana Loki 2.9, Alerting and recording rules](https://grafana.com/docs/loki/v2.9.x/alert/): the ruler, rule files, remote write of recording rules, and alerts to Alertmanager (Concepts, Parts 1 and 2).
-- [Grafana Loki 2.9, Metric queries](https://grafana.com/docs/loki/v2.9.x/query/metric_queries/): `count_over_time` and `sum by` (Part 1).
+- [Grafana Loki, Alerting and recording rules](https://grafana.com/docs/loki/latest/alert/): the ruler, rule files, remote write of recording rules, and alerts to Alertmanager (Concepts, Parts 1 and 2).
+- [Grafana Loki, Metric queries](https://grafana.com/docs/loki/latest/query/metric_queries/): `count_over_time` and `sum by` (Part 1).
 - [Prometheus, Recording rules](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/) and [naming best practices for recording rules](https://prometheus.io/docs/practices/rules/): rule groups and the `level:metric:operations` form (Concepts, Part 1).
 - [Prometheus, Alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/): `labels`, `annotations`, templates and pending versus firing (Part 2).
 - [Prometheus, Remote write receiver](https://prometheus.io/docs/prometheus/latest/querying/api/#remote-write-receiver): `--web.enable-remote-write-receiver` (Concepts).

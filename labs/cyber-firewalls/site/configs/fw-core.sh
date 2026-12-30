@@ -14,3 +14,7 @@ for spec in eth1:10.0.0.4/24:2001:db8:1::4/64 eth2:10.1.10.1/24:2001:db8:1:110::
 done
 ip route add default via 10.0.0.1
 ip -6 route add default via 2001:db8:1::1
+# rsyslog 8.2610 drops its Linux capabilities at start through libcap-ng; the VM's AppArmor profile for rsyslogd
+# refuses that in a lab container and rsyslogd exits (Gitea #2791), so the evidence step's rsyslogd keeps the container's set
+mkdir -p /etc/rsyslog.d
+printf '%s\n' 'global(libcapng.enable="off")' > /etc/rsyslog.d/00-capabilities.conf

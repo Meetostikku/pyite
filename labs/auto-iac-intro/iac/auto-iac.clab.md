@@ -351,12 +351,17 @@ r1 | SUCCESS => {
 
 **Predict.** Without a cache, a playbook gathers facts again every time it runs. With three routers that takes a second. What would it cost with 2,000 devices, and what would you lose if the cache were a day old?
 
-**Task 2.** Turn on Ansible's JSON file fact cache: add these lines under `[defaults]` in `/root/iac/ansible/ansible.cfg`, then gather facts from every router and look at what was saved:
+**Task 2.** Turn on Ansible's JSON file fact cache: add these lines under `[defaults]` in `/root/iac/ansible/ansible.cfg`, and the `[jsonfile_cache]` section at the end of the file, then gather facts from every router and look at what was saved:
 
 ```ini
 fact_caching = jsonfile
 fact_caching_connection = facts
 fact_caching_timeout = 86400
+```
+
+```ini
+[jsonfile_cache]
+persist_metadata = False
 ```
 
 ```sh terminal=controller
@@ -372,13 +377,13 @@ total 72
 -rw-r--r--    1 root     root         20800 Dec  7 03:44 r3
 r2
 6.8.0-151-generic
-3.12.11
+3.12.14
 15957
 ```
 
 ### What happened
 
-The cache plug-in wrote one JSON file per host into `facts/` (`fact_caching_connection` is the folder), valid for a day (`fact_caching_timeout` in seconds). `jq` read `r2`'s file without logging in to `r2` at all. That is the second use of facts: an inventory of what is really out there.
+The cache plug-in wrote one JSON file per host into `facts/` (`fact_caching_connection` is the folder), valid for a day (`fact_caching_timeout` in seconds). `jq` read `r2`'s file without logging in to `r2` at all. That is the second use of facts: an inventory of what is really out there. `persist_metadata = False` keeps each file plain: since ansible-core 2.19 the cache also stores internal metadata, such as deprecation notices, and this lab's trial found each file then named `s1_r2` with the facts wrapped in one JSON string under `__payload__`, which `jq` can't read directly. The option, new in ansible-core 2.22, restores the earlier file name and format.
 
 Notice that the memory figure, `15957` megabytes, is the whole virtual machine's: a container sees its host's kernel, so some facts describe the host, not the router. Always check that a fact means what you think before a template depends on it.
 
@@ -469,7 +474,8 @@ labctl check auto-iac-inventory
 - [Ansible: How to build your inventory](https://docs.ansible.com/ansible/latest/inventory_guide/intro_inventory.html): groups, `ansible_host` and connection variables (Concepts, Part 1).
 - [Ansible: Introduction to ad hoc commands](https://docs.ansible.com/ansible/latest/command_guide/intro_adhoc.html): `-m`, `-a`, `-o`, `command` versus `shell` (Part 2).
 - [Ansible: Discovering variables: facts and magic variables](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_vars_facts.html): facts and fact caching (Part 2).
-- [Ansible `jsonfile` cache plug-in](https://docs.ansible.com/ansible/latest/collections/ansible/builtin/jsonfile_cache.html): `fact_caching_connection` and `fact_caching_timeout` (Task 2).
+- [Ansible `jsonfile` cache plug-in](https://docs.ansible.com/ansible/latest/collections/ansible/builtin/jsonfile_cache.html): `fact_caching_connection` and `fact_caching_timeout`, and `persist_metadata` in its `[jsonfile_cache]` section (Task 2).
+- [ansible-core 2.22 changelog](https://github.com/ansible/ansible/blob/stable-2.22/changelogs/CHANGELOG-v2.22.rst): the jsonfile cache's `persist_metadata` option, which restores the file name and format used before ansible-core 2.19 (Task 2).
 - [Ansible: Connection methods and details](https://docs.ansible.com/ansible/latest/inventory_guide/connection_details.html): how Ansible connects to hosts (Concepts).
 - [Ansible ssh connection plug-in](https://docs.ansible.com/ansible/latest/collections/ansible/builtin/ssh_connection.html): `ssh_args` default `-C -o ControlMaster=auto -o ControlPersist=60s`, `pipelining` off by default, `ssh_transfer_method` sftp then scp (Going deeper).
 - [Ansible: Using variables, variable precedence](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#understanding-variable-precedence): the 22-level precedence list, extra vars (`-e`) always win (Going deeper).

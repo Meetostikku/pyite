@@ -24,13 +24,13 @@ checks:
   - name: "Task 3: a renewal got a new certificate, and waf serves the newer one"
     node: ca
     via: sh
-    cmd: "n=$(grep 'provisioner=acme' /var/log/step-ca.log | grep -c 'subject=shop.pyite.lab'); last=$(grep 'provisioner=acme' /var/log/step-ca.log | grep 'subject=shop.pyite.lab' | tail -1 | sed -n 's/.* serial=\\([0-9]*\\).*/\\1/p'); hex=$(timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab </dev/null 2>/dev/null | openssl x509 -noout -serial | cut -d= -f2); served=$(python3 -c \"print(int('$hex',16))\"); echo \"acme certificates for shop.pyite.lab: $n, newest $last, served $served\"; [ \"$n\" -ge 2 ] && [ \"$last\" = \"$served\" ] && echo RENEWED"
+    cmd: "n=$(grep 'provisioner=acme' /var/log/step-ca.log | grep -cF 'dns:[shop.pyite.lab]'); last=$(grep 'provisioner=acme' /var/log/step-ca.log | grep -F 'dns:[shop.pyite.lab]' | tail -1 | sed -n 's/.* serial=\\([0-9]*\\).*/\\1/p'); hex=$(timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab </dev/null 2>/dev/null | openssl x509 -noout -serial | cut -d= -f2); served=$(python3 -c \"print(int('$hex',16))\"); echo \"acme certificates for shop.pyite.lab: $n, newest $last, served $served\"; [ \"$n\" -ge 2 ] && [ \"$last\" = \"$served\" ] && echo RENEWED"
     contains: RENEWED
     hint: "On ca: grep provisioner=acme /var/log/step-ca.log. On waf: openssl x509 -in /etc/lego/certificates/shop.pyite.lab.crt -noout -serial."
-  - name: "Task 3: crond runs lego renew every day on waf"
+  - name: "Task 3: crond runs lego every day on waf"
     node: waf
     via: sh
-    cmd: "crontab -l 2>/dev/null | grep -v '^#' | grep -E 'lego .*renew' >/dev/null && pidof crond >/dev/null && echo SCHEDULED"
+    cmd: "crontab -l 2>/dev/null | grep -v '^#' | grep -E 'lego run .*--renew-days' >/dev/null && pidof crond >/dev/null && echo SCHEDULED"
     contains: SCHEDULED
     hint: "crontab -l on waf, and pidof crond."
   - name: "Task 4: the user list refuses a logged-in client with no certificate"

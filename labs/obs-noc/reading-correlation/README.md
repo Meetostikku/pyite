@@ -65,7 +65,7 @@ tables:
       - [router metrics, "-", "-"]
       - [web1 probe, "-", "-"]
 simulate:
-  - caption: "r2 writes a log line and sends it to noc on UDP port 514. rsyslog names the sender from its address, and Promtail keeps the time r2 wrote in the line: r2's clock."
+  - caption: "r2 writes a log line and sends it to noc on UDP port 514. rsyslog names the sender from its address, and Alloy keeps the time r2 wrote in the line: r2's clock."
     send:
       - {from: r2, to: noc, label: syslog, color: "#c92a2a", pdu: {proto: syslog, says: "time from r2's clock"}}
     tables: {"on noc: each record's time and host": {set: [[syslog, "r2 (the router)", "rsyslog's sender table"]]}}
@@ -308,20 +308,20 @@ The two stores in this module treat time differently, and the difference decides
 
 Prometheus's storage is strict about order: its `out_of_order_time_window` setting, "how old an out-of-order/out-of-bounds sample can be", is 0 seconds by default, so a sample older than what Prometheus already holds is refused, not stored in the past. With Prometheus doing the stamping, that never happens; with targets sending old timestamps of their own, it can, and the samples are missing instead of misplaced.
 
-**Loki** stores whatever time the shipper gives each line, and in this module the shipper, Promtail, is told which time to use per job:
+**Loki** stores whatever time the shipper gives each line, and in this module the shipper, Grafana Alloy, is told which time to use per pipeline:
 
-- **syslog**: `use_incoming_timestamp: true`, the time the router wrote. rsyslog passes the router's `timereported` on to Promtail, so a router whose clock is off puts its lines in the wrong place in Loki, quietly.
-- **traps**: the handler `trap-to-loki` writes `ts=` with noc's time at receipt, and Promtail's `timestamp` stage uses it.
+- **syslog**: `use_incoming_timestamp = true` in the `loki.source.syslog` listener, the time the router wrote. rsyslog passes the router's `timereported` on to Alloy, so a router whose clock is off puts its lines in the wrong place in Loki, quietly.
+- **traps**: the handler `trap-to-loki` writes `ts=` with noc's time at receipt, and the `stage.timestamp` step of Alloy's `loki.process` uses it.
 - **flows**: `flow2loki` writes `ts=` with each record's end time (nfdump's `%te`), r1's clock.
 
-Without those settings Promtail stamps a line with the time it read it, which is right about noc and wrong about the event. Loki accepts lines out of order within a stream (the `unordered_writes` option, true by default in this module's Loki 2.9; Loki 3's reference marks the option deprecated), but rejects lines older than `reject_old_samples_max_age`: one week by default, and 168 hours (the same week) in this module's `loki.yaml`. So a router a few minutes slow lands in the wrong place, and a router more than a week slow isn't stored at all.
+Without those settings Alloy stamps a line with the time it read it (the syslog listener's `use_incoming_timestamp` is false by default), which is right about noc and wrong about the event. Loki accepts lines out of order within a stream (the `unordered_writes` option, true by default; Loki 3's reference, the version in this module, marks the option deprecated), but rejects lines older than `reject_old_samples_max_age`: one week by default, and 168 hours (the same week) in this module's `loki.yaml`. So a router a few minutes slow lands in the wrong place, and a router more than a week slow isn't stored at all.
 
 Step 4 of the timeline method below, comparing event time and receive time, needs both times somewhere. In this module that's the archive rsyslog writes on noc, `/var/log/remote/<host>.log`: each line starts with `timegenerated` (when noc received it), then `reported=` and the router's own time. Two times a second apart are transport; two minutes apart is a clock.
 
 </details>
 
 ```quiz
-question: "In this module, Promtail keeps the router's time on syslog lines and stamps trap lines with noc's time at receipt. r2's clock is two minutes slow. Which of r2's records lands out of place in Loki?"
+question: "In this module, Alloy keeps the router's time on syslog lines and stamps trap lines with noc's time at receipt. r2's clock is two minutes slow. Which of r2's records lands out of place in Loki?"
 choices:
   - text: "Its syslog lines, two minutes early"
     correct: true
@@ -329,7 +329,7 @@ choices:
   - text: "Its traps, two minutes early"
     why: "A trap carries only r2's uptime. trap-to-loki stamps it with noc's clock when it arrives, so its place is right."
   - text: "Neither: Loki stamps every line when it arrives"
-    why: "Loki stores the time the shipper gives it. Here Promtail is told to use the router's time for syslog."
+    why: "Loki stores the time the shipper gives it. Here Alloy is told to use the router's time for syslog."
 ```
 
 ```quiz
@@ -633,7 +633,7 @@ Version 4 (Mills, then at the University of Delaware, with Martin, Burbank and K
 
 **Syslog's timestamp.** RFC 3164 (Lonvick, August 2001) wrote the older format down from existing practice. Its §5.1 describes how administrators patched the year in on their collectors, and notes that none of those fixes tells which time zone a record was in ([RFC 3164 §5.1](https://www.rfc-editor.org/rfc/rfc3164.html#section-5.1)). RFC 5424 (Gerhards, Adiscon, March 2009) replaced it. Its stated reason was that work on reliable and secure syslog lacked a standard, transport-independent message format to build on (§1); its TIMESTAMP, taken from RFC 3339, brought the UTC offset and the fractions of a second (§6.2.3).
 
-**Loki's labels.** Shared labels were one of Loki's founding goals. In a Grafana Labs post of December 2018, Goutham Veeramachaneni describes the team's aim: tag the logs with the same metadata Prometheus puts on the metrics, so that you can switch between the two seamlessly. Its agent, Promtail, took the same relabeling configuration as Prometheus to make the metadata match ([Veeramachaneni, 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)). The same post names two other goals: logs should be cheap, and the search kept simple, just grep.
+**Loki's labels.** Shared labels were one of Loki's founding goals. In a Grafana Labs post of December 2018, Goutham Veeramachaneni describes the team's aim: tag the logs with the same metadata Prometheus puts on the metrics, so that you can switch between the two seamlessly. Its agent, Promtail, took the same relabeling configuration as Prometheus to make the metadata match ([Veeramachaneni, 2018](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/)). The same post names two other goals: logs should be cheap, and the search kept simple, just grep. Promtail has since been retired: Grafana's documentation gives its end of life as March 2, 2026, and says all future feature development happens in Grafana Alloy, the shipper this module uses ([Promtail agent](https://grafana.com/docs/loki/latest/send-data/promtail/)). Alloy keeps the idea: its `loki.relabel` component rewrites each line's labels with relabeling rules (`source_labels`, `target_label`, `regex`, `action`), the same fields Prometheus's `relabel_configs` use ([loki.relabel](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.relabel/), [Prometheus configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/)).
 
 ## Summary
 
@@ -710,6 +710,8 @@ Version 4 (Mills, then at the University of Delaware, with Martin, Burbank and K
 - [node_exporter timex collector](https://github.com/prometheus/node_exporter/blob/master/collector/timex.go): `node_timex_offset_seconds`, `node_timex_sync_status`
 - [Loki configuration](https://grafana.com/docs/loki/latest/configure/): `reject_old_samples`, `reject_old_samples_max_age` (default one week)
 - [Loki 3.4 configuration](https://grafana.com/docs/loki/v3.4.x/configure/): `unordered_writes` (default true, deprecated)
+- [Grafana Alloy: loki.source.syslog](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.syslog/): `use_incoming_timestamp` (default false) and the `__syslog_message_*` labels
+- [Promtail agent](https://grafana.com/docs/loki/latest/send-data/promtail/): end of life March 2, 2026; future development in Alloy
 - [RFC 7854](https://www.rfc-editor.org/rfc/rfc7854.html): BMP; per-peer header timestamp (§4.2), Peer Down reason codes (§4.9)
 - [Grafana: annotate visualizations](https://grafana.com/docs/grafana/latest/dashboards/build-dashboards/annotate-visualizations/): annotations by hand and from data source queries
 - [Grafana annotations HTTP API](https://grafana.com/docs/grafana/latest/developers/http_api/annotations/): `POST /api/annotations`, `time` and `timeEnd` in milliseconds, organization annotations
@@ -722,4 +724,4 @@ Version 4 (Mills, then at the University of Delaware, with Martin, Burbank and K
 - Goutham Veeramachaneni, [Loki: Prometheus-inspired, open source logging for cloud natives](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/), Grafana Labs blog, December 2018: the goals (cheap logs, simple search, the same metadata as Prometheus) and Promtail's relabeling
 - [Loki overview](https://grafana.com/docs/loki/latest/get-started/overview/): only the labels are indexed, not the log contents
 - Rob Ewaschuk, [Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/), Google SRE book, chapter 6: symptoms versus causes, paging on symptoms, one person's symptom is another's cause
-- This module's labs, `noc-stack` and `noc-incident`: `noc.sh` (inventory, `noc-render`, rsyslog, Promtail, Loki, Prometheus and Alertmanager configs), the source of the big picture card and the "Going deeper" values
+- This module's labs, `noc-stack` and `noc-incident`: `noc.sh` (inventory, `noc-render`, rsyslog, Alloy, Loki, Prometheus and Alertmanager configs), the source of the big picture card and the "Going deeper" values

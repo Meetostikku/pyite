@@ -480,9 +480,9 @@ labctl check dnsmail-dnssec-chain
 
 ## Reference
 
-- [dnssec-dsfromkey(1)](https://bind9.readthedocs.io/en/v9.18.41/manpages.html#dnssec-dsfromkey-dnssec-ds-rr-generation-tool): `-2`, `-f` (Concepts, Parts 1–3)
-- [delv(1)](https://bind9.readthedocs.io/en/v9.18.41/manpages.html#delv-dns-lookup-and-validation-utility): `-a`, `+vtrace`, `trust-anchors` with `static-ds` (Part 3)
-- [BIND 9.18 ARM: trust-anchors](https://bind9.readthedocs.io/en/v9.18.41/reference.html#trust-anchors-block-grammar): the `static-ds` form (Part 3)
+- [dnssec-dsfromkey(1)](https://bind9.readthedocs.io/en/v9.20.30/manpages.html#dnssec-dsfromkey-dnssec-ds-rr-generation-tool): `-2`, `-f` (Concepts, Parts 1–3)
+- [delv(1)](https://bind9.readthedocs.io/en/v9.20.30/manpages.html#delv-dns-lookup-and-validation-utility): `-a`, `+vtrace`, `trust-anchors` with `static-ds` (Part 3)
+- [BIND 9.20 ARM: trust-anchors](https://bind9.readthedocs.io/en/v9.20.30/reference.html#trust-anchors-block-grammar): the `static-ds` form (Part 3)
 - [ldns-signzone(1)](https://manpages.debian.org/bookworm/ldnsutils/ldns-signzone.1.en.html): `-o`, `-i`, `-e`, `-f`, `-n` (Concepts, Part 2)
 - [NSD documentation](https://nsd.docs.nlnetlabs.nl/en/latest/): NSD serves zones signed elsewhere (Concepts)
 - [nsd-control(8)](https://nsd.docs.nlnetlabs.nl/en/latest/manpages/nsd-control.html): `reload` (Concepts)

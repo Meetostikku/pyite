@@ -1,8 +1,8 @@
 # FRR plus lldpd (so FRR nodes appear in LLDP like SR Linux does) and a post-link setup script.
 # The management-plane tools (sshd with PAM, pam_radius, net-snmp, chrony) are installed but not
 # started: a lab that wants them starts them from its init script (LAB_FORMAT.md, node `init`).
-# FRR 10.4.1 (on Alpine 3.20, which gets no more updates, so its package versions stay put)
-ARG FRR_IMAGE=quay.io/frrouting/frr@sha256:97a281a1473cae1f762ceab87cbcc53a2e102053877421e8b4606422aae45442
+# FRR 10.4.5 (on Alpine 3.22: upstream FRR publishes no image on a newer Alpine; #2758)
+ARG FRR_IMAGE=quay.io/frrouting/frr@sha256:b0faf7c8f3d8b09aea1e38f77603c745a66dbf5e26ef9718527c2fbb53cc3aed
 
 # pam_radius isn't packaged for Alpine: build the FreeRADIUS project's release (BSD licence).
 FROM ${FRR_IMAGE} AS pam-radius
@@ -17,13 +17,14 @@ RUN apk add --no-cache build-base linux-pam-dev curl automake && \
 FROM ${FRR_IMAGE}
 RUN apk add --no-cache lldpd tcpdump iperf3 jq iputils nftables conntrack-tools \
     openssh-server openssh-server-pam openssh-sftp-server linux-pam net-snmp chrony
-COPY --from=pam-radius /out/pam_radius_auth.so /lib/security/pam_radius_auth.so
+# Linux-PAM on Alpine 3.22 loads its modules from /usr/lib/security, not /lib/security as on 3.20 (#2792)
+COPY --from=pam-radius /out/pam_radius_auth.so /usr/lib/security/pam_radius_auth.so
 # Telemetry exporters for the automation labs (auto-telemetry-frr), not started by default:
 # node_exporter (Linux interface counters) and frr_exporter (FRR's protocol state), both scraped by
 # Prometheus. frr_exporter is the upstream release binary, checked against the release's sha256sums.txt.
 ARG FRR_EXPORTER_VERSION=1.12.0
 ARG TARGETARCH
-RUN apk add --no-cache prometheus-node-exporter=1.8.0-r3 && apk add --no-cache --virtual .fetch curl && \
+RUN apk add --no-cache prometheus-node-exporter=1.9.1-r2 && apk add --no-cache --virtual .fetch curl && \
     case "${TARGETARCH:-$(apk --print-arch)}" in \
       amd64|x86_64) arch=amd64; sum=5279e275ec23e32902dd5c2cfac0c3ebf2f5673184bab367151dacf740888428 ;; \
       arm64|aarch64) arch=arm64; sum=aad52c19e759ce85d7f3bc490eba630a49d91e48dab23f9066cc665de11402c9 ;; \
@@ -48,7 +49,7 @@ RUN apk add --no-cache dnsmasq
 # strongSwan (IKEv2 IPsec with swanctl, through the kernel's XFRM framework) and `wg` (WireGuard) for the WAN
 # and VPN labs (21-wan-vpn), not started by default: a lab's init script starts charon. nhrpd (DMVPN-style
 # labs) asks charon for IPsec over its VICI socket.
-RUN apk add --no-cache strongswan=5.9.13-r2 wireguard-tools-wg=1.0.20210914-r4
+RUN apk add --no-cache strongswan=5.9.14-r1 wireguard-tools-wg=1.0.20250521-r0
 # iptables/ip6tables for fault drills that drop or reject packets by rule (Q77): until now drills only had tc.
 RUN apk add --no-cache iptables ip6tables
 # softflowd for the observability flow labs (obs-flows), not started by default: it reads a router's interfaces

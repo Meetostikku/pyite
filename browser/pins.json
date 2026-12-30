@@ -19,7 +19,7 @@
   },
   "trim": {
     "_comment": "Files left out of the image: hardware drivers and file systems a VM of namespaces never loads, man pages. The learner's browser caches the whole image for offline use, so smaller is better.",
-    "drop": ["^lib/modules/[^/]+/kernel/(sound|drivers/(?!net/)|fs/(?!9p/|netfs/))", "^boot/System\\.map", "^usr/share/(man|doc|info)/"]
+    "drop": ["^lib/modules/[^/]+/kernel/(sound|drivers/(?!net/|base/)|fs/(?!9p/|netfs/))", "^boot/System\\.map", "^usr/share/(man|doc|info)/"]
   },
   "alpine": {
     "mirror": "https://dl-cdn.alpinelinux.org/alpine",
@@ -27,13 +27,29 @@
     "arch": "x86",
     "repos": ["main", "community"],
     "packages": ["alpine-baselayout", "busybox", "busybox-binsh", "busybox-static", "bash", "iproute2",
-                 "iputils", "traceroute", "mtr", "tcpdump", "frr", "jq", "ncurses-terminfo-base"],
+                 "iputils", "traceroute", "mtr", "tcpdump", "frr", "jq", "ncurses-terminfo-base",
+                 "curl", "bind-tools", "socat", "ethtool", "ndisc6", "dnsmasq", "nsd", "unbound", "python3", "iperf3", "lldpd", "tini", "util-linux-misc",
+                 "nftables", "conntrack-tools", "net-snmp", "net-snmp-tools", "scapy", "scapy-pyc", "wireguard-tools-wg"],
     "exclude": ["mkinitfs", "linux-firmware-none", "linux-virt", "logrotate"],
-    "_kernel": "6.12 LTS from Alpine 3.21: with 6.18, every symlink read over v86's 9p comes back empty (browser-labs trial)",
+    "_kernel": "6.12 LTS, as Alpine 3.21's linux-virt (with 6.18, every symlink read over v86's 9p comes back empty), rebuilt with browser/kernel/config-fragment: SRv6, ETS, mac80211_hwsim. build.py --kernel builds it; inputs is the sha256 of what goes in, sha256 the kernel tar it gave",
     "kernel": {
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86/linux-virt-6.12.120-r0.apk",
-      "sha256": "2a107f4271c5e4cb215a97be65e75565179011cfd3ee10338bf3fbf8d61634db",
-      "version": "6.12.120-0-virt"
+      "base": {
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86/linux-virt-6.12.120-r0.apk",
+        "sha256": "2a107f4271c5e4cb215a97be65e75565179011cfd3ee10338bf3fbf8d61634db",
+        "config": "boot/config-6.12.120-0-virt"
+      },
+      "source": {
+        "url": "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.120.tar.xz",
+        "sha256": "00cef364529fbbb19aa0b69b28292af615d60d395caff411c76c753e3292ac24"
+      },
+      "builder": {
+        "image": "debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979",
+        "snapshot": "20261218T000000Z",
+        "packages": ["gcc-i686-linux-gnu", "gcc", "libc6-dev", "make", "bc", "flex", "bison", "libelf-dev", "libssl-dev", "openssl", "kmod", "xz-utils", "cpio", "perl", "gzip"]
+      },
+      "version": "6.12.120-pyite",
+      "inputs": "30b62f555453ac8c209cd9a1c0939ff321fbb9784351811ba45e3952fb5a098b",
+      "sha256": "d14e3eb6e1885d2045e29ce40e084631836f038222e83e76fe1022e3ca08d9ec"
     }
   }
 }

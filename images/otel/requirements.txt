@@ -1,6 +1,6 @@
 # pyite/otel: the OpenTelemetry Python SDK for the tracing labs (labs/obs-tracing), installed into /opt/pyite/venv by
 # images/otel/Dockerfile with pip install --no-deps --require-hashes --only-binary :all: (every line a pure-Python
-# wheel, py3-none-any, pinned by version and sha256). requests and typing-extensions come from Alpine 3.20 (the venv
+# wheel, py3-none-any, pinned by version and sha256). requests and typing-extensions come from Alpine 3.25 (the venv
 # sees the system's packages). The SDK, its OTLP/HTTP span exporter and the packages that exporter needs: the
 # OTLP protobuf messages (opentelemetry-proto), protobuf itself (its pure-Python wheel) and Google's common protos.
 # prometheus-client: the front end's latency histogram, with exemplars (a trace ID per bucket) in OpenMetrics.

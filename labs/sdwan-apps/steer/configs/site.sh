@@ -10,9 +10,10 @@ esac
 ip addr add "$me/30" dev eth1 2>/dev/null
 ip link set eth1 up
 ip route replace default via "$gw"
-# the image's stand-in listeners on 443 (and 53 on web) give way to the real ones
-pkill -f "TCP-LISTEN:443" 2>/dev/null
-[ "$(hostname)" = web ] && pkill -f "UDP-RECVFROM:53" 2>/dev/null
+# the image's stand-in listeners on 443 (and 53 on web) give way to the real ones; nf-services starts them
+# dual-stack (TCP6-LISTEN, UDP6-RECVFROM) since #2800, so match both forms (#2839)
+pkill -f "TCP6?-LISTEN:443" 2>/dev/null
+[ "$(hostname)" = web ] && pkill -f "UDP6?-RECVFROM:53" 2>/dev/null
 mkdir -p /etc/site
 [ -f /etc/site/key.pem ] || openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=$name" \
   -addext "subjectAltName=DNS:$name" -keyout /etc/site/key.pem -out /etc/site/cert.pem >/dev/null 2>&1

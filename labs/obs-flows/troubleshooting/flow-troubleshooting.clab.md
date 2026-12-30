@@ -148,4 +148,4 @@ labctl check flow-troubleshooting
 - [softflowctl(8), softflowd 1.1.0](https://raw.githubusercontent.com/irino/softflowd/softflowd-v1.1.0/softflowctl.8): its commands (Part 1).
 - [softflowd 1.1.0, ipfix.c](https://raw.githubusercontent.com/irino/softflowd/softflowd-v1.1.0/ipfix.c): how softflowd builds and sends its messages (Part 1).
 - [pmacct 1.7.8, configuration keys](https://github.com/pmacct/pmacct/blob/1.7.8/CONFIG-KEYS): nfacctd's configuration keys (Part 2).
-- [nfcapd(1), nfdump 1.7.3](https://github.com/phaag/nfdump/blob/v1.7.3/man/nfcapd.1): `-R`, `-A` and `-s` (Parts 1 and 2).
+- [nfcapd(1), nfdump 1.7.10](https://github.com/phaag/nfdump/blob/v1.7.10/man/nfcapd.1): `-R`, `-A`, `-4` and `-s` (Parts 1 and 2).

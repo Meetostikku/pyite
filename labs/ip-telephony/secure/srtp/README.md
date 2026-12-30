@@ -30,7 +30,7 @@ then you encrypt it.
 | `eve` | a laptop on the office LAN that listens | `10.0.1.66/24`, gateway `10.0.1.1` |
 | `sw1` | office LAN switch, floods every frame to every port | — |
 | `r1` | router (FRR) | eth1 `10.0.10.1/24` → pbx; eth2 `10.0.1.1/24` → office LAN |
-| `pbx` | Asterisk 20 PBX, TLS on port 5061 | `10.0.10.10/24`, gateway `10.0.10.1` |
+| `pbx` | Asterisk 22 PBX, TLS on port 5061 | `10.0.10.10/24`, gateway `10.0.10.1` |
 
 > **What's real here.** The RTP, the SRTP (Secure RTP) encryption and the key exchange are real: Asterisk on the
 > PBX and pjsua (a command-line SIP phone) on the phones. Some parts are arranged for the lab:

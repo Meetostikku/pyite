@@ -21,7 +21,7 @@ Transport Layer Security (TLS) by name without decrypting anything.
 |---|---|---|---|
 | `client` | eth1 | `192.168.10.10/24` | a staff PC |
 | `attacker` | eth1 | `192.168.11.10/24` | the guest machine |
-| `fw1` | eth1 / eth2 / eth4 / eth3 | `10.0.1.1/31`, `192.168.20.1`, `192.168.21.1`, `10.0.2.0/31` | firewall, now with Suricata 7.0.7 |
+| `fw1` | eth1 / eth2 / eth4 / eth3 | `10.0.1.1/31`, `192.168.20.1`, `192.168.21.1`, `10.0.2.0/31` | firewall, now with Suricata 8.0.8 |
 | `web` | eth1 | `192.168.20.10/24` | HTTP 80; HTTP Secure (HTTPS) 443 as www.example.net and admin.example.net |
 | `srv1` | eth1 | `192.168.30.10/24` | runs a nightly link checker against web |
 
@@ -75,7 +75,7 @@ stops. Part 2 makes that choice on purpose.
 ### The rule
 
 A Suricata rule is an action, a header and options. HTTP rules can look at the request's Uniform
-Resource Identifier (URI) in two buffers (Suricata 7.0.7 documentation, "http.uri and http.uri.raw"):
+Resource Identifier (URI) in two buffers (Suricata 8.0.8 documentation, "http.uri and http.uri.raw"):
 
 | Buffer | Holds | A rule for `../` in it, against `/../../etc/passwd` |
 |---|---|---|
@@ -154,7 +154,7 @@ Something else stopped too. client's status feed to web, opened before Suricata 
 on client, `ss -tni state established '( dport = :9000 )'` showed its segments retransmitted, and
 Suricata's `/var/log/suricata/stats.log` counted `ips.drop_reason.stream_midstream` and `flow_drop`.
 Suricata picked that session up in the middle, without its handshake, and in IPS mode its default
-policy for such flows is to drop them (Suricata 7.0.7, "Exception Policies": with midstream pick-up
+policy for such flows is to drop them (Suricata 8.0.8, "Exception Policies": with midstream pick-up
 disabled, the IPS default is drop-flow).
 
 The feed recovers when client opens a new connection.
@@ -264,14 +264,14 @@ there. It may also one day be hidden: Encrypted Client Hello exists to encrypt i
 | Suricata keyword | Reads |
 |---|---|
 | `tls.sni` | the SNI name, as a sticky buffer for `content` |
-| `ja4.hash` | the JA4 fingerprint of the ClientHello (needs `ja4-fingerprints: yes`) |
+| `ja4.hash` | the JA4 fingerprint of the ClientHello (needs JA4 support: `ja4-fingerprints: yes`, or left unset and a loaded rule uses JA4) |
 
 JA4 (by FoxIO) writes a ClientHello as three parts, `a_b_c`: `t13d1811h2` style metadata (TCP, TLS
 1.3, SNI present, number of ciphers and extensions, first application protocol), then truncated
 SHA-256 hashes of the sorted cipher list and of the sorted extensions. Sorting makes it stable when
 browsers shuffle extension order. In our runs, `curl` on client gave
-`t13d3112h2_e8f1e7e78f70_6bebaf5329ac` and the attacker's Python `ssl` client gave
-`t13d181100_85036bcba153_7452fd1b1717`.
+`t13d3012h2_1d37bd780c83_882d495ac381` and the attacker's Python `ssl` client gave
+`t13d171100_ab0a1bf427ad_8e6e362c5eac`.
 
 ```show
 title: The ClientHello is read, not decrypted
@@ -290,13 +290,13 @@ simulate:
   - caption: "client's curl asked for www.example.net. Suricata read the name the client wants (the SNI) and a fingerprint of its hello (JA4) from the clear-text ClientHello. Nothing was decrypted."
     run:
       cmd: 'jq -c ''select(.event_type=="tls") | {src: .src_ip, sni: .tls.sni, ja4: .tls.ja4}'' …/eve.json'
-      out: '{"src":"192.168.10.10","sni":"www.example.net","ja4":"t13d3112h2_e8f1e7e78f70_6bebaf5329ac"}'
-      hl: {'"sni":"www.example.net"': info, "t13d3112h2_e8f1e7e78f70_6bebaf5329ac": info}
+      out: '{"src":"192.168.10.10","sni":"www.example.net","ja4":"t13d3012h2_1d37bd780c83_882d495ac381"}'
+      hl: {'"sni":"www.example.net"': info, "t13d3012h2_1d37bd780c83_882d495ac381": info}
   - caption: "The attacker's Python client, from 192.168.11.10, asked for the same name. Only the fingerprint differs: that is what rule 1000104 alerts on. It names a TLS library, not a person, so it is a lead, not proof."
     run:
       cmd: ""
-      out: '{"src":"192.168.11.10","sni":"www.example.net","ja4":"t13d181100_85036bcba153_7452fd1b1717"}'
-      hl: {"t13d181100_85036bcba153_7452fd1b1717": warn}
+      out: '{"src":"192.168.11.10","sni":"www.example.net","ja4":"t13d171100_ab0a1bf427ad_8e6e362c5eac"}'
+      hl: {"t13d171100_ab0a1bf427ad_8e6e362c5eac": warn}
 ```
 
 **Predict.** Both names resolve to `192.168.20.10:443`. What can fw1 use to tell them apart?
@@ -306,7 +306,7 @@ simulate:
 ```bash on:fw1
 cat >> /etc/suricata/rules/fw1.rules <<'RULES'
 drop tls any any -> 192.168.20.10 443 (msg:"FW1 TLS to the admin portal name"; tls.sni; content:"admin.example.net"; nocase; sid:1000103; rev:1;)
-alert tls any any -> any any (msg:"FW1 Python ssl client (JA4)"; ja4.hash; content:"t13d181100_85036bcba153_7452fd1b1717"; sid:1000104; rev:1;)
+alert tls any any -> any any (msg:"FW1 Python ssl client (JA4)"; ja4.hash; content:"t13d171100_ab0a1bf427ad_8e6e362c5eac"; sid:1000104; rev:1;)
 RULES
 kill -USR2 $(cat /var/run/suricata.pid)
 ```
@@ -315,8 +315,8 @@ Run **HTTPS to both names** (www: 200, admin: 000), **Test your defense: a scrip
 handshakes Suricata saw**:
 
 ```text
-{"src":"192.168.10.10","sni":"www.example.net","ja4":"t13d3112h2_e8f1e7e78f70_6bebaf5329ac"}
-{"src":"192.168.11.10","sni":"www.example.net","ja4":"t13d181100_85036bcba153_7452fd1b1717"}
+{"src":"192.168.10.10","sni":"www.example.net","ja4":"t13d3012h2_1d37bd780c83_882d495ac381"}
+{"src":"192.168.11.10","sni":"www.example.net","ja4":"t13d171100_ab0a1bf427ad_8e6e362c5eac"}
 ```
 
 ### What happened
@@ -398,13 +398,13 @@ mechanism, ip_queue, and needs a kernel from Linux 2.6.14 on
 
 ## Reference
 
-- [Suricata 7.0.7: Setting up IPS/inline for Linux](https://docs.suricata.io/en/suricata-7.0.7/setting-up-ipsinline-for-linux.html): NFQUEUE with nftables, priority, `queue` and `bypass` (Concepts, Parts 1–2)
-- [Suricata 7.0.7: HTTP keywords](https://docs.suricata.io/en/suricata-7.0.7/rules/http-keywords.html): `http.uri` and `http.uri.raw` (Part 1)
-- [Suricata 7.0.7: Rules format](https://docs.suricata.io/en/suricata-7.0.7/rules/intro.html): actions, header, `sid`, `rev`, `pass` (Parts 1–2)
-- [Suricata 7.0.7: Exception Policies](https://docs.suricata.io/en/suricata-7.0.7/configuration/exception-policies.html): midstream flows in IPS mode, drop-flow (Part 1)
-- [Suricata 7.0.7: suricata.yaml](https://docs.suricata.io/en/suricata-7.0.7/configuration/suricata-yaml.html): `action-order` (Part 2)
-- [Suricata 7.0.7: TLS keywords](https://docs.suricata.io/en/suricata-7.0.7/rules/tls-keywords.html): `tls.sni` (Part 3)
-- [Suricata 7.0.7: JA3 and JA4 keywords](https://docs.suricata.io/en/suricata-7.0.7/rules/ja-keywords.html): `ja4.hash`, enabling `ja4-fingerprints` (Part 3)
+- [Suricata 8.0.8: Setting up IPS/inline for Linux](https://docs.suricata.io/en/suricata-8.0.8/ips/setting-up-ipsinline-for-linux.html): NFQUEUE with nftables, priority, `queue` and `bypass` (Concepts, Parts 1–2)
+- [Suricata 8.0.8: HTTP keywords](https://docs.suricata.io/en/suricata-8.0.8/rules/http-keywords.html): `http.uri` and `http.uri.raw` (Part 1)
+- [Suricata 8.0.8: Rules format](https://docs.suricata.io/en/suricata-8.0.8/rules/intro.html): actions, header, `sid`, `rev`, `pass` (Parts 1–2)
+- [Suricata 8.0.8: Exception Policies](https://docs.suricata.io/en/suricata-8.0.8/configuration/exception-policies.html): midstream flows in IPS mode, drop-flow (Part 1)
+- [Suricata 8.0.8: suricata.yaml](https://docs.suricata.io/en/suricata-8.0.8/configuration/suricata-yaml.html): `action-order` (Part 2)
+- [Suricata 8.0.8: TLS keywords](https://docs.suricata.io/en/suricata-8.0.8/rules/tls-keywords.html): `tls.sni` (Part 3)
+- [Suricata 8.0.8: JA3 and JA4 keywords](https://docs.suricata.io/en/suricata-8.0.8/rules/ja-keywords.html): `ja4.hash`, enabling `ja4-fingerprints` (Part 3)
 - [FoxIO JA4+](https://github.com/FoxIO-LLC/ja4): the JA4 format and why it sorts (Part 3)
 - [RFC 8446 §1.2](https://www.rfc-editor.org/rfc/rfc8446.html#section-1.2): TLS 1.3 encrypts handshake messages after the ServerHello (Part 3)
 - [RFC 9849](https://www.rfc-editor.org/rfc/rfc9849.html): TLS Encrypted Client Hello (Part 3)

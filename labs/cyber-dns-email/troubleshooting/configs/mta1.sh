@@ -65,8 +65,9 @@ CONF
            external_services antivirus spamassassin multimap emails chartable hfilter mid whitelist mime_types; do
     echo 'enabled = false;' > /etc/rspamd/local.d/$m.conf
   done
-  # no Bayes classifier: it needs Redis, which the lab doesn't run
-  printf 'classifier "bayes" { enabled = false; }\n' > /etc/rspamd/override.d/statistic.conf
+  # no Bayes classifier: it needs Redis, which the lab doesn't run. classifier-bayes.conf changes the stock classifier,
+  # statfiles and all: rspamd 4.3 refuses a statistic.conf override that leaves it with none (#2805)
+  echo 'enabled = false;' > /etc/rspamd/override.d/classifier-bayes.conf
   # only the lab's own verdicts decide: no score-based reject or greylist
   printf 'reject = 500;\nadd_header = 400;\ngreylist = null;\nrewrite_subject = null;\n' > /etc/rspamd/local.d/actions.conf
   cat > /etc/rspamd/local.d/milter_headers.conf <<'CONF'

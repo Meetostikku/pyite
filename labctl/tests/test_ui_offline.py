@@ -28,6 +28,7 @@ ALLOWED = {
     "*": {"www.w3.org"},                                        # xmlns="http://www.w3.org/2000/svg": a name, not a fetch
     "app.js": {"www.wireshark.org", "edgeshark.siemens.io"},    # "Needs Wireshark ...": links in the capture menu
     "protocols.yaml": {"www.iana.org"},                         # where the numbers come from (comments)
+    "report.js": {"github.com"},                                # Report a problem: a link the learner's click opens (#2845)
 }
 LOCAL = {"localhost", "127.0.0.1"}
 # names that never reach the internet: RFC 2606/6761 (example text) and the labs' own .lab names

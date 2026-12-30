@@ -93,7 +93,7 @@ intruder's steps readable: they used deploy's own sudo rights, and sudo wrote ea
 
 ### Loki and LogQL
 
-`srv1`, `fw1` and `ids` send their logs to `siem`, where Promtail ships them to **Loki**, a log store.
+`srv1`, `fw1` and `ids` send their logs to `siem`, where Grafana Alloy ships them to **Loki**, a log store.
 Each line carries labels: `job` (auth, syslog, firewall, suricata) and `host`. You query it with LogQL,
 Loki's query language, from the command line with `logcli` or in Grafana's Explore view. Two shapes are
 enough here:

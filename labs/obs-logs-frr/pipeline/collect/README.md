@@ -10,7 +10,7 @@
 
 ## Scenario
 
-Four FRR routers, `r1` to `r4`, run in a line, each in its own autonomous system and joined by external Border Gateway Protocol (BGP) sessions. Each router has a second port on a log local area network (LAN) to `relay`, the site's syslog relay. Behind the relay sits `logs`, the collector: rsyslog receives, keeps an archive per host, and hands every line to Promtail, which labels it and pushes it into Loki, the log store.
+Four FRR routers, `r1` to `r4`, run in a line, each in its own autonomous system and joined by external Border Gateway Protocol (BGP) sessions. Each router has a second port on a log local area network (LAN) to `relay`, the site's syslog relay. Behind the relay sits `logs`, the collector: rsyslog receives, keeps an archive per host, and hands every line to Grafana Alloy, which labels it and pushes it into Loki, the log store.
 
 Half of this is working. `r2` and `r3` already send their logs to the relay, and the relay already keeps a copy per sender. But the relay forwards nothing to `logs`, `r1` logs only to itself, and `r4`, the newest router, has a syslog daemon that forwards but an FRR that doesn't log to it yet. Your job: finish the path, then find one failure from both ends in a single query.
 
@@ -21,7 +21,7 @@ Half of this is working. `r2` and `r3` already send their logs to the relay, and
 | r3 | FRR, AS 65003 | 10.255.0.3 | eth1 10.0.23.1/31 → r2, eth2 10.0.34.0/31 → r4, eth3 192.168.13.2/24 → relay |
 | r4 | FRR, AS 65004 | 10.255.0.4 | eth1 10.0.34.1/31 → r3, eth3 192.168.14.2/24 → relay |
 | relay | Debian, rsyslog | | eth1–eth4 192.168.11.1, .12.1, .13.1, .14.1 (one per router), eth5 192.168.20.1/24 → logs |
-| logs | rsyslog, Promtail, Loki, Prometheus, Alertmanager, Grafana | | eth1 192.168.20.10/24 |
+| logs | rsyslog, Grafana Alloy, Loki, Prometheus, Alertmanager, Grafana | | eth1 192.168.20.10/24 |
 
 Every node keeps Coordinated Universal Time (UTC). The routers' BGP timers are 3 seconds keepalive and 9 seconds hold, so a session comes back within seconds of a reset.
 
@@ -34,7 +34,7 @@ flowchart LR
   A["bgpd writes a line"] -->|"/dev/log"| B["BusyBox syslogd on the router"]
   B -->|"UDP 514, RFC 3164"| C["rsyslog on relay"]
   C -->|"TCP 514, RFC 5424"| D["rsyslog on logs"]
-  D -->|"TCP, local"| E["Promtail"]
+  D -->|"TCP, local"| E["Grafana Alloy"]
   E -->|"HTTP push"| F["Loki"]
 ```
 
@@ -62,7 +62,17 @@ The cost: one more machine to run and watch. If the relay stops, every device be
 
 Every line is written with the template `pyite-5424`, which puts the fields in RFC 5424 order: the PRI and version 1, the time the sender reported, the name from the table, the program, a hyphen each for the process ID, the message ID and the structured data (none given), and the text.
 
-**What `logs` does with a line.** rsyslog on `logs` listens on UDP 514 and TCP 514. It writes each line to `/var/log/remote/<host>.log`, the **archive**, named by the HOSTNAME field the relay filled in. Then it passes the line to Promtail on the same machine. Promtail reads the RFC 5424 header and turns four of its fields into Loki **labels**: `host` (HOSTNAME), `app` (APP-NAME), `severity` and `facility` (both from the PRI). The rest of the line stays text. You'll query by those labels in Part 4.
+**What `logs` does with a line.** rsyslog on `logs` listens on UDP 514 and TCP 514. It writes each line to `/var/log/remote/<host>.log`, the **archive**, named by the HOSTNAME field the relay filled in. Then it passes the line, over TCP to 127.0.0.1:1514, to Grafana Alloy on the same machine. Alloy reads the RFC 5424 header and turns four of its fields into Loki **labels**: `host` (HOSTNAME), `app` (APP-NAME), `severity` and `facility` (both from the PRI). The rest of the line stays text. You'll query by those labels in Part 4.
+
+**The program that labels the lines.** On `logs` that's Grafana Alloy, which Grafana describes as an open source telemetry collector ([Alloy introduction](https://grafana.com/docs/alloy/latest/introduction/)). It took over from Promtail, the program earlier versions of this lab ran: Grafana's Promtail page says Promtail reached end of life on March 2, 2026, and that new work goes into Alloy ([Promtail](https://grafana.com/docs/loki/latest/send-data/promtail/)). Alloy's configuration, `/etc/alloy/config.alloy` on `logs`, is a set of **components**, small blocks that each do one job, wired into a pipeline by naming each other ([Alloy components](https://grafana.com/docs/alloy/latest/get-started/components/)). Here there are three in a line:
+
+| Component | Its job here |
+|---|---|
+| `loki.source.syslog "from_rsyslog"` | listens on 127.0.0.1:1514 for RFC 5424 over TCP, and keeps the time the sender wrote (`use_incoming_timestamp = true`) |
+| `loki.relabel "syslog_header"` | its rules copy the header fields the listener offers as `__syslog_message_hostname`, `__syslog_message_app_name`, `__syslog_message_severity` and `__syslog_message_facility` into `host`, `app`, `severity` and `facility` |
+| `loki.write "local_loki"` | pushes each line to Loki on 127.0.0.1:3100 |
+
+The listener's `forward_to = [loki.write.local_loki.receiver]` is the wiring: a component's name and label, then the value it offers, here its receiver. The relabel rules matter because the listener drops every label that starts with `__` unless a rule copies it to one of its own ([`loki.source.syslog`](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.syslog/)).
 
 ## Part 1 — From the relay to the collector
 
@@ -203,7 +213,7 @@ Now make `r1` log something: on `r2`, restart its session to `r1` with `clear bg
 
 What leaves is RFC 3164 as BusyBox writes it: the PRI (189 = 23 × 8 + 5, `local7` and notice), the time without a year or a time zone, the tag and the text. No host name: only the relay's table knows this came from `r1`.
 
-**What happened.** FRR's daemons on `r1` now hand their messages to syslogd, which keeps them and forwards them. The relay looked up 192.168.11.2, wrote `r1`'s first file in `/var/log/senders/`, and forwarded through your Task 1 rule. On `logs`, Promtail gave the lines the labels `host="r1"` and `app="bgpd"`, which is what the check asks Loki for.
+**What happened.** FRR's daemons on `r1` now hand their messages to syslogd, which keeps them and forwards them. The relay looked up 192.168.11.2, wrote `r1`'s first file in `/var/log/senders/`, and forwarded through your Task 1 rule. On `logs`, Alloy gave the lines the labels `host="r1"` and `app="bgpd"`, which is what the check asks Loki for.
 
 ```quiz
 question: "r1 sends with BusyBox syslogd and no host name. You remove r1's address from the relay's senders.json. What host name does logs see for r1's lines?"
@@ -333,22 +343,22 @@ logcli --addr=http://127.0.0.1:3100 --quiet series --since=10m '{job="syslog"}'
 From this lab's measured run (one more line there came from a test of the lab's own checks):
 
 ```text
-{app="bgpd", facility="local7", host="r4", job="syslog", severity="error"}
-{app="zebra", facility="local7", host="r1", job="syslog", severity="informational"}
-{app="bgpd", facility="local7", host="r4", job="syslog", severity="informational"}
-{app="bgpd", facility="local7", host="r1", job="syslog", severity="informational"}
-{app="bgpd", facility="local7", host="r3", job="syslog", severity="warning"}
-{app="bgpd", facility="local7", host="r1", job="syslog", severity="error"}
-{app="bgpd", facility="local7", host="r2", job="syslog", severity="informational"}
-{app="bgpd", facility="local7", host="r3", job="syslog", severity="error"}
-{app="staticd", facility="local7", host="r1", job="syslog", severity="informational"}
-{app="bgpd", facility="local7", host="r3", job="syslog", severity="informational"}
-{app="pyite-test", facility="local7", host="r1", job="syslog", severity="notice"}
-{app="mgmtd", facility="local7", host="r1", job="syslog", severity="informational"}
-{app="bgpd", facility="local7", host="r2", job="syslog", severity="error"}
+{app="bgpd", facility="local7", host="r4", job="syslog", service_name="bgpd", severity="error"}
+{app="zebra", facility="local7", host="r1", job="syslog", service_name="zebra", severity="informational"}
+{app="bgpd", facility="local7", host="r4", job="syslog", service_name="bgpd", severity="informational"}
+{app="bgpd", facility="local7", host="r1", job="syslog", service_name="bgpd", severity="informational"}
+{app="bgpd", facility="local7", host="r3", job="syslog", service_name="bgpd", severity="warning"}
+{app="bgpd", facility="local7", host="r1", job="syslog", service_name="bgpd", severity="error"}
+{app="bgpd", facility="local7", host="r2", job="syslog", service_name="bgpd", severity="informational"}
+{app="bgpd", facility="local7", host="r3", job="syslog", service_name="bgpd", severity="error"}
+{app="staticd", facility="local7", host="r1", job="syslog", service_name="staticd", severity="informational"}
+{app="bgpd", facility="local7", host="r3", job="syslog", service_name="bgpd", severity="informational"}
+{app="pyite-test", facility="local7", host="r1", job="syslog", service_name="pyite-test", severity="notice"}
+{app="mgmtd", facility="local7", host="r1", job="syslog", service_name="mgmtd", severity="informational"}
+{app="bgpd", facility="local7", host="r2", job="syslog", service_name="bgpd", severity="error"}
 ```
 
-One stream for each set of values: every router's `bgpd` at each severity it used, `r1`'s other daemons, and the Part 2 test line. From `r4` there is only `bgpd`: the relay's filter at work. Every label came from the RFC 5424 header the relay wrote, which is why fixing the format at the relay pays off here.
+One stream for each set of values: every router's `bgpd` at each severity it used, `r1`'s other daemons, and the Part 2 test line. From `r4` there is only `bgpd`: the relay's filter at work. Every label but one came from the RFC 5424 header the relay wrote, which is why fixing the format at the relay pays off here. The one more, `service_name`, Loki 3 adds by itself: it looks for a service name among a stream's labels, finds `app`, and copies it ([Loki 3.0 upgrade notes](https://grafana.com/docs/loki/latest/setup/upgrade/)). It never adds a stream, because it always has the same value as `app`.
 
 **Asking with LogQL.** LogQL is Loki's query language. Because Loki indexes only labels and compresses the raw lines into chunks, every query is a two-stage pipeline.
 
@@ -427,7 +437,7 @@ choices:
 - The forward to the collector runs over TCP with octet counting, and an action queue holds messages in memory while the collector is away.
 - FRR's syslog output has one lowest severity for all its daemons, so a choice by program has to be made further on, here at the relay.
 - A filter at the relay keeps the line in the relay's own copy and drops it only from the forward. Its place in the order of the rules decides that.
-- Promtail turns host, program, severity and facility into Loki labels, so every router's lines can be picked with one selector.
+- Grafana Alloy turns host, program, severity and facility into Loki labels, so every router's lines can be picked with one selector.
 - A selector uses the index; a line filter has to read the lines it selected.
 
 ### Key terms
@@ -486,6 +496,9 @@ The relay and the collector both run rsyslog. Rainer Gerhards, who also wrote RF
 - [rsyslog, RainerScript include()](https://docs.rsyslog.com/doc/rainerscript/include.html): files from a wildcard are included in file-name order (Part 3).
 - [rsyslog, RainerScript control structures](https://docs.rsyslog.com/doc/rainerscript/control_structures.html) and [properties](https://docs.rsyslog.com/doc/configuration/properties.html): `if ... then` and `$programname`; [actions, Discard / Stop](https://docs.rsyslog.com/doc/configuration/actions.html#discard-stop): `stop` (Part 3).
 - [Nokia SR Linux 25.7, Logging](https://documentation.nokia.com/srlinux/25-7/books/config-basics/logg.html): the SR Linux version's per-subsystem priority filter, which FRR doesn't have (Part 3).
-- [Grafana Loki 2.9, Promtail syslog target](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/configuration/#syslog): the `__syslog_message_*` fields turned into labels (Concepts).
-- [Grafana Loki 2.9, Log queries](https://grafana.com/docs/loki/v2.9.x/query/log_queries/): stream selectors and line filters (Part 4).
-- [Grafana Loki 2.9, LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `logcli query` and `logcli series` (Part 4).
+- [Grafana Alloy, `loki.source.syslog`](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.syslog/): the listener's settings, the `__syslog_message_*` fields, and `__` labels dropped unless relabeled (Concepts).
+- [Grafana Alloy, Components](https://grafana.com/docs/alloy/latest/get-started/components/) and [introduction](https://grafana.com/docs/alloy/latest/introduction/): components, their labels and exports, and how one names another (Concepts).
+- [Grafana Loki, Promtail](https://grafana.com/docs/loki/latest/send-data/promtail/): Promtail's end of life on March 2, 2026, and the move to Alloy (Concepts).
+- [Grafana Loki, Upgrade notes for 3.0](https://grafana.com/docs/loki/latest/setup/upgrade/): the `service_name` label Loki 3 adds (Part 4).
+- [Grafana Loki, Log queries](https://grafana.com/docs/loki/latest/query/log_queries/): stream selectors and line filters (Part 4).
+- [Grafana Loki, LogCLI](https://grafana.com/docs/loki/latest/query/logcli/): `logcli query` and `logcli series` (Part 4).

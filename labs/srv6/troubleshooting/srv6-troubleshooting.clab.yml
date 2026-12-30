@@ -88,6 +88,9 @@ topology:
         PYITE_FRR_DAEMONS: isisd staticd
       binds:
       - configs/r1.conf:/etc/pyite/start.conf:ro
+      - configs/sr0.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
     r2:
       group: frr
       labels:
@@ -97,6 +100,9 @@ topology:
         PYITE_FRR_DAEMONS: isisd staticd
       binds:
       - configs/r2.conf:/etc/pyite/start.conf:ro
+      - configs/sr0.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
     r3:
       group: frr
       labels:
@@ -106,6 +112,9 @@ topology:
         PYITE_FRR_DAEMONS: isisd staticd
       binds:
       - configs/r3.conf:/etc/pyite/start.conf:ro
+      - configs/sr0.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
     r4:
       group: frr
       labels:
@@ -115,6 +124,9 @@ topology:
         PYITE_FRR_DAEMONS: isisd staticd
       binds:
       - configs/r4.conf:/etc/pyite/start.conf:ro
+      - configs/sr0.sh:/pyite-init.sh:ro
+      exec:
+      - sh /pyite-init.sh
     h2:
       group: host
       labels:

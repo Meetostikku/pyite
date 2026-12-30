@@ -1,7 +1,7 @@
 title: "Alert triage: three log sources, one queue"
 uid: 01MA3PW2YGR5TEVAA2C0VPPV9G
 level: intermediate
-tags: [security, soc, siem, triage, detection, logging, loki, promtail, logql, alertmanager, grafana, nftables, ulogd, suricata, rsyslog, ssh, brute-force, timeline]
+tags: [security, soc, siem, triage, detection, logging, loki, alloy, logql, alertmanager, grafana, nftables, ulogd, suricata, rsyslog, ssh, brute-force, timeline]
 summary: "Send a firewall's drops, an intrusion detection system's alerts and a server's SSH log to one log store, give every line its own event time and a common source address, follow one attacker across all three, write alerting rules that join them, and work a morning's alert queue to a verdict."
 
 web:

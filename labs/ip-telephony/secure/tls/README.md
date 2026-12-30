@@ -29,7 +29,7 @@ In this lab you first read a call the way eve does. Then you move the phones' SI
 | `eve` | a laptop on the office LAN that listens | `10.0.1.66/24`, gateway `10.0.1.1` |
 | `sw1` | office LAN switch, set up to flood every frame to every port | — |
 | `r1` | router (FRR) | eth1 `10.0.10.1/24` → pbx; eth2 `10.0.1.1/24` → office LAN |
-| `pbx` | Asterisk 20 PBX: registrar, dial plan, media | `10.0.10.10/24`, gateway `10.0.10.1` |
+| `pbx` | Asterisk 22 PBX: registrar, dial plan, media | `10.0.10.10/24`, gateway `10.0.10.1` |
 
 > **What's real here.** The SIP, the digest challenge, the certificates and the TLS are real: Asterisk
 > on the PBX and pjsua (a command-line SIP phone) on the phones, with OpenSSL. Three things are
@@ -420,10 +420,10 @@ New, TLSv1.2, Cipher is ECDHE-RSA-AES256-GCM-SHA384
 - **A second door, same PBX.** `pjsip show transports` lists `tls` on `0.0.0.0:5061` beside `udp` on
   5060. Endpoints don't name a transport: Asterisk answers on whichever one a request arrived on.
 - **`method=tlsv1_2` matters.** Without it the transport uses pjproject's default, which Asterisk's
-  documentation gives as TLSv1. We tried: the OpenSSL 3.3 client on the PBX couldn't complete a
-  handshake with it ("alert protocol version"). With `method=tlsv1_3` the PBX spoke TLS 1.3, but the
-  pjsua phones in this lab only offer up to TLS 1.2, and their handshake failed with "protocol
-  version".
+  documentation gives as TLSv1. We tried, on the lab's earlier image (OpenSSL 3.3, Asterisk 20): the
+  OpenSSL client on the PBX couldn't complete a handshake with it ("alert protocol version"). With
+  `method=tlsv1_3` the PBX spoke TLS 1.3, but the pjsua phones only offered up to TLS 1.2, and their
+  handshake failed with "protocol version".
 - **Adding is not changing.** The reload loaded the new `[tls]` section. Changing an existing transport
   later (its `method`, say) did nothing until Asterisk restarted. Transports are only reloaded with
   `allow_reload=yes`, which is off by default because it can drop calls (Asterisk res_pjsip docs).
@@ -669,7 +669,7 @@ labctl check voip-secure-tls
 - [Asterisk documentation: res_pjsip configuration](https://docs.asterisk.org/Latest_API/API_Documentation/Module_Configuration/res_pjsip/): transport `method` (default TLSv1), `cert_file`, `priv_key_file`, `allow_reload`; endpoint `rewrite_contact` (Parts 2, 3)
 - [Asterisk documentation: Secure Calling Tutorial](https://docs.asterisk.org/Deployment/Secure-Calling/Secure-Calling-Tutorial/): a TLS transport, and `rewrite_contact` for TLS phones (Parts 2, 3)
 - [tcpdump manual page](https://www.tcpdump.org/manpages/tcpdump.1.html): `-l`, `-nn`, `-A`, `-X`, `-s`, `-i` (Parts 1, 3)
-- [OpenSSL manual: openssl-x509](https://docs.openssl.org/3.3/man1/openssl-x509/) and [openssl-s_client](https://docs.openssl.org/3.3/man1/openssl-s_client/): reading a certificate, and testing a TLS server (Part 2)
+- [OpenSSL manual: openssl-x509](https://docs.openssl.org/3.5/man1/openssl-x509/) and [openssl-s_client](https://docs.openssl.org/3.5/man1/openssl-s_client/): reading a certificate, and testing a TLS server (Part 2)
 
 <details class="deeper">
 <summary>Going deeper: a sips: answer needs a sips: Contact</summary>

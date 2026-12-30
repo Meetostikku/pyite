@@ -569,9 +569,13 @@ def floods(lab: core.Lab, since: float) -> dict:
     return {"now": time.time(), "floods": lf.floods(since) if lf else []}
 
 
+_REAPER_STOP = threading.Event()
+
+
 def _reaper():
-    while True:
-        time.sleep(5)
+    # an Event wait, not time.sleep: a test that patches time.sleep to a no-op must not turn this into a
+    # busy loop that holds _lock and the GIL in every later test of the process (Gitea #2819)
+    while not _REAPER_STOP.wait(5):
         with _lock:
             for lab_id, lf in list(_collectors.items()):
                 if time.time() - lf.last_request > IDLE_STOP:

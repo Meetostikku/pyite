@@ -17,7 +17,7 @@ So that every record is real, the lab replays the story on the live network when
 |---|---|---|
 | `ctl` | your workstation: clones of `netops/network` in `/root/network` and `netops/ops` in `/root/ops`, Git, `curl`, `jq`, `nano`, `netops-deploy` | `eth1` `192.168.0.10/24` |
 | `git` | Gitea 28.5, `http://git:3000/`: the routers' repository `netops/network` (`main` protected: changes by pull request) and the team's tracker `netops/ops` (takes a direct push to `main`) | `eth1` `192.168.0.11/24` |
-| `mon` | Prometheus (the customers' probes), Alertmanager, the pager, ntfy, rsyslog, Loki and Promtail | `eth1` `192.168.0.12/24` |
+| `mon` | Prometheus (the customers' probes), Alertmanager, the pager, ntfy, rsyslog, Loki and Grafana Alloy | `eth1` `192.168.0.12/24` |
 | `edge1`, `edge2` | Copperleaf's edge routers, FRRouting (FRR) 10.4, autonomous system (AS) 64500, eBGP to isp1 and isp2; `netapply`, the deploy application programming interface (API), on port 8080 | `eth1` `.1`, `.2`; loopbacks `10.255.0.1`, `.2` |
 | `core1`, `core2` | the site cores, Open Shortest Path First (OSPF) area 0 with the edges; web1 and web2 behind them | `eth1` `.3`, `.4` |
 | `web1`, `web2` | the shop, nginx; it is up when either answers | `198.51.100.10`, `198.51.100.74` |

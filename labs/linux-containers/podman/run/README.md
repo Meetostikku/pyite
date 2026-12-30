@@ -39,7 +39,7 @@ Process numbering shows it: in Part 2 one shell has process identifier (PID) 1 i
 
 **No internet.** PYITE runs without internet access, and `srv1` has no route out: the lab platform removes its default route. It reaches only its own local area network (LAN), `192.168.1.0/24`, and the lab's management network.
 
-The one image in these labs, Alpine Linux 3.20, was downloaded once, when PYITE built its lab image, pinned by its digest and stored in that image as an archive. When `reg1` starts, it loads the archive and pushes it into its own registry. So every pull in this series comes from `reg1`. The one command that tries the internet, `podman pull alpine` in Part 1, is there to fail on purpose.
+The one image in these labs, Alpine Linux 3.25, was downloaded once, when PYITE built its lab image, pinned by its digest and stored in that image as an archive. When `reg1` starts, it loads the archive and pushes it into its own registry. So every pull in this series comes from `reg1`. The one command that tries the internet, `podman pull alpine` in Part 1, is there to fail on purpose.
 
 **On a real server** Podman runs straight on the machine's own kernel, and systemd is the machine's real PID 1: there is no outer container. Storage uses the kernel's own overlay driver, which stacks an image's layers into one file system and is the usual one (containers-storage.conf(5)). Images come from the internet or from a company mirror, normally over an encrypted connection with a login. The commands, and how to read their output, are the same.
 
@@ -47,11 +47,11 @@ The one image in these labs, Alpine Linux 3.20, was downloaded once, when PYITE 
 
 A container starts from an **image**: a packed set of files plus a note of what to run. An image's full name has three parts:
 
-| Part | In `reg1:5000/library/alpine:3.20` | What it says |
+| Part | In `reg1:5000/library/alpine:3.25` | What it says |
 |---|---|---|
 | registry | `reg1:5000` | the server that stores it, and its port |
 | repository | `library/alpine` | which image on that server |
-| tag | `3.20` | which version of it |
+| tag | `3.25` | which version of it |
 
 On `srv1` this is the only image you use. Leave the tag out and Podman asks for the tag `latest`.
 
@@ -122,7 +122,7 @@ By default `podman run` works in the **foreground**: the command's output comes 
 
 ```show
 title: "From a name to a running process"
-text: "Step through what podman run does with reg1:5000/library/alpine:3.20."
+text: "Step through what podman run does with reg1:5000/library/alpine:3.25."
 simplifies: "Each step is one hop; the manifest, configuration and layer requests to reg1 are one arrow, and the network namespace set-up is left out."
 stage:
   nodes:
@@ -141,10 +141,10 @@ tables:
     rows: []
 simulate:
   - caption: "podman run looks in local storage first. The image isn't there yet."
-    send: [{from: you, to: store, label: "alpine:3.20?", drop: "not here"}]
+    send: [{from: you, to: store, label: "alpine:3.25?", drop: "not here"}]
   - caption: "So it pulls it from reg1, over plain HTTP: first the manifest (the image's list of parts), then the configuration and the one layer."
     send: [{from: you, to: reg1, label: "GET /v2/…"}, {from: reg1, to: you, label: "layer + config", at: 0.5}]
-    tables: {"srv1's images": {set: [[reg1:5000/library/alpine, "3.20"]]}}
+    tables: {"srv1's images": {set: [[reg1:5000/library/alpine, "3.25"]]}}
   - caption: "It makes a container from the image: the image's read-only layer with a new writable one on top, plus namespaces (its private views) and a control group (its resource budget)."
     send: [{from: store, to: ctr, label: "root file system"}]
   - caption: "crun starts the command as PID 1. With -d, podman prints the new container's ID and returns at once, and conmon stays behind as the container's parent; without -d, podman shows the command's output and waits for it to end. Either way the image now sits in local storage, so the next run skips the pull."
@@ -155,7 +155,7 @@ First see why the short name fails here, then pull by the full name. `podman ima
 
 ```bash on:srv1
 podman pull alpine
-podman pull reg1:5000/library/alpine:3.20
+podman pull reg1:5000/library/alpine:3.25
 podman images
 ```
 
@@ -163,14 +163,14 @@ podman images
 Resolved "alpine" as an alias (/etc/containers/registries.conf.d/shortnames.conf)
 Trying to pull docker.io/library/alpine:latest...
 Error: initializing source docker://alpine:latest: pinging container registry registry-1.docker.io: Get "https://registry-1.docker.io/v2/": dial tcp: lookup registry-1.docker.io: Temporary failure in name resolution
-Trying to pull reg1:5000/library/alpine:3.20...
+Trying to pull reg1:5000/library/alpine:3.25...
 Getting image source signatures
 Copying blob sha256:b9d22f021e433758234d99c4053bf0d04d4b8fed9ec35118338088a3bb12f330
 Copying config sha256:ab3fe4defd29ba6231229a4d41440ac8bde8218e85870e53876277faa24b35c4
 Writing manifest to image destination
 ab3fe4defd29ba6231229a4d41440ac8bde8218e85870e53876277faa24b35c4
 REPOSITORY                TAG         IMAGE ID      CREATED       SIZE
-reg1:5000/library/alpine  3.20        ab3fe4defd29  8 months ago  9.11 MB
+reg1:5000/library/alpine  3.25        ab3fe4defd29  8 months ago  9.11 MB
 ```
 
 Read it in three pieces:
@@ -190,8 +190,8 @@ Now run two short containers in the foreground, one kept and one with `--rm`. Th
 | `podman ps -a --format '{{.Names}} {{.Status}}'` | list every container, stopped ones too, as name and status only |
 
 ```bash on:srv1
-podman run reg1:5000/library/alpine:3.20 sh -c 'echo hello from $(hostname); exit 5'; echo "exit code: $?"
-podman run --rm reg1:5000/library/alpine:3.20 echo gone afterwards
+podman run reg1:5000/library/alpine:3.25 sh -c 'echo hello from $(hostname); exit 5'; echo "exit code: $?"
+podman run --rm reg1:5000/library/alpine:3.25 echo gone afterwards
 podman ps -a --format '{{.Names}} {{.Status}}'
 ```
 
@@ -221,12 +221,12 @@ The weak point is that nothing stops your own program from ending with 125 or 12
 
 **Predict.** A container exits when its PID 1 exits. What must `ticker`'s command do so the container keeps running in the background?
 
-**Task 1.** Start a container named `ticker` in the background, from `reg1:5000/library/alpine:3.20`, that prints the date every two seconds and never ends.
+**Task 1.** Start a container named `ticker` in the background, from `reg1:5000/library/alpine:3.25`, that prints the date every two seconds and never ends.
 
 The command is a shell loop: `while :; do …; done` repeats forever, because `:` is a command that always succeeds. Each round runs `date` and then `sleep 2`. `-d` puts the container in the background and `--name ticker` names it. `podman ps` then lists the containers that are running.
 
 ```bash on:srv1
-podman run -d --name ticker reg1:5000/library/alpine:3.20 sh -c 'while :; do date; sleep 2; done'
+podman run -d --name ticker reg1:5000/library/alpine:3.25 sh -c 'while :; do date; sleep 2; done'
 podman ps
 ```
 
@@ -235,7 +235,7 @@ podman ps
 ```text
 88df3f2e1f7f84bd55134e240c1a052dc16965fe1f4f03e6f55a6dfce41ded6d
 CONTAINER ID  IMAGE                          COMMAND               CREATED        STATUS        PORTS       NAMES
-88df3f2e1f7f  reg1:5000/library/alpine:3.20  sh -c while :; do...  5 seconds ago  Up 5 seconds              ticker
+88df3f2e1f7f  reg1:5000/library/alpine:3.25  sh -c while :; do...  5 seconds ago  Up 5 seconds              ticker
 ```
 
 `-d` printed the full container ID and gave you the prompt back. `podman ps` lists running containers only. Its columns are the short ID (the first 12 characters of the full one), the image, the command (cut short), when the container was created, its state (`Up 5 seconds`: running for five seconds), any published ports (none here) and the name.
@@ -243,7 +243,7 @@ CONTAINER ID  IMAGE                          COMMAND               CREATED      
 The loop never ends, so PID 1 never exits, and the container keeps running. If you had given it `date` alone, it would print once and exit, and `podman ps` would show nothing.
 
 ```quiz
-question: "You run podman run -d --name job reg1:5000/library/alpine:3.20 echo done. A minute later podman ps doesn't list job. Why?"
+question: "You run podman run -d --name job reg1:5000/library/alpine:3.25 echo done. A minute later podman ps doesn't list job. Why?"
 choices:
   - text: "echo ended at once, so PID 1 exited and the container stopped; podman ps -a still lists it"
     correct: true
@@ -307,7 +307,7 @@ podman logs nightly-import
 
 ```text
 CONTAINER ID  IMAGE                          COMMAND               CREATED        STATUS                    PORTS       NAMES
-48192df26a3e  reg1:5000/library/alpine:3.20  sh -c echo "impor...  5 minutes ago  Exited (3) 5 minutes ago              nightly-import
+48192df26a3e  reg1:5000/library/alpine:3.25  sh -c echo "impor...  5 minutes ago  Exited (3) 5 minutes ago              nightly-import
 import: reading /data/orders.csv
 import: cannot open /data/orders.csv: No such file or directory
 ```
@@ -434,9 +434,9 @@ simulate:
 Try both on throwaway containers, not on `ticker`. `t3` runs `sleep 600` as PID 1, with no init. `t2` runs a shell loop with `--init`. `time` in front of a command reports how long it took; the `real` line is the wall-clock time. At the end, `podman rm` removes both.
 
 ```bash on:srv1
-podman run -d --name t3 reg1:5000/library/alpine:3.20 sleep 600
+podman run -d --name t3 reg1:5000/library/alpine:3.25 sleep 600
 time podman stop t3
-podman run -d --name t2 --init reg1:5000/library/alpine:3.20 sh -c 'while :; do sleep 1; done'
+podman run -d --name t2 --init reg1:5000/library/alpine:3.25 sh -c 'while :; do sleep 1; done'
 podman exec t2 ps
 time podman stop t2
 podman rm t2 t3
@@ -478,7 +478,7 @@ podman ps -a
 ```text
 nightly-import
 CONTAINER ID  IMAGE                          COMMAND               CREATED             STATUS             PORTS       NAMES
-88df3f2e1f7f  reg1:5000/library/alpine:3.20  sh -c while :; do...  About a minute ago  Up About a minute              ticker
+88df3f2e1f7f  reg1:5000/library/alpine:3.25  sh -c while :; do...  About a minute ago  Up About a minute              ticker
 ```
 
 `podman rm` printed the name it removed, and `ticker` still runs. The output above shows only `ticker`, but unless you ran `podman container prune`, your list also still shows the random-named container from Part 1, `Exited (5)`.

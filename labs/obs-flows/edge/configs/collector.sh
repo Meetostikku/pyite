@@ -1,4 +1,4 @@
-# collector: the flow collector, 192.168.50.10 on core's LAN. nfcapd (nfdump 1.7.3) receives NetFlow and IPFIX
+# collector: the flow collector, 192.168.50.10 on core's LAN. nfcapd (nfdump 1.7.10) receives NetFlow and IPFIX
 # and writes them to files that nfdump reads; it isn't started until the export step's Task 1. pmacct's
 # nfacctd (1.7.8, in pyite/host) is the analysis step's second collector, with BGP from core.
 ip addr add 192.168.50.10/24 dev eth1 2>/dev/null

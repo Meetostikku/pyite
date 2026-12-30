@@ -41,7 +41,7 @@ So a timeline kept this way can be sorted by any tool, even one that knows nothi
 | `\|~ "regex"` | match the regular expression |
 | `!~ "regex"` | don't match it |
 
-**Stored time and the time in the line.** Since `soc-triage-time`, new lines are stored at their written time. Lines Loki took in before that change keep the time Promtail read them. So for evidence, the time written in the line is what counts, and you read it from the line itself.
+**Stored time and the time in the line.** Since `soc-triage-time`, new lines are stored at their written time. Lines Loki took in before that change keep the time the shipper read them. So for evidence, the time written in the line is what counts, and you read it from the line itself.
 
 ## Part 1 — Everything about one address
 
@@ -145,7 +145,7 @@ question: "The oldest auth line from 203.0.113.66 is stored at 05:23:05Z, but th
 choices:
   - text: "2026-12-18T05:21:57Z, from the line, converted from Chicago time to UTC"
     correct: true
-    why: "The written time is the event; the stored time may be when Promtail read a backlog. srv1 keeps Chicago time, six hours behind UTC in December."
+    why: "The written time is the event; the stored time may be when Alloy read a backlog. srv1 keeps Chicago time, six hours behind UTC in December."
   - text: "2026-12-18T05:23:05Z, because Loki's time is in UTC already"
     why: "Loki's time is in UTC, but it may be the read time. Evidence goes by the time the device wrote."
   - text: "2026-12-17T23:21:57Z, as written"

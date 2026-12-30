@@ -391,6 +391,6 @@ labctl check firewall-troubleshooting
 - [Kernel commit 3bb398d925ec, "netfilter: nf_ct_helper: disable automatic helper assignment"](https://github.com/torvalds/linux/commit/3bb398d925ec73e42b778cf823c8f4aecae359ea): first in Linux 4.7 (Part 2)
 - [vsftpd.conf(5)](https://manpages.debian.org/bookworm/vsftpd/vsftpd.conf.5.en.html): `pasv_min_port`, `pasv_max_port` (Part 2)
 - [nft(8) manual](https://www.netfilter.org/projects/nftables/manpage.html): address families, base chains, hooks and priorities, `ct helper` objects and assignment, sets, the `queue` statement and `bypass` (Concepts, Parts 2–4)
-- [Suricata 7.0.7: Setting up IPS/inline for Linux](https://docs.suricata.io/en/suricata-7.0.7/setting-up-ipsinline-for-linux.html): NFQUEUE with nftables, and what happens to queued packets without a listener, with and without `bypass` (Concepts, Part 4)
-- [Suricata 7.0.7: Command line options](https://docs.suricata.io/en/suricata-7.0.7/command-line-options.html): `-q`, `-S`, `-T`, `-D` (Part 4)
+- [Suricata 8.0.8: Setting up IPS/inline for Linux](https://docs.suricata.io/en/suricata-8.0.8/ips/setting-up-ipsinline-for-linux.html): NFQUEUE with nftables, and what happens to queued packets without a listener, with and without `bypass` (Concepts, Part 4)
+- [Suricata 8.0.8: Command line options](https://docs.suricata.io/en/suricata-8.0.8/command-line-options.html): `-q`, `-S`, `-T`, `-D` (Part 4)
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html) and [RFC 3849](https://www.rfc-editor.org/rfc/rfc3849.html): the documentation address ranges (Scenario)

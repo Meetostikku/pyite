@@ -20,7 +20,7 @@ On the internet, `mallory` will attack `srv1`, and `scan1`, a research scanner, 
 | srv1 | web server: nginx, sshd, rsyslog | eth1 192.168.20.10/24 | America/Chicago |
 | ids | Suricata | eth1 sensor (no address), eth2 192.168.40.20/24 | UTC |
 | mon1 | monitoring server | eth1 192.168.40.30/24 | UTC |
-| siem | rsyslog collector, Promtail, Loki, Alertmanager, Grafana | eth1 192.168.40.10/24 | UTC |
+| siem | rsyslog collector, Grafana Alloy, Loki, Alertmanager, Grafana | eth1 192.168.40.10/24 | UTC |
 
 The addresses on the internet side, 203.0.113.0/24, are a block reserved for documentation by Request for Comments (RFC) 5737, so nothing here can reach a real network.
 
@@ -32,11 +32,11 @@ The addresses on the internet side, 203.0.113.0/24, are a block reserved for doc
 flowchart LR
   A["a program writes a line: ulogd, Suricata, sshd"] --> B["rsyslog on the device reads it"]
   B -->|"syslog over TCP 514"| C["rsyslog on siem files it per host"]
-  C --> D["Promtail reads the file"]
+  C --> D["Alloy reads the file"]
   D -->|"HTTP push"| E["Loki stores it with labels"]
 ```
 
-Each hop does one job. The program on the device writes what it knows. The device's rsyslog takes each new line and sends it over the network. The collector on `siem` writes it to a file per host, so nothing is lost if Loki is down. **Promtail**, Loki's shipping agent, reads those files and pushes each line into Loki. You could skip hops (Promtail can run on each device), but keeping syslog as the transport is what most sites already have, and the files on `siem` stay readable with plain tools.
+Each hop does one job. The program on the device writes what it knows. The device's rsyslog takes each new line and sends it over the network. The collector on `siem` writes it to a file per host, so nothing is lost if Loki is down. **Grafana Alloy**, Grafana Labs' open source collector, reads those files and pushes each line into Loki. You could skip hops (Alloy can run on each device), but keeping syslog as the transport is what most sites already have, and the files on `siem` stay readable with plain tools.
 
 Collecting everything onto one machine is not just convenient. The incident response guide of the National Institute of Standards and Technology (NIST), Special Publication (SP) 800-61 Rev. 3, recommends exactly this shape for correlating information from multiple sources: constantly transfer the log data from other sources to a relatively small number of log servers, then use correlation tools there ([SP 800-61r3 §3.2, Table 3, DE.AE-03](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf)). The cost is that the log server becomes the one place an outage or an intruder can blind you, which is why its own logs and health matter.
 
@@ -246,12 +246,14 @@ choices:
 
 Three sources now land as three files on `siem`. You could search them with `grep`, but you'd need to know each file's name and format, and you couldn't ask "everything about this address, in time order" across them. That is what Loki is for.
 
-**Promtail's configuration**, in four parts:
+**Alloy's configuration** is a set of **components**, each a small block that does one job. A component has a type and a name you choose, such as `loki.source.file "auth"`; its settings go between the braces; and what it makes, such as a place to send lines (its `receiver`), is passed to the next one by name. Chained together, they form the pipeline. Two types are enough here:
 
-- `positions`: a file where Promtail notes how far it has read each log, so a restart doesn't send lines twice.
-- `clients`: where to push, Loki's push address on `siem` itself.
-- `scrape_configs`: one job per source. `static_configs` give each job its labels; the special label `__path__` is the file to read, and isn't stored.
-- `server: disable: true`: Promtail has no web page of its own here.
+- `loki.source.file`: reads files. Each entry in `targets` is one file: the special label `__path__` is the file to read, and the other labels (`job`, `host`) go with every line. `__path__` itself isn't stored: Alloy keeps the file's name as the label `filename` instead. The `file_match` block makes it look for the file again every 10 seconds, so a file that doesn't exist yet is read as soon as it appears.
+- `loki.write`: pushes what it receives to Loki, here Loki's push address on `siem` itself.
+
+One `loki.source.file` per source keeps each source's settings apart; the next lab gives each one steps of its own. Each also remembers how far it has read its file, in a **positions** file under Alloy's storage directory (`--storage.path`), so a restart doesn't send lines twice.
+
+Alloy took over from **Promtail**, Loki's first shipping agent, which many older guides still show: Promtail reached its end of life on 2 March 2026, and Grafana Labs puts all new work into Alloy. `alloy convert --source-format=promtail` turns an old Promtail file into an Alloy one.
 
 ```show
 title: Syslog arriving at the collector
@@ -267,18 +269,18 @@ live:
 title: "Asking Loki for the auth job's newest lines"
 text: "Step through Task 3's logcli query: what the answer says about itself, then the lines."
 simplifies: "The output of this lab's measured run, cut where … stands: the rest of the query URL, the folder of the file name and the end of each log line."
-scene: {type: terminal, host: "root@siem", prompt: "#", from: "soc-triage-collect, Task 3 on siem (logcli, Loki 2.9)"}
+scene: {type: terminal, host: "root@siem", prompt: "#", from: "soc-triage-collect, Task 3 on siem (logcli; the labels as Loki 3.7 prints them)"}
 simulate:
   - caption: "logcli first prints the address it asked: Loki's query_range API, newest first (direction=BACKWARD), at most 2 lines."
     run:
       cmd: "logcli --addr=http://127.0.0.1:3100 query --since=10m --limit=2 '{job=\"auth\"}'"
       out: "2026/12/18 05:24:30 http://127.0.0.1:3100/loki/api/v1/query_range?direction=BACKWARD&…"
       hl: {direction=BACKWARD: info}
-  - caption: "Then the common labels, shared by every line in the answer: job and host from Promtail's job, and filename, which Promtail adds by itself."
+  - caption: "Then the common labels, shared by every line in the answer: job and host from the target, filename, which Alloy adds by itself, and service_name, which Loki adds."
     run:
-      out: '2026/12/18 05:24:30 Common labels: {filename="…/srv1/auth.log", host="srv1", job="auth"}'
-      hl: {'job="auth"': ok, 'filename="…/srv1/auth.log"': info}
-  - caption: "Then one line per log line: the time Loki stored (05:24:17Z, when Promtail read it), the labels that differ ({}: none), and the line as srv1 wrote it, on its Chicago clock."
+      out: '… Common labels: {filename="…/auth.log", host="srv1", job="auth", service_name="auth"}'
+      hl: {'job="auth"': ok, 'filename="…/auth.log"': info, 'service_name="auth"': info}
+  - caption: "Then one line per log line: the time Loki stored (05:24:17Z, when Alloy read it), the labels that differ ({}: none), and the line as srv1 wrote it, on its Chicago clock."
     run:
       out: |
         2026-12-18T05:24:17Z {} Dec 17 23:24:17 srv1 sshd-session[631]: Received disconnect …
@@ -286,33 +288,57 @@ simulate:
       hl: {"2026-12-18T05:24:17Z": warn, "Dec 17 23:24:17": warn}
 ```
 
-**Task 3.** On `siem`, have Promtail ship the three files to Loki, with `job` and `host` labels:
+**Task 3.** On `siem`, have Alloy ship the three files to Loki, with `job` and `host` labels:
 
 ```bash on:siem
-cat > /etc/promtail/promtail.yaml <<'YML'
-server:
-  disable: true
-positions:
-  filename: /var/lib/promtail/positions.yaml
-clients:
-  - url: http://127.0.0.1:3100/loki/api/v1/push
-scrape_configs:
-  - job_name: firewall
-    static_configs:
-      - targets: [localhost]
-        labels: {job: firewall, host: fw1, __path__: /var/log/remote/fw1/firewall.json}
-  - job_name: suricata
-    static_configs:
-      - targets: [localhost]
-        labels: {job: suricata, host: ids, __path__: /var/log/remote/ids/suricata.json}
-  - job_name: auth
-    static_configs:
-      - targets: [localhost]
-        labels: {job: auth, host: srv1, __path__: /var/log/remote/srv1/auth.log}
-YML
-pkill -x promtail; for i in $(seq 50); do pgrep -x promtail >/dev/null || break; sleep 0.2; done
-nohup promtail -config.file=/etc/promtail/promtail.yaml >/var/log/promtail.log 2>&1 &
+mkdir -p /etc/alloy /var/lib/alloy
+cat > /etc/alloy/config.alloy <<'ALLOY'
+// Alloy on siem: tail the three files the collector writes and push every line to Loki.
+// One loki.source.file per source. In each target, __path__ is the file to read (it isn't stored);
+// job and host become the labels of the line's stream. file_match checks for the file every 10 s, so a
+// file the collector hasn't written yet is read as soon as it appears.
+loki.source.file "firewall" {
+  targets    = [{__path__ = "/var/log/remote/fw1/firewall.json", job = "firewall", host = "fw1"}]
+  file_match {
+    enabled = true
+  }
+  forward_to = [loki.write.siem.receiver]
+}
+
+loki.source.file "suricata" {
+  targets    = [{__path__ = "/var/log/remote/ids/suricata.json", job = "suricata", host = "ids"}]
+  file_match {
+    enabled = true
+  }
+  forward_to = [loki.write.siem.receiver]
+}
+
+loki.source.file "auth" {
+  targets    = [{__path__ = "/var/log/remote/srv1/auth.log", job = "auth", host = "srv1"}]
+  file_match {
+    enabled = true
+  }
+  forward_to = [loki.write.siem.receiver]
+}
+
+// Where to push: Loki's push address on siem itself
+loki.write "siem" {
+  endpoint {
+    url = "http://127.0.0.1:3100/loki/api/v1/push"
+  }
+}
+ALLOY
+pkill -x alloy; for i in $(seq 50); do pgrep -x alloy >/dev/null || break; sleep 0.2; done
+nohup alloy run --server.http.listen-addr=127.0.0.1:12345 --storage.path=/var/lib/alloy --disable-reporting \
+  /etc/alloy/config.alloy >/var/log/alloy.log 2>&1 &
 ```
+
+| Part of the command | Meaning |
+|---|---|
+| `alloy run` | run Alloy in the foreground with this configuration file (`nohup ... &` keeps it running in the background) |
+| `--server.http.listen-addr=127.0.0.1:12345` | Alloy's own small web server, for its status page and its metrics, on `siem` itself only |
+| `--storage.path=/var/lib/alloy` | where components keep their state, such as the positions files |
+| `--disable-reporting` | send no usage reports to Grafana Labs: nothing in this lab leaves it |
 
 Ask Loki for the newest two lines from the `auth` job with `logcli`, Loki's command line client:
 
@@ -332,40 +358,40 @@ The answer starts with two lines about the query: the address `logcli` asked, an
 
 ```text
 2026/12/18 05:24:30 http://127.0.0.1:3100/loki/api/v1/query_range?direction=BACKWARD&end=...&limit=2&query=...
-2026/12/18 05:24:30 Common labels: {filename="/var/log/remote/srv1/auth.log", host="srv1", job="auth"}
+2026/12/18 05:24:30 Common labels: {filename="/var/log/remote/srv1/auth.log", host="srv1", job="auth", service_name="auth"}
 2026-12-18T05:24:17Z {} Dec 17 23:24:17 srv1 sshd-session[631]: Received disconnect from 203.0.113.66 port 48188:11: disconnected by user
 2026-12-18T05:24:17Z {} Dec 17 23:24:17 srv1 sshd-session[631]: Disconnected from user deploy 203.0.113.66 port 48188
 ```
 
-`filename` is a label Promtail adds by itself: the file the line came from.
+`filename` is a label Alloy adds by itself: the file the line came from. `service_name` is one Loki 3 adds to every stream that has none: it copies the first label it finds from a list that includes `job`, so here it repeats the job.
 
 **In the browser.** [Open Grafana](web:siem:3000) (user `admin`, password `pyite-lab`, a lab-only test credential), choose **Explore**, pick the **Loki** data source and type `{host="fw1"}`. The **siem: what Loki holds, per job** test counts the lines in each job.
 
-**What happened.** Promtail found the three files, read them from the start, and pushed every line to Loki with the labels from its job. Loki made one stream per label set: three here.
+**What happened.** Each `loki.source.file` found its file, read it from the start, and passed every line to `loki.write`, which pushed it to Loki with the target's labels. Loki made one stream per label set: three here.
 
-Look at the first column of the answer above: it says `05:24:17Z`, the moment Promtail read the line, while the line itself says `23:24:17` on `srv1`'s Chicago clock. Here they agree because the line was read at once. A line read late, after a backlog, would be stored at the wrong time. That is the next lab.
+Look at the first column of the answer above: it says `05:24:17Z`, the moment Alloy read the line, while the line itself says `23:24:17` on `srv1`'s Chicago clock. Here they agree because the line was read at once. A line read late, after a backlog, would be stored at the wrong time. That is the next lab.
 
 ```quiz
-question: "Promtail is stopped for an hour, then started. What does Loki get, and what is wrong with it?"
+question: "Alloy is stopped for an hour, then started. What does Loki get, and what is wrong with it?"
 choices:
-  - text: "Every line from that hour, all stored at about the moment Promtail started"
+  - text: "Every line from that hour, all stored at about the moment Alloy started"
     correct: true
-    why: "The positions file lets Promtail catch up without losing lines, but with no timestamp stage each line is stored at the time it was read, so an hour of events lands as one burst."
-  - text: "Nothing from that hour: Promtail only reads lines written while it runs"
-    why: "Promtail reads on from the offset in its positions file, so the lines aren't lost."
+    why: "The positions file lets Alloy catch up without losing lines, but with no timestamp stage each line is stored at the time it was read, so an hour of events lands as one burst."
+  - text: "Nothing from that hour: Alloy only reads lines written while it runs"
+    why: "Alloy reads on from the offset in its positions file, so the lines aren't lost."
   - text: "The lines, each at its correct time, because rsyslog kept them"
-    why: "rsyslog kept the lines, but the time Loki stores comes from Promtail, which uses the read time unless told to read the line's own."
+    why: "rsyslog kept the lines, but the time Loki stores comes from Alloy, which uses the read time unless told to read the line's own."
 ```
 
 ## Summary
 
-- A log line travels four hops in this lab: the program that writes it, the device's rsyslog, the collector on the SIEM server, and Promtail, which pushes it into Loki.
+- A log line travels four hops in this lab: the program that writes it, the device's rsyslog, the collector on the SIEM server, and Grafana Alloy, which pushes it into Loki.
 - You made the firewall log what it drops and which new SSH connections it lets in, each with its own prefix, through ulogd and as JSON.
 - You sent the IDS's alerts and the web server's logins to the same collector, tagged so that each lands in its own file.
 - TCP resends lost packets, but only an rsyslog action queue keeps messages while the collector is down.
 - Loki indexes labels and nothing else. A label says which pile a line is in, and the text is searched when you ask.
 - Each source knows something the others don't: the firewall saw the connections, the IDS saw the burst, and only the server knew that a guess worked.
-- Without further instructions, Promtail stores a line at the moment it read it, which can be later than the moment it was written.
+- Without further instructions, Alloy stores a line at the moment it read it, which can be later than the moment it was written.
 
 ### Key terms
 
@@ -373,7 +399,8 @@ choices:
 |---|---|---|
 | Collector | The server that receives every device's log lines and files them | Concepts for this lab |
 | Action queue | rsyslog's store of messages waiting for a destination that is down | Concepts for this lab |
-| Promtail | Loki's shipping agent: reads files and pushes each line | Concepts for this lab |
+| Grafana Alloy | Grafana Labs' collector: here it reads files and pushes each line to Loki | Concepts for this lab |
+| Component | One block of an Alloy configuration that does one job, such as reading a file or pushing to Loki | Part 3 |
 | Stream | All the lines that share one set of labels, in time order | Concepts for this lab |
 | Label | A short name and value that Loki indexes, such as the job or the host | Concepts for this lab |
 | NFLOG | A numbered kernel channel that hands copies of packets to a program | Part 1 |
@@ -402,7 +429,7 @@ Each check runs **Test your defense: scan and SSH guesses from mallory** first, 
 ## Further consideration
 
 1. You mirror the DMZ link to the IDS. Where else could the sensor sit, and what would it see or miss there: on the outside of `fw1`, or on the SOC LAN?
-2. The collector writes files and Promtail reads them. What do you gain and lose compared with Promtail on each device pushing straight to Loki?
+2. The collector writes files and Alloy reads them. What do you gain and lose compared with Alloy on each device pushing straight to Loki?
 
 ## Background
 
@@ -422,9 +449,13 @@ The post says the data sits in an object store, so it should be cheap to run, bu
 - [RFC 5426 §4](https://www.rfc-editor.org/rfc/rfc5426.html#section-4), A. Okmianski, March 2009: lost datagrams, no congestion control, no sequenced delivery (Concepts).
 - [NIST SP 800-61 Rev. 3](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf), §3.2, Table 3, DE.AE-03: transfer log data to a relatively small number of log servers and correlate there (Concepts).
 - [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737.html): 203.0.113.0/24 reserved for documentation (Scenario).
-- [Suricata 7.0.7, EVE JSON output](https://docs.suricata.io/en/suricata-7.0.7/output/eve/eve-json-output.html) and [thresholding](https://docs.suricata.io/en/suricata-7.0.7/rules/thresholding.html): the alert record, and `threshold: type both, track by_src` (Part 2).
+- [Suricata 8.0.8, EVE JSON format](https://docs.suricata.io/en/suricata-8.0.8/output/eve/eve-json-format.html#event-type-alert) and [thresholding](https://docs.suricata.io/en/suricata-8.0.8/rules/thresholding.html): the alert record, and `threshold: type both, track by_src` (Part 2).
 - [sshd_config(5), PerSourcePenalties](https://manpages.debian.org/trixie/openssh-server/sshd_config.5.en.html): the per-address penalty, `authfail` 5 s and `min` 15 s by default (Part 2).
-- [Grafana Loki 2.9, Promtail configuration](https://grafana.com/docs/loki/v2.9.x/send-data/promtail/configuration/): `positions`, `clients`, `scrape_configs`, `static_configs` and `__path__` (Part 3).
+- [Grafana Alloy, Components](https://grafana.com/docs/alloy/latest/get-started/components/): components, their names and labels, arguments and exports, and `forward_to` linking them into a pipeline (Part 3).
+- [Grafana Alloy, loki.source.file](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.file/): `targets` with an absolute `__path__`, the `file_match` block (a new look every 10 s by default), the `filename` label, labels starting with `__` dropped, positions under `--storage.path` (Part 3).
+- [Grafana Alloy, alloy run](https://grafana.com/docs/alloy/latest/reference/cli/run/): `--server.http.listen-addr` (127.0.0.1:12345 by default), `--storage.path`, `--disable-reporting` (Part 3).
+- [Grafana Loki, Promtail](https://grafana.com/docs/loki/latest/send-data/promtail/) and [Grafana Alloy, Migrate from Promtail](https://grafana.com/docs/alloy/latest/set-up/migrate/from-promtail/): Promtail's end of life on 2 March 2026, future work in Alloy, `alloy convert --source-format=promtail` (Part 3).
+- [Grafana Loki, Upgrade to 3.0](https://grafana.com/docs/loki/latest/setup/upgrade/): the `service_name` label Loki 3 assigns, from a list of labels, or `unknown_service` (Part 3).
 - [Grafana Loki 2.9, Labels](https://grafana.com/docs/loki/v2.9.x/get-started/labels/): labels, streams and the index (Concepts).
 - Goutham Veeramachaneni, ["Loki: Prometheus-inspired, open source logging for cloud natives"](https://grafana.com/blog/2018/12/12/loki-prometheus-inspired-open-source-logging-for-cloud-natives/), Grafana Labs blog, 13 December 2018: cheap logs, "just support grep", shared metadata with Prometheus, Promtail using Prometheus's relabeling configuration, the querier grepping the matching chunks (Background).
 - [Grafana Loki 2.9, LogCLI](https://grafana.com/docs/loki/v2.9.x/query/logcli/): `logcli query` and its options (Part 3).

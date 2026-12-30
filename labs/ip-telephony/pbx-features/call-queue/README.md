@@ -24,13 +24,13 @@ give it some music, build the queue, then change how it picks who answers.
 | `bob` | desk phone, extension 1002, rings until answered (an agent) | `10.0.2.12/24`, gateway `10.0.2.1` |
 | `carol` | desk phone, extension 1003, rings until answered (an agent) | `10.0.3.13/24`, gateway `10.0.3.1` |
 | `r1` | router (FRR) | eth1 `10.0.10.1/24` → pbx; eth2 → alice; eth3 → bob; eth4 → carol |
-| `pbx` | Asterisk 20 PBX | `10.0.10.10/24`, gateway `10.0.10.1` |
+| `pbx` | Asterisk 22 PBX | `10.0.10.10/24`, gateway `10.0.10.1` |
 
 To pick up a ringing call, run **bob answers** or **carol answers** from **Tests**.
 
 ### What's real here
 
-The PBX is real Asterisk 20 with its real queue and music-on-hold modules, and the music is
+The PBX is real Asterisk 22 with its real queue and music-on-hold modules, and the music is
 Asterisk's own sample recordings. Every message and audio packet you capture really crossed the
 links. Two things stand in for the real world:
 
@@ -77,7 +77,7 @@ Asterisk's queue module, `app_queue`, does this. The queues are defined in
 
 ### Ring strategy
 
-How the queue picks an agent is its **strategy** (from the Asterisk 20 sample `queues.conf`):
+How the queue picks an agent is its **strategy** (from the Asterisk 22 sample `queues.conf`):
 
 | Strategy | Who rings |
 |---|---|
@@ -94,7 +94,7 @@ strategy:
 
 The sample file describes one more timer that matters in a real call center, wrap-up time: how long
 the queue waits after a successful call before it sends that member another one. Its default is 0,
-no delay ([Asterisk 20 sample queues.conf](https://github.com/asterisk/asterisk/blob/20/configs/samples/queues.conf.sample)).
+no delay ([Asterisk 22 sample queues.conf](https://github.com/asterisk/asterisk/blob/22/configs/samples/queues.conf.sample)).
 This lab's own reasoning, not a sourced claim: without it, an agent who has just hung up can be rung again at once.
 
 ### Music on hold
@@ -568,8 +568,8 @@ labctl check voip-pbx-features-call-queue
 ## Reference
 
 - [Asterisk docs: Queue](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/Queue/): arguments, the timeout, that it doesn't answer the call, `QUEUESTATUS` (Parts 2, 3)
-- [Asterisk 20 sample queues.conf](https://github.com/asterisk/asterisk/blob/20/configs/samples/queues.conf.sample): strategies, `timeout`, `retry`, `ringinuse`, `musicclass`, `member =>` syntax (Parts 2, 3); wrap-up time and its default of 0 (Concepts)
+- [Asterisk 22 sample queues.conf](https://github.com/asterisk/asterisk/blob/22/configs/samples/queues.conf.sample): strategies, `timeout`, `retry`, `ringinuse`, `musicclass`, `member =>` syntax (Parts 2, 3); wrap-up time and its default of 0 (Concepts)
 - [Technion, Erlang B/C/A in the QED Regime](https://serveng.technion.ac.il/files/Lectures/ErlangABC.pdf): Erlang-B as P(Blocked) for M/M/N/N, Erlang-C as P(Wait > 0) for M/M/N (lecture notes; text read from the PDF stream) (Concepts)
-- [Asterisk 20 sample musiconhold.conf](https://github.com/asterisk/asterisk/blob/20/configs/samples/musiconhold.conf.sample): classes, `mode=files`, `directory` (Part 1)
+- [Asterisk 22 sample musiconhold.conf](https://github.com/asterisk/asterisk/blob/22/configs/samples/musiconhold.conf.sample): classes, `mode=files`, `directory` (Part 1)
 - [Asterisk docs: Answer](https://docs.asterisk.org/Latest_API/API_Documentation/Dialplan_Applications/Answer/): answering a call in the dial plan (Part 2)
 - [FBI: Telephony denial of service attacks can disrupt emergency call center operations (2021)](https://www.ic3.gov/PSA/2021/PSA210217): TDoS (Security lens)

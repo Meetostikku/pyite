@@ -43,7 +43,7 @@ in the PYITE VM on 2026-12-23 (`docker system df -v`, layers shared with an earl
 
 | Set | Disk | Images |
 |---|---|---|
-| networking (always) | 2.0 GB | pyite/frr, pyite/host |
+| networking (always) | 2.8 GB | pyite/frr, pyite/host |
 | srlinux | 2.3 GB | ghcr.io/nokia/srlinux |
 | linux | 1.6 GB | pyite/linux, pyite/linux-el |
 | automation | 1.6 GB | pyite/auto, pyite/netbox, pyite/netbox-db, valkey |
@@ -201,10 +201,18 @@ A lab above this VM's size: a note on its page, and Start still works (with the 
 └──────────────────────────────────────────────────────────────┘
 ```
 
-The resource meter's breakdown header names the size:
+The resource meter's breakdown header names the size, and its **This VM** table (built 2026-12-29) sets
+the size's numbers beside what the VM has (as Lima or Multipass gave it) and the next size, with the
+commands to raise them. Sizes set memory and CPUs only; every new VM gets a 60 GB disk, grown by hand:
 
 ```
-VM resources                         M · 8 CPUs · 16 GB
+VM resources                         M · 12 CPUs · 16 GB
+ …
+This VM    size M   has now   size L
+ memory    16 GB    16 GB      24 GB
+ CPUs      8        12         12
+ disk      60 GB*   115 GB     no change
+More memory and CPUs: ./vm/up.sh --size L …  More disk: limactl stop pyite; limactl edit pyite --disk 160; limactl start pyite
 ```
 
 Settings (Display menu, or the profile): "Open-source only: run FRR versions where a lab has one,

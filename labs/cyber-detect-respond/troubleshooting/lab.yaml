@@ -2,7 +2,7 @@ title: "Detect and respond troubleshooting: the alerts, the block and the scan"
 uid: 01MA3VGNSEY3P1ZATV4NJP3BEB
 level: intermediate
 duration: 75
-tags: [security, soc, troubleshooting, siem, loki, promtail, logcli, suricata, alertmanager, nftables, c2, openscap, oval, ssh, almalinux]
+tags: [security, soc, troubleshooting, siem, loki, alloy, logcli, suricata, alertmanager, nftables, c2, openscap, oval, ssh, almalinux]
 summary: "Work three tickets in a small security operations center, IDS alerts that stopped reaching the SIEM, a C2 block that doesn't stop the beacon, and a patched server the scan still calls vulnerable, each by following the evidence from the source to what the tool shows, without weakening a control."
 objectives:
   - Follow one event from its source through the shipper, the collector, the log store and the alert queue, and say at which step it stopped

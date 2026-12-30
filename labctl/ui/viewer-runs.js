@@ -537,6 +537,7 @@ function vrrpVerdict(run, pinned) {
 }
 
 const LANE_H = 30, STRIP_L = 92;
+const preT = ms => `−${tms(-ms)}`;   // before the fault
 function stripSvg(run, q, W) {
   const routers = [...new Set([...(run.events || []), ...(q ? q.events || [] : [])].filter(e => e.node).map(e => e.node))].sort();
   const lanes = ["probe", ...routers];
@@ -563,6 +564,12 @@ function stripSvg(run, q, W) {
     if (stop) s += `<rect class="rv-out ${cls}" x="${X(0)}" y="${Y(0) + 3 + off}" width="${Math.max(2, X(Math.min(stop, xmax)) - X(0)).toFixed(1)}" height="7"><title>${pin ? "pinned: " : ""}no answers to the probe for ${tms(r.tiles.downtime_s * 1000)} (${r.tiles.lost} probes lost)</title></rect>`;
     s += `<line class="rv-fault ${cls}" x1="${X(0)}" y1="8" x2="${X(0)}" y2="${H - 22}"/>`;
     (r.events || []).forEach((e, k) => {
+      if (e.kind === "pre") {   // a command sent N s before the fault: a dashed mark just left of the fault line (the strip's scale starts at it)
+        const i = Math.max(0, lanes.indexOf(e.node)), x = STRIP_L - 9, tip = `${pin ? "pinned: " : ""}${preT(e.t_ms)} ${esc(e.text)} (${esc(e.src)})`;
+        s += `<line class="rv-pre ${cls}" x1="${x}" y1="8" x2="${x}" y2="${H - 22}"><title>${tip}</title></line>`
+          + `<text class="rv-ev k-pre ${cls}" data-k="${pin ? "" : k}" x="${x}" y="${Y(i) + 13 + off}" text-anchor="middle"><title>${tip}</title>⏵</text>`;
+        return;
+      }
       if (e.kind === "fault" || e.kind === "restore") return;
       const i = ["back", "rlost", "rback", "settled"].includes(e.kind) ? 0 : lanes.indexOf(e.node);
       if (i < 0) return;
@@ -587,7 +594,7 @@ function eventRows(run) {
       const f = (run.floods || []).find(f => f.origin === e.node && Math.abs(f.t_ms - e.t_ms) < 0.05);
       if (f) txt += ` ${f.receipts.map(x => `<span class="muted">▸</span> ${esc(x.node)} <span class="muted">+${tms(x.t_ms - f.t_ms)}</span>`).join(" ")}${f.missing.length ? ` <span class="bad">· not ${esc(f.missing.join(", "))}</span>` : ""}`;
     }
-    out.push(`<tr data-k="${k}" class="k-${e.kind}"><td class="t">${e.kind === "fault" ? "0" : "+" + tms(e.t_ms)}</td><td>${txt}<div class="muted small">${esc(e.src)}</div></td></tr>`);
+    out.push(`<tr data-k="${k}" class="k-${e.kind}"><td class="t">${e.kind === "fault" ? "0" : e.t_ms < 0 ? preT(e.t_ms) : "+" + tms(e.t_ms)}</td><td>${txt}<div class="muted small">${esc(e.src)}</div></td></tr>`);
   }
   return out.join("");
 }

@@ -25,7 +25,7 @@ also watch what the phone that *didn't* get the call is told, and why that matte
 | `bob` | desk phone, extension 1002, rings until answered | `10.0.2.12/24`, gateway `10.0.2.1` |
 | `carol` | desk phone, extension 1003, rings until answered | `10.0.3.13/24`, gateway `10.0.3.1` |
 | `r1` | router (FRR) | eth1 `10.0.10.1/24` → pbx; eth2 → alice; eth3 → bob; eth4 → carol (`.1` in each phone's local area network, LAN) |
-| `pbx` | Asterisk 20 PBX | `10.0.10.10/24`, gateway `10.0.10.1` |
+| `pbx` | Asterisk 22 PBX | `10.0.10.10/24`, gateway `10.0.10.1` |
 
 bob and carol's phones ring and wait. To pick up, run **bob answers** or **carol answers** from
 **Tests**, or on the phone:
@@ -40,7 +40,7 @@ means "picked up".
 
 ### What's real here
 
-The PBX is real Asterisk 20, and every SIP message you capture really crossed the links. Two things
+The PBX is real Asterisk 22, and every SIP message you capture really crossed the links. Two things
 stand in for the real world:
 
 - **The phones are programs, not handsets.** Each phone node runs `pjsua`, a command-line phone from

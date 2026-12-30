@@ -1,12 +1,12 @@
 title: "Collect three log sources in one place"
 uid: 01MA3PW2YFJY6SPP6SDX40Y6K8
 duration: 45
-summary: "Turn on the three feeds a small site's security team needs: fw1's dropped packets as JSON through ulogd, the IDS's alerts and srv1's SSH log, all sent to siem over syslog, then shipped into the Loki log store with Promtail, labeled by source."
+summary: "Turn on the three feeds a small site's security team needs: fw1's dropped packets as JSON through ulogd, the IDS's alerts and srv1's SSH log, all sent to siem over syslog, then shipped into the Loki log store with Grafana Alloy, labeled by source."
 objectives:
   - Say what a firewall, an intrusion detection system and a server's authentication log each can and can't see of one attack
   - Log dropped and newly allowed packets with nftables to NFLOG, and write them as JSON with ulogd
   - Forward a program's log file with rsyslog imfile and a syslog facility with omfwd, over TCP with a queue
-  - Ship files into Loki with Promtail, give each stream job and host labels, and query them with logcli
+  - Ship files into Loki with Grafana Alloy's loki.source.file, give each stream job and host labels, and query them with logcli
 
 checks:
   - name: "Task 1: siem holds fw1's JSON line for a packet it dropped from mallory"
@@ -43,4 +43,4 @@ checks:
         printf '%s=%s ' $j $n
       done
     regex: 'firewall=[1-9][0-9]* suricata=[1-9][0-9]* auth=[1-9][0-9]*'
-    hint: "pgrep -a promtail; tail /var/log/promtail.log; is each __path__ in /etc/promtail/promtail.yaml a file that exists?"
+    hint: "pgrep -x alloy; tail /var/log/alloy.log; is each __path__ in /etc/alloy/config.alloy a file that exists?"

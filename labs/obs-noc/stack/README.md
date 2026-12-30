@@ -3,7 +3,7 @@
 ## Before you start
 
 - `noc-reading-correlation`: time and labels as the two join keys, whose clock stamps each signal, and a timeline from a page back to the first cause. This lab builds the network that lesson talks about.
-- `snmp-scale` (traps and AgentX), `syslog-pipeline` (rsyslog, Promtail and Loki), `flow-edge` (softflowd and nfcapd) and `auto-observability` (Prometheus, Alertmanager and Grafana): each pipeline here is one you've set up before. This lab puts them side by side.
+- `snmp-scale` (traps and AgentX), `syslog-pipeline` (rsyslog, a log shipper and Loki), `flow-edge` (softflowd and nfcapd) and `auto-observability` (Prometheus, Alertmanager and Grafana): each pipeline here is one you've set up before. This lab puts them side by side.
 - Basic Border Gateway Protocol (BGP): a session between two routers, its keepalive and hold timers, and local preference as a way to prefer one path. You read BGP's state here; you don't configure it.
 
 ## Scenario
@@ -47,7 +47,7 @@ flowchart LR
     S["syslogd"]; T["snmpd + bgpd"]; F["softflowd (r1)"]; E["node_exporter, frr_exporter"]
   end
   B["probe1: blackbox_exporter"]
-  S -->|"UDP 514"| RS["rsyslog"] --> PT["Promtail"]
+  S -->|"UDP 514"| RS["rsyslog"] --> PT["Alloy"]
   T -->|"UDP 162"| TD["snmptrapd → traps.log"] --> PT
   F -->|"UDP 4739"| NF["nfcapd → flow2loki"] --> PT
   PT --> L["Loki"]
@@ -77,6 +77,8 @@ The metrics come the other way: Prometheus asks. The project's blog says it was 
 ### Labels that join: host everywhere
 
 The reading lesson's second join key is labels. Here every pipeline labels its records with the same `host`, the router's name from the inventory: Prometheus adds it to each scrape target, rsyslog looks the sender's address up in a table, the trap handler and `flow2loki` look it up in the inventory itself. So `{host="r2"}` selects `r2`'s log lines and traps in Loki, and `up{host="r2"}` its exporters in Prometheus, and the dashboard's one variable, `host`, drives every panel.
+
+Grafana Alloy, the shipper on `noc`, sets those labels on the Loki side: for syslog it copies three fields of the message header into `host`, `app` and `severity` (a `loki.relabel` rule each, in `/etc/alloy/config.alloy`), and for traps and flows it reads them out of each logfmt line (`stage.logfmt`, then `stage.labels`). Loki adds one label of its own. When a stream has no `service_name`, Loki copies the value of one label from a set list (`app` and `job` are on it), or writes `unknown_service`. So a router's `bgpd` lines carry `service_name="bgpd"`, and trap lines `service_name="traps"`: you'll see it in label lists, and you can leave it out of your queries.
 
 ### One inventory, written into every program
 
@@ -437,6 +439,8 @@ labctl check noc-stack
 - [net-snmp snmpd.conf](https://www.net-snmp.org/docs/man/snmpd.conf.html): `monitor`, `notificationEvent`, `trap2sink` (Part 2).
 - [softflowd 1.1.0 manual](https://github.com/irino/softflowd/blob/softflowd-v1.1.0/softflowd.8): `-i [if_ndx:]interface`, `maxlife` (Parts 3 and 4).
 - [RFC 7011](https://www.rfc-editor.org/rfc/rfc7011.html): IPFIX (Part 3).
+- [Grafana Alloy: loki.source.syslog](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.syslog/) and [loki.process](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.process/): the shipper's syslog listener, its `__syslog_message_*` labels, and the logfmt, labels and timestamp stages (Concepts).
+- [Loki configuration: discover_service_name](https://grafana.com/docs/loki/latest/configure/): the `service_name` label and its default list (Concepts).
 - [Loki metric queries](https://grafana.com/docs/loki/latest/query/metric_queries/): `unwrap`, `sum_over_time` and `absent_over_time` (the dashboard's flow panel, the RouterLogsQuiet rules).
 - [Internet Hall of Fame: Eric Allman](https://www.internethalloffame.org/inductees/eric-allman): Allman created sendmail and syslog (Background).
 - [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164.html), The BSD syslog Protocol, C. Lonvick, August 2001: BSD origin (Abstract), simplicity and no acknowledgement (§1), UDP 514 (§2), the TIMESTAMP format (§4.1.2), no delivery guarantee (§6.4) (Concepts, Background).

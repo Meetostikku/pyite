@@ -16,8 +16,8 @@
 # it is sip:, and Asterisk's pjproject then ends the call ("SIPS Required", #905)
 # PJMEDIA_SRTP_HAS_DTLS: pjsua can key SRTP with DTLS-SRTP (RFC 5763/5764, --srtp-keying=1) as well as SDES; it is
 # off in pjproject's defaults, so without it pjsua offers a=crypto only (#1320).
-# alpine 3.20 (the multi-architecture index digest)
-FROM alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc AS pjsua
+# alpine 3.25.1 (the multi-architecture index digest)
+FROM alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS pjsua
 ARG PJ=2.14.1 PJ_SHA256=6140f7a97e318caa89c17e8d5468599671c6eed12d64a7c160dac879ba004c68
 COPY pjsua-sips-contact.patch /tmp/
 RUN apk add --no-cache build-base linux-headers openssl-dev util-linux-dev curl && \

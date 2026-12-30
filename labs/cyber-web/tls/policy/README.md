@@ -7,13 +7,13 @@
 
 ## Scenario
 
-waf's HTTPS works, but nobody has decided *which* Transport Layer Security (TLS) it speaks. The site includes `/etc/nginx/tls-policy.conf`, a file inherited from an earlier team, and the protocol versions come from Alpine's packaged `nginx.conf`. An audit is coming. In this lab you find out what waf really accepts, bring it in line with Mozilla's "intermediate" profile, compare that with what the National Institute of Standards and Technology (NIST) asks of United States government servers, and prove the result from outside.
+waf's HTTPS works, but nobody has decided *which* Transport Layer Security (TLS) it speaks. The site includes `/etc/nginx/tls-policy.conf`, a file inherited from an earlier team. Its protocol versions and its cipher order were copied from Alpine's packaged `nginx.conf` of the time. An audit is coming. In this lab you find out what waf really accepts, bring it in line with Mozilla's "intermediate" profile, compare that with what the National Institute of Standards and Technology (NIST) asks of United States government servers, and prove the result from outside.
 
 | Node | Interface | Address | Role |
 |---|---|---|---|
-| `client` | eth1 | `192.168.1.10/24` | OpenSSL 3.3 client: tries one version or suite at a time |
+| `client` | eth1 | `192.168.1.10/24` | OpenSSL 3.5.10 client: tries one version or suite at a time |
 | `auditor` | eth1 | `192.168.2.10/24` | Debian 13 with testssl.sh 3.2.1 (the command is `testssl`) |
-| `waf` | eth1 | `192.168.10.10/24` | nginx 1.26 with OpenSSL 3.3, `shop.pyite.lab` |
+| `waf` | eth1 | `192.168.10.10/24` | nginx 1.30.9 with OpenSSL 3.5.10, `shop.pyite.lab` |
 
 The others (`ca`, `fw1`, `shop`) are as in `websec-tls-terminate`.
 
@@ -39,7 +39,7 @@ The cost is that the range has a bottom end. Whatever you still accept is what a
 
 OpenSSL refuses some things whatever the application asks, by its **security level** (`SSL_CTX_set_security_level(3)`). From level 1 up, OpenSSL 3 disables TLS 1.0 and 1.1 and refuses signatures made with the old hashes Message Digest 5 (MD5) and SHA-1; unless it was built otherwise, the default is level 2. A cipher string can change the level: `@SECLEVEL=0` at its end means "everything is permitted". That is exactly what someone may add to let an old client in.
 
-The level exists because the safe way used to be tedious: an application had to set its ciphers, curves, key sizes and signature algorithms one by one, and some couldn't be checked at all. One number now covers them all, and it holds whatever the application asks for: with a cipher string of ALL, only the suites that meet the level are allowed ([OpenSSL, SSL_CTX_set_security_level](https://docs.openssl.org/3.3/man3/SSL_CTX_set_security_level/)).
+The level exists because the safe way used to be tedious: an application had to set its ciphers, curves, key sizes and signature algorithms one by one, and some couldn't be checked at all. One number now covers them all, and it holds whatever the application asks for: with a cipher string of ALL, only the suites that meet the level are allowed ([OpenSSL, SSL_CTX_set_security_level](https://docs.openssl.org/3.5/man3/SSL_CTX_set_security_level/)).
 
 Lowering it is just as sweeping. It relaxes every one of those limits, not just the one the old client tripped over.
 
@@ -105,19 +105,23 @@ simulate:
       hl: {"tlsv1 alert protocol version": ok, "SSL alert number 70": ok}
 ```
 
-**Predict.** Alpine's `nginx.conf` says `ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;`. Will waf accept TLS 1.1 from a client that allows it?
+**Predict.** The inherited policy file says `ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;`. Will waf accept TLS 1.1 from a client that allows it?
 
 Look at what is loaded, then try:
 
 ```bash on:waf
-nginx -T 2>/dev/null | grep -n -E 'ssl_protocols|ssl_ciphers|ssl_prefer_server_ciphers'
+nginx -T 2>/dev/null | grep -E 'ssl_protocols|ssl_ciphers|ssl_prefer_server_ciphers'
 ```
 
 ```text
-57:	ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;
-65:	ssl_prefer_server_ciphers on;
-237:ssl_ciphers HIGH:!aNULL:!MD5:@SECLEVEL=0;
+	#ssl_protocols TLSv1.2 TLSv1.3;
+	#ssl_ciphers HIGH:!aNULL:!MD5;
+ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;
+ssl_prefer_server_ciphers on;
+ssl_ciphers HIGH:!aNULL:!MD5:@SECLEVEL=0;
 ```
+
+The first two lines are from Alpine's `nginx.conf`, and they are commented out (`#`). The other three are from `/etc/nginx/tls-policy.conf`, and those are the ones nginx uses.
 
 ```bash on:client
 timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab -tls1_1 -cipher 'DEFAULT:@SECLEVEL=0' -brief </dev/null
@@ -134,12 +138,13 @@ Verification: OK
 
 Without `-cipher`, the client itself refuses (`no protocols available`): today's OpenSSL protects its own users. The server is the one with the hole.
 
-**Task 1.** Name the versions in the policy file, so the shop doesn't depend on a distribution's default:
+**Task 1.** Replace the inherited versions in the policy file with the two the shop means to accept:
 
 ```bash on:waf
 cat > /etc/nginx/tls-policy.conf <<'EOF'
 # TLS settings for every site on waf.
 ssl_protocols TLSv1.2 TLSv1.3;
+ssl_prefer_server_ciphers on;
 # 2025-03: the warehouse's old handheld scanners could not connect. Lowered OpenSSL's
 # security level so they can.
 ssl_ciphers HIGH:!aNULL:!MD5:@SECLEVEL=0;
@@ -158,16 +163,18 @@ tls1_3: accepted
 
 ### What happened
 
-The answer to the Predict was yes, and not because of `ssl_protocols` alone. Alpine's file enabled TLS 1.1, and at OpenSSL's default security level it would still have been refused; the `@SECLEVEL=0` added for the scanners removed that second guard. Two settings in two files, each harmless on its own.
+The answer to the Predict was yes, and not because of `ssl_protocols` alone. The line copied from Alpine enabled TLS 1.1, and at OpenSSL's default security level it would still have been refused; the `@SECLEVEL=0` added for the scanners removed that second guard. Two settings added at different times, each harmless on its own.
 
-Now `ssl_protocols` in the site's own policy says what the shop accepts, and a TLS 1.1 client gets the alert `protocol version` (alert number 70, RFC 8446 §6.2). The scanners need a separate answer: a separate name and policy for them, or new scanners.
+Alpine's own package used to set exactly the two lines the earlier team copied: in Alpine 3.20, `nginx.conf` has `ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;` and `ssl_prefer_server_ciphers on;` ([aports, 3.20-stable](https://gitlab.alpinelinux.org/alpine/aports/-/blob/3.20-stable/main/nginx/nginx.conf)). Alpine 3.25's no longer does: it comments `ssl_protocols` out and relies on nginx's default, and has no `ssl_prefer_server_ciphers` line ([aports, 3.25-stable](https://gitlab.alpinelinux.org/alpine/aports/-/blob/3.25-stable/main/nginx/nginx.conf)). The package moved on and the copy didn't. A copied default outlives the package that set it, so the copy needs an owner and a review like any other setting.
+
+Now `ssl_protocols` in the site's own policy says what the shop chose, not what it once copied, and a TLS 1.1 client gets the alert `protocol version` (alert number 70, RFC 8446 §6.2). The scanners need a separate answer: a separate name and policy for them, or new scanners.
 
 ```quiz
-question: "After Task 1, someone sets ssl_protocols back to Alpine's line but keeps @SECLEVEL=0 removed. Does TLS 1.1 come back?"
+question: "After Task 1, someone sets ssl_protocols back to the inherited line (TLSv1.1 TLSv1.2 TLSv1.3) but keeps @SECLEVEL=0 removed. Does TLS 1.1 come back?"
 choices:
   - text: "No: OpenSSL's default security level still refuses TLS 1.1, but now only the library protects you"
     correct: true
-    why: "That is the state Alpine ships. It holds until someone lowers the level again; an explicit ssl_protocols doesn't depend on it."
+    why: "That is the state the file was in before OPS-112. It holds until someone lowers the level again; an explicit ssl_protocols doesn't depend on it."
   - text: "Yes: ssl_protocols decides alone"
     why: "nginx asks OpenSSL for TLS 1.1, and OpenSSL at its default level still won't negotiate it."
   - text: "Only for clients that send SNI"
@@ -195,7 +202,7 @@ The CBC problem is one of order. The receiver has to decrypt and remove the padd
 
 ### Who chooses
 
-The client lists suites in its order of preference; the server picks one. With `ssl_prefer_server_ciphers on` (Alpine's setting) the server walks its own list instead. Mozilla's intermediate profile sets it off: every suite on its list is strong, so the client may choose, for example ChaCha20-Poly1305 on a phone without AES hardware.
+The client lists suites in its order of preference; the server picks one. With `ssl_prefer_server_ciphers on` (the inherited policy file's setting) the server walks its own list instead. Mozilla's intermediate profile sets it off: every suite on its list is strong, so the client may choose, for example ChaCha20-Poly1305 on a phone without AES hardware.
 
 ### The three rulebooks
 
@@ -208,7 +215,9 @@ The client lists suites in its order of preference; the server picks one. With `
 | Server order | `server_preferred_order: false` | the server may choose (§3.3.1) | servers MUST prefer `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256` over weaker suites when offered (§4.2.1) |
 | Key exchange groups | `X25519MLKEM768`, `X25519`, `prime256v1`, `secp384r1` | at least one of P-256 and P-384 (§3.4.2.2) | |
 
-They agree on the core (TLS 1.2 and 1.3, ECDHE, AEAD) and differ at the edges. A government server following NIST would drop the ChaCha20 suites; Mozilla drops CBC, which NIST still allows. Mozilla's first group, `X25519MLKEM768`, is a hybrid that adds a post-quantum key exchange to X25519. OpenSSL 3.3 doesn't have it: `ssl_ecdh_curve X25519MLKEM768:…` makes `nginx -t` fail with `SSL_CTX_set1_curves_list(...) failed` (measured), so this lab uses the other three. An auditor would ask about that gap, so it is in the Implementation notes.
+They agree on the core (TLS 1.2 and 1.3, ECDHE, AEAD) and differ at the edges. A government server following NIST would drop the ChaCha20 suites; Mozilla drops CBC, which NIST still allows.
+
+Mozilla's first group, `X25519MLKEM768`, is a hybrid. It runs two key exchanges at once, X25519 and ML-KEM-768, and joins their two shared secrets into one, so the session's keys stay safe as long as either of the two holds ([RFC 10024 §3, §4](https://www.rfc-editor.org/rfc/rfc10024.html)). ML-KEM, the Module-Lattice-Based Key-Encapsulation Mechanism, is the one NIST standardized in Federal Information Processing Standard (FIPS) 203 (August 2024); its security is believed to hold even against a quantum computer, and ML-KEM-768 is the middle of its three sizes ([FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)). A list of groups is ordered most preferred first ([RFC 8446 §4.2.7](https://www.rfc-editor.org/rfc/rfc8446.html#section-4.2.7)), so the hybrid at the head of the list is the one used when both sides have it, as Task 2 shows. A client without it still offers X25519 or P-256, and gets one of those. waf's OpenSSL 3.5.10 has it (`openssl list -tls-groups` lists `X25519MLKEM768`).
 
 ```show
 title: A client offers ChaCha20 first; who decides?
@@ -216,7 +225,7 @@ text: "TLS 1.2 handshakes from client, before and after Task 2. The -cipher list
 simplifies: "-connect, -servername, -brief and </dev/null are cut from the commands (…); the output is trimmed to the suite and the error lines in the middle."
 scene: {type: terminal, host: "client", prompt: "#", from: "throwaway run of websec-tls-policy, OpenSSL 3.3.7 on client"}
 simulate:
-  - caption: "Before Task 2: client offers ChaCha20-Poly1305 first. ssl_prefer_server_ciphers is on, and waf's HIGH list puts AES256-GCM first, so waf picks that."
+  - caption: "Before Task 2: client offers ChaCha20-Poly1305 first. ssl_prefer_server_ciphers is on in the inherited policy file, and waf's HIGH list puts AES256-GCM first, so waf picks that."
     run:
       cmd: "openssl s_client … -tls1_2 -cipher 'ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES256-GCM-SHA384'"
       out: |
@@ -252,13 +261,13 @@ simulate:
 timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab -tls1_2 -cipher 'ECDHE-ECDSA-AES128-SHA:@SECLEVEL=0' -brief </dev/null
 ```
 
-**Task 2.** Replace the policy with Mozilla's intermediate profile (less the group OpenSSL 3.3 lacks):
+**Task 2.** Replace the policy with Mozilla's intermediate profile:
 
 ```bash on:waf
 cat > /etc/nginx/tls-policy.conf <<'EOF'
 # TLS settings for every site on waf: Mozilla's "intermediate" profile, guidelines 6.0.
 ssl_protocols TLSv1.2 TLSv1.3;
-ssl_ecdh_curve X25519:prime256v1:secp384r1;
+ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1:secp384r1;
 ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
 ssl_prefer_server_ciphers off;
 EOF
@@ -272,6 +281,22 @@ Run the CBC-only command again (`ssl/tls alert handshake failure`, alert number 
 ```bash on:client
 timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab -tls1_2 -cipher 'ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES256-GCM-SHA384' -brief </dev/null
 ```
+
+Then the key exchange group in TLS 1.3, first with client's own groups, then with only X25519, as a client without the hybrid would offer:
+
+```bash on:client
+timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab -brief </dev/null 2>&1 | grep -E 'Protocol|group|Temp Key'
+timeout 5 openssl s_client -connect shop.pyite.lab:443 -servername shop.pyite.lab -groups X25519 -brief </dev/null 2>&1 | grep -E 'Protocol|group|Temp Key'
+```
+
+```text
+Protocol version: TLSv1.3
+Negotiated TLS1.3 group: X25519MLKEM768
+Protocol version: TLSv1.3
+Peer Temp Key: X25519, 253 bits
+```
+
+Both connect: client's OpenSSL 3.5.10 offers the hybrid and gets it, and the X25519-only client falls back to X25519.
 
 ### What happened
 
@@ -321,7 +346,7 @@ live:
 title: What testssl.sh reported
 text: "Task 3's scan from auditor after Tasks 1 and 2, and the findings that need attention."
 simplifies: "The scan's other sections (signature algorithms, the banner lines) are cut; the command's options are shortened (…)."
-scene: {type: terminal, host: "auditor: /root/reports", prompt: "#", from: "throwaway run of websec-tls-policy, Task 3: testssl.sh 3.2.1 on auditor"}
+scene: {type: terminal, host: "auditor: /root/reports", prompt: "#", from: "throwaway run of websec-tls-policy, 2026-12-29: testssl.sh 3.2.1, OpenSSL 3.5.10"}
 simulate:
   - caption: "The protocols: TLS 1.0 and 1.1 are no longer offered; 1.2 and 1.3 are."
     run:
@@ -341,12 +366,13 @@ simulate:
         Strong encryption (AEAD ciphers) with no FS       not offered
         Forward Secrecy strong encryption (AEAD ciphers)  offered (OK)
       hl: {"Obsoleted CBC ciphers (AES, ARIA etc.)            not offered": ok}
-  - caption: "The curves are exactly the three in the policy file. The scan took 8 seconds."
+  - caption: "The groups are exactly the four in the policy file: testssl.sh lists the hybrid under KEMs (key encapsulation mechanisms), the other three under curves."
     run:
       out: |
+        KEMs offered                 X25519MLKEM768
         Elliptic curves offered:     prime256v1 secp384r1 X25519
-        Done 2026-12-19 19:26:12 [   8s] -->> 192.168.10.10:443 (shop.pyite.lab) <<--
-      hl: {"prime256v1 secp384r1 X25519": ok}
+        Done 2026-12-29 17:32:09 [  28s] -->> 192.168.10.10:443 (shop.pyite.lab) <<--
+      hl: {"X25519MLKEM768": ok, "prime256v1 secp384r1 X25519": ok}
   - caption: "One finding is left that isn't OK or INFO: engine_problem, about auditor's own OpenSSL, not about waf."
     run:
       cmd: "python3 -c \"import json; [print(x['severity'], x['id'], x['finding']) for x in json.load(…)…]\""
@@ -381,7 +407,7 @@ python3 -c "import json; [print(x['severity'], x['id'], x['finding']) for x in j
 
 We ran the same scan before Tasks 1 and 2 (12 seconds). It rated three findings `LOW`: `TLS1_1 offered (deprecated)`, `cipherlist_OBSOLETED offered` (the CBC suites), and `FS_TLS12_sig_algs`, because waf would sign TLS 1.2 handshakes with SHA-1 (`ECDSA+SHA1`) under `@SECLEVEL=0`.
 
-Now none is left. The one `WARN`, `engine_problem`, is about auditor's own OpenSSL lacking an old cryptographic engine, not about waf. Curves offered went from `prime256v1 secp384r1 secp521r1 X25519 X448` plus five finite-field groups to the three in the policy. testssl.sh shows protocol 1.1 as `offered (deprecated)`, not `NOT ok`: read its severity, not only its words.
+Now none is left. The one `WARN`, `engine_problem`, is about auditor's own OpenSSL lacking an old cryptographic engine, not about waf. The groups offered went from `X25519MLKEM768`, the curves `prime256v1 secp384r1 secp521r1 X25519 X448` and the finite-field groups `ffdhe2048 ffdhe3072` to the four in the policy. testssl.sh shows protocol 1.1 as `offered (deprecated)`, not `NOT ok`: read its severity, not only its words.
 
 ```quiz
 question: "testssl.sh from auditor finds no issues on shop.pyite.lab, but a scan of the shop's staff portal, another nginx server on another address, finds TLS 1.1. How can both be true?"
@@ -397,8 +423,8 @@ choices:
 
 ## Implementation notes
 
-- Alpine's nginx package sets `ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;` and `ssl_prefer_server_ciphers on;` in its `http` block. nginx's own default is `TLSv1.2 TLSv1.3` (since 1.23.4) with server order off.
-- OpenSSL 3.3 in pyite/host has no post-quantum hybrid groups, so Mozilla's first group can't be configured; OpenSSL 3.5 (in auditor's Debian 13) has it.
+- The inherited `/etc/nginx/tls-policy.conf` sets `ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;` and `ssl_prefer_server_ciphers on;`, copied from Alpine 3.20's `nginx.conf`. Alpine 3.25's `nginx.conf` sets neither, so without the file nginx's own default applies: `TLSv1.2 TLSv1.3` (since 1.23.4) with server order off.
+- The hybrid group is for TLS 1.3 only ([RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html) defines it for TLS 1.3). A TLS 1.2 handshake from client with its default groups got `X25519` in our run.
 - Mozilla's profile also asks for Online Certificate Status Protocol stapling (`ocsp_staple: true`); the lab CA runs no status responder, so it isn't set here.
 
 ## Security lens
@@ -412,7 +438,7 @@ choices:
 
 - In TLS the client offers and the server picks. A server's policy is the list it picks from: versions, cipher suites and key exchange groups.
 - Whatever you still accept is what an attacker or a forgotten old client will get, so a policy is the decision about where the bottom is.
-- TLS 1.0 and 1.1 are deprecated and must not be negotiated. You found waf accepting 1.1 because two settings in two files combined, and closed it by naming the versions in the shop's own policy.
+- TLS 1.0 and 1.1 are deprecated and must not be negotiated. You found waf accepting 1.1 because two settings, added at different times, combined, and closed it by naming the versions in the shop's own policy.
 - OpenSSL's security level is a second guard. Lowering it for one old client relaxes every limit it sets, for everyone.
 - A TLS 1.2 suite name lists the key exchange, the certificate's key type, the cipher and mode, and the hash.
 - An ephemeral key exchange gives forward secrecy: a key stolen later can't open recorded sessions. An authenticated mode leaves no separate integrity check to attack.
@@ -452,11 +478,15 @@ labctl check websec-tls-policy
 - [RFC 9325](https://www.rfc-editor.org/rfc/rfc9325.html): BCP 195, §3.1.1 versions, §4.1 forward secrecy, §4.2 and §4.2.1 suites and CBC (Parts 1, 2)
 - [NIST SP 800-52 Rev. 2](https://csrc.nist.gov/pubs/sp/800/52/r2/final) ([PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-52r2.pdf)): §3.1 versions, §3.3.1 suites and preferences, §3.3.1.2 TLS 1.3 suites, §3.4.2.2 supported groups; the page's planning note of 2026-11-19 on Rev. 3 (Concepts, Part 2)
 - [Mozilla, Server Side TLS](https://wiki.mozilla.org/Security/Server_Side_TLS) and [guidelines 6.0](https://ssl-config.mozilla.org/guidelines/latest.json): the intermediate profile's versions, suites, groups, server order, oldest clients (Part 2)
+- [Alpine aports, nginx.conf in 3.20-stable](https://gitlab.alpinelinux.org/alpine/aports/-/blob/3.20-stable/main/nginx/nginx.conf) and [in 3.25-stable](https://gitlab.alpinelinux.org/alpine/aports/-/blob/3.25-stable/main/nginx/nginx.conf): the two lines the inherited file copied, and the newer package that no longer sets them (Part 1)
 - [nginx ngx_http_ssl_module](https://nginx.org/en/docs/http/ngx_http_ssl_module.html): `ssl_protocols`, `ssl_ciphers`, `ssl_prefer_server_ciphers`, `ssl_ecdh_curve` and their defaults (Parts 1, 2)
-- [OpenSSL SSL_CTX_set_security_level](https://docs.openssl.org/3.3/man3/SSL_CTX_set_security_level/): security levels (Concepts)
-- [OpenSSL ciphers(1)](https://docs.openssl.org/3.3/man1/openssl-ciphers/): cipher strings and `-v` columns (Part 2)
+- [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html) (August 2026, formerly draft-ietf-tls-ecdhe-mlkem): `X25519MLKEM768`, §3 what a hybrid is, §4 how its two shares and secrets are joined (Part 2)
+- [NIST FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) (August 2024): ML-KEM and its three parameter sets (Part 2)
+- [RFC 8446 §4.2.7](https://www.rfc-editor.org/rfc/rfc8446.html#section-4.2.7): supported groups, most preferred first (Part 2)
+- [OpenSSL SSL_CTX_set_security_level](https://docs.openssl.org/3.5/man3/SSL_CTX_set_security_level/): security levels (Concepts)
+- [OpenSSL ciphers(1)](https://docs.openssl.org/3.5/man1/openssl-ciphers/): cipher strings and `-v` columns (Part 2)
 - [testssl.sh documentation](https://github.com/testssl/testssl.sh/blob/3.2/doc/testssl.1.md): options and severities (Part 3)
-- [OpenSSL SSL_CTX_set_security_level](https://docs.openssl.org/3.3/man3/SSL_CTX_set_security_level/), Notes: why the levels exist, and that they apply whatever else is set (Concepts)
+- [OpenSSL SSL_CTX_set_security_level](https://docs.openssl.org/3.5/man3/SSL_CTX_set_security_level/), Notes: why the levels exist, and that they apply whatever else is set (Concepts)
 - [RFC 8996 §1](https://www.rfc-editor.org/rfc/rfc8996.html#section-1): K. Moriarty, S. Farrell, 2021: the reasons for deprecating TLS 1.0 and 1.1 (Part 1)
 - [RFC 9846 §1.2](https://www.rfc-editor.org/rfc/rfc9846.html#section-1.2): the 2026 TLS 1.3 specification forbids negotiating TLS 1.0 and 1.1 (Part 1)
 - [RFC 7568 §4.1](https://www.rfc-editor.org/rfc/rfc7568.html#section-4.1): why SSL 3.0 could not be repaired (Part 1)

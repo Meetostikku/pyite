@@ -64,10 +64,10 @@ The runtime follows the **Open Container Initiative (OCI)** runtime specificatio
 
 The monitor exists because Podman doesn't stay. Something has to hold the container's output open, write its log and be there to collect the exit code. Keeping that job in one tiny process per container means the program that started the container can end, or be upgraded, while the container carries on ([conmon](https://github.com/containers/conmon)).
 
-**Inside versus outside.** You can watch all of this from the server. Here root starts a container named `web1` from the Alpine Linux 3.20 image, running a program that just sleeps for an hour. Then it asks the container for its process list:
+**Inside versus outside.** You can watch all of this from the server. Here root starts a container named `web1` from the Alpine Linux 3.25 image, running a program that just sleeps for an hour. Then it asks the container for its process list:
 
 ```console
-# podman run -d --name web1 docker.io/library/alpine:3.20 sleep 3600
+# podman run -d --name web1 docker.io/library/alpine:3.25 sleep 3600
 cb6d830b08d23a70e42936815887a6c51ab2659da8ea1563ae9f88f7ef0a58cc
 # podman exec web1 ps
 PID   USER     TIME  COMMAND
@@ -80,7 +80,7 @@ PID   USER     TIME  COMMAND
 | `podman run` | create a new container from an image and start it |
 | `-d` | "detached": run it in the background and give the prompt back |
 | `--name web1` | the name you'll use for the container in later commands |
-| `docker.io/library/alpine:3.20` | the image: registry `docker.io`, repository `library/alpine`, tag `3.20` |
+| `docker.io/library/alpine:3.25` | the image: registry `docker.io`, repository `library/alpine`, tag `3.25` |
 | `sleep 3600` | the program to run inside: wait 3600 seconds, then exit |
 | `podman exec web1 ps` | run one more program, `ps` (list processes), inside the running container `web1`, in its namespaces |
 
@@ -161,7 +161,7 @@ simulate:
     ports: {conmon:sleep: {text: parent, tone: ok}, crun:sleep: null}
 ```
 
-**One kernel.** Every container on a server runs on the server's own kernel. The container above holds Alpine Linux 3.20.10 files on a Debian 13 server. Yet asking for the kernel release gives the exact same answer inside and outside:
+**One kernel.** Every container on a server runs on the server's own kernel. The container above holds Alpine Linux 3.25.1 files on a Debian 13 server. Yet asking for the kernel release gives the exact same answer inside and outside:
 
 ```console
 # podman exec web1 uname -r
@@ -252,7 +252,7 @@ From the server the path is `/machine.slice/libpod-<container ID>.scope/containe
 **A limit is a value in a file.** Setting a limit just writes a number into the group's settings file. Podman's `--memory 64m` option becomes the `memory.max` file, in bytes:
 
 ```console
-# podman run --rm --memory 64m docker.io/library/alpine:3.20 cat /sys/fs/cgroup/memory.max
+# podman run --rm --memory 64m docker.io/library/alpine:3.25 cat /sys/fs/cgroup/memory.max
 67108864
 ```
 
@@ -281,7 +281,7 @@ scene:
     - {id: proc, parent: ctr, label: "sleep 600, PID 407", hidden: true}
     - {id: inside, label: "seen from inside: 0::/", hidden: true}
 simulate:
-  - caption: "Root runs podman run -d --name memtest --memory 64m reg1:5000/library/alpine:3.20 sleep 600 on the lab server. Every control group is a folder under /sys/fs/cgroup."
+  - caption: "Root runs podman run -d --name memtest --memory 64m reg1:5000/library/alpine:3.25 sleep 600 on the lab server. Every control group is a folder under /sys/fs/cgroup."
   - caption: "Podman asks systemd for a scope, a group for the container, inside machine.slice, the branch of the tree that holds containers and virtual machines. The scope is named after the container ID, cf1dfd1c…."
     add: [slice, scope]
     mark: {slice: {text: containers and VMs, tone: info}}
@@ -325,13 +325,13 @@ Naming every piece by its content checksum brings two big benefits. First, if te
 
 The cost of naming by content is that nothing can be edited in place. Change one byte and you have a new piece with a new name, so every "change" to an image really makes another image.
 
-**Building on existing layers.** The Alpine 3.20 image baked into the lab nodes has a single 9.11 MB layer containing Alpine's minimal root file system, plus one configuration setting that sets the default command to `/bin/sh`. `podman history` shows this. It lists the steps that made an image, one per row, newest first:
+**Building on existing layers.** The Alpine 3.25 image baked into the lab nodes has a single 9.11 MB layer containing Alpine's minimal root file system, plus one configuration setting that sets the default command to `/bin/sh`. `podman history` shows this. It lists the steps that made an image, one per row, newest first:
 
 ```console
-# podman history docker.io/library/alpine:3.20
+# podman history docker.io/library/alpine:3.25
 ID            CREATED       CREATED BY                                     SIZE        COMMENT
 ab3fe4defd29  8 months ago  CMD ["/bin/sh"]                                0B          buildkit.dockerfile.v0
-<missing>     8 months ago  ADD alpine-minirootfs-3.20.10-aarch64.tar....  9.11MB      buildkit.dockerfile.v0
+<missing>     8 months ago  ADD alpine-minirootfs-3.25.1-aarch64.tar....  9.11MB      buildkit.dockerfile.v0
 ```
 
 | Column | What it means |
@@ -347,14 +347,14 @@ Read from the bottom up, the image is one real layer (the `ADD`) and one configu
 To build a custom image, you write a **Containerfile** (the same format as a Dockerfile). This one has three instructions and adds a single file:
 
 ```
-FROM docker.io/library/alpine:3.20
+FROM docker.io/library/alpine:3.25
 COPY motd.txt /etc/motd
 CMD ["cat", "/etc/motd"]
 ```
 
 | Instruction | What it does here |
 |---|---|
-| `FROM docker.io/library/alpine:3.20` | start from the existing Alpine image and all its layers |
+| `FROM docker.io/library/alpine:3.25` | start from the existing Alpine image and all its layers |
 | `COPY motd.txt /etc/motd` | copy the file `motd.txt` from the build directory to `/etc/motd` in the image; this makes one small new layer |
 | `CMD ["cat", "/etc/motd"]` | set the default program to `cat /etc/motd`; this changes only the configuration, not the files |
 
@@ -366,9 +366,9 @@ The result, `localhost/motd:1`, starts from Alpine's own layer, unchanged, and a
 # podman history localhost/motd:1
 ID            CREATED                 CREATED BY                                     SIZE        COMMENT
 c87c47a63d66  Less than a second ago  /bin/sh -c #(nop) CMD ["cat", "/etc/motd"]     0B          
-<missing>     Less than a second ago  /bin/sh -c #(nop) COPY file:2f4076f7a289f6...  2.56kB      FROM localhost:5000/library/alpine:3.20
+<missing>     Less than a second ago  /bin/sh -c #(nop) COPY file:2f4076f7a289f6...  2.56kB      FROM localhost:5000/library/alpine:3.25
 ab3fe4defd29  8 months ago            CMD ["/bin/sh"]                                0B          buildkit.dockerfile.v0
-<missing>     8 months ago            ADD alpine-minirootfs-3.20.10-aarch64.tar....  9.11MB      buildkit.dockerfile.v0
+<missing>     8 months ago            ADD alpine-minirootfs-3.25.1-aarch64.tar....  9.11MB      buildkit.dockerfile.v0
 ```
 
 - `podman image inspect` prints everything Podman knows about an image as JSON. `--format '{{.RootFS.Layers}}'` picks out one field: the image's layer list, by unpacked digest, bottom layer first.
@@ -461,7 +461,7 @@ choices:
 
 ## Registries: where images come from
 
-**The plain idea.** A registry is a library for container images. Each **repository** is a shelf holding versions of one image (such as `library/alpine`). Each **tag** is a label stuck on one version (`3.20`), and the **digest** is that edition's exact barcode. A librarian can move a label to a newer printing, but a barcode always points to the exact same book.
+**The plain idea.** A registry is a library for container images. Each **repository** is a shelf holding versions of one image (such as `library/alpine`). Each **tag** is a label stuck on one version (`3.25`), and the **digest** is that edition's exact barcode. A librarian can move a label to a newer printing, but a barcode always points to the exact same book.
 
 **How a pull works.** The OCI distribution specification defines the HTTP paths a registry serves. To pull `name:reference`, where the name is the repository and the reference is a tag or a digest, a client first fetches the manifest, then each blob it doesn't have yet. The paths are:
 
@@ -487,8 +487,8 @@ A digest protects you only as far as you trust the place you got it from. The im
 
 ```console
 # curl -s http://localhost:5000/v2/library/alpine/tags/list
-{"name":"library/alpine","tags":["3.20"]}
-# curl -s -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' -D - http://localhost:5000/v2/library/alpine/manifests/3.20
+{"name":"library/alpine","tags":["3.25"]}
+# curl -s -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' -D - http://localhost:5000/v2/library/alpine/manifests/3.25
 HTTP/1.1 200 OK
 Content-Length: 427
 Content-Type: application/vnd.docker.distribution.manifest.v2+json
@@ -507,9 +507,9 @@ Date: Wed, 16 Dec 2026 05:36:02 GMT
 | `http://localhost:5000/v2/library/alpine/tags/list` | the tag-list path from the list above, for the repository `library/alpine` |
 | `-H 'Accept: …'` | add a request header saying which manifest formats the client understands: the OCI format and Docker's v2 format |
 | `-D -` | also print the response headers, to `-` (the screen) |
-| `…/manifests/3.20` | the manifest path, with the tag `3.20` as the reference |
+| `…/manifests/3.25` | the manifest path, with the tag `3.25` as the reference |
 
-The first answer is a small JSON object: the repository has one tag, `3.20`. The second answer starts with HTTP headers, then a blank line, then the manifest itself as one line of JSON. Inside that JSON, `config` names the configuration and `layers` lists the layers, each with its `mediaType` (what kind of file it is), `size` in bytes and `digest`. The configuration's digest, `ab3fe4…`, is the same as the image's ID. You query a registry with `curl` the same way in `containers-podman-images`.
+The first answer is a small JSON object: the repository has one tag, `3.25`. The second answer starts with HTTP headers, then a blank line, then the manifest itself as one line of JSON. Inside that JSON, `config` names the configuration and `layers` lists the layers, each with its `mediaType` (what kind of file it is), `size` in bytes and `digest`. The configuration's digest, `ab3fe4…`, is the same as the image's ID. You query a registry with `curl` the same way in `containers-podman-images`.
 
 The table pulls out the three details worth reading:
 
@@ -521,11 +521,11 @@ The table pulls out the three details worth reading:
 
 Notice two things in that table. First, the layer's digest in the manifest (`b9d22f…`) differs from its unpacked digest in `diff_ids` (`88b4fb…`) because registries store layers compressed with gzip. Second, this manifest's media type is Docker's "manifest v2, schema 2", not the OCI format: the image came in Docker's format and kept it. When pushing, `podman push --format` chooses the format.
 
-**Choosing which registry to ask.** The `containers-registries.conf(5)` configuration—in `/etc/containers/registries.conf` and the drop-in directory `registries.conf.d`—tells Podman two things. It lists which registries to search when you give a short name such as `alpine`, and which local registries may use plain HTTP without Transport Layer Security (TLS) (`insecure = true`). Writing the full name, `docker.io/library/alpine:3.20`, skips the search altogether.
+**Choosing which registry to ask.** The `containers-registries.conf(5)` configuration—in `/etc/containers/registries.conf` and the drop-in directory `registries.conf.d`—tells Podman two things. It lists which registries to search when you give a short name such as `alpine`, and which local registries may use plain HTTP without Transport Layer Security (TLS) (`insecure = true`). Writing the full name, `docker.io/library/alpine:3.25`, skips the search altogether.
 
 ```show
 title: Podman pulls an image by tag
-text: srv1 pulls reg1:5000/library/alpine:3.20 and has none of its pieces yet.
+text: srv1 pulls reg1:5000/library/alpine:3.25 and has none of its pieces yet.
 simplifies: Authentication, the TLS setting and the image index for several architectures are left out; the digests are shortened.
 stage:
   nodes:
@@ -537,8 +537,8 @@ tables:
     columns: [piece, "stored under digest"]
     rows: []
 simulate:
-  - caption: Podman asks for the manifest, the image's list of parts, by its tag 3.20. A tag is only a label; each part is named by its digest, a SHA256 checksum of its content.
-    send: [{from: srv1, to: reg1, label: "GET manifests/3.20", color: "#1c7ed6"}]
+  - caption: Podman asks for the manifest, the image's list of parts, by its tag 3.25. A tag is only a label; each part is named by its digest, a SHA256 checksum of its content.
+    send: [{from: srv1, to: reg1, label: "GET manifests/3.25", color: "#1c7ed6"}]
   - caption: The registry answers with the manifest and its digest. The manifest lists one configuration and one layer, each by digest.
     send: [{from: reg1, to: srv1, label: "manifest", color: "#2b8a3e"}]
     ports: {srv1:reg1: {text: "needs 2 blobs", tone: info}}
@@ -549,7 +549,7 @@ simulate:
     send: [{from: srv1, to: reg1, label: "GET blobs/b9d22f…", color: "#1c7ed6"}]
     tables: {"local storage": {set: [[layer, "88b4fb… (unpacked)"]]}}
     ports: {srv1:reg1: {text: "pulled", tone: ok}}
-  - caption: Three requests, and every piece was checked against a digest before it was used. srv1 can now run alpine:3.20 without asking reg1 again. To get exactly this image every time, even if someone moves the tag, pull it by its manifest digest instead of the tag.
+  - caption: Three requests, and every piece was checked against a digest before it was used. srv1 can now run alpine:3.25 without asking reg1 again. To get exactly this image every time, even if someone moves the tag, pull it by its manifest digest instead of the tag.
 ```
 
 ```quiz
@@ -816,7 +816,7 @@ simulate:
 
    </details>
 
-3. You build an image from a Containerfile that starts `FROM alpine:3.20` and copies in one 3 kB file. Its layer list shows two layers. Where does the first layer come from, and does building the new image change the Alpine image?
+3. You build an image from a Containerfile that starts `FROM alpine:3.25` and copies in one 3 kB file. Its layer list shows two layers. Where does the first layer come from, and does building the new image change the Alpine image?
 
    <details class="deeper"><summary>Answer</summary>
 

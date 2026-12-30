@@ -18,7 +18,7 @@ insecure = true
 EOF2
 
 # Wait for reg1's registry to hold the base image (reg1 seeds it at start).
-for t in $(seq 90); do curl -sf http://reg1:5000/v2/library/alpine/tags/list 2>/dev/null | grep -q '"3.20"' && break; sleep 1; done
+for t in $(seq 90); do curl -sf http://reg1:5000/v2/library/alpine/tags/list 2>/dev/null | grep -q '"3.25"' && break; sleep 1; done
 
 # deploy: a normal user (no sudo) for the rootless parts; linger so their systemd user manager runs without a login.
 id deploy >/dev/null 2>&1 || useradd -m -s /bin/bash deploy
@@ -27,7 +27,7 @@ loginctl enable-linger deploy
 # --- lab 1 (run) ----------------------------------------------------------------------------------------------
 # A job someone ran yesterday; it stopped with an error and nobody removed it.
 if ! podman container exists nightly-import; then
-  podman run --name nightly-import reg1:5000/library/alpine:3.20 \
+  podman run --name nightly-import reg1:5000/library/alpine:3.25 \
     sh -c 'echo "import: reading /data/orders.csv"; echo "import: cannot open /data/orders.csv: No such file or directory" >&2; exit 3' >/dev/null 2>&1
 fi
 
@@ -38,7 +38,7 @@ Welcome to srv1. Maintenance window: Sundays 02:00-04:00 UTC.
 EOF2
 cat > /root/motd/Containerfile <<'EOF2'
 # The message-of-the-day image: alpine plus one text file.
-FROM reg1:5000/library/alpine:3.20
+FROM reg1:5000/library/alpine:3.25
 COPY motd.txt /etc/motd
 CMD ["cat", "/etc/motd"]
 EOF2

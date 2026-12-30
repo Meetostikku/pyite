@@ -893,7 +893,7 @@ The source's address in the outer header, and the security group on the sensor, 
 
 **Why.** Reading packets by eye doesn't scale. An IDS reads every flow and raises an alert when a rule matches, the job the security team wants from the sensor: notice when someone asks the payment site for its administration pages. AWS Network Firewall's stateful engine is Suricata too, with Suricata-compatible rules (the primer, Part 7).
 
-**How.** Suricata can do the decapsulation itself. Its VXLAN decoder is on by default and assigned to UDP 4789, "the IANA assigned port" (Suricata 7.0.7, `suricata.yaml`); in its source, the decoder starts enabled on 4789 when the configuration doesn't say otherwise (`decode-vxlan.c`). So Suricata can listen on `eth1` and still see inet's Hypertext Transfer Protocol (HTTP) requests inside the copies.
+**How.** Suricata can do the decapsulation itself. Its VXLAN decoder is on by default and assigned to UDP 4789, "the IANA assigned port" (Suricata 8.0.8, `suricata.yaml`); in its source, the decoder starts enabled on 4789 when the configuration doesn't say otherwise (`decode-vxlan.c`). So Suricata can listen on `eth1` and still see inet's Hypertext Transfer Protocol (HTTP) requests inside the copies.
 
 A Berkeley Packet Filter (BPF) file passed with `-F` limits it to the copies, so the sensor's own traffic on `eth1` isn't mistaken for web1's. The rule:
 
@@ -1027,8 +1027,8 @@ labctl check cloud-inspection-path-traffic-mirroring
 - [RFC 7348](https://www.rfc-editor.org/rfc/rfc7348.html): VXLAN; authors and date (front matter), the VLAN limit of 4094 (Section 1), hashed outer source port (Section 5) (Concepts)
 - [AWS, *Traffic Mirroring limitations*](https://docs.aws.amazon.com/vpc/latest/mirroring/traffic-mirroring-network-limitations.html): truncation and the 54-byte margin, mirrored traffic counts toward instance bandwidth and is dropped first (Concepts)
 - [*ip-link(8)*](https://man7.org/linux/man-pages/man8/ip-link.8.html), VXLAN Type Support: `id`, `dstport`, `local`, `dev`, `nolearning` (Part 3)
-- [Suricata 7.0.7, `suricata.yaml.in`](https://github.com/OISF/suricata/blob/suricata-7.0.7/suricata.yaml.in): the VXLAN decoder enabled on the IANA port 4789 by default (Part 4); [`src/decode-vxlan.c`](https://github.com/OISF/suricata/blob/suricata-7.0.7/src/decode-vxlan.c): enabled on 4789 when the configuration doesn't set it (Part 4)
-- Suricata 7.0.7 documentation, [*Command Line Options*](https://docs.suricata.io/en/suricata-7.0.7/command-line-options.html) (`-c`, `-S`, `-F`, `--af-packet`, `--runmode`, `-D`); [*HTTP Keywords*](https://docs.suricata.io/en/suricata-7.0.7/rules/http-keywords.html) (`http.uri`); [*Payload Keywords*](https://docs.suricata.io/en/suricata-7.0.7/rules/payload-keywords.html) (`content`, `startswith`); [*Flow Keywords*](https://docs.suricata.io/en/suricata-7.0.7/rules/flow-keywords.html) (`established` after the three-way handshake); [*Suricata.yaml*](https://docs.suricata.io/en/suricata-7.0.7/configuration/suricata-yaml.html) (`stream.async-oneside` defaults to false); [*Eve JSON Output*](https://docs.suricata.io/en/suricata-7.0.7/output/eve/eve-json-output.html) (alert records) (Part 4)
+- [Suricata 8.0.8, `suricata.yaml.in`](https://github.com/OISF/suricata/blob/suricata-8.0.8/suricata.yaml.in): the VXLAN decoder enabled on the IANA port 4789 by default (Part 4); [`src/decode-vxlan.c`](https://github.com/OISF/suricata/blob/suricata-8.0.8/src/decode-vxlan.c): enabled on 4789 when the configuration doesn't set it (Part 4)
+- Suricata 8.0.8 documentation, [*Command Line Options*](https://docs.suricata.io/en/suricata-8.0.8/command-line-options.html) (`-c`, `-S`, `-F`, `--af-packet`, `--runmode`, `-D`); [*HTTP Keywords*](https://docs.suricata.io/en/suricata-8.0.8/rules/http-keywords.html) (`http.uri`); [*Payload Keywords*](https://docs.suricata.io/en/suricata-8.0.8/rules/payload-keywords.html) (`content`, `startswith`); [*Flow Keywords*](https://docs.suricata.io/en/suricata-8.0.8/rules/flow-keywords.html) (`established` after the three-way handshake); [*Suricata.yaml*](https://docs.suricata.io/en/suricata-8.0.8/configuration/suricata-yaml.html) (`stream.async-oneside` defaults to false); [*Eve JSON Output*](https://docs.suricata.io/en/suricata-8.0.8/output/eve/eve-json-output.html) (alert records) (Part 4)
 - [Microsoft Learn, *Azure virtual network TAP overview*](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-tap-overview): public preview, destinations, no IPv6 (comparison)
 - [Microsoft Learn, *Create, change, or delete a virtual network TAP - Azure CLI*](https://learn.microsoft.com/en-us/azure/virtual-network/tutorial-tap-virtual-network-cli): the destination must allow traffic to port 4789 (comparison); [Azure Networking Blog, *A demonstration of Virtual Network TAP*](https://techcommunity.microsoft.com/blog/azurenetworkingblog/a-demonstration-of-virtual-network-tap/4479136) (April 15, 2026): copies VXLAN-encapsulated to UDP 4789, port fixed (comparison)
 - [Google Cloud, *Out-of-band integration overview*](https://docs.cloud.google.com/network-security-integration/docs/out-of-band/out-of-band-integration-overview): VPC Packet Mirroring mirrors packets without encapsulation; Network Security Integration's mirroring uses Geneve on UDP 6081 (comparison)
@@ -2485,7 +2485,7 @@ they're defined", and you pick default actions for what nothing matched, such as
 *Managing evaluation order for Suricata compatible rules*).
 
 **Why the two orders exist.** Suricata loads rules "in the order of which they appear in files", but
-processes them in a different one, by action; "The default order is: pass, drop, reject, alert" (Suricata 7.0.7
+processes them in a different one, by action; "The default order is: pass, drop, reject, alert" (Suricata 8.0.8
 User Guide, *Action-order*). Its guide describes the order without giving the reasoning behind it.
 
 Network
@@ -2499,9 +2499,12 @@ created (AWS, *Firewall policy settings*).
 Firewall's endpoints would be.
 
 The stateless rule group is an nftables chain on `fw1` and `fw2`; its last rule,
-`queue num 0`, hands each packet to user space through a **netfilter queue** (NFQUEUE), where Suricata 7.0.7
+`queue num 0`, hands each packet to user space through a **netfilter queue** (NFQUEUE), where Suricata 8.0.8
 reads it with `-q 0` and gives it a verdict, accept or drop: Suricata's IPS mode (Suricata, *Setting up
-IPS/inline for Linux*). Suricata evaluates in action order; strict order isn't available in it.
+IPS/inline for Linux*). Its rules here are ordinary threat-detection rules, which Suricata evaluates in action
+order. Suricata 8 also has a firewall mode, whose own rules are evaluated "as rules are in the file(s)"; its
+documentation says the mode is still subject to change, and this lab doesn't use it (Suricata, *Firewall Mode
+Design*).
 
 **Going deeper: a packet's way through fw1 after Task 1**
 
@@ -2849,7 +2852,7 @@ would hide it.
 |---|---|---|---|---|
 | Where it sits | firewall endpoints in a subnet per zone; route tables send traffic to them | the firewall, as the next hop of route tables | firewall endpoints, a zonal resource, for virtual machines in VPC networks | `fw1` and `fw2`, reached by the route tables and transit gateway of the last lab |
 | Stateless rules | stateless rule groups: priority, pass, drop, forward to stateful | none: network rules are stateful | none: firewall rules are stateful | an nftables chain, top to bottom; the last rule queues to Suricata |
-| Stateful engine | Suricata-compatible rules, action or strict order | signature-based intrusion detection and prevention, each signature disabled, alert, or alert and deny | intrusion detection and prevention with a default set of threat signatures | Suricata 7.0.7 in IPS mode on netfilter queue 0, action order only |
+| Stateful engine | Suricata-compatible rules, action or strict order | signature-based intrusion detection and prevention, each signature disabled, alert, or alert and deny | intrusion detection and prevention with a default set of threat signatures | Suricata 8.0.8 in IPS mode on netfilter queue 0, action order only |
 | Evidence | alert, flow and TLS logs, in Suricata's EVE JSON | alerts in the network rule logs | threat logs | `/var/log/suricata/eve.json` on each appliance; the VPC flow log on `fw1` |
 | Managed for you | capacity, zones, engine updates | the same | the same | nothing: you start and reload Suricata yourself |
 
@@ -2933,7 +2936,7 @@ after it since 2009 ([Suricata, *What is Suricata*](https://docs.suricata.io/en/
 - AWS Network Firewall Developer Guide, [*Managing evaluation order for Suricata compatible rules*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/suricata-rule-evaluation-order.html) (action order, strict order and why AWS recommends it, drop established); [*Logging network traffic from AWS Network Firewall*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-logging.html) (alert, flow and TLS logs; only traffic forwarded to the stateful engine); [*Contents of a AWS Network Firewall log*](https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-logging-contents.html) (EVE JSON, alert action)
 - Amazon VPC Transit Gateways, [*How AWS Transit Gateway works*](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html) (Network Firewall attachments with appliance mode on)
 - Amazon VPC User Guide, [*Flow log records*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-log-records.html) and [*Flow log record examples*](https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-records-examples.html) (srcaddr and pkt-srcaddr on an intermediate interface, traffic-path)
-- Suricata 7.0.7 User Guide, [*Setting up IPS/inline for Linux*](https://docs.suricata.io/en/suricata-7.0.7/setting-up-ipsinline-for-linux.html) (NFQUEUE, `-q`, no listener drops, `bypass`); [*Rules Format*](https://docs.suricata.io/en/suricata-7.0.7/rules/intro.html); [*HTTP Keywords*](https://docs.suricata.io/en/suricata-7.0.7/rules/http-keywords.html) (`http.uri`); [*Rule Reloads*](https://docs.suricata.io/en/suricata-7.0.7/rule-management/rule-reload.html) (SIGUSR2); [*Action-order*](https://docs.suricata.io/en/suricata-7.0.7/configuration/suricata-yaml.html#action-order) (loaded in file order, processed pass, drop, reject, alert)
+- Suricata 8.0.8 User Guide, [*Setting up IPS/inline for Linux*](https://docs.suricata.io/en/suricata-8.0.8/ips/setting-up-ipsinline-for-linux.html) (NFQUEUE, `-q`, no listener drops, `bypass`); [*Rules Format*](https://docs.suricata.io/en/suricata-8.0.8/rules/intro.html); [*HTTP Keywords*](https://docs.suricata.io/en/suricata-8.0.8/rules/http-keywords.html) (`http.uri`); [*Rule Reloads*](https://docs.suricata.io/en/suricata-8.0.8/rule-management/rule-reload.html) (SIGUSR2); [*Action-order*](https://docs.suricata.io/en/suricata-8.0.8/configuration/suricata-yaml.html#action-order) (loaded in file order, processed pass, drop, reject, alert); [*Firewall Mode Design*](https://docs.suricata.io/en/suricata-8.0.8/firewall/firewall-design.html) (firewall rules in file order, subject to change)
 - moto documentation, [*Network Firewall* coverage](https://docs.getmoto.org/en/latest/docs/services/network-firewall.html)
 - Microsoft Learn, [*Azure Firewall Premium features*](https://learn.microsoft.com/en-us/azure/firewall/premium-features) (intrusion detection and prevention)
 - Google Cloud, [*Cloud Next Generation Firewall Enterprise intrusion prevention service overview*](https://docs.cloud.google.com/firewall/docs/about-intrusion-prevention) (firewall endpoints, threat signatures)

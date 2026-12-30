@@ -72,3 +72,16 @@ def test_frr_only_names_the_way_back_to_mixed(settings):
     lab_id = sorted(srl_lab_ids())[0]
     with pytest.raises(core.LabError, match=r"choose Mixed: cd .*/vm/up\.sh"):
         core.find_lab(lab_id)
+
+
+def test_frr_series_step_keeps_its_workbook_when_srl_off(settings):
+    """#2807: an FRR series step loaded on its own (labctl start <series> --at N) reads its base lab's README,
+    even when that base needs SR Linux and this install leaves it out."""
+    settings.write_text("kinds_off: [srl]\n")
+    steps = [l for l in core.all_labs() if l.series and l.data.get("variant") and not (l.path / "README.md").exists()]
+    assert steps, "the course has FRR series steps that read their base lab's README"
+    for l in steps:
+        alone = core.series_lab(l, l.series["step"])
+        assert "_readme_from" not in alone.data          # not indexed: the lookup has to find its base itself
+        assert alone.readme_path == l.readme_path != l.path / "README.md", l.id
+        assert alone.workbook(), l.id

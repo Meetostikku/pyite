@@ -26,14 +26,14 @@ checks:
     node: r1
     cmd: show isis segment-routing srv6 node
     regex: "(?s)0000\\.0000\\.0001.*0000\\.0000\\.0002.*0000\\.0000\\.0003.*0000\\.0000\\.0004.*0000\\.0000\\.0005"
-    hint: Enable `segment-routing srv6` with `locator MAIN` and `interface lo` under `router isis core` on r1–r5.
+    hint: Enable `segment-routing srv6` with `locator MAIN` and `interface sr0` under `router isis core` on r1–r5.
 
   - name: "Task 1: r2 programs a Linux NEXT-C-SID (uN) shift-and-forward route for fc00:0:2::/48"
     node: r2
     via: sh
     cmd: "ip -6 route show fc00:0:2::/48"
     contains: "flavors next-csid"
-    hint: Check `ip -6 route show fc00:0:2::/48` on r2; `behavior usid` + `interface lo` installs `seg6local action End flavors next-csid`.
+    hint: Check `ip -6 route show fc00:0:2::/48` on r2; `behavior usid` + `interface sr0` installs `seg6local action End flavors next-csid`.
 
   - name: "Task 1: r3 programs a Linux NEXT-C-SID (uN) shift-and-forward route for fc00:0:3::/48"
     node: r3

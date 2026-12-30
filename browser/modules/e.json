@@ -1,0 +1,13 @@
+{
+  "title": "E. Putting it together",
+  "labs": [
+    "labs/ospf-frr/lsdb-spf/lsa-flooding",
+    "labs/ospf-frr/troubleshooting",
+    "labs/routing-frr/troubleshooting",
+    "labs/security/firewalls/zones",
+    "labs/security/firewalls/stateful",
+    "labs/security/firewalls/logging",
+    "labs/qos/diffserv",
+    "labs/qos/policing-shaping"
+  ]
+}

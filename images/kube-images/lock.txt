@@ -1,4 +1,4 @@
-# pyite/kube-images: the packages in the image that passed the k8s-routing trial T3 (Dec 23, 2026).
+# pyite/kube-images: the packages in the image built for the Alpine 3.25 upgrade (#2758, Dec 28, 2026; full test run pending).
 # Checked at the end of every build by images/pins/pyite-lockcheck. Regenerate: scripts/dev/image-locks.sh
 # arch: aarch64
 alpine-baselayout-3.8.0-r0

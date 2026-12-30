@@ -5,7 +5,7 @@ tags: [itops, operations, postmortem, blameless, incident-review, timeline, utc,
 summary: The morning after CHG-1014 took the shop down for isp1's customers, assemble the incident's timeline from five records (the incident issue, Alertmanager's log, the pager's log, the routers' logs in Loki and the Git history) in UTC, write a blameless postmortem from the template and turn sam's blaming draft into contributing factors, open the actions as tracked issues and prove one of them would have caught the change, then find the problem three earlier incidents share and record its known error and workaround.
 # Memory, measured in the PYITE VM with docker stats, Dec 23 2026: about 0.95 GiB in all after the replay (mon about 430 MiB,
 # git about 180 MiB, every other node 15-40 MiB; 14 nodes: six FRR, git and ctl on pyite/auto, mon with
-# Prometheus, Alertmanager, Loki, Promtail, the pager and ntfy, web1 and web2, cust1 and cust2, sw1). No NetBox,
+# Prometheus, Alertmanager, Loki, Promtail (now Grafana Alloy), the pager and ntfy, web1 and web2, cust1 and cust2, sw1). No NetBox,
 # Grafana or Gatus: the postmortem reads the records, not the dashboards.
 
 web:

@@ -64,6 +64,15 @@ class BrowserVM {
     mem.cache = async (k, d) => { await cache(k, d); touch(k);
       for (const [old, size] of lru) { if (total <= keepMB * 1e6) break; lru.delete(old); total -= size; mem.filedata.delete(old); } };
     mem.uncache = () => {};   // eviction is the LRU's job now
+    // several processes opening one file at once (python3 in every host node) each fetched it: share one fetch
+    const wrap = this.emu.fs9p.storage, load = wrap.load_from_server && wrap.load_from_server.bind(wrap);
+    if (load) {
+      const inflight = new Map();
+      wrap.load_from_server = (k, ...a) => {
+        if (!inflight.has(k)) inflight.set(k, load(k, ...a).finally(() => inflight.delete(k)));
+        return inflight.get(k);
+      };
+    }
   }
 
   // v86 (0.5.530) answers a 9p Tflush at once, while the request it flushes may still be waiting for its file;
@@ -108,6 +117,7 @@ class BrowserVM {
   run(script, timeoutMs = 120000) {
     const id = "P" + (++this.seq) + "x" + Math.random().toString(36).slice(2, 8);
     const b64 = btoa(unescape(encodeURIComponent(script)));
+    const secs = Math.max(1, Math.floor(timeoutMs / 1000) - 1);   // the VM stops it just before the page gives up
     return new Promise((resolve, reject) => {
       const from = this.buf.length;
       const t = setTimeout(() => { this.waiters = this.waiters.filter(x => x !== w); reject(new Error("timed out: " + script.slice(0, 80))); }, timeoutMs);
@@ -121,10 +131,10 @@ class BrowserVM {
         resolve({out: body, rc: +m[1]});
       };
       this.waiters.push(w);
-      if (b64.length < 2000) this.emu.serial0_send(`pyite-do ${id} ${b64}\n`);
+      if (b64.length < 2000) this.emu.serial0_send(`pyite-do ${id} ${b64} ${secs}\n`);
       else {
         for (let i = 0; i < b64.length; i += 2000) this.emu.serial0_send(`pyite-put ${id} ${b64.slice(i, i + 2000)}\n`);
-        this.emu.serial0_send(`pyite-do ${id} -\n`);
+        this.emu.serial0_send(`pyite-do ${id} - ${secs}\n`);
       }
     });
   }
@@ -146,8 +156,11 @@ class BrowserVM {
 }
 
 // A check's regex is Python's (labctl's re.search with re.M): \A, \Z and (?P<name>…) have no JavaScript spelling.
-function pyRegex(rx) {
-  return new RegExp(String(rx).replace(/\\A/g, "(?<![\\s\\S])").replace(/\\Z/g, "(?![\\s\\S])").replace(/\(\?P</g, "(?<"), "m");
+function pyRegex(rx) {   // a check's Python regex (labctl matches with re.M) as a JS RegExp
+  let src = String(rx), flags = "m";
+  const lead = /^\(\?([aiLmsux]+)\)/.exec(src);   // Python's leading inline flags, (?s) etc., are JS flags
+  if (lead) { src = src.slice(lead[0].length); for (const f of lead[1]) if ("is".includes(f) && !flags.includes(f)) flags += f; }
+  return new RegExp(src.replace(/\\A/g, "(?<![\\s\\S])").replace(/\\Z/g, "(?![\\s\\S])").replace(/\(\?P</g, "(?<"), flags);
 }
 
 // A lab running in the VM: start, solution steps and the lab's checks, with labctl's own check rules.
@@ -158,7 +171,17 @@ class BrowserLab {
     const t0 = performance.now();
     const r = await this.vm.run(`sh /pyite/labs/${this.spec.id}/up.sh`, 300000);
     if (!r.out.includes("LAB_UP " + this.spec.id)) throw new Error("lab start failed:\n" + r.out.slice(-2000));
+    // a later lab of a series starts where the earlier ones end: labctl applies their solutions (series_goto)
+    for (const s of this.spec.before || []) {
+      const x = await this._step(s);
+      if (x.rc) throw new Error(`lab start failed: the earlier lab's step ${s.file} on ${s.node} exited ${x.rc}:\n${x.out.slice(-1000)}`);
+    }
     return Math.round(performance.now() - t0);
+  }
+
+  async _step(s) {   // one solution file on its node, as labctl's apply_config runs it
+    const cmd = s.mode === "vtysh-f" ? `vtysh -f ${s.file}` : `${s.mode} -s < ${s.file}`;
+    return this.vm.run(`nx ${s.node} ${cmd}`, 120000);
   }
 
   async solve(task) {   // task undefined: every step, in order
@@ -166,8 +189,7 @@ class BrowserLab {
     for (const t of this.spec.solution) {
       if (task !== undefined && t.task !== task) continue;
       for (const s of t.steps) {
-        const cmd = s.mode === "vtysh-f" ? `vtysh -f ${s.file}` : `${s.mode} -s < ${s.file}`;
-        const r = await this.vm.run(`nx ${s.node} ${cmd}`, 120000);
+        const r = await this._step(s);
         out.push({task: t.task, node: s.node, file: s.file, rc: r.rc, out: r.out});
       }
     }
@@ -175,14 +197,20 @@ class BrowserLab {
   }
 
   async evalCheck(c) {
+    let pre = "";   // core.eval_check: a security check re-runs its defense test first, then looks at the protected host
+    if (c.defense) {
+      const d = await this.vm.exec(c.defense.node, c.defense.how, c.defense.cmd, 90000).catch(e => ({out: String(e), rc: 124}));
+      pre = d.rc === 124 ? `[defense test re-run failed: ${d.out.trim()}]\n\n` : `[defense test re-run: ${c.defense.name}]\n${d.out.trim()}\n\n`;
+      await new Promise(r => setTimeout(r, (c.pause ?? 2) * 1000));
+    }
     const r = await this.vm.exec(c.node, c.how, c.cmd, (c.timeout || 30) * 1000).catch(e => ({out: String(e), rc: 124}));
-    const out = r.out;
+    const out = pre + r.out;
     let ok = true, detail = "";
     if ("contains" in c && !out.includes(String(c.contains))) { ok = false; detail = `expected output to contain ${JSON.stringify(c.contains)}`; }
     if (ok && "not_contains" in c && out.includes(String(c.not_contains))) { ok = false; detail = `expected output NOT to contain ${JSON.stringify(c.not_contains)}`; }
     if (ok && "regex" in c && !pyRegex(c.regex).test(out)) { ok = false; detail = `expected output to match /${c.regex}/`; }
     if (ok && "jq" in c) {
-      const j = await this.vm.run(`printf %s ${this.vm.q(out)} | jq -r ${this.vm.q(c.jq)}`);
+      const j = await this.vm.run(`printf %s ${this.vm.q(r.out)} | jq -M -r ${this.vm.q(c.jq)}`);   // the command's own output, not the defense test's
       if (j.out.trim() !== String(c.equals ?? "true")) { ok = false; detail = `jq ${c.jq} = ${JSON.stringify(j.out.trim())}`; }
     }
     return {name: c.name || c.cmd, node: c.node, cmd: c.cmd, ok, detail, hint: c.hint || "", output: out.slice(-4000), baseline: !!c.baseline || /^baseline:/i.test(c.name || "")};   // scripts/test-labs.py is_baseline

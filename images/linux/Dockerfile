@@ -8,7 +8,7 @@
 
 # 34-linux-containers: the image the labs run in Podman, fetched when this image is built, pinned by its digest, so
 # a lab never pulls from the internet: a lab node loads it from /opt/pyite/images and pushes it to the lab registry.
-# alpine 3.20.10 (the multi-architecture index digest; skopeo picks this build's architecture).
+# alpine 3.25.1 (the multi-architecture index digest; skopeo picks this build's architecture).
 # Debian's packages come from snapshot.debian.org at one fixed time (DEBIAN_SNAPSHOT, the time the release's
 # known-good image was built), so every build installs the same versions; lock.txt lists them and the last step
 # checks them. The image's own sources file is put back at the end, so a lab node shows Debian's usual sources.
@@ -22,11 +22,11 @@ RUN cp /etc/apt/sources.list.d/debian.sources /etc/apt/debian.sources.pyite && \
       /etc/apt/sources.list.d/debian.sources && \
     grep -c "^URIs: http://snapshot.debian.org/archive/" /etc/apt/sources.list.d/debian.sources | grep -qx 2 && \
     echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99pyite-snapshot
-ARG ALPINE=docker.io/library/alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+ARG ALPINE=docker.io/library/alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 RUN apt-get update && apt-get install -y --no-install-recommends skopeo ca-certificates && \
     mkdir -p /out && \
     skopeo copy --override-os linux --override-arch "$(dpkg --print-architecture)" \
-      "docker://$ALPINE" docker-archive:/out/alpine-3.20.tar:docker.io/library/alpine:3.20
+      "docker://$ALPINE" docker-archive:/out/alpine-3.25.tar:docker.io/library/alpine:3.25
 
 # cyber-web: libModSecurity 3.0.18 and its nginx connector 1.0.5, built from their release tarballs (checked by
 # sha256). Debian 13's libmodsecurity3 (3.0.14-1+deb13u2) carries the fixes up to upstream 3.0.16's CVEs, not the 26

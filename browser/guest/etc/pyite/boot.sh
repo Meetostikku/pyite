@@ -4,9 +4,10 @@
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 mount -t proc proc /proc 2>/dev/null
 mount -t sysfs sys /sys
+mount -t tmpfs nodes /var/lib/pyite/nodes
+cp -a /run /var/lib/pyite/nodes/.run   # the image's own /run (daemons' home dirs): lib.sh node() copies it per node
 mount -t tmpfs run /run
 mount -t tmpfs tmp /tmp
-mount -t tmpfs nodes /var/lib/pyite/nodes
 mkdir -p /run/netns /var/run/frr /dev/pts && chown frr:frr /var/run/frr
 mount -t devpts devpts /dev/pts 2>/dev/null
 mount --make-rshared /

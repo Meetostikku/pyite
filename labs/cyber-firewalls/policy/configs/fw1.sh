@@ -24,6 +24,9 @@ ip -6 route add default via 2001:db8:1::1
 # each line to log1 over TCP 514.
 mkdir -p /var/log/fw1 /var/spool/rsyslog /etc/rsyslog.d
 cat > /etc/rsyslog.d/ship.conf <<'CONF'
+# rsyslog 8.2610 drops its Linux capabilities at start through libcap-ng; the VM's AppArmor profile for rsyslogd
+# refuses that in a lab container and rsyslogd exits (Gitea #2791), so it keeps the container's set
+global(libcapng.enable="off")
 module(load="imfile" statefile.directory="/var/spool/rsyslog")
 ruleset(name="to-log1") {
   action(type="omfwd" target="192.168.6.10" port="514" protocol="tcp"

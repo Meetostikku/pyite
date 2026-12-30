@@ -16,7 +16,7 @@ The site matches its plan. An assessor will ask two more things: show me that yo
 
 `log1` already runs rsyslog, listening on port 514 over TCP (written to `/var/log/fw/tcp.log`) and over the User Datagram Protocol (UDP) (`/var/log/fw/udp.log`).
 
-> **What's real here.** The firewalls log with the kernel's own logging (`log group`), ulogd 2.0.8 and rsyslog 8.2404; `log1` is a real syslog server. Suricata 7.0.7 is the real IPS, with one rule written for the lab, since the lab has no Internet to download a rule set from.
+> **What's real here.** The firewalls log with the kernel's own logging (`log group`), ulogd 2.0.9 and rsyslog 8.2610; `log1` is a real syslog server. Suricata 8.0.8 is the real IPS, with one rule written for the lab, since the lab has no Internet to download a rule set from.
 
 ## Concepts for this lab
 

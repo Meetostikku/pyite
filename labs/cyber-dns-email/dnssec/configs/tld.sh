@@ -1,4 +1,4 @@
-# tld: the authoritative server for the top-level domain lab., on BIND 9.18. It delegates pyite.lab to
+# tld: the authoritative server for the top-level domain lab., on BIND 9.20. It delegates pyite.lab to
 # ns1. The zone is not signed yet.
 sysctl -qw net.ipv6.conf.all.disable_ipv6=1
 ip link set eth1 mtu 1500
