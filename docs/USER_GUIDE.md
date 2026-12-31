@@ -591,14 +591,16 @@ the root bridge), and a traceroute from **Tests** highlights its path.
 
 ### Layers: choose what the topology shows
 
-**Layers ▾** on the topology picks what's drawn, remembered in your browser:
+**Layers ▾** on the topology picks what's drawn. Each lab remembers its own choice, and a lab you haven't
+opened yet starts with the layers its author chose for it (or your last choice). **↺ Lab defaults**, at the
+bottom of the menu, puts back what the lab opens with:
 
 | Group | Choices |
 |---|---|
 | **Links show** (one at a time) | **Traffic flows**, **Link load** (width and dash speed follow the packet rate), **VLANs** (a trunk is striped with the VLANs it carries), or **Nothing**. **Control-plane flows too** adds routing-protocol, LLDP and ARP/ND traffic |
-| **Peering (live)** | **OSPF**, **OSPFv3**, **BGP**, **IS-IS**, **LDP**, **MSDP**, **PIM**, **BFD**, **LACP**, **IGMP**, **MLD** (querier or not, groups joined), **LLDP** (the far device and port), **RPKI-RTR** (session to the validator, VRPs held), **BMP** (session to the monitoring station, messages sent) |
+| **Peering (live)** | **OSPF**, **OSPFv3**, **BGP**, **IS-IS**, **LDP**, **MSDP**, **PIM**, **BFD**, **LACP**, **IGMP**, **MLD** (querier or not, groups joined), **LLDP** (the far device and port), **RPKI-RTR** (session to the validator, VRPs held), **BMP** (session to the monitoring station, messages sent), **STP** (spanning-tree port dots and the root's crown) |
 | **Redundancy and timing (live)** | **VRRP**, **PTP**, **NTP** |
-| **Labels** | **Interface names**, **Legend** |
+| **Labels** | **Interface names**, **IP addresses** (each port's addresses with their prefix length), **OSPF areas / IS-IS levels** (the area and level each port is in; **≠** marks a link whose two ends are in different areas, which never forms a neighbor), **Legend** |
 
 **Peering chips** sit on each router's own end of a link and show *that router's* view of its
 neighbor: an OSPF state and DR/BDR role, a BGP session state, an IS-IS level. Because each end shows
@@ -640,7 +642,7 @@ The **Flows** panel shows what crossed the network:
   such as pings are kept only while **⏺ Record data 2 min** is on.
 
 History shows a timeline (drag across it to zoom) over a list you can filter by protocol, link, and
-control or data plane; **group exchanges** folds a burst of one protocol into one row. Click an event
+control or data plane; **group conversations** folds each conversation into one row: one OSPF neighbor (r1 ↔ r2), one DHCP transaction (by its transaction ID), one ARP request and its reply, with each packet less than a second after the one before. Two conversations at once each get their own row. A packet the recorder saw on several links (a DHCP Discover on the client's link and the server's) is one row inside it, with the links it crossed. Click an event
 to send that packet across the topology and open its **Packet decode**; **▶ Replay** plays them in
 order, at 0.5× to 4×. **⤓ pcap** downloads everything recorded, for Wireshark.
 
@@ -807,7 +809,7 @@ goes back to the start, **L** goes live.
 ### Breaking things in the viewer
 
 Click a link on the viewer's map for **✂ Pull this cable**, or a router for **⏻ Power off** (all its
-cables go dark, so its neighbors notice at once) or **❄ Hang** (frozen with its cables still up, so
+cables go dark, so its neighbors notice at once) or **❄ Hang** (frozen with its cables still up: it forwards nothing, and
 its neighbors notice only when their protocol timers run out). With a flow picked, PYITE probes it
 100 times a second from the flow's source and puts a card on the map: the downtime, the probes lost,
 the hop that rerouted and the routes that changed there, with the old path drawn as a ghost and the

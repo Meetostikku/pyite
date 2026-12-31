@@ -496,6 +496,18 @@ sros:
     configure system { security user-params local-user user "netops" access netconf true }
     commit
   doc: https://documentation.nokia.com/sr/23-10-1/books/peering-quick-reference/additional-system-configuration.html
+junos:
+  cmd: |
+    # NETCONF over SSH, on port 830 by default
+    set system services netconf ssh
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/mc-lag/topics/topic-map/mc-lag-feature-additional-concepts.html
+ios-xe:
+  cmd: |
+    configure terminal
+    netconf-yang
+    end
+    show netconf-yang sessions
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/prog/configuration/1718/b-1718-programmability-cg/m_1718_prog_yang_netconf.html
 ```
 
 `kill -HUP` tells `sshd` to reread its configuration. The `netops` account belongs to the `frrvty` group, which is what lets it run `vtysh`. Now, from `ctrl`, run one command on `r1`'s API by hand:

@@ -237,6 +237,17 @@ ios-xr:
       address-family ipv6 unicast
        segment-routing srv6 alloc mode per-vrf
   doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
+junos:
+  cmd: |
+    # Junos sets the per-VRF End.DT4 and End.DT6 SIDs explicitly
+    set routing-instances cust-a protocols bgp source-packet-routing srv6 locator MAIN end-dt4-sid fc00:0:1::4
+    set routing-instances cust-a protocols bgp source-packet-routing srv6 locator MAIN end-dt6-sid fc00:0:1::6
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/segment-routing/topics/topic-map/bgp-srv6-network-programming.html
+sros:
+  cmd: |
+    # empty braces: the system allocates the per-VPRN SIDs
+    configure service vprn "cust-a" segment-routing-v6 1 { locator "MAIN" { function { end-dt4 { } end-dt6 { } } } }
+  doc: https://documentation.nokia.com/acg/23-7-2/books/md-cli-part-i/m1235-srv6-for-vprn-md-cli.html
 ```
 
 ```on:pe2

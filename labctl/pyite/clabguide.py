@@ -28,6 +28,7 @@ import shlex
 
 from . import clabsrc, core
 from .vblocks import workbook_of
+from . import store   # labs/ and packs/ through the root helper where this process can't write (#2903)
 
 UI = "http://localhost:8080/#{id}"
 FENCE = re.compile(r"^```([^\n]*)\n(.*?)^```[ \t]*$", re.M | re.S)
@@ -218,7 +219,7 @@ def write(lab: core.Lab) -> list[str]:
     if not topo:
         raise core.LabError(f"{lab.id} has no committed .clab.yml (labctl clab {lab.id} --migrate makes one)")
     g = topo.with_name(topo.name.removesuffix(".clab.yml") + ".clab.md")
-    g.write_text(guide(lab))
+    store.write_text(g, guide(lab))
     a = clabsrc.annotations_path(topo)
-    a.write_text(json.dumps(annotations(lab, clabsrc.read_annotations(topo)), indent=2, ensure_ascii=False) + "\n")
+    store.write_text(a, json.dumps(annotations(lab, clabsrc.read_annotations(topo)), indent=2, ensure_ascii=False) + "\n")
     return [str(g), str(a)]

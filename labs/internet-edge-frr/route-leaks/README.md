@@ -544,6 +544,15 @@ end
 clear bgp ipv4 unicast 10.0.1.1 soft in
 ```
 
+```vendors
+junos:
+  cmd: |
+    # not-negotiated: no role capability needed from the neighbor (strict is the default)
+    set protocols bgp group ebgp neighbor 10.0.1.1 otc-local-role provider not-negotiated
+    set protocols bgp group ebgp neighbor 10.0.3.1 otc-local-role peer not-negotiated
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/bgp-route-leak-prevention.html
+```
+
 The refreshed routes take a few seconds to arrive and pass the new checks. Wait a moment, then look:
 
 ```on:isp1

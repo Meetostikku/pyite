@@ -252,6 +252,12 @@ show ip route vrf tenant-a
 eos:
   cmd: show ip route vrf tenant-a
   doc: https://www.arista.com/en/um-eos/eos-ethernet-vpn-evpn
+junos:
+  cmd: show route table tenant-a.inet.0
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/evpn/topics/example/evpn-vxlan-irb-within-data-center.html
+ios-xe:
+  cmd: show ip route vrf tenant-a
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/26-x/configuration_guide/vxlan/26x-bgp-evpn-vxlan-9300-cg/configuring_evpn_vxlan_integrated_routing_and_bridging.html
 ```
 
 ```text

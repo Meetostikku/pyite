@@ -176,7 +176,8 @@ def _tc(lab, node: str, cmd: str):
     import shlex
 
     from . import core
-    return core.sh(["nsenter", "-t", str(core.pid(lab, node)), "-n", *shlex.split(cmd)], timeout=15)
+    from . import priv
+    return priv.netns(lab, node, shlex.split(cmd), timeout=15)
 
 
 def _guard(lab):

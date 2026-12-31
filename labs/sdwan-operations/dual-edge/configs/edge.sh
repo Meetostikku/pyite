@@ -28,6 +28,30 @@ case "$(hostname)" in
 esac
 [ "$(hostname)" = hq ] && exit 0
 
+# vrrp4-5, the gateway's virtual MAC, must stay down until vrrpd makes this edge the master (Task 1): the
+# node's exec set it protodown. But when eth1, its lower device, gets its carrier later (sw brings its ports
+# up in its own time), vrrp4-5 can take the carrier over from eth1 and answer for 10.5.0.1 while ip link still
+# says protodown on, so pc had a gateway with no VRRP at all (Gitea #2883). So wait until eth1 is up, and
+# until vrrp4-5 has no carrier and zebra shows it protodown, three seconds in a row; setting protodown off
+# and on again takes the carrier away. A lab that can't get there fails its setup instead of starting wrong.
+n=0 ok=0
+while [ $ok -lt 3 ]; do
+  [ $n -ge 90 ] && { echo "edge.sh: vrrp4-5 still answers for the gateway after 90 s (eth1 carrier $(cat /sys/class/net/eth1/carrier 2>/dev/null), vrrp4-5 carrier $(cat /sys/class/net/vrrp4-5/carrier 2>/dev/null))" >&2; exit 1; }
+  if [ "$(cat /sys/class/net/eth1/carrier 2>/dev/null)" = 1 ] &&
+     [ "$(cat /sys/class/net/vrrp4-5/carrier 2>/dev/null)" = 0 ] &&
+     ip -d link show vrrp4-5 | grep -q 'protodown on' &&
+     vtysh -c 'show interface vrrp4-5' 2>/dev/null | grep -q 'protodown: on'; then
+    ok=$((ok + 1))
+  else
+    ok=0
+    if [ "$(cat /sys/class/net/vrrp4-5/carrier 2>/dev/null)" = 1 ] && vtysh -c 'show interface vrrp4-5' >/dev/null 2>&1; then
+      echo "edge.sh: vrrp4-5 had a carrier with no VRRP: protodown again" >&2
+      ip link set vrrp4-5 protodown off; ip link set vrrp4-5 protodown on
+    fi
+  fi
+  sleep 1; n=$((n + 1))
+done
+
 # The edge's firewall between the overlay and the LAN, stateful like most branch firewalls: the LAN may open
 # connections to the overlay; from the overlay, only packets of connections this edge has already seen
 # start (ct state established,related) go on to the LAN.

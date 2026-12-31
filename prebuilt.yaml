@@ -1,0 +1,12 @@
+# Prebuilt lab images of a release (roadmap: one-step installers). scripts/install.sh pulls a built image
+# (images.yaml builds:) from here by digest instead of building it, but only when this tree's context hash for
+# the image (labctl/pyite/imagesets.py context_hash: the files of images/<name>/ and images/pins/, and its
+# bases') is the one below, and the pulled image's org.pyite.context label says so too. Anything else (a newer
+# checkout, no internet, an image missing here) builds it as before. PYITE_BUILD_IMAGES=1 always builds.
+# Written by scripts/release-images.py when a release's tested images are pushed; nothing is pushed yet.
+#   registry: where the images live: <registry>/<name>@<digest>
+#   release:  the release these digests belong to
+#   images:   <name>: {digest: "sha256:<multi-arch index>", context: "<context hash>"}
+registry: ghcr.io/meetostikku/pyite
+release: ""
+images: {}

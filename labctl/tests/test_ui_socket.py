@@ -32,8 +32,8 @@ def server(monkeypatch):
         calls["run"].append((lab.id, node, cmd))
         raise AssertionError("a lab command ran")   # no test here may get this far
 
-    def fake_term(self, argv, cols, rows):
-        calls["term"].append(argv)
+    def fake_term(self, lab, node, shell, cols, rows):
+        calls["term"].append((lab.id, node, shell))
         self.send_response(101, "Switching Protocols")
         self.send_header("Upgrade", "websocket")
         self.send_header("Connection", "Upgrade")
@@ -141,7 +141,7 @@ def test_terminal_upgrade_same_origin_reaches_the_bridge(server):
     port, calls = server
     status, headers, _ = ws_upgrade(port, origin=f"http://localhost:{port}")
     assert status == 101 and headers["upgrade"] == "websocket"
-    assert len(calls["term"]) == 1 and calls["term"][0][:2] == ["docker", "exec"]
+    assert len(calls["term"]) == 1 and calls["term"][0][1] == NODE
 
 
 @pytest.mark.parametrize("origin", ["http://evil.example", "http://localhost:3000", "null"])

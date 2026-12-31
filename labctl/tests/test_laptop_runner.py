@@ -554,6 +554,12 @@ def test_the_windows_half_stays_user_level_and_offline():
         "after 15 idle minutes, by a one-off check that outlives the SSH session (no scheduled task)"
     assert '@pre $dest @rest' in ps1, "a leading --prefix P reaches the VM half"
     assert '"--probe"' in ps1 and "probe.json" in ps1, "--probe answers without starting a stopped VM"
+    # #2912: the idle check stopped the VM under a probe just before a job; a probe of the running VM is a use, and
+    # the VM is never stopped while a multipass exec (at most 60 minutes old) is running
+    assert 'if ($state -eq "Running") { Touch }' in ps1, "a probe of a running VM counts as use (#2912)"
+    assert "function ExecOpen" in ps1 and "if (ExecOpen) { Touch; continue }" in ps1, "an open exec keeps the VM up (#2912)"
+    assert "AddMinutes(-60)" in ps1, "a hung exec doesn't keep the VM up for good (#2912)"
+    assert "idle-stop.pid" in ps1, "only the newest idle check acts (#2912)"
     assert "SavedState.vmrs" in ps1 and "SavedState.vmrs" in (ROOT / "vm" / "up.ps1").read_text(), "#1502 recovery"
     assert '"User")' in (RUNNER / "install.ps1").read_text(), "PATH is the user's, not the machine's"
     assert "/usr/local/bin/pyite-ktag" in (RUNNER / "install.ps1").read_text(), "the runner calls pyite-ktag (#1626)"

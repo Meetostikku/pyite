@@ -485,6 +485,12 @@ junos:
     show validation session
     show validation database
   doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-validation-database.html
+sros:
+  cmd: |
+    # MD-CLI; origin validation is also turned on per EBGP neighbor or group
+    configure router "Base" origin-validation rpki-session 192.168.9.10 admin-state enable
+    configure router "Base" origin-validation rpki-session 192.168.9.10 port 323
+  doc: https://documentation.nokia.com/sr/25-3/7750-sr/books/md-cli-command-reference/router-router_0.html
 ```
 
 ```text
@@ -837,6 +843,12 @@ ios-xe:
       neighbor 10.0.1.1 route-map FROM-PEERS in
       neighbor 10.0.3.1 route-map FROM-PEERS in
   doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-origin-as-0.html
+junos:
+  cmd: |
+    set policy-options policy-statement validation term invalid from protocol bgp
+    set policy-options policy-statement validation term invalid from validation-database invalid
+    set policy-options policy-statement validation term invalid then reject
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/bgp_origin_validation.html
 ```
 
 ```bash on:client

@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: Meetostikku.PYITE
+PackageVersion: 0.0.0
+PackageLocale: en-US
+Publisher: PYITE contributors
+PublisherUrl: https://github.com/Meetostikku
+PackageName: PYITE
+PackageUrl: https://github.com/Meetostikku/pyite
+License: Apache-2.0 (code), CC-BY-SA-4.0 (learning content)
+LicenseUrl: https://github.com/Meetostikku/pyite/blob/main/LICENSE
+ShortDescription: Hands-on labs for networking, Linux, security and more, in one local VM.
+Description: |-
+  PYITE runs real routers, hosts and servers in a local VM (Multipass on Windows) with a web UI that shows
+  the topology, the packets and the workbook side by side. After the install it runs offline.
+  Run `pyite up` after installing to set up the VM.
+Tags:
+  - networking
+  - labs
+  - training
+  - containerlab
+ReleaseNotesUrl: https://github.com/Meetostikku/pyite/blob/main/CHANGELOG.md
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

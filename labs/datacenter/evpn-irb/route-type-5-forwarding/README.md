@@ -549,6 +549,12 @@ eos:
     show bgp evpn route-type ip-prefix ipv4
     show ip route vrf tenant-a
   doc: https://www.arista.com/en/um-eos/eos-ethernet-vpn-evpn
+junos:
+  cmd: show evpn ip-prefix-database l3-context tenant-a
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/nce/evpn-vxlan-interoperability-arista-eos-junos-os/evpn-vxlan-interoperability-arista-eos-junos-os.pdf
+sros:
+  cmd: show router bgp routes evpn ip-prefix
+  doc: https://documentation.nokia.com/sr/26-7/7750-sr/books/services-configuration-reference/show-commands.html
 ```
 
 <!-- only: srl -->

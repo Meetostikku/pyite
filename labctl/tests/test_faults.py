@@ -50,7 +50,7 @@ def test_probe_is_a_count_not_a_deadline(monkeypatch):
         raise OSError("no docker here")
 
     monkeypatch.setattr(faults.subprocess, "Popen", popen)
-    lab = type("L", (), {"container": lambda self, n: f"clab-x-{n}"})()
+    lab = type("L", (), {"id": "x", "nodes": {"h1": {}}, "container": lambda self, n: f"clab-x-{n}"})()
     rec = {"node": "h1", "dst": "10.0.0.2"}
     faults._run_probe(lab, rec, lambda: None, 6.0)
     argv = seen[0]
@@ -85,3 +85,26 @@ def test_unreachable_errors_are_not_replies():
     out[-1:-1] = [f"[{1.0 + i * 0.01:.6f}] From 192.168.1.1 icmp_seq={101 + i} Destination Net Unreachable" for i in range(200)]
     r = faults.measure(out, t_fault=1.0, t_end=3.0)
     assert not r["back"] and r["received"] == 100
+
+
+def test_a_frozen_node_forwards_nothing_until_it_thaws(monkeypatch):
+    """#2872: docker pause stops the node's processes, not its kernel: its own link ends drop what they send
+    while it is frozen (before the pause), and stop dropping when it thaws (after the unpause)."""
+    from types import SimpleNamespace
+    from conftest import FakeLab, FakeLink
+    lab = FakeLab("frz", {"r1": {"kind": "frr"}, "r2": {"kind": "frr"}, "r3": {"kind": "frr"}},
+                  [FakeLink("r1", "eth1", "r2", "eth1"), FakeLink("r3", "eth1", "r2", "eth2")])
+    calls = []
+    monkeypatch.setattr(faults.core, "sh", lambda argv, **kw: calls.append(argv) or SimpleNamespace(returncode=0, stdout="", stderr=""))
+    monkeypatch.setattr(faults.core, "pid", lambda lab, node: {"r1": 11, "r2": 22, "r3": 33}[node])
+    monkeypatch.setattr(faults, "_save", lambda lab, st: None)
+    faults._state.pop(lab.id, None)
+    faults.apply(lab, "node", "r2", "hang")
+    drops = [c for c in calls if "filter" in c]
+    assert [(c[2], c[c.index("dev") + 1]) for c in drops] == [("22", "eth1"), ("22", "eth2")]   # only r2's own ends
+    assert all(str(faults.HANG_PREF) in c and c[-1] == "drop" for c in drops)
+    assert calls.index(drops[-1]) < calls.index(["docker", "pause", lab.container("r2")])
+    calls.clear()
+    faults.restore(lab, "node:r2")
+    assert calls[0] == ["docker", "unpause", lab.container("r2")]
+    assert [c[c.index("dev") + 1] for c in calls[1:] if "del" in c] == ["eth1", "eth2"]

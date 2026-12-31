@@ -31,6 +31,7 @@ from pathlib import Path
 import yaml
 
 from . import core
+from . import store   # packs/ through the root helper where this process can't write it (#2903)
 from .core import LabError
 
 FORMAT = 2   # ADR-0017: uids and order lists
@@ -50,7 +51,10 @@ SKIP = {"__pycache__", ".DS_Store", ".git"}
 
 
 def incoming_dir() -> Path:
-    return core.PACKS_DIR / ".incoming"
+    """Where a pack is unpacked and checked before it is installed: packs/.incoming, or .run/incoming where this
+    process can't write packs/ (the web UI on a Linux host with the root helper on, #2903)."""
+    d = core.PACKS_DIR / ".incoming"
+    return core.RUN_DIR / "incoming" if store._via_helper(d) else d
 
 
 # ---------------------------------------------------------------- export
@@ -448,13 +452,26 @@ def commit(token: str, replace: bool = False, allow: bool = False, as_id: str | 
     if dest.exists():
         if not replace:
             raise LabError(f"a pack called '{root.name}' is already installed: replace it, or import under another name")
-        old = core.PACKS_DIR / ".incoming" / f"replaced-{root.name}-{int(time.time())}"
-        dest.rename(old)
-        shutil.rmtree(old, ignore_errors=True)
+        if store._via_helper(dest):
+            store.rmtree(dest)
+        else:
+            old = core.PACKS_DIR / ".incoming" / f"replaced-{root.name}-{int(time.time())}"
+            dest.rename(old)
+            shutil.rmtree(old, ignore_errors=True)
     reissued = _reissue(root, copies(root, replace=replace))
-    shutil.move(str(root), str(dest))
+    if store._via_helper(dest):   # staged in .run: copied in through the root helper (#2903)
+        store.copytree(root, dest)
+    else:
+        shutil.move(str(root), str(dest))
     shutil.rmtree(root.parent, ignore_errors=True)
-    return {"id": dest.name, "reissued": reissued, "path": str(dest.relative_to(core.REPO)) if dest.is_relative_to(core.REPO) else str(dest),
+    allow_note = None
+    if allow and r["asks"]:   # the root helper keeps the allowance (ADR-0022); with it off, nothing to record
+        from . import priv
+        try:
+            priv.pack_allow(dest.name)
+        except LabError as e:
+            allow_note = f"installed, but its settings are not allowed yet ({e}): labctl packs --allow {dest.name}"
+    return {"id": dest.name, "reissued": reissued, **({"allow_note": allow_note} if allow_note else {}), "path": str(dest.relative_to(core.REPO)) if dest.is_relative_to(core.REPO) else str(dest),
             "labs": [l["id"] for l in r["labs"]]}
 
 
@@ -473,4 +490,4 @@ def remove(pack_id: str) -> None:
     d = core.PACKS_DIR / pack_id
     if not (d / "pack.yaml").is_file():
         raise LabError(f"no pack '{pack_id}' in packs/")
-    shutil.rmtree(d)
+    store.rmtree(d)

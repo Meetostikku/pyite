@@ -7,6 +7,8 @@ objectives:
   - Explain why OSPF partitions routing domains into areas around Area 0 and why inter-area routing behaves like distance vector
   - Observe Area Border Router (ABR) promotion and Type 3 Summary-LSA origination across SR Linux and FRR
 
+layers: {areas: true}   # the map writes each port's OSPF area: Area 0 and Area 1 meet at the ABR
+
 checks:
   - name: "Task 1: r2 forms a Full Area 0 adjacency with r3 on ethernet-1/2.0"
     node: r2

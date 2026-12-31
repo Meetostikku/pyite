@@ -8,13 +8,15 @@ objectives:
   - Find which link adds the delay, once the trace says it's between two services
   - Compare runs before and after a change, by their medians
 checks:
-  - name: "Task 3: Jaeger holds an order whose call to back spent 70 ms or more between the services"
+  - name: "Task 3: Jaeger holds a run of 20 or more orders whose call to back spent 70 ms or more between the services"
     node: obs
     via: sh
     wait: 30
+    # 20 orders, not one: the delay slows every order of Task 3's run (all 30 near 90 ms), while a busy host
+    # only slows the odd order, and earlier steps' orders stay in Jaeger for the hour (#2897).
     cmd: |
-      trace-table --last 500 --rows 500 --minutes 60
-    regex: '(?m)^[0-9a-f]{8} +\S+ +\S+ +\S+ +([7-9][0-9]|[1-9][0-9]{2,})\.[0-9] +ok'
+      trace-table --last 500 --rows 500 --minutes 60 | awk '$1 ~ /^[0-9a-f]{8}$/ && $6 == "ok" && $5 + 0 >= 70 {n++} END {print n + 0}'
+    regex: '^ *([2-9][0-9]|[1-9][0-9]{2,}) *$'
     hint: "Is the delay on r1's eth4 (tc qdisc show dev eth4 on r1)? Did you send orders after adding it? The network column is front's call minus back's own time."
   - name: "Task 5: Jaeger holds an order where back's own server span took 70 ms or more"
     node: obs

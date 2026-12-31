@@ -29,7 +29,8 @@ def _setns(fd: int):
 
 def compile_filter(expr: str) -> bytes:
     """A tcpdump filter expression as the classic BPF program tcpdump itself would attach (needs root)."""
-    r = subprocess.run(["tcpdump", "-i", "lo", "-ddd", expr], capture_output=True, text=True, timeout=30)
+    from . import priv
+    r = priv.compile_filter(expr)
     if r.returncode:
         raise ValueError(f"bad capture filter: {r.stderr.strip()}")
     nums = [int(x) for x in r.stdout.split()]

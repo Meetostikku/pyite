@@ -10,9 +10,10 @@ import sys
 import textwrap
 from pathlib import Path
 
-from . import core
+from . import core, priv
 from .core import LabError
 
+HELPER_ROOT = {"rootd", "agent"}   # root even with root_helper on: the helper, and labctl agent until it folds in
 NO_ROOT = {"list", "show", "validate", "render", "clab", "guide", "new", "prompt", "export", "import", "packs", "move", "plugins", "import-from", "lessons", None}
 
 C = {"ok": "\033[32m", "bad": "\033[31m", "dim": "\033[2m", "b": "\033[1m", "x": "\033[0m"}
@@ -21,7 +22,12 @@ if not sys.stdout.isatty():
 
 
 def cmd_list(a):
-    running = core.running_labs() if core.which("docker") and os.geteuid() == 0 else set()
+    running = set()
+    if core.which("docker") and (os.geteuid() == 0 or priv.remote()):
+        try:
+            running = core.running_labs()
+        except LabError:   # the root helper isn't up: list the labs anyway
+            pass
     module = None
     for lab in core.all_labs():
         s = lab.summary()
@@ -204,6 +210,15 @@ def cmd_agent(a):
     return agent.run()
 
 
+def cmd_rootd(a):
+    """The root helper in the foreground (ADR-0022): systemd's pyite-rootd.service runs this."""
+    from pathlib import Path
+
+    from . import rootd
+    rootd.serve(Path(a.socket) if a.socket else None)
+    return 0
+
+
 SETUP_FAILED_EXIT = 3   # labctl start/reset/next: the lab is up, but a node's setup script failed (#1948)
 
 
@@ -268,7 +283,7 @@ def _start(a):
         print(f"series {lab.series['id']} is up: moving to lab {lab.series['step']} ...")
     else:
         print(f"deploying {lab.clab_name} ({len(lab.nodes)} nodes, {len(lab.links)} links) ...")
-    for done in core.start(lab):
+    for done in priv.lab_start(lab):
         print(f"  applied the solution of {done}")
     if a.solved:
         cmd_solve(a)
@@ -302,7 +317,7 @@ SPARE_MB = 512   # room left over after a new lab's estimated memory (the web UI
 
 def _stop_running(name: str) -> None:
     try:
-        core.destroy(core.find_lab(core.unscoped(name)))
+        priv.lab_destroy(core.find_lab(core.unscoped(name)))
     except LabError:
         pass
 
@@ -378,14 +393,14 @@ def cmd_stop(a):
         print("no labs running")
     for lab in targets:
         print(f"destroying {lab.id} ...")
-        for line in (core.destroy(lab) or "").splitlines():   # what containerlab left and labctl cleaned up (#623)
+        for line in (priv.lab_destroy(lab) or "").splitlines():   # what containerlab left and labctl cleaned up (#623)
             if line.startswith(core.STOP_NOTE):
                 print(line)
 
 
 def cmd_reset(a):
     lab = core.find_lab(a.lab)
-    core.destroy(lab)
+    priv.lab_destroy(lab)
     a.exclusive, a.solved = False, False
     return cmd_start(a)
 
@@ -417,8 +432,8 @@ def cmd_status(a):
         at = f"  (lab {lab.series['step']} of {len(lab.series['labs'])} in {rid})" if lab.series else ""
         print(f"{C['b']}{lab.id}{C['x']}  {lab.title}{at}")
         print(f"  {C['dim']}{core.containers_line(lab)}{C['x']}")
-        r = core.sh(["docker", "ps", "--filter", f"label=containerlab={rid}", "--format",
-                     "  {{.Names}}\t{{.Status}}"])
+        r = priv.docker_read(["ps", "--filter", f"label=containerlab={rid}", "--format",
+                              "  {{.Names}}\t{{.Status}}"])
         print(r.stdout.rstrip())
         failed = core.setup_failed(lab)
         if failed:   # #1948: the lab came up partly built
@@ -480,7 +495,7 @@ def cmd_connect(a):
     shell = ["bash"] if a.shell else k.get("shell", ["sh"])
     if a.shell and core.is_frr(lab.nodes[a.node]["kind"]):
         shell = ["sh"]
-    os.execvp("docker", ["docker", "exec", "-it", lab.container(a.node), *shell])
+    priv.node_execvp(lab, a.node, shell)
 
 
 def cmd_traffic(a):
@@ -662,7 +677,6 @@ def cmd_capture(a):
         d = lab.run_dir / "captures"
         d.mkdir(parents=True, exist_ok=True)
         out = str(d / f"{node}_{iface}_after{after}{'_during' if during else ''}_{time.strftime('%Y%m%d-%H%M%S')}.pcap")
-    argv = core.tcpdump_argv(lab, node, iface, bpf, pcap=bool(out), count=a.count)
 
     if after is not None and not during and not _apply_steps(lab, steps):
         print("solution step failed: not capturing", file=sys.stderr)
@@ -670,7 +684,8 @@ def cmd_capture(a):
     f = open(out, "wb") if out else None
     proc = None
     try:
-        proc = subprocess.Popen(argv, stdout=f or None, stderr=subprocess.PIPE if f else None)
+        proc = priv.capture_open(lab, node, iface, "tcpdump", bpf=bpf, pcap=bool(out), count=a.count,
+                                 stdout=f or None, stderr=subprocess.PIPE if f else None)
         if f:
             # stdout, not tcpdump -w <file>: labctl writes the file, so tcpdump's own write limits (AppArmor,
             # dropped privileges) can't leave an empty pcap behind (Q83)
@@ -767,6 +782,8 @@ def cmd_import(a):
             return 1
     done = packs.commit(r["token"], replace=a.replace, allow=a.allow)
     print(f"{C['ok']}imported{C['x']} {done['id']} into {done['path']}: {len(done['labs'])} labs (labctl list {done['id']})")
+    if done.get("allow_note"):
+        print(f"{C['bad']}note{C['x']} {done['allow_note']}")
 
 
 def cmd_plugins(a):
@@ -795,6 +812,8 @@ def cmd_import_from(a):
     from . import plugins
     done = plugins.import_from(a.plugin, _params(a.param), replace=a.replace, allow=a.allow)
     print(f"{C['ok']}imported{C['x']} {done['id']} into {done['path']}: {len(done['labs'])} labs (labctl list {done['id']})")
+    if done.get("allow_note"):
+        print(f"{C['bad']}note{C['x']} {done['allow_note']}")
 
 
 def cmd_lessons(a):
@@ -808,6 +827,14 @@ def cmd_packs(a):
     if a.remove:
         packs.remove(a.remove)
         print(f"removed pack {a.remove}")
+        return
+    if a.allow:
+        r = priv.pack_allow(a.allow)
+        if r is None:
+            print(f"pack {a.allow}: nothing to record (the root helper is off)")
+        else:
+            print(f"allowed pack {a.allow}: " + (", ".join(f"{k} ({len(v)})" for k, v in r["labs"].items())
+                                                  or "it asks for nothing beyond the policy"))
         return
     labs = core.all_labs(include_off=True)
     for d in core.pack_dirs():
@@ -875,6 +902,10 @@ def build_parser():
     s = sub.add_parser("agent", help="keep lab state right when labs are deployed or destroyed outside labctl "
                                      "(the containerlab VS Code extension)")
     s.set_defaults(fn=cmd_agent)
+    s = sub.add_parser("rootd", help="the root helper (ADR-0022, root_helper: on): serve the web server's root actions "
+                                     "on a Unix socket")
+    s.add_argument("--socket", help="listen here instead of systemd's socket or /run/pyite/rootd.sock")
+    s.set_defaults(fn=cmd_rootd)
 
     s = sub.add_parser("start", help="deploy a lab (other running labs keep running; none is stopped without approval)",
                        description="Deploy a lab. Other running labs keep running. When the VM hasn't the memory "
@@ -936,6 +967,7 @@ def build_parser():
     s = sub.add_parser("traffic", help="crafted traffic (flows with traffic.generator): start, stop, status")
     s.add_argument("lab"); s.add_argument("action", nargs="?", default="status", choices=["start", "stop", "status"])
     s.set_defaults(fn=cmd_traffic)
+    from . import videos; videos.add_parser(sub)   # labctl videos list|get|rm (pyite videos, the installers)
     from . import move; move.add_parser(sub)   # labctl move: a lesson to another module, a module to another area (#1489)
     from . import flowgen; flowgen.add_parser(sub)   # labctl flows list|capture (the viewer's flow skeletons)
     s = sub.add_parser("capture", help="tcpdump a node interface (or -o file.pcap; --after N solves first)")
@@ -984,6 +1016,8 @@ def build_parser():
     s.add_argument("lab"); s.add_argument("--generator", required=True); s.set_defaults(fn=cmd_lessons)
     s = sub.add_parser("packs", help="list installed packs, or remove one")
     s.add_argument("--remove", metavar="PACK", help="delete an installed pack (not your own labs)")
+    s.add_argument("--allow", metavar="PACK", help="allow an installed pack's settings beyond the root helper's "
+                   "topology policy (ADR-0022), as you did at import")
     s.set_defaults(fn=cmd_packs)
     s = sub.add_parser("prompt", help="print an LLM prompt that writes a lab for you (Gemini, Claude...)")
     s.add_argument("describe", nargs="?"); s.add_argument("--gemini", action="store_true", help="send it to the gemini CLI")
@@ -997,10 +1031,13 @@ def main(argv=None):
     if not getattr(a, "fn", None):
         p.print_help()
         return 0
-    if a.cmd not in NO_ROOT and os.geteuid() != 0:
+    # with root_helper on, root work goes to the helper (ADR-0022): only the helper itself and the event follower
+    # still run as root here
+    needs_root = a.cmd not in NO_ROOT and (a.cmd in HELPER_ROOT or not priv.remote())
+    if needs_root and os.geteuid() != 0:
         # keep PYITE_PACKS, or a pack outside packs/ lists fine but can't be started; PYITE_LAB_PREFIX, or
         # a session's labs would start under the shared names (#252)
-        env = [k for k in ("PYITE_PACKS", core.PREFIX_ENV) if os.environ.get(k)]
+        env = [k for k in ("PYITE_PACKS", core.PREFIX_ENV, "PYITE_ROOT_HELPER") if os.environ.get(k)]
         keep = [f"--preserve-env={','.join(env)}"] if env else []
         os.execvp("sudo", ["sudo", *keep, sys.executable, os.path.realpath(sys.argv[0]), *sys.argv[1:]])
     core.share_run_dir()   # .run stays the learner's to clean up, though labctl runs as root

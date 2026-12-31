@@ -933,7 +933,10 @@ async function openLab(id) {
   document.title = `${lab.title} · PYITE`;
   document.body.classList.toggle("reading", lab.type === "reading");   // no lab buttons for a lesson
   selectedFlow = null; flowData = []; prevCounters = null; addrMap = null;
-  restoreLayout();
+  PEERS.last = null;   // the lab before's peering never draws on this map (#2877)
+  PORTS.data = PORTS.lab = null;   // the lab before's port labels never draw on this map
+  setLayers(TOPO_L.loadFor(LAYERS_DEFAULT, lab.id, lab.layers), true);   // this lab's own layers (lab.yaml layers:, or as last left)
+  restoreLayout();   // its panels draw with them
   updateState();
   if (PROFILE) post(`/profiles/${PROFILE.id}/labs/${id}`, {action: "open"}).then(r => { PROGRESS.labs[pkey(id)] = r; }).catch(() => {});
 }
@@ -1394,10 +1397,11 @@ components.topology = (params, el, api) => {
     else if (i.dataset.peer) LAYERS.peer[i.dataset.peer] = i.checked;
     else if (i.dataset.k) LAYERS[i.dataset.k] = i.checked;
     saveLayers();
-    if (before.links !== LAYERS.links) { prevCounters = null; if (LAYERS.links !== "flows") $(".flowbox", el).style.display = "none"; applyVlans(); }
-    if (before.cp !== LAYERS.cp) drawFlows();
-    PEERS.prev = {}; clearPeers(); if (showPeers() && PEERS.last) drawPeers(PEERS.last);   // redraw now, not on the next (slow) poll
-    applyIfNames(); overlayTick();
+    layersChanged(before);
+  });
+  lm.addEventListener("click", e => {   // ↺ Lab defaults: what the lab opens with (its lab.yaml layers:, else PYITE's)
+    if (!e.target.closest("[data-reset]") || !lab) return;
+    setLayers(TOPO_L.labDefaults(LAYERS_DEFAULT, lab.layers)); saveLayers();
   });
   $(".clearSel", el).onclick = clearSelection;
   // Draw once the panel has a real size (it may start in a background tab or a hidden window), then refit on resize.
@@ -1437,15 +1441,57 @@ const T = sel => topoEl && (topoEl.querySelector(sel) || document.querySelector(
 // One menu, each layer chosen on its own and remembered in this browser. "links" colours the links, so its
 // choices are exclusive; everything else stacks.
 const LAYERS_KEY = TOPO_L.KEY;
-const LAYERS_DEFAULT = {links: "flows", cp: false, ifnames: true, peer: {ospf: true, ospf6: true, isis: true, bgp: true, ldp: true,
-  msdp: true, pim: true, bfd: true, lacp: true, vrrp: true, ptp: true, ntp: true, igmp: true, mld: true, lldp: true, rpki: true, bmp: true}};
+const LAYERS_DEFAULT = {links: "flows", cp: false, ifnames: true, ips: false, areas: false, peer: {ospf: true, ospf6: true, isis: true, bgp: true, ldp: true,
+  msdp: true, pim: true, bfd: true, lacp: true, vrrp: true, ptp: true, ntp: true, igmp: true, mld: true, lldp: true, rpki: true, bmp: true, stp: true}};
 const LAYERS = TOPO_L.load(LAYERS_DEFAULT);
-const saveLayers = () => TOPO_L.save(LAYERS);
-function layersMenuHtml() { return TOPO_L.menuHtml(LAYERS, {peering: [["ospf", "ospf6", "bgp"], ["isis", "ldp", "msdp"], ["pim", "bfd", "lacp"], ["igmp", "mld", "lldp"], ["rpki", "bmp"]]}); }
+const saveLayers = () => TOPO_L.saveFor(LAYERS, lab?.id);   // for this lab, and the browser's last choice
+function layersMenuHtml() { return TOPO_L.menuHtml(LAYERS, {labReset: !!lab, portInfo: true, peering: [["ospf", "ospf6", "bgp"], ["isis", "ldp", "msdp"], ["pim", "bfd", "lacp"], ["igmp", "mld", "lldp"], ["rpki", "bmp", "stp"]]}); }
+// after the layers change (a menu click, a lab opening, ↺ Lab defaults): redraw what they show, now
+function layersChanged(before) {
+  const el = topoEl;
+  if (before.links !== LAYERS.links) { prevCounters = null; if (el && LAYERS.links !== "flows") $(".flowbox", el).style.display = "none"; applyVlans(); }
+  if (before.cp !== LAYERS.cp) drawFlows();
+  if (before.peer.stp !== LAYERS.peer.stp) applySwitchStates(SWITCHES);
+  if ((LAYERS.ips || LAYERS.areas) && !(before.ips || before.areas)) PORTS.at = 0;   // fetch them now
+  PEERS.prev = {}; clearPeers(); if (showPeers() && PEERS.last) drawPeers(PEERS.last);   // redraw now, not on the next (slow) poll
+  applyIfNames(); overlayTick();
+}
+function setLayers(next, quiet = false) {   // quiet: a lab is opening, and its panels will draw with them
+  const before = structuredClone(LAYERS);
+  for (const k of Object.keys(LAYERS)) delete LAYERS[k];
+  Object.assign(LAYERS, structuredClone(next));
+  const m = topoEl && $(".layers", topoEl); if (m) m.innerHTML = layersMenuHtml();
+  if (!quiet) layersChanged(before);
+}
 const ovlMode = () => LAYERS.links;
 const showCp = () => LAYERS.cp;
-const showPeers = () => Object.values(LAYERS.peer).some(Boolean);
-const applyIfNames = () => { if (TOPO) TOPO.ifnames(LAYERS.ifnames); };   // port names on or off: the other labels can use their room
+const showPeers = () => Object.entries(LAYERS.peer).some(([k, on]) => on && k !== "stp");   // STP comes from /switches, not /peers
+const applyIfNames = () => { if (TOPO) { TOPO.ifnames(LAYERS.ifnames); TOPO.portInfo(portLines()); } };   // port names on or off: the other labels can use their room
+// Layers ▸ IP addresses, OSPF areas / IS-IS levels: lines under each port's name, from GET /labs/<id>/ports
+const PORTS = {data: null, at: 0, lab: null};
+const PORTS_EVERY = 10000;   // ms: addresses and areas change only when someone configures them
+async function pollPorts() {
+  if (!(LAYERS.ips || LAYERS.areas) || !lab?.running) return;
+  if (PORTS.lab === lab.id && Date.now() - PORTS.at < PORTS_EVERY) return;
+  const id = lab.id;   // the lab may change while this is in flight: the answer is labelled with the one asked
+  PORTS.at = Date.now();
+  try { const d = await api(`/labs/${id}/ports`); PORTS.data = d; PORTS.lab = id; } catch { /* the next tick tries again */ }
+}
+function portLines() {
+  if (!(LAYERS.ips || LAYERS.areas) || !lab?.running || PORTS.lab !== lab?.id || !PORTS.data) return {};
+  const at = (n, i) => (PORTS.data[n] || {})[i] || {};
+  const scope = p => [p.area, p.isis].filter(Boolean).join(" · ");
+  const out = {};
+  for (const l of lab.links) {
+    const ends = [[l.a, l.a_if], [l.b, l.b_if]], pa = ends.map(([n, i]) => at(n, i));
+    const differ = pa[0].area && pa[1].area && pa[0].area !== pa[1].area;   // an area mismatch: no neighbor forms
+    ends.forEach(([n, i], k) => {
+      const sc = scope(pa[k]), lines = [...(LAYERS.ips ? pa[k].ips || [] : []), ...(LAYERS.areas && sc ? [sc + (differ ? " ≠" : "")] : [])];
+      if (lines.length) out[`${n}|${i}`] = lines;
+    });
+  }
+  return out;
+}
 
 // The map is drawn by its renderer (topo-svg.js, the interface described at its top): app.js keeps the lab's
 // state and tells it what to show.
@@ -1475,14 +1521,15 @@ function applySwitchStates(sw) {
   SWITCHES = sw || {};
   if (!TOPO) return;
   const R = TOPO, colors = STP_COLORS(), changed = [], stp = {}, blocked = new Set();
-  lab.nodes.forEach(n => { const s = SWITCHES[n.id]; R.node(n.id).style({root: !!s?.bridges?.some(b => b.stp && b.is_root)}); });
+  const on = LAYERS.peer.stp !== false;   // Layers ▸ Peering ▸ STP: port dots, the root's crown, blocked links, pulses
+  lab.nodes.forEach(n => { const s = SWITCHES[n.id]; R.node(n.id).style({root: on && !!s?.bridges?.some(b => b.stp && b.is_root)}); });
   for (const [node, s] of Object.entries(SWITCHES)) for (const b of s.bridges) for (const p of b.ports) {
     const l = lab.links.find(x => (x.a === node && x.a_if === p.ifname) || (x.b === node && x.b_if === p.ifname));
     if (!l) continue;
-    if (b.stp) (stp[l.id] ||= {})[l.a === node ? "a" : "b"] = {color: colors[p.state] || colors.disabled, state: p.state};
-    if (b.stp && p.state === "blocking") blocked.add(l.id);
+    if (b.stp && on) (stp[l.id] ||= {})[l.a === node ? "a" : "b"] = {color: colors[p.state] || colors.disabled, state: p.state};
+    if (b.stp && on && p.state === "blocking") blocked.add(l.id);
     const key = `${node}:${p.ifname}`;
-    if (prevPortStates[key] && prevPortStates[key] !== p.state) changed.push(l.id);
+    if (on && prevPortStates[key] && prevPortStates[key] !== p.state) changed.push(l.id);
     prevPortStates[key] = p.state;
   }
   lab.links.forEach(l => R.link(l.id).style({stp: stp[l.id] || null, blocked: blocked.has(l.id)}));
@@ -1676,10 +1723,12 @@ async function overlayTick() {
   const wantFlows = mode === "flows" || panel("flows") || dv.panels.some(p => p.id.startsWith("node:"));
   if (lab && lab.running) {
     // links and peers in parallel: peers reads every router and can be slow on a busy VM
-    const [ls, pd] = await TOPO_L.poll(api, `/labs/${lab.id}`, {links: !!TOPO, peers: TOPO && showPeers()});
-    if (ls && TOPO) applyLinkStates(ls);
+    const id = lab.id, same = () => lab && lab.id === id;   // another lab opened meanwhile: its map isn't this one's (#2877)
+    const [ls, pd] = await TOPO_L.poll(api, `/labs/${id}`, {links: !!TOPO, peers: TOPO && showPeers()});
+    if (ls && TOPO && same()) applyLinkStates(ls);
+    await pollPorts();
     applyIfNames();
-    if (pd && TOPO && showPeers()) try { drawPeers(pd); } catch (e) { console.warn("peers", e); }
+    if (pd && TOPO && showPeers() && same()) try { drawPeers(pd); } catch (e) { console.warn("peers", e); }
     if (wantFlows) flowData = await TOPO_L.get(api, `/labs/${lab.id}`, "flows", flowData);
     drawFlows();
     refreshFlowViews();
@@ -1842,7 +1891,7 @@ async function recordData(seconds) {
   flowViews.forEach(v => v(true));
 }
 const histEvents = () => TOPO_H.histEvents(HIST);
-const histExchanges = TOPO_H.histExchanges;   // one exchange: [[first, last], …] (topo-history.js)
+const histConversations = TOPO_H.histConversations;   // one conversation: [{idx, label}, …] (topo-history.js)
 const exKey = TOPO_H.exKey;
 const histGroup = TOPO_H.histGroup;           // one flooded or forwarded frame seen on several links
 function histSend(e) {
@@ -1883,18 +1932,21 @@ components.flows = (params, el) => {
     const sel = evs[HIST.sel];
     const ticks = evs.map((e, i) => `<line x1="${X(e.t)}" x2="${X(e.t)}" y1="${e.control ? 2 : 12}" y2="${e.control ? 20 : 30}" stroke="${protoColor(e.proto)}" stroke-width="${i === HIST.sel ? 4 : 1.5}" data-i="${i}"/>`).join("");
     const cursor = sel ? `<line x1="${X(sel.t)}" x2="${X(sel.t)}" y1="0" y2="32" stroke="var(--ink)" stroke-width="2"/>` : "";
-    const row = (e, i, cls = "") => `<tr class="ev${cls}${i === HIST.sel ? " sel" : ""}" data-i="${i}"><td class="muted">${fmtAgo(d.now - e.t)}</td><td>${esc(linkShort(e.link))}</td><td><span class="sw" style="background:${protoColor(e.proto)}"></span>${esc(e.proto)}${e.control ? "" : ' <span class="pill">data</span>'}</td><td>${esc(e.src)} → ${esc(e.dst || "")}</td><td class="muted info">${esc(e.info)}</td></tr>`;
+    const linksText = ls => { ls = [...new Set(ls.map(linkShort))]; return ls.length > 2 ? `${ls.length} links` : ls.join(", "); };
+    // copies: the same frame on other links (a conversation's member), one row that names its links
+    const row = (e, i, cls = "", copies = [i]) => `<tr class="ev${cls}${copies.includes(HIST.sel) ? " sel" : ""}" data-i="${i}"><td class="muted">${fmtAgo(d.now - e.t)}</td><td>${esc(linksText(copies.map(j => evs[j].link)))}</td><td><span class="sw" style="background:${protoColor(e.proto)}"></span>${esc(e.proto)}${e.control ? "" : ' <span class="pill">data</span>'}</td><td>${esc(e.src)} → ${esc(e.dst || "")}</td><td class="muted info">${esc(e.info)}</td></tr>`;
     let rows;
     if (!HIST.group) rows = evs.map((e, i) => row(e, i)).join("");
-    else rows = histExchanges(evs).map(([a, b]) => {
-      if (a === b) return row(evs[a], a);
-      const k = exKey(evs[a]), open = HIST.open.has(k) || (HIST.sel >= a && HIST.sel <= b);
-      const ls = [...new Set(evs.slice(a, b + 1).map(e => linkShort(e.link)))];
+    else rows = histConversations(evs).map(({idx, label, frames}) => {
+      const a = idx[0], b = idx[idx.length - 1];
+      if (frames.length === 1) return row(evs[a], a, "", idx);
+      const k = exKey(evs[a]), open = HIST.open.has(k) || idx.includes(HIST.sel);
+      const ls = [...new Set(idx.map(i => linkShort(evs[i].link)))];
       const dur = evs[b].t - evs[a].t;
-      return `<tr class="grp${open ? " open" : ""}" data-k="${esc(k)}" data-a="${a}"><td class="muted">${fmtAgo(d.now - evs[a].t)}</td><td>${esc(ls.length > 2 ? `${ls.length} links` : ls.join(", "))}</td>
-        <td><span class="caret">${open ? "▾" : "▸"}</span> <span class="sw" style="background:${protoColor(evs[a].proto)}"></span>${esc(evs[a].proto)} <b>×${b - a + 1}</b></td>
-        <td class="muted">${dur < 1 ? `${Math.round(dur * 1000)} ms` : `${dur.toFixed(1)} s`}</td><td class="muted info">${esc(evs[a].info)}</td></tr>`
-        + (open ? evs.slice(a, b + 1).map((e, j) => row(e, a + j, " member")).join("") : "");
+      return `<tr class="grp${open ? " open" : ""}" data-k="${esc(k)}" data-idx="${idx.join(",")}"><td class="muted">${fmtAgo(d.now - evs[a].t)}</td><td>${esc(ls.length > 2 ? `${ls.length} links` : ls.join(", "))}</td>
+        <td><span class="caret">${open ? "▾" : "▸"}</span> <span class="sw" style="background:${protoColor(evs[a].proto)}"></span>${esc(evs[a].proto)} <b>×${frames.length}</b></td>
+        <td class="muted">${esc(label)}${label ? " · " : ""}${dur < 1 ? `${Math.round(dur * 1000)} ms` : `${dur.toFixed(1)} s`}</td><td class="muted info">${esc(evs[a].info)}</td></tr>`
+        + (open ? frames.map(f => row(evs[f[0]], f[0], " member", f)).join("") : "");
     }).join("");
     const dec = sel && HIST.dec && HIST.dec.pk === sel.pk ? HIST.dec : null;
     const decode = !sel ? "" : `<div class="decode"><div class="row"><b>Packet decode</b><span class="muted">${esc(sel.proto)} on ${esc(linkShort(sel.link))}, ${fmtAgo(d.now - sel.t)}</span><span class="spacer"></span><button class="icon dx" aria-label="Close the decode" data-tip>✕</button></div>
@@ -1908,7 +1960,7 @@ components.flows = (params, el) => {
         <select class="f-proto"><option value="">all protocols</option>${protos.map(p => `<option ${p === HIST.proto ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>
         <select class="f-link"><option value="">all links</option>${links.map(l => `<option value="${esc(l)}" ${l === HIST.link ? "selected" : ""}>${esc(linkShort(l))}</option>`).join("")}</select>
         <select class="f-kind">${["all", "control", "data"].map(k => `<option ${k === HIST.kind ? "selected" : ""}>${k}</option>`).join("")}</select>
-        <label class="muted" title="Fold each exchange (packets of one protocol less than a second apart) into one row"><input type="checkbox" class="f-group" ${HIST.group ? "checked" : ""}> group exchanges</label>
+        <label class="muted" title="Fold each conversation into one row: one OSPF neighbor, one DHCP transaction, one ARP request and its reply (packets less than a second apart)"><input type="checkbox" class="f-group" ${HIST.group ? "checked" : ""}> group conversations</label>
         <span class="muted">${evs.length} packets${d.truncated ? " (newest only)" : ""}</span></div>
       ${evs.length ? `<div class="evlist"><table class="hops"><tr><th>when</th><th>link</th><th>protocol</th><th>from → to</th><th>what</th></tr>${rows}</table></div>`
         : `<div class="empty">${d.error ? esc(d.error) : HIST.zoom ? "No packets in the zoomed range." : lab.running ? "Nothing recorded in the last 5 minutes yet. Protocol traffic (hellos, ARP, DHCP…) appears here as it happens; press Record data to include pings and other traffic." : "Start the lab: protocol traffic is recorded from the moment it starts."}</div>`}
@@ -1925,8 +1977,8 @@ components.flows = (params, el) => {
     if (sel) loadDecode(sel);
     $$("tr.ev", el).forEach(r => r.onclick = () => { histStop(); select(+r.dataset.i); });
     $$("tr.grp", el).forEach(r => r.onclick = () => {
-      const k = r.dataset.k, a = +r.dataset.a;
-      if (r.classList.contains("open")) { HIST.open.delete(k); if (HIST.sel >= a) HIST.sel = -1; }
+      const k = r.dataset.k, idx = r.dataset.idx.split(",").map(Number);
+      if (r.classList.contains("open")) { HIST.open.delete(k); if (idx.includes(HIST.sel)) HIST.sel = -1; }
       else HIST.open.add(k);
       drawHist();
     });

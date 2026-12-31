@@ -19,7 +19,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from . import core
+from . import core, priv
 
 INTERVAL = 5          # seconds between samples
 IDLE = 60             # stop sampling this long after the last request
@@ -300,7 +300,7 @@ def vm_info(disk_total_gb: float | None = None) -> dict:
 def measure(only: set[str] | None = None) -> tuple[dict, float]:
     """Each running lab's memory and CPU now, per node (with its kind and image), and the memory of the
     containers that aren't lab nodes (edgeshark and the like). only: just these containerlab labs."""
-    ps = core.sh(["docker", "ps", "--no-trunc", "--format",
+    ps = priv.docker_read(["ps", "--no-trunc", "--format",
                   '{{.ID}}\t{{.Names}}\t{{.Label "nf-kind"}}\t{{.Label "containerlab"}}\t{{.Image}}'])
     labs: dict[str, dict] = {}
     services = 0.0

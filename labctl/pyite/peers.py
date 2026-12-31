@@ -18,7 +18,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import core
+from . import core, priv
 
 _CACHE: dict[str, tuple[float, dict]] = {}
 _ADDRS: dict[str, tuple[float, dict]] = {}
@@ -43,7 +43,7 @@ def _srl_if(name: str) -> str:
 
 def _sh(lab, node, argv, timeout=8):
     try:
-        r = core.sh(["docker", "exec", lab.container(node), *argv], timeout=timeout)
+        r = priv.node_exec(lab, node, argv, timeout=timeout)
         return r.stdout if r.returncode == 0 else ""
     except Exception:
         return ""
@@ -260,7 +260,7 @@ def _parse_srl(node, txt: str) -> list:
 
 def _srl(lab, node):
     try:
-        r = core.sh(["docker", "exec", "-i", lab.container(node), "sr_cli", "-d"], timeout=8, input=_srl_cmds(_features(lab)))
+        r = priv.node_exec(lab, node, ["sr_cli", "-d"], timeout=8, input=_srl_cmds(_features(lab)))
         return _parse_srl(node, r.stdout)
     except Exception:
         return []
@@ -604,6 +604,118 @@ def snapshot(lab) -> dict:
     with _LOCK:
         _CACHE[lab.id] = (time.time(), snap)
     return snap
+
+
+# ---------------------------------------------------------------- port labels (Layers ▸ IP addresses, areas)
+_PORTS: dict[str, tuple[float, dict]] = {}
+PORTS_TTL = 10   # seconds: addresses and areas change only when someone configures them
+
+
+def _area(a: str) -> str:
+    """0.0.0.0 -> "area 0", 0.0.0.10 -> "area 10", 10.1.1.1 -> "area 10.1.1.1" (as it was written, most likely)."""
+    p = (a or "").split()[0].split(".")
+    if len(p) == 4 and all(x.isdigit() for x in p):
+        n = (int(p[0]) << 24) | (int(p[1]) << 16) | (int(p[2]) << 8) | int(p[3])
+        return f"area {n}" if n < 65536 else f"area {a.split()[0]}"
+    return f"area {a}" if a else ""
+
+
+def _ip_addrs(text: str) -> dict:
+    """`ip -j addr` -> {ifname: ["10.0.0.1/31", "2001:db8::1/64"]}: global addresses only (no link-local)."""
+    out = {}
+    for i in _json(text, []):
+        for a in i.get("addr_info") or []:
+            if a.get("scope") == "global" and a.get("local"):
+                out.setdefault(i.get("ifname", ""), []).append(f"{a['local']}/{a.get('prefixlen')}")
+    return out
+
+
+def _ospf_areas(text: str) -> dict:
+    """FRR `show ip ospf interface json` -> {ifname: "area 0"}."""
+    out = {}
+    for ifn, d in ((_json(text, {}) or {}).get("interfaces") or {}).items():
+        if isinstance(d, dict) and d.get("area") and d.get("ospfEnabled", True):
+            out[ifn] = _area(str(d["area"]))
+    return out
+
+
+_PORT_PROBE = r"""
+ip -j addr 2>/dev/null; echo @@OSPFIF
+[ -n "$FRR" ] && pidof ospfd >/dev/null 2>&1 && vtysh -c 'show ip ospf interface json'
+echo @@ISIS
+[ -n "$FRR" ] && pidof isisd >/dev/null 2>&1 && vtysh -c 'show isis neighbor json'
+true
+"""
+_SRL_PORTS = ("info from state interface * subinterface * ipv4 address *\n"
+              "info from state interface * subinterface * ipv6 address *\n"
+              "info from state network-instance * protocols ospf instance * area * interface * oper-state\n")
+
+
+def _parse_srl_ports(txt: str) -> dict:
+    """{if: {"ips": [...], "area": "area 0"}} from _SRL_PORTS's output."""
+    out = {}
+    for path, k, v in _blocks(txt):
+        if not path:
+            continue
+        last = path[-1]
+        if path[0].startswith("interface ") and last.startswith("address ") and ("ipv4" in path or "ipv6" in path):
+            ip = last.split()[1]
+            if not ip.lower().startswith("fe80") and k == "status":   # one leaf per address is enough
+                ips = out.setdefault(_srl_if(path[0].split()[1]), {}).setdefault("ips", [])
+                if ip not in ips:
+                    ips.append(ip)
+        elif "ospf" in path and last.startswith("interface ") and k == "oper-state":
+            area = next((x.split()[1] for x in path if x.startswith("area ")), "")
+            out.setdefault(_srl_if(last.split()[1]), {})["area"] = _area(area)
+    return out
+
+
+def _isis_levels(ends: list) -> dict:
+    """{if: "L2"} from IS-IS ends ("L2 Up", "L1 Up" ...): the levels of the adjacencies on each interface."""
+    lv = {}
+    for e in ends:
+        if e.get("proto") == "isis" and e.get("if"):
+            m = re.match(r"(L[12])\b", e.get("state", ""))
+            if m:
+                lv.setdefault(e["if"], set()).add(m.group(1))
+    return {i: "·".join(sorted(x)) for i, x in lv.items()}
+
+
+def _ports_one(lab, node) -> dict:
+    kind = lab.nodes[node]["kind"]
+    if kind == "srl":
+        try:
+            r = priv.node_exec(lab, node, ["sr_cli", "-d"], timeout=8, input=_SRL_PORTS
+                               + ("info from state network-instance * protocols isis instance * interface * adjacency * adjacency-level *\n"
+                                  if _features(lab).get("isis") else ""))
+            txt = r.stdout
+        except Exception:
+            return {}
+        out = _parse_srl_ports(txt)
+        for ifn, lvl in _isis_levels(_parse_srl(node, txt)).items():
+            out.setdefault(ifn, {})["isis"] = lvl
+        return out
+    p = _parts("@@IP\n" + _sh(lab, node, ["sh", "-c", f"FRR={'1' if core.is_frr(kind) else ''}; " + _PORT_PROBE]))
+    out = {i: {"ips": ips} for i, ips in _ip_addrs(p.get("IP", "")).items()}
+    for ifn, area in _ospf_areas(p.get("OSPFIF", "")).items():
+        out.setdefault(ifn, {})["area"] = area
+    for ifn, lvl in _isis_levels(_frr(node, {"ISIS": p.get("ISIS", "")})).items():
+        out.setdefault(ifn, {})["isis"] = lvl
+    return out
+
+
+def ports(lab) -> dict:
+    """{node: {interface: {ips: [...], area: "area 0", isis: "L2"}}} for the running lab's routers and hosts,
+    cached PORTS_TTL seconds: what Layers ▸ IP addresses and OSPF areas / IS-IS levels write by each port."""
+    hit = _PORTS.get(lab.id)
+    if hit and time.time() - hit[0] < PORTS_TTL:
+        return hit[1]
+    if not core.topo_up(lab):
+        return {}
+    nodes = list(lab.nodes)
+    out = {n: r for n, r in zip(nodes, POOL.map(lambda n: _ports_one(lab, n), nodes)) if r}
+    _PORTS[lab.id] = (time.time(), out)
+    return out
 
 
 # ---------------------------------------------------------------- "BGP still converging" (Q82)

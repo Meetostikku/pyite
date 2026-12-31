@@ -411,6 +411,11 @@ eos:
      vxlan udp-port 4789
      vxlan vlan 10 vni 10010
   doc: https://www.arista.com/en/um-eos/eos-virtual-extensible-lans-vxlans
+ios-xe:
+  cmd: |
+    interface nve1
+     source-interface loopback0
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-16/configuration_guide/vxlan/b_1716_bgp_evpn_vxlan_9300_cg/configuring_evpn_vxlan_layer_2_overlay_network.html
 ```
 
 <!-- only: srl -->

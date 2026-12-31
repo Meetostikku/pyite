@@ -306,9 +306,9 @@ class Live:
 
     def _ip_links(self, node: str) -> dict:
         if node not in self._links:
-            from . import core
+            from . import core, priv
             try:
-                r = core.sh(["nsenter", "-t", str(core.pid(self.lab, node)), "-n", "ip", "-j", "-d", "link"], timeout=10)
+                r = priv.netns(self.lab, node, ["ip", "-j", "-d", "link"], timeout=10)
                 self._links[node] = {x["ifname"]: x for x in json.loads(r.stdout or "[]")}
             except (core.LabError, ValueError):
                 self._links[node] = {}

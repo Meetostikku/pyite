@@ -610,6 +610,8 @@ radtest bob bob-lab-pass 192.168.20.10 0 lab-radius-secret
 radtest alice alice-lab-pass 192.168.20.10 0 lab-radius-secret
 ```
 
+> *The same commands on other vendors here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#security-access-control-radius-policy).*
+
 ```text
 Received Access-Accept Id 234 from 192.168.20.10:1812 to 192.168.10.2:44454 length 54
 	Message-Authenticator = 0xfac29af12dbf5a46ae19f03da443d5bf

@@ -59,6 +59,39 @@ It's growing toward a CCNA-level set, one module at a time (the plan is in the m
 |  | Logging what the firewall drops | `labs/security/firewalls/logging` |
 |  | DiffServ classification and marking | `labs/qos/diffserv` |
 |  | Policing and shaping | `labs/qos/policing-shaping` |
+| F. Areas, eBGP, VPNs and SRv6 | Why areas exist, ABRs, and Type 3 Summary-LSAs | `labs/ospf-frr/multi-area/abr-summary` |
+|  | Inter-area summarization and blackhole aggregates | `labs/ospf-frr/multi-area/summarization` |
+|  | The Backbone Rule and Virtual Links | `labs/ospf-frr/multi-area/virtual-links` |
+|  | ASBR redistribution, Type 4/5 LSAs, and E1 vs E2 metrics | `labs/ospf-frr/external-stub-nssa/asbr-external` |
+|  | Stub and Totally Stubby areas | `labs/ospf-frr/external-stub-nssa/totally-stubby` |
+|  | Not-So-Stubby Area (NSSA) and Type 7 translation (RFC 3101) | `labs/ospf-frr/external-stub-nssa/nssa` |
+|  | Link-local adjacencies and OSPFv3 redesign | `labs/ospf-frr/ospfv3/link-local` |
+|  | Proving topology-prefix decoupling | `labs/ospf-frr/ospfv3/prefix-decoupling` |
+|  | Instance IDs and broadcast segments | `labs/ospf-frr/ospfv3/instance-id` |
+|  | The BGP finite-state machine and session establishment | `labs/bgp-frr/ebgp-fundamentals/fsm-session` |
+|  | Keepalives, hold-time negotiation, and liveness | `labs/bgp-frr/ebgp-fundamentals/timers-liveness` |
+|  | Exporting prefixes and the BGP RIB model | `labs/bgp-frr/ebgp-fundamentals/export-rib` |
+|  | Inbound policy, RFC 8212 default-deny, and forwarding | `labs/bgp-frr/ebgp-fundamentals/import-rfc8212` |
+|  | The decision process, Weight vs LOCAL_PREF, and eBGP over iBGP | `labs/bgp-frr/best-path/decision-localpref` |
+|  | AS_PATH length, prepending, and ORIGIN | `labs/bgp-frr/best-path/as-path-prepending` |
+|  | MED and the always-compare-med rule | `labs/bgp-frr/best-path/med-comparison` |
+|  | BGP multipath (ECMP) across multiple autonomous systems | `labs/bgp-frr/best-path/multipath-ecmp` |
+|  | A WireGuard point-to-point tunnel | `labs/wan-vpn/wireguard/point-to-point` |
+|  | A hub for a traveling laptop: AllowedIPs as routing | `labs/wan-vpn/wireguard/hub-allowed-ips` |
+|  | Roaming: the laptop changes networks | `labs/wan-vpn/wireguard/roaming` |
+|  | The SRv6 locator: encoding instructions in IPv6 | `labs/srv6/locators-sids/locator` |
+|  | Advertising locators, End, and End.X SIDs in IS-IS | `labs/srv6/locators-sids/isis-sids` |
+|  | Inside the SRH: watching Segments Left count down | `labs/srv6/locators-sids/srh-forwarding` |
+|  | Why 128-bit SIDs are costly, and how F3216 NEXT-C-SID packs them | `labs/srv6/usid/f3216-locator` |
+|  | Programming a uDT6 decapsulation micro-SID on r5 | `labs/srv6/usid/udt6-decap` |
+|  | Shift-and-forward on the wire: zero SRH, 56 bytes saved | `labs/srv6/usid/shift-and-forward` |
+|  | MP-BGP over IPv6 and binding BGP to an SRv6 locator | `labs/srv6/l3vpn/mpbgp-locator` |
+|  | Per-address-family service SIDs: End.DT4 and End.DT6 | `labs/srv6/l3vpn/end-dt4-dt6` |
+|  | Consolidating with End.DT46: one SID per dual-stack VRF | `labs/srv6/l3vpn/end-dt46` |
+|  | H.Insert: inline SRH steering for native IPv6 | `labs/srv6/host-steering/h-insert` |
+|  | H.Encaps and End.DT6: carrying unrouted IPv6 subnets | `labs/srv6/host-steering/h-encaps-dt6` |
+|  | H.Encaps and End.DX4: IPv4 across an IPv6-only core | `labs/srv6/host-steering/h-encaps-dx4` |
+|  | SRv6 troubleshooting | `labs/srv6/troubleshooting` |
 
 The lab list lives in `modules/`, one file per module (`a.json`, `b.json`, …: `{"title", "labs": [paths]}`).
 `modules.py` reads them in file-name order and prints the paths, one per line. Each module's session adds its labs
@@ -91,8 +124,11 @@ Measured against Alpine's own kernel on 2026-12-29, on the M-series Mac, with th
   kernel). In WebKit they ran in three shards of 16 labs: 47 passed, and route-selection's start was killed at the
   300 s limit at load 12 to 18 (#2793). It passed on its own at load 3. Start times climbed late in two shards (#2823).
 - `switching/mac/ageing` reads 6000 (HZ 100). The lts kernel tried earlier reads 5999 (HZ 300).
+- Module F (Dec 29, Mac at load 8 to 42, measured busy): Chromium 81/81 (A to F, 4 shards of about 20). WebKit 81/81
+  in 6 shards of 14: 75 in the shards, and 6 starts killed at 300 s late in a shard (#2823) that passed again in a
+  fresh page, starting in 25 to 62 s.
 - SRv6 works: `srv6/locators-sids/locator` and `srv6/l3vpn/end-dt4-dt6` (End.DT4 and End.DT6 into VRFs) pass in
-  both engines. They aren't in a module yet. The ETS qdisc and `mac80211_hwsim radios=2` load too.
+  both engines; module F has the whole SRv6 series. The ETS qdisc and `mac80211_hwsim radios=2` load too.
 
 Every download is pinned by sha256 in `pins.json` and `apk.lock`, and cached in `~/.cache/pyite-browser`. The image is
 an i386 Alpine userland (3.23) with the Alpine 3.21 `linux-virt` kernel. It's served as a 9p root: `fs.json` plus

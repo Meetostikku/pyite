@@ -324,6 +324,11 @@ ios-xe:
 junos:
   cmd: set interfaces ge-0/0/1 unit 30 family inet rpf-check
   doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-services/topics/topic-map/interfaces-configuring-unicast-rpf.html
+sros:
+  cmd: |
+    # MD-CLI; strict is the default mode once urpf-check is set
+    configure router interface "to-cameras" ipv4 urpf-check mode strict
+  doc: https://documentation.nokia.com/sr/25-3/7750-sr/books/md-cli-command-reference/router-router_0.html
 ```
 
 Run the attack again, then read the counter:

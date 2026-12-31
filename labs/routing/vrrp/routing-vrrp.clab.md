@@ -706,7 +706,7 @@ These are our runs. Values vary from run to run.
 | `r1`'s LAN port goes silent | 1 s | 3.6 s | 3.30 s, 2.82 s, 2.71 s (tracking on) | all, until the fault was removed |
 | `r1`'s LAN port goes silent | 300 ms | 1.08 s | 0.82 s | all, until the fault was removed |
 | `r1`'s LAN port goes silent | 100 ms | 0.36 s | 0.36 s | all, until the fault was removed |
-| `r1` hangs | 1 s | 3.6 s | 3.54 s | 0 |
+| `r1` hangs | 1 s | 3.6 s | 3.09 s | all, until the fault was removed |
 
 What the runs show:
 
@@ -744,9 +744,11 @@ What the runs show:
   `r2` within about 20 ms (the route changes in the event list). The way out kept working before
   `r2` took over, for the reason in the Implementation notes: `sw1` flooded the frames for the virtual
   MAC, and Linux on `r2` forwarded them.
-- **"r1 hangs" lost nothing.** The run freezes `r1`'s processes (`docker pause`), so its VRRP stops
-  and `r2` takes over, but `r1`'s Linux kernel keeps forwarding packets in both directions. On a real
-  router, a hang can stop the forwarding too.
+- **"r1 hangs" loses everything, like a silent port.** The run freezes `r1` (`docker pause`, and
+  its ports stop sending, so the frozen router forwards nothing either). `r2` takes over when its master
+  down interval runs out, but `r3` still sends the replies to `r1`: `r1`'s interfaces are up, so
+  `r3` keeps its OSPF adjacency with `r1` until the 40 s dead interval runs out, longer than the
+  30 s run.
 
 ## Security lens
 

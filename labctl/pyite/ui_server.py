@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import builder, checkins, conditions, conversations, core, exchanges, faults, flows, history, levers, measure, packs, peers, plugins, probes, progress, protocols, resources, routing, runs, search, streams, videos
+from . import builder, checkins, conditions, conversations, core, exchanges, faults, flows, history, levers, measure, packs, peers, plugins, priv, probes, progress, protocols, resources, routing, runs, search, streams, videos
 from .vblocks import workbook_of
 from .core import LabError
 from . import webproxy   # lab web pages (own listener, own origin)
@@ -142,11 +142,11 @@ def _internal(e: Exception) -> str:
 def _start(lab: core.Lab, solved: bool, pid: str | None = None, keep_others: bool = True):
     for other in set() if keep_others else core.running_labs() - {lab.clab_name}:
         try:
-            core.destroy(core.find_lab(core.unscoped(other)))
+            priv.lab_destroy(core.find_lab(core.unscoped(other)))
             progress.run_stopped(other)
         except LabError:
             pass
-    out = core.start(lab)
+    out = priv.lab_start(lab)
     progress.run_started(pid, lab.id, lab.clab_name)   # lab time: running from now (progress.py)
     for lid in out:                       # a series moved past these labs by applying their solutions
         progress.passed(pid, lid)
@@ -256,6 +256,7 @@ def lab_detail(lab: core.Lab) -> dict:
         "groups": lab.data.get("groups") or [],
         "video": lab.data.get("video"),   # the narrated video's chapters (viewer ?video=1, core.validate_video)
         "views": lab.data.get("views") or [],
+        "layers": lab.data.get("layers"),   # the map's Layers the lab opens with (lab.yaml layers:)
         "tabs": [pid for pid, _ in tabs.declared(lab)],   # provider tabs (ADR-0020; a step inherits the series')
         # the lab's web pages (webproxy.py): each opens in its own tab on its own origin, never framed here
         "web": webproxy.pages(lab),
@@ -483,10 +484,15 @@ class Handler(BaseHTTPRequestHandler):
             raise LabError(f"request body over {limit // 1024} KB")
         return json.loads(self.rfile.read(n) or b"{}") if n else {}
 
-    def _stream(self, argv, ctype, filename=None, seconds=0, transform=None):
+    def _stream(self, argv, ctype, filename=None, seconds=0, transform=None, capture: dict | None = None):
         """Pipe a subprocess's stdout to the client until it exits or the client goes away.
-        With `transform`, line by line: each line becomes transform(line) (None drops it)."""
-        proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT if not filename else subprocess.DEVNULL)
+        With `transform`, line by line: each line becomes transform(line) (None drops it). With `capture`,
+        the process is a live capture (priv.capture_open's arguments) and argv is unused."""
+        err = subprocess.STDOUT if not filename else subprocess.DEVNULL
+        if capture:   # a live capture in a node's namespace
+            proc = priv.capture_open(**capture, stdout=subprocess.PIPE, stderr=err)
+        else:                         # mergecap and cat of saved files: no root needed
+            proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=err)
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Cache-Control", "no-cache")
@@ -517,8 +523,8 @@ class Handler(BaseHTTPRequestHandler):
             except subprocess.TimeoutExpired:
                 proc.kill()
 
-    def _ws_terminal(self, argv: list[str], cols: int, rows: int):
-        """Upgrade to a WebSocket and bridge it to argv running on a pty.
+    def _ws_terminal(self, lab, node: str, shell: list[str], cols: int, rows: int):
+        """Upgrade to a WebSocket and bridge it to a session in the node (its CLI or shell) running on a pty.
 
         Binary frames carry terminal bytes both ways; text frames from the browser carry
         JSON control messages ({"resize": [cols, rows]}).
@@ -533,7 +539,8 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         master, slave = pty.openpty()
         fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        proc = subprocess.Popen(argv, stdin=slave, stdout=slave, stderr=slave, start_new_session=True, close_fds=True)
+        proc = priv.node_shell_popen(lab, node, shell, term="xterm-256color", stdin=slave, stdout=slave, stderr=slave,
+                                     start_new_session=True, close_fds=True)
         os.close(slave)
         send_lock = threading.Lock()
 
@@ -835,6 +842,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(core.link_states(lab))
             if method == "GET" and action == "peers":
                 return self._json(peers.snapshot(lab))
+            if method == "GET" and action == "ports":   # Layers ▸ IP addresses, OSPF areas / IS-IS levels
+                return self._json(peers.ports(lab))
             if method == "GET" and action == "switches":
                 return self._json(core.switch_states(lab) if core.topo_up(lab) else {})
             if method == "POST" and action == "link":
@@ -857,7 +866,7 @@ class Handler(BaseHTTPRequestHandler):
                 flows.stop(lab.id)
                 runs.stop_lab(lab.id)
                 progress.run_stopped(lab.clab_name)
-                _job(lab, "stop", lambda: core.destroy(lab))
+                _job(lab, "stop", lambda: priv.lab_destroy(lab))
                 return self._json({"ok": True})
             if method == "POST" and action == "reset":
                 pid = self._body().get("profile")
@@ -866,7 +875,7 @@ class Handler(BaseHTTPRequestHandler):
                 flows.stop(lab.id)
                 runs.stop_lab(lab.id)
                 def work():
-                    applied = core.reset(lab)
+                    applied = priv.lab_reset(lab)
                     if pid:
                         progress.run_started(pid, lab.id, lab.clab_name)
                     for lid in applied:
@@ -901,8 +910,7 @@ class Handler(BaseHTTPRequestHandler):
                     shell = ["sh"] if core.is_frr(lab.nodes[node]["kind"]) else ["bash"]
                 else:
                     shell = k.get("shell", ["sh"])
-                argv = ["docker", "exec", "-it", "-e", "TERM=xterm-256color", lab.container(node), *shell]
-                return self._ws_terminal(argv, int(q.get("cols") or 120), int(q.get("rows") or 30))
+                return self._ws_terminal(lab, node, shell, int(q.get("cols") or 120), int(q.get("rows") or 30))
             if method == "GET" and action == "floods":
                 return self._json(flows.floods(lab, float(q.get("since") or 0)))
             if method == "GET" and action == "narration":   # pre-rendered Play narration (scripts/dev/narrate.py), if any
@@ -931,7 +939,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(faults.start(lab, b.get("op", "apply"), b.get("probe"), **kw))
             if method == "GET" and action == "history":
                 if core.topo_up(lab):
-                    history.ensure(lab)   # labs started before flow history existed
+                    priv.history_ensure(lab)   # labs started before flow history existed
                 return self._json(history.events(lab, int(q.get("window") or history.WINDOW)))
             if action == "impair":   # Impair this link: netem on one link, any lab but troubleshooting (#810)
                 if method == "GET":
@@ -987,6 +995,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(routing.bgp(lab, q.get("node") or "", q.get("prefix") or None))
                 except routing.RoutingError as e:
                     raise LabError(str(e))
+            if method == "GET" and action == "vxlan":   # next layers: VTEPs, VNIs and the tunnels between them (vxlan.py)
+                from . import vxlan
+                try:
+                    return self._json(vxlan.layer(lab))
+                except vxlan.VxlanError as e:
+                    raise LabError(str(e))
+            if method == "GET" and action == "route-path":   # next layers: one packet's path and labels (fibpath.py)
+                from . import fibpath
+                try:
+                    return self._json(fibpath.path(lab, q.get("from") or "", q.get("dst") or ""))
+                except fibpath.PathError as e:
+                    raise LabError(str(e))
             if method == "GET" and action in ("tabs", "tab"):   # provider tabs (labctl/pyite/tabs/, ADR-0020)
                 from . import tabs
                 try:
@@ -997,15 +1017,15 @@ class Handler(BaseHTTPRequestHandler):
                     raise LabError(str(e))
             if method == "GET" and action == "exchanges":   # a protocol's exchanges as a ladder (views: timeline: arp, …)
                 if core.topo_up(lab):
-                    history.ensure(lab)
+                    priv.history_ensure(lab)
                 return self._json(exchanges.exchanges(lab, q.get("proto") or "", int(q.get("window") or exchanges.WINDOW)))
             if method == "GET" and action == "streams":   # syslog and IPFIX counters and charts (bulk rings, #1482)
                 if core.topo_up(lab):
-                    history.ensure(lab)
+                    priv.history_ensure(lab)
                 return self._json(streams.streams(lab, q.get("proto") or "", int(q.get("window") or streams.WINDOW)))
             if method == "GET" and action == "connections":
                 if core.topo_up(lab):
-                    history.ensure(lab)
+                    priv.history_ensure(lab)
                 return self._json(conversations.connections(lab, int(q.get("window") or conversations.WINDOW)))
             if method == "POST" and action == "record":
                 return self._json({"until": history.record(lab, int(self._body().get("seconds") or 120))})
@@ -1041,18 +1061,22 @@ class Handler(BaseHTTPRequestHandler):
                 # a preset's name (a Live card's `filter: VRRP`) stands for its BPF (protocols.yaml, ICD §6.2)
                 node, iface, bpf = q["node"], q["iface"], protocols.resolve(q.get("filter", ""))
                 if q.get("format") == "pcap":
-                    argv = core.tcpdump_argv(lab, node, iface, bpf, pcap=True, count=int(q.get("count") or 0))
+                    cap = {"lab": lab, "node": node, "iface": iface, "tool": "tcpdump", "bpf": bpf, "pcap": True,
+                           "count": int(q.get("count") or 0)}
                     fname = f"{lab.id}_{node}_{iface}_{time.strftime('%H%M%S')}.pcap"
-                    return self._stream(argv, "application/vnd.tcpdump.pcap", fname, seconds=int(q.get("seconds") or 30))
+                    return self._stream(None, "application/vnd.tcpdump.pcap", fname, seconds=int(q.get("seconds") or 30),
+                                        capture=cap)
                 if q.get("detail") == "pdu":   # one JSON line per packet with its key fields (pdu.py, ICD §6.1)
                     p = core.pid(lab, node)
                     mac = pdu.iface_mac(p, iface)
-                    return self._stream(pdu.argv(p, iface, bpf, core.DECODE_AS), "application/x-ndjson; charset=utf-8",
-                                        transform=lambda raw: pdu.line(raw, mac))
+                    return self._stream(None, "application/x-ndjson; charset=utf-8", transform=lambda raw: pdu.line(raw, mac),
+                                        capture={"lab": lab, "node": node, "iface": iface, "tool": "pdu", "bpf": bpf})
                 # with save=<id> the packets are also written to a pcapng, for "Export these packets" (#817)
-                save = core.capture_file(lab, q["save"], new=True) if q.get("save") else None
-                argv = core.tshark_argv(lab, node, iface, bpf, q.get("detail", "auto"), save=save)
-                return self._stream(argv, "text/plain; charset=utf-8")
+                if q.get("save"):
+                    core.capture_file(lab, q["save"])   # a bad id fails here, before the capture starts
+                return self._stream(None, "text/plain; charset=utf-8",
+                                    capture={"lab": lab, "node": node, "iface": iface, "tool": "tshark", "bpf": bpf,
+                                             "detail": q.get("detail", "auto"), "save": q.get("save") or None})
             if method == "GET" and action == "capture-file":   # the packets a capture showed, as a pcapng (#817)
                 f = core.capture_file(lab, q.get("id", ""))
                 if not f.exists():
@@ -1072,30 +1096,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": _internal(e)}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
 
-def _reap_orphan_captures():
-    """Flow-overlay tshark processes left by a previous UI server (killed without cleanup) keep
-    capturing forever with nobody reading. They are re-parented to init; stop them. History
-    recorders are left alone: they are meant to outlive the server."""
-    import signal
-    for d in Path("/proc").iterdir():
-        if not d.name.isdigit():
-            continue
-        try:
-            argv = (d / "cmdline").read_bytes().split(b"\0")
-            ppid = int((d / "stat").read_text().rsplit(")", 1)[1].split()[1])
-        except (OSError, ValueError, IndexError):
-            continue
-        # tshark rewrites its argv ("separator=|" reads back as "separator", "|"): match loosely
-        if ppid == 1 and argv[:1] == [b"tshark"] and b"fields" in argv and b"-Q" in argv and any(x.startswith(b"separator") for x in argv):
-            try:
-                os.kill(int(d.name), signal.SIGTERM)
-            except OSError:
-                pass
-
-
 def serve(host: str, port: int):
-    core.require_root()
-    _reap_orphan_captures()
+    if priv.remote():   # root_helper on (ADR-0022): this server needs no root; say early when the helper is missing
+        try:
+            priv._rootd().call("helper.status", {})
+        except LabError as e:
+            print(f"labctl ui: {e}", file=sys.stderr, flush=True)
+    else:
+        core.require_root()
+    priv.capture_reap()
     threading.Thread(target=_time_keeper, daemon=True).start()
     core.all_labs()   # load the course before the first page asks: a cold load takes seconds
     threading.Thread(target=_warm_search, daemon=True).start()   # full-text search index (search.py)

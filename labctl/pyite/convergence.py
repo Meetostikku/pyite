@@ -1157,15 +1157,17 @@ class Probe:
     def __init__(self, lab, node: str, dst: str, secs: float):
         from . import core, faults
         self.lab, self.node, self.lines = lab, node, []
-        argv = ["docker", "exec", lab.container(node), "sh", "-c",
+        from . import priv
+        argv = ["sh", "-c",
                 f"echo $$ > {PROBE_PID}; exec ping -D -n -i {faults.INTERVAL} -W 1 -c {int((secs + 1) / faults.INTERVAL)} {dst}"]
-        self.p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.p = priv.node_popen(lab, node, argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.reader = threading.Thread(target=lambda: self.lines.extend(self.p.stdout), daemon=True)
         self.reader.start()
         self.core = core
 
     def stop(self):
-        self.core.sh(["docker", "exec", self.lab.container(self.node), "sh", "-c", f"kill -INT $(cat {PROBE_PID}) 2>/dev/null"], timeout=10)
+        from . import priv
+        priv.node_exec(self.lab, self.node, ["sh", "-c", f"kill -INT $(cat {PROBE_PID}) 2>/dev/null"], timeout=10)
         try:
             self.p.wait(timeout=5)
         except subprocess.TimeoutExpired:
@@ -1211,7 +1213,7 @@ class Logs:
 class Monitors:
     """`ip -ts monitor route` in each FRR router's namespace (the host's ip, TZ=UTC)."""
     def __init__(self, lab, nodes):
-        from . import core
+        from . import core, priv
         self.procs, self.out = {}, {}
         for n in nodes:
             try:
@@ -1219,8 +1221,8 @@ class Monitors:
             except core.LabError:
                 continue
             buf = self.out[n] = []
-            p = subprocess.Popen(["nsenter", "-t", str(pid), "-n", "ip", "-ts", "monitor", "route"], stdout=subprocess.PIPE,
-                                 stderr=subprocess.DEVNULL, text=True, env={"TZ": "UTC", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"})
+            p = priv.netns_popen_at(pid, ["ip", "-ts", "monitor", "route"], stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, text=True, env={"TZ": "UTC", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"})
             t = threading.Thread(target=lambda p=p, buf=buf: buf.extend(p.stdout), daemon=True)
             t.start()
             self.procs[n] = (p, t)
@@ -1313,7 +1315,7 @@ def before_fault_events(sent: list[dict], t_fault: float) -> list[dict]:
 
 
 def run(lab, s: dict, values: dict, job: dict) -> dict:
-    from . import core, faults, history, measure
+    from . import core, faults, history, measure, priv
     protocol = s.get("protocol", "ospf")
     pr = s["probe"]
     dst = str(ipaddress.ip_address(str(pr["dst"])))
@@ -1324,7 +1326,7 @@ def run(lab, s: dict, values: dict, job: dict) -> dict:
         fault["link_id"] = core.find_link(lab, fault["link"]).id
     secs = int(s.get("seconds") or 45)
     after = int(s.get("after_repair") or 0)
-    history.ensure(lab)
+    priv.history_ensure(lab)
     for fid in faults.restore_all(lab):    # a fault left over (a run cut short, the Faults card): repair it first
         job.setdefault("notes", []).append(f"repaired {fid} first")
     prev = [r for r in measure.results(lab) if r.get("kind") == "convergence"]

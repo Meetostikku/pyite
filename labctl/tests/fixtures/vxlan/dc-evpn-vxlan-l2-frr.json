@@ -1,0 +1,970 @@
+{
+ "lab": "dc-evpn-vxlan-l2-route-type-2-forwarding-frr",
+ "recorded": "2026-12-30, the Yoga (FRR 10.4.5), lab solved; dispatch.py --capture (the fdb cut at 4000 bytes, whole entries kept)",
+ "nodes": {
+  "leaf1": {
+   "links": [
+    {
+     "ifindex": 3,
+     "ifname": "vxlan10010",
+     "flags": [
+      "BROADCAST",
+      "MULTICAST",
+      "UP",
+      "LOWER_UP"
+     ],
+     "mtu": 1500,
+     "qdisc": "noqueue",
+     "master": "br10",
+     "operstate": "UNKNOWN",
+     "linkmode": "DEFAULT",
+     "group": "default",
+     "txqlen": 1000,
+     "link_type": "ether",
+     "address": "06:23:35:2d:67:d2",
+     "broadcast": "ff:ff:ff:ff:ff:ff",
+     "promiscuity": 1,
+     "allmulti": 1,
+     "min_mtu": 68,
+     "max_mtu": 65535,
+     "linkinfo": {
+      "info_kind": "vxlan",
+      "info_data": {
+       "id": 10010,
+       "local": "10.255.0.11",
+       "port_range": {
+        "low": 0,
+        "high": 0
+       },
+       "port": 4789,
+       "ttl": 0,
+       "df": "unset",
+       "ageing": 300,
+       "external": false,
+       "learning": false,
+       "proxy": false,
+       "rsc": false,
+       "l2miss": false,
+       "l3miss": false,
+       "udp_csum": true,
+       "udp_zero_csum6_tx": false,
+       "udp_zero_csum6_rx": false,
+       "remcsum_tx": false,
+       "remcsum_rx": false,
+       "localbypass": true
+      },
+      "info_slave_kind": "bridge",
+      "info_slave_data": {
+       "state": "forwarding",
+       "priority": 32,
+       "cost": 100,
+       "hairpin": false,
+       "guard": false,
+       "root_block": false,
+       "fastleave": false,
+       "learning": false,
+       "flood": true,
+       "id": "0x8001",
+       "no": "0x1",
+       "designated_port": 32769,
+       "designated_cost": 0,
+       "bridge_id": "8000.06:23:35:2D:67:D2",
+       "root_id": "8000.06:23:35:2D:67:D2",
+       "hold_timer": 0.0,
+       "message_age_timer": 0.0,
+       "forward_delay_timer": 0.0,
+       "topology_change_ack": 0,
+       "config_pending": 0,
+       "proxy_arp": false,
+       "proxy_arp_wifi": false,
+       "multicast_router": 1,
+       "mcast_flood": true,
+       "bcast_flood": true,
+       "mcast_to_unicast": false,
+       "neigh_suppress": false,
+       "neigh_vlan_suppress": false,
+       "group_fwd_mask": "0",
+       "group_fwd_mask_str": "0x0",
+       "vlan_tunnel": false,
+       "isolated": false,
+       "locked": false,
+       "mab": false
+      }
+     },
+     "inet6_addr_gen_mode": "none",
+     "num_tx_queues": 1,
+     "num_rx_queues": 1,
+     "gso_max_size": 65536,
+     "gso_max_segs": 65535,
+     "tso_max_size": 65536,
+     "tso_max_segs": 65535,
+     "gro_max_size": 65536,
+     "gso_ipv4_max_size": 65536,
+     "gro_ipv4_max_size": 65536
+    }
+   ],
+   "fdb": [
+    {
+     "mac": "33:33:00:00:00:01",
+     "ifname": "br10",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:02",
+     "ifname": "br10",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:00:5e:00:00:6a",
+     "ifname": "br10",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:6a",
+     "ifname": "br10",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:00:5e:00:00:01",
+     "ifname": "br10",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "aa:c1:ab:2e:ea:22",
+     "ifname": "vxlan10010",
+     "vlan": 1,
+     "flags": [
+      "extern_learn"
+     ],
+     "master": "br10",
+     "state": ""
+    },
+    {
+     "mac": "aa:c1:ab:2e:ea:22",
+     "ifname": "vxlan10010",
+     "flags": [
+      "extern_learn"
+     ],
+     "master": "br10",
+     "state": ""
+    },
+    {
+     "mac": "06:23:35:2d:67:d2",
+     "ifname": "vxlan10010",
+     "vlan": 1,
+     "flags": [],
+     "master": "br10",
+     "state": "permanent"
+    },
+    {
+     "mac": "06:23:35:2d:67:d2",
+     "ifname": "vxlan10010",
+     "flags": [],
+     "master": "br10",
+     "state": "permanent"
+    },
+    {
+     "mac": "00:00:00:00:00:00",
+     "ifname": "vxlan10010",
+     "dst": "10.255.0.12",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "aa:c1:ab:2e:ea:22",
+     "ifname": "vxlan10010",
+     "dst": "10.255.0.12",
+     "flags": [
+      "self",
+      "extern_learn"
+     ],
+     "state": ""
+    },
+    {
+     "mac": "33:33:00:00:00:01",
+     "ifname": "eth0",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:00:5e:00:00:01",
+     "ifname": "eth0",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:ff:00:00:04",
+     "ifname": "eth0",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:ff:14:14:04",
+     "ifname": "eth0",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:02",
+     "ifname": "eth0",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:ff:00:00:00",
+     "ifname": "eth0",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:01",
+     "ifname": "eth2",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:00:5e:00:00:01",
+     "ifname": "eth2",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:ff:9a:42:82",
+     "ifname": "eth2",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:02",
+     "ifname": "eth2",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:0e",
+     "ifname": "eth2",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:03",
+     "ifname": "eth2",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:00",
+     "ifname": "eth2",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:ff:00:00:00",
+     "ifname": "eth2",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "aa:c1:ab:f1:e9:51",
+     "ifname": "eth3",
+     "flags": [],
+     "master": "br10",
+     "state": ""
+    },
+    {
+     "mac": "aa:c1:ab:2a:e8:a4",
+     "ifname": "eth3",
+     "vlan": 1,
+     "flags": [],
+     "master": "br10",
+     "state": "permanent"
+    },
+    {
+     "mac": "aa:c1:ab:2a:e8:a4",
+     "ifname": "eth3",
+     "flags": [],
+     "master": "br10",
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:01",
+     "ifname": "eth3",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:00:5e:00:00:01",
+     "ifname": "eth3",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:ff:2a:e8:a4",
+     "ifname": "eth3",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:02",
+     "ifname": "eth3",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:0e",
+     "ifname": "eth3",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:03",
+     "ifname": "eth3",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:00",
+     "ifname": "eth3",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:ff:00:00:00",
+     "ifname": "eth3",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:01",
+     "ifname": "eth1",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:00:5e:00:00:01",
+     "ifname": "eth1",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:02",
+     "ifname": "eth1",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:0e",
+     "ifname": "eth1",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:03",
+     "ifname": "eth1",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:00",
+     "ifname": "eth1",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:ff:83:69:d6",
+     "ifname": "eth1",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    }
+   ],
+   "evpn": [
+    {
+     "vni": 10010,
+     "type": "L2",
+     "tenantVrf": "default",
+     "vxlanInterface": "vxlan10010",
+     "vxlanIfindex": 3,
+     "sviInterface": "br10",
+     "sviIfindex": 2,
+     "vtepIp": "10.255.0.11",
+     "mcastGroup": "0.0.0.0",
+     "advertiseGatewayMacip": "No",
+     "advertiseSviMacip": "No",
+     "numMacs": 2,
+     "numArpNd": 2,
+     "numRemoteVteps": 1,
+     "remoteVteps": [
+      {
+       "ip": "10.255.0.12",
+       "flood": "HER"
+      }
+     ]
+    }
+   ]
+  },
+  "leaf2": {
+   "links": [
+    {
+     "ifindex": 3,
+     "ifname": "vxlan10010",
+     "flags": [
+      "BROADCAST",
+      "MULTICAST",
+      "UP",
+      "LOWER_UP"
+     ],
+     "mtu": 1500,
+     "qdisc": "noqueue",
+     "master": "br10",
+     "operstate": "UNKNOWN",
+     "linkmode": "DEFAULT",
+     "group": "default",
+     "txqlen": 1000,
+     "link_type": "ether",
+     "address": "ba:06:0c:b8:b9:52",
+     "broadcast": "ff:ff:ff:ff:ff:ff",
+     "promiscuity": 1,
+     "allmulti": 1,
+     "min_mtu": 68,
+     "max_mtu": 65535,
+     "linkinfo": {
+      "info_kind": "vxlan",
+      "info_data": {
+       "id": 10010,
+       "local": "10.255.0.12",
+       "port_range": {
+        "low": 0,
+        "high": 0
+       },
+       "port": 4789,
+       "ttl": 0,
+       "df": "unset",
+       "ageing": 300,
+       "external": false,
+       "learning": false,
+       "proxy": false,
+       "rsc": false,
+       "l2miss": false,
+       "l3miss": false,
+       "udp_csum": true,
+       "udp_zero_csum6_tx": false,
+       "udp_zero_csum6_rx": false,
+       "remcsum_tx": false,
+       "remcsum_rx": false,
+       "localbypass": true
+      },
+      "info_slave_kind": "bridge",
+      "info_slave_data": {
+       "state": "forwarding",
+       "priority": 32,
+       "cost": 100,
+       "hairpin": false,
+       "guard": false,
+       "root_block": false,
+       "fastleave": false,
+       "learning": false,
+       "flood": true,
+       "id": "0x8001",
+       "no": "0x1",
+       "designated_port": 32769,
+       "designated_cost": 0,
+       "bridge_id": "8000.AA:C1:AB:E3:21:9A",
+       "root_id": "8000.AA:C1:AB:E3:21:9A",
+       "hold_timer": 0.0,
+       "message_age_timer": 0.0,
+       "forward_delay_timer": 0.0,
+       "topology_change_ack": 0,
+       "config_pending": 0,
+       "proxy_arp": false,
+       "proxy_arp_wifi": false,
+       "multicast_router": 1,
+       "mcast_flood": true,
+       "bcast_flood": true,
+       "mcast_to_unicast": false,
+       "neigh_suppress": false,
+       "neigh_vlan_suppress": false,
+       "group_fwd_mask": "0",
+       "group_fwd_mask_str": "0x0",
+       "vlan_tunnel": false,
+       "isolated": false,
+       "locked": false,
+       "mab": false
+      }
+     },
+     "inet6_addr_gen_mode": "none",
+     "num_tx_queues": 1,
+     "num_rx_queues": 1,
+     "gso_max_size": 65536,
+     "gso_max_segs": 65535,
+     "tso_max_size": 65536,
+     "tso_max_segs": 65535,
+     "gro_max_size": 65536,
+     "gso_ipv4_max_size": 65536,
+     "gro_ipv4_max_size": 65536
+    }
+   ],
+   "fdb": [
+    {
+     "mac": "33:33:00:00:00:01",
+     "ifname": "br10",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:02",
+     "ifname": "br10",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:00:5e:00:00:6a",
+     "ifname": "br10",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:6a",
+     "ifname": "br10",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:00:5e:00:00:01",
+     "ifname": "br10",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "aa:c1:ab:f1:e9:51",
+     "ifname": "vxlan10010",
+     "vlan": 1,
+     "flags": [
+      "extern_learn"
+     ],
+     "master": "br10",
+     "state": ""
+    },
+    {
+     "mac": "aa:c1:ab:f1:e9:51",
+     "ifname": "vxlan10010",
+     "flags": [
+      "extern_learn"
+     ],
+     "master": "br10",
+     "state": ""
+    },
+    {
+     "mac": "ba:06:0c:b8:b9:52",
+     "ifname": "vxlan10010",
+     "vlan": 1,
+     "flags": [],
+     "master": "br10",
+     "state": "permanent"
+    },
+    {
+     "mac": "ba:06:0c:b8:b9:52",
+     "ifname": "vxlan10010",
+     "flags": [],
+     "master": "br10",
+     "state": "permanent"
+    },
+    {
+     "mac": "00:00:00:00:00:00",
+     "ifname": "vxlan10010",
+     "dst": "10.255.0.11",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "aa:c1:ab:f1:e9:51",
+     "ifname": "vxlan10010",
+     "dst": "10.255.0.11",
+     "flags": [
+      "self",
+      "extern_learn"
+     ],
+     "state": ""
+    },
+    {
+     "mac": "33:33:00:00:00:01",
+     "ifname": "eth2",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:00:5e:00:00:01",
+     "ifname": "eth2",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:ff:0c:03:c4",
+     "ifname": "eth2",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:02",
+     "ifname": "eth2",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:0e",
+     "ifname": "eth2",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:03",
+     "ifname": "eth2",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:00",
+     "ifname": "eth2",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:ff:00:00:00",
+     "ifname": "eth2",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "aa:c1:ab:2e:ea:22",
+     "ifname": "eth3",
+     "flags": [],
+     "master": "br10",
+     "state": ""
+    },
+    {
+     "mac": "aa:c1:ab:e3:21:9a",
+     "ifname": "eth3",
+     "vlan": 1,
+     "flags": [],
+     "master": "br10",
+     "state": "permanent"
+    },
+    {
+     "mac": "aa:c1:ab:e3:21:9a",
+     "ifname": "eth3",
+     "flags": [],
+     "master": "br10",
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:01",
+     "ifname": "eth3",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:00:5e:00:00:01",
+     "ifname": "eth3",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:ff:e3:21:9a",
+     "ifname": "eth3",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:02",
+     "ifname": "eth3",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:0e",
+     "ifname": "eth3",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:03",
+     "ifname": "eth3",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:00",
+     "ifname": "eth3",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:ff:00:00:00",
+     "ifname": "eth3",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:01",
+     "ifname": "eth0",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:ff:00:00:05",
+     "ifname": "eth0",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:00:5e:00:00:01",
+     "ifname": "eth0",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:ff:14:14:05",
+     "ifname": "eth0",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:02",
+     "ifname": "eth0",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:ff:00:00:00",
+     "ifname": "eth0",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:01",
+     "ifname": "eth1",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:00:5e:00:00:01",
+     "ifname": "eth1",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:ff:b9:c9:f9",
+     "ifname": "eth1",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "33:33:00:00:00:02",
+     "ifname": "eth1",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:0e",
+     "ifname": "eth1",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:03",
+     "ifname": "eth1",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    },
+    {
+     "mac": "01:80:c2:00:00:00",
+     "ifname": "eth1",
+     "flags": [
+      "self"
+     ],
+     "state": "permanent"
+    }
+   ],
+   "evpn": [
+    {
+     "vni": 10010,
+     "type": "L2",
+     "tenantVrf": "default",
+     "vxlanInterface": "vxlan10010",
+     "vxlanIfindex": 3,
+     "sviInterface": "br10",
+     "sviIfindex": 2,
+     "vtepIp": "10.255.0.12",
+     "mcastGroup": "0.0.0.0",
+     "advertiseGatewayMacip": "No",
+     "advertiseSviMacip": "No",
+     "numMacs": 2,
+     "numArpNd": 2,
+     "numRemoteVteps": 1,
+     "remoteVteps": [
+      {
+       "ip": "10.255.0.11",
+       "flood": "HER"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "addrs": {
+  "10.255.0.11": "leaf1",
+  "10.0.2.0": "leaf1",
+  "10.0.1.0": "leaf1",
+  "10.255.0.12": "leaf2",
+  "10.0.4.0": "leaf2",
+  "10.0.3.0": "leaf2",
+  "10.255.0.1": "spine1",
+  "10.0.1.1": "spine1",
+  "10.0.3.1": "spine1",
+  "10.255.0.2": "spine2",
+  "10.0.2.1": "spine2",
+  "10.0.4.1": "spine2"
+ }
+}

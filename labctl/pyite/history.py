@@ -29,7 +29,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import core, decoders, flows
+from . import core, decoders, flows, priv
 
 WINDOW = 300                  # seconds of history the UI can scroll back over
 MAX_EVENTS = 4000             # newest events returned per request
@@ -163,7 +163,7 @@ def _spawn_recorder(lab: core.Lab):
     argv = [sys.executable, str(Path(__file__).with_name("recorder.py")), lab.id]
     if core.lab_prefix():   # the session's copy of the lab (#252): its containers, and recorder_pids tells them apart
         argv.append(core.lab_prefix())
-    p = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=(d / "recorder.log").open("ab"),
+    p = priv.recorder_popen(argv, stdout=subprocess.DEVNULL, stderr=(d / "recorder.log").open("ab"),
                          start_new_session=True)
     (d / "recorder.pid").write_text(str(p.pid))
 

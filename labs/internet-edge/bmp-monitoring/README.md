@@ -448,6 +448,25 @@ ios-xe:
     !
     show ip bgp bmp server 1
   doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_bgp_monitoring_protocol.html
+eos:
+  cmd: |
+    # EOS sends pre- and post-policy routes by default
+    router bgp 65001
+     bgp monitoring
+     monitoring station mon
+      connection address 192.168.9.10
+      connection mode active port 11019
+  doc: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
+sros:
+  cmd: |
+    # MD-CLI; BMP and each station are disabled by default
+    configure bmp admin-state enable
+    configure bmp station "mon" admin-state enable
+    configure bmp station "mon" connection station-address ip-address 192.168.9.10
+    configure bmp station "mon" connection station-address port 11019
+    configure router bgp monitor admin-state enable
+    configure router bgp monitor station "mon"
+  doc: https://documentation.nokia.com/sr/25-3/7750-sr/pdf/Unicast_Routing_Protocols_Guide_25.3.R1.pdf
 ```
 
 ```bash on:mon

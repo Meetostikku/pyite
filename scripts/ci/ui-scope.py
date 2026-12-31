@@ -3,6 +3,9 @@
 
   scope=full      the whole Playwright suite: anything outside the course content changed (labctl/ code,
                   scripts/, images/, images.yaml, .gitea/, ...), or not a pull request, or no usable base
+  scope=browser   only the browser labs (browser/) changed, with or without docs and top-level Markdown: no
+                  labctl UI specs at all. They never load browser/dist; the CI's browser gate runs browser/tests/
+                  ui.mjs for the browser pages (test-regime review #5, Dec 31)
   scope=content   only course content changed (labs/, docs/ and top-level Markdown, the glossary): the
                   content specs (SPECS below), with the scene- and stage-card overlap checks on the changed
                   labs and lessons only (ids=..., read by the specs as SCENE_IDS and STAGE_IDS)
@@ -25,6 +28,9 @@ sys.path.insert(0, str(REPO / "labctl"))
 
 # what "course content" is: a change only to these runs the content specs
 CONTENT = re.compile(r"^(labs/.*|docs/.*\.md|[^/]+\.md|labctl/ui/glossary\.yaml)$")
+# the browser labs: a change only to these (and docs) runs no labctl UI specs
+BROWSER = re.compile(r"^browser/")
+DOCS = re.compile(r"^(docs/.*\.md|[^/]+\.md)$")
 # the specs a content change can break: its own cards, the course-wide open of every module, the
 # dashboard, search, links between labs, figures, diagrams, math, quizzes and workbook rendering
 SPECS = ["scene-overlap", "stage-overlap", "course", "home", "home-folds", "search", "lab-links",
@@ -64,6 +70,8 @@ def scope(event: str, base: str, head: str) -> tuple[str, list[str]]:
         files = [f for f in git("diff", "--name-only", f"{base}...{head}").splitlines() if f]
     except subprocess.CalledProcessError:
         return "full", []
+    if files and any(BROWSER.match(f) for f in files) and all(BROWSER.match(f) or DOCS.match(f) for f in files):
+        return "browser", []
     if not files or not all(CONTENT.match(f) for f in files):
         return "full", []
     ids = changed_ids(files)
@@ -82,6 +90,9 @@ def main() -> int:
     print(f"scope={s}")
     print(f"ids={','.join(ids or [])}")
     print(f"specs={' '.join(f'tests/{n}.spec.mjs' for n in specs) if s == 'content' else ''}")
+    if s == "browser":
+        print("ui-scope: browser, no labctl UI specs (browser/ and docs only)", file=sys.stderr)
+        return 0
     print(f"ui-scope: {s}, {'every lab (over ' + str(MAX_IDS) + ')' if ids is None else str(len(ids)) + ' changed labs/lessons'}", file=sys.stderr)
     return 0
 

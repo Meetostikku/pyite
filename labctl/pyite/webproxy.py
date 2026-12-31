@@ -59,7 +59,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import core
+from . import core, priv
 from .vblocks import workbook_of
 
 PORT = int(os.environ.get("PYITE_WEB_PORT", "8081"))
@@ -405,39 +405,12 @@ def _pid(lab, node: str) -> int:
 
 
 def connect_in_node(lab, node: str, port: int, timeout: float = 10) -> socket.socket:
-    """A TCP connection to 127.0.0.1:<port> (else [::1]:<port>) inside the node's network namespace.
-
-    setns moves only the calling thread, so a short-lived thread enters the namespace, connects and ends;
-    the socket stays in the namespace it was made in."""
-    pid = _pid(lab, node)
-    box: dict = {}
-
-    def work():
-        try:
-            fd = os.open(f"/proc/{pid}/ns/net", os.O_RDONLY)
-            try:
-                os.setns(fd, os.CLONE_NEWNET)
-            finally:
-                os.close(fd)
-            for fam, addr in ((socket.AF_INET, ("127.0.0.1", port)), (socket.AF_INET6, ("::1", port))):
-                s = socket.socket(fam, socket.SOCK_STREAM)
-                s.settimeout(timeout)
-                try:
-                    s.connect(addr)
-                    box["sock"] = s
-                    return
-                except OSError as e:
-                    s.close()
-                    box["err"] = e
-        except OSError as e:
-            _PIDS.pop(lab.container(node), None)
-            box["err"] = e
-    t = threading.Thread(target=work, daemon=True, name=f"netns-{node}-{port}")
-    t.start()
-    t.join(timeout * 2 + 1)
-    if "sock" not in box:
-        raise OSError(f"nothing answers on {node} port {port} ({box.get('err', 'timed out')})")
-    return box["sock"]
+    """A TCP connection to 127.0.0.1:<port> (else [::1]:<port>) inside the node's network namespace."""
+    try:
+        return priv.netns_connect(_pid(lab, node), port, timeout, name=node)
+    except priv.NetnsError:
+        _PIDS.pop(lab.container(node), None)   # the node restarted: its pid is stale
+        raise
 
 
 CONNECT = connect_in_node   # tests swap in a plain local connection
@@ -468,11 +441,11 @@ def forward_script(service: str, port: int, lp: int) -> str:
             f"> {d}.log 2>&1; sleep 2; done")
 
 
-def _forward_state(container: str, lp: int) -> tuple[str, bool]:
+def _forward_state(lab, node: str, lp: int) -> tuple[str, bool]:
     d = f"{FORWARD_DIR}/{lp}"
-    r = core.sh(["docker", "exec", container, "sh", "-c",
-                 f"cat {d}.target 2>/dev/null; p=$(cat {d}.pid 2>/dev/null); "
-                 f"[ -n \"$p\" ] && kill -0 \"$p\" 2>/dev/null && echo ALIVE"], timeout=15)
+    r = priv.node_exec(lab, node, ["sh", "-c",
+                                   f"cat {d}.target 2>/dev/null; p=$(cat {d}.pid 2>/dev/null); "
+                                   f"[ -n \"$p\" ] && kill -0 \"$p\" 2>/dev/null && echo ALIVE"], timeout=15)
     lines = (r.stdout or "").split()
     return (lines[0] if lines and lines[0] != "ALIVE" else ""), "ALIVE" in lines
 
@@ -485,13 +458,13 @@ def ensure_forward(lab, node: str, service: str, port: int) -> int:
     key = (c, _pid(lab, node), lp, target)
     if time.time() - _FORWARDS.get(key, 0.0) < 30:
         return lp
-    have, alive = _forward_state(c, lp)
+    have, alive = _forward_state(lab, node, lp)
     if not (alive and have == target):
         d = f"{FORWARD_DIR}/{lp}"
         # another target on this port (a series lab that declared other Services), or a dead supervisor
-        core.sh(["docker", "exec", c, "sh", "-c", f"p=$(cat {d}.pid 2>/dev/null); [ -n \"$p\" ] && "
-                 f"{{ pkill -P \"$p\"; kill \"$p\"; }} 2>/dev/null; rm -f {d}.pid {d}.target; true"], timeout=15)
-        r = core.sh(["docker", "exec", "-d", c, "sh", "-c", forward_script(service, port, lp)], timeout=15)
+        priv.node_exec(lab, node, ["sh", "-c", f"p=$(cat {d}.pid 2>/dev/null); [ -n \"$p\" ] && "
+                        f"{{ pkill -P \"$p\"; kill \"$p\"; }} 2>/dev/null; rm -f {d}.pid {d}.target; true"], timeout=15)
+        r = priv.node_exec(lab, node, ["sh", "-c", forward_script(service, port, lp)], detach=True, timeout=15)
         if r.returncode:
             raise OSError(f"could not start the port-forward to {service} in {node}: {(r.stderr or '').strip()}")
     _FORWARDS[key] = time.time()
@@ -500,8 +473,7 @@ def ensure_forward(lab, node: str, service: str, port: int) -> int:
 
 def forward_log(lab, node: str, lp: int) -> str:
     """The last thing the node's port-forward said (why it isn't up), for the error page."""
-    r = core.sh(["docker", "exec", lab.container(node), "sh", "-c", f"tail -n 3 {FORWARD_DIR}/{lp}.log 2>/dev/null"],
-                timeout=10)
+    r = priv.node_exec(lab, node, ["sh", "-c", f"tail -n 3 {FORWARD_DIR}/{lp}.log 2>/dev/null"], timeout=10)
     return " ".join((r.stdout or "").split())[:300]
 
 
@@ -540,12 +512,7 @@ def tls_context(lab, node: str, tls: dict) -> ssl.SSLContext:
 
 def read_node_file(lab, node: str, path: str) -> str:
     """A small text file inside a node (the lab CA's certificate)."""
-    try:   # the node's root, seen from here (labctl ui runs as root to enter namespaces)
-        with open(f"/proc/{_pid(lab, node)}/root{path}", encoding="utf-8", errors="replace") as f:
-            return f.read(1 << 20)
-    except OSError:
-        r = core.sh(["docker", "exec", lab.container(node), "cat", path], timeout=10)
-        return (r.stdout or "") if r.returncode == 0 else ""
+    return priv.node_read_file(lab, node, path, _pid(lab, node))
 
 
 def server_name(node: str, web: dict) -> str:

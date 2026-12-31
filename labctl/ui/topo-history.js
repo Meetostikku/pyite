@@ -22,14 +22,40 @@
     (!st.proto || e.proto === st.proto) && (!st.link || e.link === st.link) &&
     (st.kind === "all" || (st.kind === "control") === e.control) &&
     (!st.zoom || (e.t >= st.zoom[0] && e.t <= st.zoom[1])));
-  // One exchange: consecutive packets of the same protocol, each within 1 s of the last (an OSPF
-  // adjacency coming up, a DHCP handshake, an ARP request and its reply). Returns [[first, last], …].
-  function histExchanges(evs) {
-    const out = [];
+  // One conversation (ROADMAP "smarter grouping by conversation"): the packets that belong together, each
+  // within 1 s of the conversation's last one. Who it is between: a DHCP exchange by its transaction ID; any
+  // other protocol by the two that talk (an OSPF neighbor, an ARP request and its reply, one ping). A packet
+  // to a group address (OSPF hellos to 224.0.0.5, broadcasts) belongs to the two ends of its link.
+  const GROUP_ADDR = /^(22[4-9]|23\d|255)\.|^ff[0-9a-f]{2}:/i;
+  function convKey(e) {
+    const p = String(e.proto || "").split(" ")[0].toUpperCase();
+    if (p === "DHCP" || p === "BOOTP") {
+      const x = /Transaction ID (0x[0-9a-f]+)/i.exec(e.info || "");
+      if (x) return {key: `DHCP|${x[1].toLowerCase()}`, label: `xid ${x[1].toLowerCase()}`};
+    }
+    const pair = !e.dst || GROUP_ADDR.test(e.dst) ? [e.from, e.to] : [e.src, e.dst];
+    const two = pair.map(v => String(v ?? "")).sort();
+    return {key: `${p}|${two.join("|")}`, label: two.filter(Boolean).join(" ↔ ")};
+  }
+  // Returns [{idx: [event indexes], label, frames}] in the order of each conversation's first packet; the
+  // indexes of two conversations may interleave (two OSPF neighbors coming up at once each get their own row).
+  // frames: idx in frames, each one frame with its copies on other links (as histGroup: same protocol and info
+  // within 5 ms), so a DHCP exchange the recorder saw on the client's and the server's link is four, not eight.
+  function histConversations(evs) {
+    const out = [], open = new Map();   // key -> its conversation while it is still going
     evs.forEach((e, i) => {
-      const g = out[out.length - 1];
-      if (g && evs[g[1]].proto === e.proto && e.t - evs[g[1]].t <= 1) g[1] = i; else out.push([i, i]);
+      const {key, label} = convKey(e), g = open.get(key);
+      if (g && e.t - evs[g.idx[g.idx.length - 1]].t <= 1) g.idx.push(i);
+      else { const n = {idx: [i], label}; out.push(n); open.set(key, n); }
     });
+    for (const g of out) {
+      g.frames = [];
+      for (const i of g.idx) {
+        const e = evs[i], f = g.frames.find(f => e.t - evs[f[0]].t < 0.005 && evs[f[0]].info === e.info && evs[f[0]].proto === e.proto
+                                                && !f.some(j => evs[j].link === e.link));
+        if (f) f.push(i); else g.frames.push([i]);
+      }
+    }
     return out;
   }
   // the same frame seen on several links within a few ms: one flooded or forwarded frame
@@ -64,7 +90,7 @@
   window.PyiteTopo = window.PyiteTopo || {};
   window.PyiteTopo.history = {
     PROTO_COLORS, protoColor, fmtAgo, linkShort, exKey,
-    histEvents, histExchanges, histGroup, onLinks,
+    histEvents, histConversations, convKey, histGroup, onLinks,
     fetchHistory, recordData, loadDecode,
   };
 })();

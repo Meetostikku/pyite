@@ -121,7 +121,7 @@ def env(lab) -> dict:
 def apply(lab, nodes) -> list[str]:
     """Write the names again on running nodes (after a restart Docker writes its own files back).
     Returns the nodes it wrote; never raises for one node."""
-    from . import core
+    from . import core, priv
     if not enabled(lab) or not lines(lab):
         return []
     done = []
@@ -132,7 +132,7 @@ def apply(lab, nodes) -> list[str]:
         if k.get("clab_kind") != "linux" or spec.get("mgmt_default"):
             continue
         try:
-            r = core.sh(["docker", "exec", lab.container(n), "sh", "-c", AGAIN], timeout=20)
+            r = priv.node_exec(lab, n, ["sh", "-c", AGAIN], timeout=20)
         except Exception:
             continue
         if r.returncode == 0:

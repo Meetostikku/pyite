@@ -10,7 +10,7 @@ import subprocess
 import threading
 import time
 
-from . import core
+from . import core, priv
 
 MAX_OUT = 512 * 1024     # keep the tail of very chatty runs
 MAX_SECONDS = 15 * 60    # nothing launched from the UI runs forever
@@ -55,8 +55,7 @@ def start(lab: core.Lab, node: str, cmd: str, name: str = "", trace: bool = Fals
     sh_bin = "sh" if core.is_frr(lab.nodes[node]["kind"]) else "bash"
     # the wrapper records its pid, then becomes the command's shell, so that pid is the root of the tree
     wrapper = f'echo $$ > /tmp/nf-run-{rid}.pid; exec {sh_bin} -c "$1"'
-    argv = ["docker", "exec", lab.container(node), sh_bin, "-c", wrapper, "nf-run", cmd]
-    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    proc = priv.node_popen(lab, node, [sh_bin, "-c", wrapper, "nf-run", cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     r = {"id": rid, "lab": lab.id, "node": node, "cmd": cmd, "name": name, "trace": trace, "state": "running",
          "rc": None, "started": time.time(), "ended": None, "out": bytearray(), "base": 0, "proc": proc, "labobj": lab}
     with _lock:
@@ -93,10 +92,10 @@ def stop(rid: str, reason: str = "stopped") -> dict:
     if r["state"] == "running":
         r["state"] = "stopped"
         lab, node = r["labobj"], r["node"]
-        core.sh(["docker", "exec", lab.container(node), "sh", "-c", KILL.format(rid=rid)], timeout=15)
+        priv.node_exec(lab, node, ["sh", "-c", KILL.format(rid=rid)], timeout=15)
         # nf-traffic mix backgrounds its clients and exits, so they are no longer in the tree
         if "nf-traffic" in r["cmd"] and lab.nodes[node]["kind"] == "host":
-            core.sh(["docker", "exec", lab.container(node), "nf-traffic", "stop"], timeout=10)
+            priv.node_exec(lab, node, ["nf-traffic", "stop"], timeout=10)
         r["proc"].terminate()
         r["out"] += f"\n[{reason}]\n".encode()
         r["ended"] = time.time()

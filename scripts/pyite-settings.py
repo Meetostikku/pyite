@@ -10,7 +10,10 @@
                                               every set to have (or all), --add puts sets back, --drop leaves
                                               them out; SR Linux and guest VMs stay in kinds_off
     pyite-settings.py <file> plan             what install.sh builds and pulls for these settings:
-                                              "build <name>" and "pull <image> <digest>" lines
+                                              "build <name> <context hash> <prebuilt ref or ->" and
+                                              "pull <image> <digest>" lines (prebuilt.yaml: the release's
+                                              prebuilt images, used when the context hash matches)
+    pyite-settings.py <file> helper [on|off]  the root helper (ADR-0022, root_helper:): print it, or turn it on or off
     pyite-settings.py <file> rerun <command>  record how to rerun the installer (vm/up.sh, up.ps1): the UI
                                               names it as the way to put SR Linux back on an FRR-only install
 """
@@ -66,8 +69,10 @@ def sets_cmd(path, s, args) -> int:
 def plan_cmd(s) -> int:
     spec = imagesets.load()
     p = imagesets.plan(spec, imagesets.sets_off(s, spec), {str(k) for k in s.get("kinds_off") or []})
+    pre, memo = imagesets.load_prebuilt(), {}
     for b in p["build"]:
-        print("build", b)
+        ctx = imagesets.context_hash(imagesets.REPO, b, memo)
+        print("build", b, ctx, imagesets.prebuilt_ref(pre, b, ctx) or "-")
     for img, digest in p["pull"]:
         print("pull", img, digest)
     return 0
@@ -84,6 +89,22 @@ def main() -> int:
         return plan_cmd(s)
     if args and args[0] == "sets":
         return sets_cmd(path, s, args[1:])
+    if args and args[0] == "helper":
+        if len(args) > 1:
+            if args[1] not in ("on", "off"):
+                print("state must be on or off", file=sys.stderr)
+                return 2
+            if args[1] == "on":
+                s["root_helper"] = "on"
+            else:
+                s.pop("root_helper", None)
+            with open(path, "w") as f:
+                f.write(HEADER)
+                if s:
+                    yaml.safe_dump(s, f, sort_keys=True)
+            return 0
+        print("on" if s.get("root_helper") == "on" else "off")
+        return 0
     if args and args[0] == "rerun":
         cmd = " ".join(args[1:]).strip()
         if s.get("rerun") != cmd:
@@ -128,6 +149,7 @@ def main() -> int:
     print("SR Linux:", "left out (FRR only)" if "srl" in off else "included")
     print("Size:", s.get("size") or "not recorded (read from this machine's memory)")
     print("Guest-VM nodes:", "left out" if "vm" in off else "included")
+    print("Root helper:", "on (the web UI runs as pyite-ui, ADR-0022)" if s.get("root_helper") == "on" else "off")
     spec = imagesets.load()
     sets_off = imagesets.sets_off(s, spec)
     print("Image sets:", "all" if not sets_off else f"{len(spec['sets']) - len(sets_off)} of {len(spec['sets'])}")

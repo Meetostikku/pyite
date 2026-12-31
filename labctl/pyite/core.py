@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import copy
 import ctypes
 import difflib
@@ -26,7 +27,7 @@ from pathlib import Path
 
 import yaml
 
-from . import protocols
+from . import priv, protocols
 from .uid import UID, is_uid, new_uid   # generated lab, series and module ids (ADR-0017)
 
 REPO = Path(__file__).resolve().parents[2]
@@ -48,9 +49,14 @@ class LabError(Exception):
     pass
 
 
+# The root helper (rootd.py) serves callers with different prefixes at once: it sets the caller's here, per request
+PREFIX_OVERRIDE: contextvars.ContextVar[str | None] = contextvars.ContextVar("pyite_lab_prefix", default=None)
+
+
 def lab_prefix() -> str:
     """This session's lab-name prefix ("" when PYITE_LAB_PREFIX is unset)."""
-    p = os.environ.get(PREFIX_ENV, "").strip()
+    over = PREFIX_OVERRIDE.get()
+    p = (over if over is not None else os.environ.get(PREFIX_ENV, "")).strip()
     if p and not _PREFIX_RE.match(p):
         raise LabError(f"{PREFIX_ENV}={p!r}: use 1-12 lowercase letters and digits, e.g. {PREFIX_ENV}=ci")
     return p
@@ -609,7 +615,7 @@ def running_labs(every_session: bool = False) -> set[str]:
     """The running topologies (containerlab names) of this session: those whose nodes carry this session's
     PYITE_LAB_PREFIX label, or, with no prefix, those without one, so a learner's labs and the web UI never
     see (or stop) a prefixed session's labs (#252). every_session: all of them."""
-    r = sh(["docker", "ps", "--format", '{{.Label "containerlab"}}\t{{.Label "pyite-prefix"}}'])
+    r = priv.docker_read(["ps", "--format", '{{.Label "containerlab"}}\t{{.Label "pyite-prefix"}}'])
     return parse_running(r.stdout, None if every_session else lab_prefix())
 
 
@@ -672,7 +678,7 @@ MODULE_ARGS = {"mac80211_hwsim": ["radios=0"]}   # loaded without radios: labctl
 def _module_ok(mod: str) -> bool:
     if Path(f"/sys/module/{mod}").exists():
         return True
-    return subprocess.run(["modprobe", mod, *MODULE_ARGS.get(mod, [])], capture_output=True).returncode == 0
+    return priv.modprobe(mod, MODULE_ARGS.get(mod, []))
 
 
 def kernel_preflight(lab: Lab) -> None:
@@ -731,7 +737,7 @@ def _deploy_lock(what: str = ""):
 
 def _lab_containers(lab: Lab) -> dict[str, str]:
     """This lab's containers and their states (running, created, exited ...)."""
-    r = sh(["docker", "ps", "-a", "--filter", f"label=containerlab={lab.clab_name}",
+    r = priv.docker_read(["ps", "-a", "--filter", f"label=containerlab={lab.clab_name}",
             "--format", "{{.Names}} {{.State}}"])
     return dict(line.split(None, 1) for line in r.stdout.splitlines() if " " in line)
 
@@ -758,7 +764,7 @@ def _missing_images(lab: Lab) -> list[str]:
         imgs = topo_images(_load_yaml(Path(lab.topo_file).read_text()))
     except (OSError, yaml.YAMLError):
         return []
-    return sorted(i for i in imgs if sh(["docker", "image", "inspect", "--format", "{{.Id}}", i]).returncode)
+    return sorted(i for i in imgs if priv.docker_read(["image", "inspect", "--format", "{{.Id}}", i]).returncode)
 
 
 def _clab_deploy(lab: Lab, attempts: int = 3) -> subprocess.CompletedProcess:
@@ -775,8 +781,7 @@ def _clab_deploy(lab: Lab, attempts: int = 3) -> subprocess.CompletedProcess:
         with _deploy_lock(f"deploying {lab.id}"):
             try:
                 with heartbeat(f"deploying {lab.id}", limit=deploy_timeout()):
-                    r = sh(["containerlab", "deploy", "-t", str(lab.topo_file), "--reconfigure"],
-                           timeout=deploy_timeout(), **({"env": origins} if origins else {}))
+                    r = priv.clab(lab, "deploy", timeout=deploy_timeout(), env=origins or None)
                 out = r.stdout + r.stderr
             except subprocess.TimeoutExpired:
                 r, out = None, (f"containerlab deploy of {lab.id} timed out after {deploy_timeout()} s"
@@ -788,7 +793,7 @@ def _clab_deploy(lab: Lab, attempts: int = 3) -> subprocess.CompletedProcess:
             if not down:
                 return r
             out += f"\nnot started by the deploy: {', '.join(down)}"
-        sh(["containerlab", "destroy", "-t", str(lab.topo_file), "--cleanup"], timeout=300)
+        priv.clab(lab, "destroy", timeout=300)
         if attempt < attempts and ADDR_CLASH in out:
             time.sleep(10)  # another deploy took the address containerlab had picked: again, once it is done
             continue
@@ -940,7 +945,7 @@ def image_preflight(lab: Lab) -> None:
     images = {m.get("image") for m in clabsrc.merged_nodes(raw).values()
               if is_frr((m.get("labels") or {}).get("nf-kind")) and m.get("image")}
     for img in sorted(images):
-        r = sh(["docker", "run", "--rm", "--entrypoint", "test", img, "-f", "/usr/lib/frr/pyite-daemons.base"], timeout=60)
+        r = priv.image_has_file(img, "/usr/lib/frr/pyite-daemons.base", timeout=60)
         if r.returncode:
             raise LabError(f"{lab.id} needs a newer {img} (it starts from its committed .clab.yml). "
                            f"Rebuild the images: sudo bash /pyite/scripts/install.sh, or "
@@ -958,7 +963,7 @@ def labctl_deploying(lab: Lab, stale: int = 1200) -> bool:
 def lab_up_since(lab: Lab) -> float | None:
     """When the last of the lab's containers started (epoch seconds); None unless every node runs."""
     names = lab.containers()
-    r = sh(["docker", "inspect", "-f", "{{.State.Running}} {{.State.StartedAt}}", *names])
+    r = priv.docker_read(["inspect", "-f", "{{.State.Running}} {{.State.StartedAt}}", *names])
     lines = r.stdout.split()
     if r.returncode or len(lines) != 2 * len(names) or any(x != "true" for x in lines[0::2]):
         return None
@@ -1170,21 +1175,21 @@ def destroy(lab: Lab) -> str:
     with _deploy_lock(f"stopping {lab.id}"):
         out = nfs_unmount(lab)
         anon = _anon_volumes(lab)
-        r = sh(["containerlab", "destroy", "-t", str(lab.topo_file), "--cleanup"], timeout=300)
+        r = priv.clab(lab, "destroy", timeout=300)
         out += r.stdout + r.stderr
         if _lab_containers(lab):   # left containers behind, running or not (#529, #623): once more
-            r = sh(["containerlab", "destroy", "-t", str(lab.topo_file), "--cleanup"], timeout=300)
+            r = priv.clab(lab, "destroy", timeout=300)
             out += r.stdout + r.stderr
         left = sorted(_lab_containers(lab))
         if left:   # still there: remove them by their lab label, so a stop never leaves a lab half up
-            rm = sh(["docker", "rm", "-f", *left])
+            rm = priv.docker_rm(left)
             if _lab_containers(lab):
                 raise LabError(f"{lab.id}: containerlab destroy left containers ({', '.join(left)}) and docker rm "
                                f"could not remove them: {(rm.stderr or r.stderr or r.stdout).strip()[-500:]}")
             out += (f"\n{STOP_NOTE}containerlab destroy (exit {r.returncode}) left {', '.join(left)}; removed them with "
                     f"docker rm -f: {(r.stderr or r.stdout).strip()[-300:]}")
         if anon:   # containerlab --cleanup leaves the nodes' anonymous volumes (pyite/kube: ~260 MB a node, #1533)
-            sh(["docker", "volume", "rm", *anon])
+            priv.docker_volume_rm(anon)
     return out + post_destroy(lab)
 
 
@@ -1196,7 +1201,7 @@ def _anon_volumes(lab: Lab) -> list[str]:
     stop can remove them with the containers. Named volumes are left alone."""
     names = list(_lab_containers(lab))
     if not names: return []
-    r = sh(["docker", "inspect", "-f", '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}', *names])
+    r = priv.docker_read(["inspect", "-f", '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}', *names])
     return sorted({v for v in r.stdout.split() if ANON_VOLUME.match(v)})
 
 
@@ -1211,7 +1216,7 @@ def nfs_unmount(lab: Lab) -> str:
     running = [c for c, state in _lab_containers(lab).items() if state == "running"]
     if not running:
         return ""
-    r = sh(["docker", "inspect", "-f", "{{.Name}} {{.State.Pid}}", *running])
+    r = priv.docker_read(["inspect", "-f", "{{.Name}} {{.State.Pid}}", *running])
     clients, servers = [], []
     for line in r.stdout.split("\n"):
         name, _, pid = line.strip().lstrip("/").partition(" ")
@@ -1225,9 +1230,9 @@ def nfs_unmount(lab: Lab) -> str:
         if "nfsd" in kinds:   # a kernel NFS server runs here: its threads, in the container's network namespace,
             servers.append(name)   # held the container's exit for minutes when it was killed
     for name in clients:
-        sh(["docker", "exec", name, "umount", "-a", "-f", "-l", "-t", "nfs,nfs4"], timeout=60)
+        priv.container_exec(name, ["umount", "-a", "-f", "-l", "-t", "nfs,nfs4"], timeout=60)
     for name in servers:   # after the clients, which would otherwise wait on it
-        sh(["docker", "exec", name, "rpc.nfsd", "0"], timeout=60)
+        priv.container_exec(name, ["rpc.nfsd", "0"], timeout=60)
     done = [f"unmounted NFS in {', '.join(clients)}"] * bool(clients) + [f"stopped the NFS server in {', '.join(servers)}"] * bool(servers)
     return f"{STOP_NOTE}{' and '.join(done)} first\n" if done else ""
 
@@ -1267,7 +1272,7 @@ def apparmor_ns_reset() -> list[str]:
         return []
     if not names:
         return []
-    r = sh(["docker", "ps", "-a", "--format", "{{.Names}}"])
+    r = priv.docker_read(["ps", "-a", "--format", "{{.Names}}"])
     if r.returncode != 0:
         return []
     alive = set(r.stdout.split())
@@ -1338,18 +1343,18 @@ def _swap_files_off(devices: list[str]) -> list[str]:
         return []
     off: list[str] = []
     for k in devices if files else []:
-        kind = sh(["blkid", "-p", "-o", "value", "-s", "TYPE", f"/dev/{k}"]).stdout.strip()
+        kind = priv.block(["blkid", "-p", "-o", "value", "-s", "TYPE", f"/dev/{k}"]).stdout.strip()
         if not kind or kind in ("swap", "LVM2_member"):
             continue
         d = tempfile.mkdtemp(prefix="pyite-disks-release.", dir=SWAP_MOUNT_DIR)
         try:
-            if sh(["mount", "-o", "nosuid,nodev,noexec", f"/dev/{k}", d]).returncode != 0:
+            if priv.block(["mount", "-o", "nosuid,nodev,noexec", f"/dev/{k}", d]).returncode != 0:
                 continue
             for f in files:
                 p = Path(d) / f.lstrip("/")
-                if p.is_file() and sh(["swapoff", str(p)]).returncode == 0:
+                if p.is_file() and priv.block(["swapoff", str(p)]).returncode == 0:
                     off.append(f"{k}:{f}")
-            sh(["umount", d])
+            priv.block(["umount", d])
         finally:
             with contextlib.suppress(OSError):
                 os.rmdir(d)
@@ -1385,7 +1390,7 @@ def orphan_loops() -> list[str]:
     if not named:
         return []
     # asked after reading the devices: a container whose disks were attached by then exists for this answer
-    r = sh(["docker", "container", "inspect", "--format", "{{.Name}}", *sorted(set(named.values()))])
+    r = priv.docker_read(["container", "inspect", "--format", "{{.Name}}", *sorted(set(named.values()))])
     gone = set(re.findall(r"No such container: (\S+)", r.stderr or ""))
     return [k for k, name in named.items() if name in gone]
 
@@ -1427,9 +1432,9 @@ def _release_loops(loops: list[str]) -> str:
     except OSError:
         swapping = False
     swaps = [k for k in bases + dms if swapping
-             and sh(["blkid", "-p", "-o", "value", "-s", "TYPE", f"/dev/{k}"]).stdout.strip() == "swap"]
+             and priv.block(["blkid", "-p", "-o", "value", "-s", "TYPE", f"/dev/{k}"]).stdout.strip() == "swap"]
     for k in swaps:
-        sh(["swapoff", f"/dev/{k}"])
+        priv.block(["swapoff", f"/dev/{k}"])
     swaps += _swap_files_off([k for k in bases + dms if k not in swaps])
     for k in dms:
         if (SYS_BLOCK / k / "md").is_dir():   # a RAID array (md(4)): "clear" in array_state stops it, as mdadm --stop
@@ -1438,9 +1443,9 @@ def _release_loops(loops: list[str]) -> str:
             except OSError:
                 pass
             continue
-        sh(["dmsetup", "remove", "--retry", dm_name.get(k, k)])
+        priv.block(["dmsetup", "remove", "--retry", dm_name.get(k, k)])
     for loop in loops:
-        sh(["losetup", "-d", f"/dev/{loop}"])
+        priv.block(["losetup", "-d", f"/dev/{loop}"])
     return ", ".join(k if ":" in k else f"/dev/{k}" for k in swaps + dms + loops)
 
 
@@ -1526,7 +1531,7 @@ def run(lab: Lab, node: str, cmd: str, via: str | None = None, timeout: int = 60
         argv = [a.replace("{cmd}", cmd) for a in k["run"]]
     try:
         with heartbeat(f"running {cmd[:60]!r} on {node}"):
-            return sh(["docker", "exec", lab.container(node), *argv], timeout=timeout)
+            return priv.node_exec(lab, node, argv, timeout=timeout)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(argv, 124, "", f"timed out after {timeout}s")
 
@@ -1563,8 +1568,7 @@ def run_lines(lab: Lab, node: str, lines: list[str], timeout: int = 120,
         argv = staged(shell_argv(lab, node, script=True))
         try:
             with heartbeat(f"running a script on {node}"):
-                return sh(["docker", "exec", "-i", lab.container(node), *argv], input="\n".join(lines) + "\n",
-                          timeout=timeout)
+                return priv.node_exec(lab, node, argv, input="\n".join(lines) + "\n", timeout=timeout)
         except subprocess.TimeoutExpired:
             return subprocess.CompletedProcess(argv, 124, "", f"timed out after {timeout}s")
     k = lab.kind(node)
@@ -1573,8 +1577,7 @@ def run_lines(lab: Lab, node: str, lines: list[str], timeout: int = 120,
         raise LabError(f"kind {lab.nodes[node]['kind']} has no CLI to type into")
     try:
         with heartbeat(f"typing lines into {node}"):
-            r = sh(["docker", "exec", "-i", lab.container(node), *argv], input="\n".join(lines) + "\n",
-                   timeout=timeout)
+            r = priv.node_exec(lab, node, argv, input="\n".join(lines) + "\n", timeout=timeout)
     except subprocess.TimeoutExpired:
         r = subprocess.CompletedProcess(argv, 124, "", f"timed out after {timeout}s")
     return _discard_on_error(lab, node, r)
@@ -1586,8 +1589,7 @@ def _discard_on_error(lab: Lab, node: str, r: subprocess.CompletedProcess) -> su
     lines = lab.kind(node).get("discard") if lab.nodes[node]["kind"] != "host" else None
     if r.returncode != 0 and lines and lab.kind(node).get("shell"):
         try:
-            sh(["docker", "exec", "-i", lab.container(node), *lab.kind(node)["shell"]],
-               input="\n".join(lines) + "\n", timeout=30)
+            priv.node_exec(lab, node, lab.kind(node)["shell"], input="\n".join(lines) + "\n", timeout=30)
         except subprocess.TimeoutExpired:
             pass
     return r
@@ -1604,7 +1606,7 @@ def apply_config(lab: Lab, node: str, text: str, shell: bool = False,
         # a kind's `script:` names where a .sh runs (a vm node: in the guest, ADR-0019); else the node's own shell
         argv = staged(k.get("script") or (["sh", "-s"] if is_frr(lab.nodes[node]["kind"]) else ["bash", "-s"]))   # the FRR image has no bash
         with heartbeat(step):
-            return sh(["docker", "exec", "-i", lab.container(node), *argv], input=text, timeout=120)
+            return priv.node_exec(lab, node, argv, input=text, timeout=120)
     argv = k.get("apply")
     if not argv:
         raise LabError(f"kind {lab.nodes[node]['kind']} does not support applying config")
@@ -1612,14 +1614,13 @@ def apply_config(lab: Lab, node: str, text: str, shell: bool = False,
     if lab.nodes[node]["kind"] == "host":
         try:
             with heartbeat(step, limit=host_apply_timeout()):
-                return sh(["docker", "exec", "-i", lab.container(node), *argv], input=text,
-                          timeout=host_apply_timeout())
+                return priv.node_exec(lab, node, argv, input=text, timeout=host_apply_timeout())
         except subprocess.TimeoutExpired:
             if not test_limits():
                 raise   # as before test mode existed
             raise LabError(f"{lab.id}: {step} timed out after {host_apply_timeout()} s") from None
     with heartbeat(step):
-        r = sh(["docker", "exec", "-i", lab.container(node), *argv], input=text, timeout=120)
+        r = priv.node_exec(lab, node, argv, input=text, timeout=120)
     return _discard_on_error(lab, node, r)
 
 
@@ -1736,16 +1737,13 @@ def run_checks(lab: Lab, wait: int = 0, check_waits: bool = True) -> list[dict]:
 # ---------------------------------------------------------------- live state helpers
 
 def pid(lab: Lab, node: str) -> int:
-    r = sh(["docker", "inspect", "-f", "{{.State.Pid}}", lab.container(node)])
-    if r.returncode or not r.stdout.strip().isdigit() or r.stdout.strip() == "0":
-        raise LabError(f"node {node} is not running")
-    return int(r.stdout.strip())
+    return priv.node_pid(lab, node)
 
 
 def _node_links(lab: Lab, node: str) -> dict:
     """{ifname: {"state", "tx", "rx"}} for one node, read with netlink inside its namespace."""
     try:
-        r = sh(["nsenter", "-t", str(pid(lab, node)), "-n", "ip", "-j", "-s", "link"], timeout=10)
+        r = priv.netns(lab, node, ["ip", "-j", "-s", "link"], timeout=10)
         out = {}
         for i in json.loads(r.stdout or "[]"):
             st = i.get("stats64", {})
@@ -1800,7 +1798,7 @@ def switch_state(lab: Lab, node: str) -> dict | None:
     Ports carry their STP state and role, VLANs and the link they attach to; `fdb` is the MAC table
     (learned and static entries, with seconds since last seen; `ageing` is the bridge's ageing time in s). STP here is classic 802.1D (kernel STP).
     """
-    r = sh(["docker", "exec", lab.container(node), "sh", "-c", _SWITCH_SCRIPT], timeout=15)
+    r = priv.node_exec(lab, node, ["sh", "-c", _SWITCH_SCRIPT], timeout=15)
     if "@@BR" not in r.stdout:
         return None
     head, _, rest = r.stdout.partition("@@FDB")
@@ -2067,25 +2065,26 @@ def set_link(lab: Lab, ref: str, up: bool) -> dict:
     if not up:
         ends = sorted(ends, key=lambda e: lab.nodes[e[0]]["kind"] == "srl")[:1]
     for node, ifc in ends:
-        r = sh(["nsenter", "-t", str(pid(lab, node)), "-n", "ip", "link", "set", ifc, "up" if up else "down"], timeout=10)
+        r = priv.netns(lab, node, ["ip", "link", "set", ifc, "up" if up else "down"], timeout=10)
         if r.returncode:
             raise LabError(f"could not set {node}:{ifc} {'up' if up else 'down'}: {r.stderr.strip()}")
     if up:   # a recorder on the pulled interface exits when it goes down: restart it (ICD §8.7)
-        from . import history
-        history.ensure(lab)
+        priv.history_ensure(lab)
     return {"link": l.id, "up": up, "changed": [f"{n}:{i}" for n, i in ends]}
 
 
 def address_map(lab: Lab) -> dict:
     """Map every IP configured in the lab to {node, iface}, for placing traceroute hops on the graph."""
     def addrs(node):
-        cmds = [["nsenter", "-t", str(pid(lab, node)), "-n", "ip", "-j", "addr"]]
+        p = pid(lab, node)
+        cmds = [lambda: priv.netns_at(p, ["ip", "-j", "addr"], timeout=10)]
         if lab.nodes[node]["kind"] == "srl":   # SR Linux keeps data-plane IPs in its srbase-default netns
-            cmds.append(["docker", "exec", lab.container(node), "ip", "netns", "exec", "srbase-default", "ip", "-j", "addr"])
+            cmds.append(lambda: priv.node_exec(lab, node, ["ip", "netns", "exec", "srbase-default", "ip", "-j", "addr"],
+                                               timeout=10))
         found = {}
-        for argv in cmds:
+        for run_it in cmds:
             try:
-                for i in json.loads(sh(argv, timeout=10).stdout or "[]"):
+                for i in json.loads(run_it().stdout or "[]"):
                     if i["ifname"] in ("eth0", "mgmt0", "mgmt0-0"):
                         continue
                     for a in i.get("addr_info", []):
@@ -2222,6 +2221,10 @@ def share_run_dir(run_dir: Path | None = None) -> None:
     002) and take the learner's group (setgid on every folder, which new folders inherit), so the
     learner can edit and delete them without sudo. Older folders are brought into line once."""
     gid = os.environ.get("SUDO_GID")
+    if os.geteuid() == 0 and settings().get("root_helper") == "on":   # ADR-0022: shared with the web UI's group
+        import grp
+        with contextlib.suppress(KeyError):
+            gid = str(grp.getgrnam("pyite").gr_gid)
     if os.geteuid() != 0 or not (gid or "").isdigit() or int(gid) == 0:
         return
     os.umask(0o002)

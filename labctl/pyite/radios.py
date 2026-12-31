@@ -365,8 +365,8 @@ def _main(argv: list[str]) -> int:
 
 
 def _child(cmd: str, entries: list[dict], timeout: int = 60) -> dict:
-    r = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()), cmd], input=json.dumps({"radios": entries}),
-                       capture_output=True, text=True, timeout=timeout)
+    from . import priv
+    r = priv.radios_child(cmd, json.dumps({"radios": entries}), timeout=timeout)
     try:
         return json.loads(r.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -385,7 +385,7 @@ def leftover(prefix: str, debugfs: Path = DEBUGFS) -> list[str]:
 def setup(lab) -> str:
     """Create the lab's radios and hand them to its nodes, then run each node's radio start script.
     Returns notes for the deploy output ("" when the lab has no radios)."""
-    from . import core
+    from . import core, priv
     want = radio_nodes(lab.nodes)
     if not want:
         return ""
@@ -400,8 +400,8 @@ def setup(lab) -> str:
         if lab.nodes[n].get("radio_init"):
             c = lab.container(n)
             try:
-                p = core.sh(["docker", "exec", c, "sh", "-c", f"sh {INIT_TARGET} > {INIT_LOG} 2>&1"],
-                            timeout=INIT_TIMEOUT + 5)
+                p = priv.node_exec(lab, n, ["sh", "-c", f"sh {INIT_TARGET} > {INIT_LOG} 2>&1"],
+                                   timeout=INIT_TIMEOUT + 5)
                 if p.returncode:
                     notes.append(f"{n}: {INIT_TARGET} exited {p.returncode} (see {INIT_LOG} in the node)")
             except subprocess.TimeoutExpired:

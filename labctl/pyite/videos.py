@@ -171,3 +171,108 @@ def byte_range(header: str | None, size: int) -> tuple[int, int] | None:
     if start >= size or start > end:
         raise ValueError("range not satisfiable")
     return start, end
+
+
+# ------------------------------------------------------------------ by area (labctl videos; pyite videos; the installers)
+def _area_of(lab: str) -> str:
+    try:
+        return str(core.find_lab(lab).data.get("area") or "")
+    except Exception:   # a lesson moved or gone: it still counts, under "other"
+        return ""
+
+
+def by_area(m: dict | None = None, store: Path | None = None, area_of=_area_of) -> list[dict]:
+    """The lessons with videos, grouped by subject area (labs/areas.yaml order, then "other"):
+    [{id, title, lessons: [lab ids], bytes, bytes_here}], only areas that have videos."""
+    m = m or load()
+    titles = {a["id"]: str(a.get("title") or a["id"]) for a in core.areas()}
+    groups: dict[str, list[str]] = {}
+    for lab in m["lessons"]:
+        a = area_of(lab)
+        groups.setdefault(a if a in titles else "other", []).append(lab)
+    order = [a for a in titles if a in groups] + (["other"] if "other" in groups else [])
+    out = []
+    for a in order:
+        fs = [f for lab in groups[a] for f in files_of(m, lab)]
+        out.append({"id": a, "title": titles.get(a, "Other lessons"), "lessons": groups[a],
+                    "bytes": sum(f["bytes"] for f in fs),
+                    "bytes_here": sum(f["bytes"] for f in fs if local(f["key"], store))})
+    return out
+
+
+def pick_areas(groups: list[dict], words) -> list[dict]:
+    """The groups these words name: an area id, the first word of its title (linux), or all."""
+    if any(w.lower() == "all" for w in words):
+        return groups
+    out = []
+    for w in words:
+        w = w.strip().lower()
+        hit = [g for g in groups if w in (g["id"], g["title"].split()[0].lower())]
+        if not hit:
+            raise ValueError(f"no lesson videos for area '{w}' (areas with videos: "
+                             f"{', '.join(g['id'] for g in groups) or 'none yet'})")
+        out += [g for g in hit if g not in out]
+    return out
+
+
+def gb(n: int) -> str:
+    return f"{n / 1e9:.1f} GB" if n >= 1e8 else f"{n / 1e6:.0f} MB"
+
+
+def cmd_videos(args) -> int:
+    groups = by_area()
+    if args.action in (None, "list", "areas"):
+        if args.tsv:   # for the installers: id, title, lessons, bytes, bytes here
+            for g in groups:
+                print("\t".join(str(x) for x in (g["id"], g["title"], len(g["lessons"]), g["bytes"], g["bytes_here"])))
+            return 0
+        if not groups:
+            print("No lesson videos are listed yet (videos.yaml).")
+            return 0
+        print("Lesson videos for offline use, by area (they stream from the internet without a download):")
+        for n, g in enumerate(groups, 1):
+            here = " (downloaded)" if g["bytes_here"] == g["bytes"] else \
+                (f" ({gb(g['bytes_here'])} here)" if g["bytes_here"] else "")
+            print(f"  {n:2d}) {g['id']:<14} {gb(g['bytes']):>8}  {len(g['lessons'])} lessons, {g['title']}{here}")
+        print("Download: labctl videos get <area> ... (or all); remove: labctl videos rm <area> ...")
+        return 0
+    try:
+        chosen = pick_areas(groups, args.areas or [])
+    except ValueError as e:
+        print(e)
+        return 2
+    if not chosen:
+        print(f"Name the areas: labctl videos {args.action} <area> ... (or all)")
+        return 2
+    labs = [lab for g in chosen for lab in g["lessons"]]
+    if args.action == "rm":
+        print(f"Removed {gb(remove(labs))} of lesson videos ({', '.join(g['id'] for g in chosen)}).")
+        return 0
+    todo = sum(g["bytes"] - g["bytes_here"] for g in chosen)
+    print(f"Downloading the lesson videos of {', '.join(g['id'] for g in chosen)}: {gb(todo)}.")
+    try:
+        download(labs)
+    except ValueError as e:
+        print(e)
+        return 1
+    while True:
+        with _LOCK:
+            job = dict(JOB)
+        if job.get("state") != "running":
+            break
+        print(f"\r  {gb(job['done'])} of {gb(job['total'])}", end="", flush=True)
+        time.sleep(1)
+    print()
+    if job.get("state") == "failed":
+        print(f"Stopped: {job['error']}. What finished is kept; run this again to go on.")
+        return 1
+    print(f"Done: {job.get('files', 0)} files. They play with no internet now.")
+    return 0
+
+
+def add_parser(sub) -> None:
+    s = sub.add_parser("videos", help="lesson videos by area: list them, download them for offline use, or remove them")
+    s.add_argument("action", nargs="?", choices=["list", "get", "rm"], help="default: list")
+    s.add_argument("areas", nargs="*", help="area ids (networking, linux, ...) or all")
+    s.add_argument("--tsv", action="store_true", help="list as tab-separated lines: id, title, lessons, bytes, bytes here")
+    s.set_defaults(fn=cmd_videos)

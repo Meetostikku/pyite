@@ -12,6 +12,7 @@ import yaml
 from .uid import is_uid, new_uid
 
 from . import core
+from . import store   # labs/ and packs/ through the root helper where this process can't write (#2903)
 from .core import (Lab, LabError, _load_yaml, _parse_link, _read_mapping, areas, current_lab, kinds_back, kinds_missing)
 
 
@@ -292,11 +293,11 @@ MY_PACK = "my"   # where the lab builder and `labctl new <slug>` put your own la
 
 def ensure_my_pack() -> Path:
     mod = core.PACKS_DIR / MY_PACK / "01-labs"
-    mod.mkdir(parents=True, exist_ok=True)
+    store.mkdir(mod)
     if not (core.PACKS_DIR / MY_PACK / "pack.yaml").exists():
-        (core.PACKS_DIR / MY_PACK / "pack.yaml").write_text("id: my\ntitle: My labs\n")
+        store.write_text((core.PACKS_DIR / MY_PACK / "pack.yaml"), "id: my\ntitle: My labs\n")
     if not (mod / "module.yaml").exists():
-        (mod / "module.yaml").write_text('title: "My labs"\ntrack: ""   # ids are my.<slug>\n')
+        store.write_text((mod / "module.yaml"), 'title: "My labs"\ntrack: ""   # ids are my.<slug>\n')
     return mod
 
 
@@ -363,7 +364,7 @@ def add_uid_text(f: Path) -> str:
     if at and lines and not lines[at - 1].endswith("\n"):
         lines[at - 1] += "\n"
     lines.insert(at, f"uid: {uid}\n")
-    f.write_text("".join(lines))
+    store.write_text(f, "".join(lines))
     return uid
 
 
@@ -379,7 +380,7 @@ def list_append_text(f: Path, key: str, entry: str, before: str | None = None) -
         if flow is not None:
             raise LabError(f"{f}: write '{key}:' as a block list (one '- name' per line) to add to it")
         lines += [f"{key}:\n", f"  - {entry}\n"]
-        f.write_text("".join(lines))
+        store.write_text(f, "".join(lines))
         return
     i, last, ind = start + 1, start, "  "
     while i < len(lines):
@@ -388,13 +389,13 @@ def list_append_text(f: Path, key: str, entry: str, before: str | None = None) -
             ind, last = m.group(1), i
             if before and m.group(2) == before:
                 lines.insert(i, f"{ind}- {entry}\n")
-                f.write_text("".join(lines))
+                store.write_text(f, "".join(lines))
                 return
         elif lines[i].strip() and not lines[i].lstrip().startswith("#"):
             break
         i += 1
     lines.insert(last + 1, f"{ind}- {entry}\n")
-    f.write_text("".join(lines))
+    store.write_text(f, "".join(lines))
 
 
 def register_new_lab(path: Path) -> None:

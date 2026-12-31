@@ -308,9 +308,10 @@ def test_api_import_job(installed, server, packdir):
     import time
     st, data = server("POST", "/api/plugins/dummy/import", {"params": {"pack": "viaapi"}})
     jid = json.loads(data)["job"]
-    for _ in range(100):
+    deadline = time.monotonic() + 60       # #2919: a fixed 10 s was too short under CI load
+    while True:
         j = json.loads(server("GET", f"/api/plugins/dummy/jobs/{jid}")[1])
-        if j["state"] != "running":
+        if j["state"] != "running" or time.monotonic() > deadline:
             break
         time.sleep(0.1)
     assert j["state"] == "done" and j["result"]["id"] == "viaapi", j

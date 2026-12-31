@@ -526,6 +526,17 @@ show bgp neighbors 10.255.0.1
 eos:
   cmd: show bgp evpn summary
   doc: https://www.arista.com/en/um-eos/eos-ethernet-vpn-evpn
+junos:
+  cmd: |
+    # all families; read the bgp.evpn.0 line of each peer
+    show bgp summary
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/nce/evpn-vxlan-interoperability-arista-eos-junos-os/evpn-vxlan-interoperability-arista-eos-junos-os.pdf
+ios-xe:
+  cmd: show bgp l2vpn evpn summary
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-16/configuration_guide/vxlan/b_1716_bgp_evpn_vxlan_9300_cg/configuring_evpn_vxlan_layer_2_overlay_network.html
+sros:
+  cmd: show router bgp summary
+  doc: https://documentation.nokia.com/sr/26-7/7750-sr/books/services-configuration-reference/show-commands.html
 ```
 
 <!-- only: frr -->

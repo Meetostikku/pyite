@@ -209,6 +209,14 @@ radtest bob bob-lab-pass 192.168.20.10 0 lab-radius-secret
 radtest alice alice-lab-pass 192.168.20.10 0 lab-radius-secret
 ```
 
+```vendors
+ios-xe:
+  cmd: |
+    # privileged EXEC: a test login against the RADIUS server group
+    test aaa group radius bob bob-lab-pass new-code
+  doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/sec_usr_radcfg/configuration/xe-16-6/sec-usr-radcfg-xe-16-6-book/sec-enhanced-tst-cmd.html
+```
+
 ```text
 Received Access-Accept Id 234 from 192.168.20.10:1812 to 192.168.10.2:44454 length 54
 	Message-Authenticator = 0xfac29af12dbf5a46ae19f03da443d5bf

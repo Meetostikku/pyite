@@ -249,6 +249,16 @@ ios-xr:
       segment-routing srv6
        locator MAIN
   doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
+junos:
+  cmd: |
+    # Junos names the End SID it advertises with the locator
+    set protocols isis source-packet-routing srv6 locator MAIN end-sid fc00:0:1::1 flavor usd
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/is-is/topics/example/isis-configuring-srv6-network-programming.html
+sros:
+  cmd: |
+    configure router "Base" isis 0 segment-routing-v6 admin-state enable
+    configure router "Base" isis 0 segment-routing-v6 locator "MAIN" level-capability 2
+  doc: https://documentation.nokia.com/acg/23-7-2/books/md-cli-part-i/m1235-srv6-for-vprn-md-cli.html
 ```
 
 Repeat the exact same block on `r2`, `r3`, and `r4`:
@@ -314,6 +324,14 @@ ios-xr:
 junos:
   cmd: show isis database r2.00-00 extensive
   doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-isis-database.html
+sros:
+  cmd: |
+    show router segment-routing-v6 local-sid
+    show router isis database detail
+  doc: https://documentation.nokia.com/acg/23-7-2/books/md-cli-part-i/m1235-srv6-for-vprn-md-cli.html
+eos:
+  cmd: show isis database detail
+  doc: https://www.arista.com/en/um-eos/eos-is-is
 ```
 
 ```bash on:r3

@@ -275,6 +275,13 @@ ios-xr:
       segment-routing srv6
        locator MAIN
   doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
+junos:
+  cmd: |
+    set protocols bgp group to-PE-all family inet-vpn unicast advertise-srv6-service
+    set protocols bgp group to-PE-all family inet-vpn unicast accept-srv6-service
+    set protocols bgp group to-PE-all family inet6-vpn unicast advertise-srv6-service
+    set protocols bgp group to-PE-all family inet6-vpn unicast accept-srv6-service
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/segment-routing/topics/topic-map/bgp-srv6-network-programming.html
 ```
 
 ```on:pe2

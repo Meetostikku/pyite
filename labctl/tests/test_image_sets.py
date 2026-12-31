@@ -101,8 +101,8 @@ def test_settings_script_sets_and_plan(tmp_path):
     assert run(f, "sets", "--areas", "telephony").returncode == 0
     s = yaml.safe_load(f.read_text())
     assert "linux" in s["sets_off"] and s["kinds_off"] == ["srl", "vm"]
-    plan = run(f, "plan").stdout.split("\n")
-    assert "build voip" in plan and "build linux" not in plan
+    plan = [ln.split()[:2] for ln in run(f, "plan").stdout.split("\n") if ln]
+    assert ["build", "voip"] in plan and ["build", "linux"] not in plan
     assert "Image sets: 2 of" in run(f).stdout
     assert run(f, "sets", "--add=linux").returncode == 0
     assert "linux" not in yaml.safe_load(f.read_text())["sets_off"]

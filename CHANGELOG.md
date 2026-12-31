@@ -9,6 +9,51 @@ the workbooks and the UI can still change between releases.
 
 ### Added
 
+- **Prebuilt lab images, ready for the first release push (one-step installers, step 1).** `scripts/install.sh`
+  now pulls a release's prebuilt image by digest instead of building it, when `prebuilt.yaml` lists one built from
+  the same context: a hash of the image's files, `images/pins/` and its bases' hashes, which every build now also
+  carries as the label `org.pyite.context`. A pulled image whose label doesn't match, a newer checkout, no
+  registry or no internet: it is built as before (`PYITE_BUILD_IMAGES=1` always builds). An image that is already
+  this tree's build is no longer rebuilt on a re-run. `scripts/release-images.py` pushes a release's tested
+  images from each test VM (`arch`, refusing any image not built from this tree) and joins them into multi-arch
+  indexes, writing `prebuilt.yaml` (`index`); `--dry-run` shows every docker command. Nothing is pushed yet, so
+  `prebuilt.yaml` lists no images and installs still build.
+- **Route path data: one packet's path and its labels (`GET /api/labs/<id>/route-path`).** From a node to an
+  address (or another node), hop by hop as each router's own tables decide it: a host's kernel route, an FRR
+  router's route while the packet is plain IP (`show ip route <dst> json`: protocol, next hop, labels pushed) and
+  its label table while it carries a label (`show mpls table json`: swap or pop, label 3 being PHP). Equal-cost
+  next hops branch; a node it can't read (SR Linux, for now) ends the path and says so. Off in troubleshooting
+  labs, as the Routing tab is. Checked on srmpls-segment-routing-prefix-node-sids: h1 → r1 (push 16005) → r2
+  (swap) → r3 (pop) → r5 → h2, the five hops traceroute shows. The topology layer that draws it comes next.
+- **VXLAN data: VTEPs, VNIs and the tunnels between them (`GET /api/labs/<id>/vxlan`).** Each node's VXLAN
+  interfaces from the kernel (VNI, local VTEP, port, bridge), its head-end replication entries, and on FRR the remote
+  VTEPs EVPN learned (`show evpn vni detail json`), joined into one tunnel per pair of VTEPs with the VNIs they share;
+  a remote VTEP no node holds is listed as a loose end. Off in troubleshooting labs. The topology layer comes next.
+- **A root helper for the web server, off by default (ADR-0022 steps 1–3).** Every command that needs root now
+  goes through one module (`labctl/pyite/priv.py`, with a test that fails on any other). `sudo bash
+  scripts/install.sh --root-helper on` turns it on: those commands go to `labctl rootd` (pyite-rootd.socket), a
+  small root process on a Unix socket that checks and logs every request, the web UI runs as user `pyite-ui`
+  with no Docker socket, no sudo and no capabilities, and `labctl` works without sudo for members of group
+  `pyite` (the installer adds the learner). With it on, the helper deploys a checked, root-only copy of each lab's
+  topology and bound files (no host binds, ports, host networking or unknown images unless you allowed the pack:
+  `labctl packs --allow <pack>`), so a `write memory` inside a node no longer reaches `.run/<lab>/configs`. Off,
+  nothing changes. Not yet the default: it is tested next. On a Linux host the helper keeps `.run/` on the VM's own
+  disk while it is on (copied in at on, back at off), so the host checkout's `.run/` doesn't change meanwhile.
+- **Per-lab layers, IP addresses and OSPF areas / IS-IS levels on the map.** Layers ▸ Labels gains **IP
+  addresses** (each port's addresses with their prefix length) and **OSPF areas / IS-IS levels** (≠ marks a link
+  whose ends are in different areas), read from the running lab (`GET /api/labs/<id>/ports`). Each lab keeps
+  its own Layers choice; a lab.yaml `layers:` key says what a lab opens with (the OSPF ABR lab opens with areas
+  on), and **↺ Lab defaults** at the bottom of the menu puts that back.
+- **Spanning tree in Layers ▸ Peering.** An **STP** entry turns the spanning-tree marks on switch ports (the
+  colored port dots, the root bridge's crown, blocked links and their pulses) off and on, remembered with the other
+  layers. On by default, so nothing changes until a learner turns it off.
+- **History groups by conversation.** The History event list's grouping (Flows ▸ History and the viewer's History
+  tab) now folds each conversation into one row, not each burst of one protocol: one OSPF neighbor (`r1 ↔ r2`),
+  one DHCP transaction (by its transaction ID), one ARP request and its reply. Two adjacencies coming up at once
+  get a row each. The row names who the conversation is between; packets a second or more apart still start a
+  new row. A packet seen on several links is one message in it, with those links: a DHCP exchange on the
+  client's and the server's link reads ×4 and opens to Discover, Offer, Request and ACK (checked on
+  `basics-dhcp-frr`).
 - **⇔ Widen in the node window.** Router output no longer wraps in the node terminals (FRR's `show ip ospf
   neighbor` is about 130 columns). The button makes the node window at least 60% of the page; if the terminal still
   has fewer than 140 columns, its font shrinks to fit them, never below 10px. ⇔ Narrow puts the width and font back.
@@ -67,12 +112,39 @@ the workbooks and the UI can still change between releases.
   blocks, and checks gain `vm-only: <reason>`. `labctl validate` checks that a lite copy keeps a subset of the full
   lab's nodes and addresses, and warns when the full topology changed since the lite copy was checked
   (`scripts/dev/lite-sha.py`). No lab has a lite copy yet.
+- **The Windows side of the one-step installers (step 4), as files.** `vm\up.ps1` gets `-OnlyAreas`, `-Videos`
+  and question 5 as on macOS and Linux, and `-Release latest|<version>` (or `-Source <file>.tar.gz`), which puts a
+  release tarball in the VM, checked by its sha256, instead of a git clone, keeping progress, packs and videos
+  on an update. `packaging/windows/pyite.ps1` and `pyite.cmd` are the `pyite` command for Windows;
+  `packaging/windows/pyite.nsi` builds an installer that needs no administrator rights (`build.sh`, NSIS), and
+  `packaging/winget/` holds the winget manifests. Not yet run on Windows; the installer is not built, signed or
+  published.
+- **The `pyite` command, and lesson videos by area in the installer (one-step installers, steps 3 and the
+  topic and video choices).** `packaging/pyite` wraps `vm/up.sh` on macOS and Linux: `pyite up`, `start`,
+  `stop`, `update`, `areas` (question 4 alone, `vm/up.sh --only-areas`; `pyite areas add linux`), `videos`
+  and `open`. `labctl videos` lists the lesson videos by subject area with their sizes and downloads or
+  deletes an area's videos (`get linux`, `rm linux`, `all`), checked by sha256 as the Videos page does. The
+  installer asks a fifth question once the VM is ready, whenever some lessons have videos: which areas'
+  videos to download, showing each size (`--videos LIST|all|none`; `--yes` downloads none). For the
+  release installs still to come: `packaging/pyite-sync.sh` updates a PYITE folder from a release tree and
+  keeps the learner's progress, packs and downloaded videos, backing up any course file they changed;
+  `packaging/get-pyite.sh` (download, sha256 check, `pyite up`) and a Homebrew formula
+  (`packaging/homebrew/pyite.rb`) wait for the first release tarball to be published.
 - **Node window buttons fit the lab (#2783).** A router's view buttons now start with the protocols the lab teaches
   and those the node runs (OSPF in an OSPF lab; MPLS, LDP and BGP on an MPLS PE router). Interfaces, Routes, LLDP
   and Config follow, and the other views are under ▾more. New views: OSPF (FRR and SR Linux), and OSPFv3, LDP, PIM,
   MSDP and BFD on FRR. A lab can set its own focus views with `node_views:` in lab.yaml (docs/LAB_FORMAT.md).
+- **Release tarballs, built locally (one-step installers, step 2).** A maintainer script builds a release's public
+  tree (the same files the GitHub copy has) into `pyite-<version>.tar.gz` with a `.sha256` file beside it, for the
+  installers to download instead of cloning. The archive is reproducible: the same commit gives the same bytes.
+  Nothing is uploaded yet.
 
 ### Changed
+
+- **Gitea CI: a pull request that changes only `browser/` (and docs) runs no labctl UI specs.** Those
+  Playwright specs never load the browser labs' `browser/dist`, so the six `ui-shard` jobs now skip their test step
+  (`scripts/ci/ui-scope.py` scope `browser`); the CI's browser gate runs `browser/tests/ui.mjs` for the browser
+  pages, and the nightly run still runs the whole suite. About half a Mac job-hour less per such train.
 
 - **The lab map and the lab builder's canvas are drawn as SVG.** One renderer (`labctl/ui/topo-svg.js`) draws the
   workspace's topology and the builder's canvas. Labels, port names and peering chips sit where they did before,
@@ -91,6 +163,25 @@ the workbooks and the UI can still change between releases.
 
 ### Fixed
 
+- **Tests: the plugin import-job test waits up to 60 s for the job (#2919).** Its fixed 10 s wait failed under CI load.
+
+- **Peering chips and the area lines under the ports (#2913).** The roadmap's "a chip on a downward link can
+  cover the node's area label" (from the old topology) no longer happens: the shared placement pass keeps chips
+  off the IP address and OSPF area lines too. A test now checks it on four labs.
+- **Windows runner: the idle stop no longer shuts down the lab VM while it is in use (#2912).** It counted only
+  lab jobs, so it stopped the VM under a probe that came just before a job. A probe of the
+  running VM now counts as use, and the VM is never stopped while a `multipass exec` is running.
+
+- **basics-dns counts as started only once its DNS servers answer (#2904).** Each nsd server's start config now
+  waits until it answers for its own zones. Before, a lookup sent while one was still starting could leave the
+  resolver without answers for that server's names for a while, and the browser test failed (WebKit 2 runs in 9, Chromium once).
+- **A lab opened in place no longer shows the lab before's peering chips (#2877).** Switching labs without a
+  reload could draw the previous lab's chips on the new map where node and port names matched; the topology
+  now drops a peering answer whose lab is no longer open.
+- **A frozen router stops forwarding (#2872).** The Hang fault (the viewer's ❄ Hang, and a run's "freezes" or
+  "hangs" choice) paused the node's processes but its Linux kernel kept forwarding, so a frozen router lost no
+  traffic. Its own ports now drop everything they send while it is frozen, until it thaws. The VRRP lab's
+  "r1 hangs" row is measured again (all lost until the fault is removed, like a silent port).
 - **Resource meter: tcpdump counted in "PYITE itself" (#2869).** pcap downloads and `labctl capture` run
   tcpdump, which the meter's memory count left out.
 - **IPAM view: error for labs with both IPv4 and IPv6 prefixes (#2773).** `/api/labs/<id>/ipam` sorted the two

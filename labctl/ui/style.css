@@ -596,6 +596,8 @@ td.pmark, th.pmark { background: color-mix(in srgb, #f59f00 30%, transparent); o
 .toolbar .menu.layers { position: absolute; top: calc(100% + 4px); right: 0; min-width: 220px; }
 .menu.layers label.item { display: flex; gap: 8px; align-items: center; }
 .menu.layers .seg label.item { flex: 1; padding: 3px 6px; white-space: nowrap; }
+.menu.layers button.reset { display: block; width: 100%; text-align: left; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.menu.layers button.reset:hover { background: var(--hover, rgba(127,127,127,.12)); }
 
 /* Stop button feedback: spinner while stopping, a short green tick once the lab is confirmed down */
 button.pending { position: relative; padding-left: 26px; opacity: 1 !important; cursor: progress; }

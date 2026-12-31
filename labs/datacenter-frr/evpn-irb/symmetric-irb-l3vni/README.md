@@ -244,6 +244,11 @@ eos:
     interface Vxlan1
      vxlan vrf tenant-a vni 50000
   doc: https://www.arista.com/en/um-eos/eos-virtual-extensible-lans-vxlans
+ios-xe:
+  cmd: |
+    interface nve1
+     member vni 50000 vrf tenant-a
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/26-x/configuration_guide/vxlan/26x-bgp-evpn-vxlan-9300-cg/configuring_evpn_vxlan_integrated_routing_and_bridging.html
 ```
 
 Do the same on `leaf2`; only the VTEP address differs:

@@ -14,13 +14,15 @@
 #   sudo bash scripts/install.sh --drop-areas telephony     # leave sets out (their images stay until removed)
 #   sudo bash scripts/install.sh --size L        # record this machine's size (S M L XL XXL, or PYITE_SIZE=L);
 #                                                #   on a Mac, ./vm/up.sh --size L sizes the VM and passes it on
+#   sudo bash scripts/install.sh --root-helper on   # the web UI runs as user pyite-ui, its root work goes to the
+#                                                #   root helper pyite-rootd (ADR-0022); --root-helper off goes back
 # --no-srlinux and --no-vmguest are --drop-areas srlinux and --drop-areas vmguest (their settings are unchanged).
 # These choices are kept in /etc/pyite/settings.yaml, so a plain re-run doesn't change them.
 # PYITE_RERUN (set by vm/up.sh and vm/up.ps1): the command that reruns the installer on the host; the web UI
 # names it as the way to put SR Linux back on an FRR-only install.
 set -euo pipefail
 
-SRL="" SIZE="${PYITE_SIZE:-}" VMG="" AREAS="${PYITE_AREAS:-}" ADD_AREAS="" DROP_AREAS="" OTHER=""
+RH="" SRL="" SIZE="${PYITE_SIZE:-}" VMG="" AREAS="${PYITE_AREAS:-}" ADD_AREAS="" DROP_AREAS="" OTHER=""
 while [[ $# -gt 0 ]]; do
   [[ "$1" == --add-areas* || "$1" == --drop-areas* ]] || OTHER=1
   case "$1" in
@@ -34,9 +36,11 @@ while [[ $# -gt 0 ]]; do
     --with-srlinux) SRL=on ;;
     --with-vmguest) VMG=on ;;
     --no-vmguest) VMG=off ;;
+    --root-helper) RH="${2:-}"; shift ;;
+    --root-helper=*) RH="${1#--root-helper=}" ;;
     --size) SIZE="${2:-}"; shift ;;
     --size=*) SIZE="${1#--size=}" ;;
-    *) echo "unknown option: $1 (use --areas, --add-areas, --drop-areas, --no-srlinux, --with-srlinux, --with-vmguest, --no-vmguest or --size S|M|L|XL|XXL)"; exit 2 ;;
+    *) echo "unknown option: $1 (use --areas, --add-areas, --drop-areas, --no-srlinux, --with-srlinux, --with-vmguest, --no-vmguest --size S|M|L|XL|XXL or --root-helper on|off)"; exit 2 ;;
   esac
   shift
 done
@@ -63,6 +67,7 @@ write_settings() {
   [[ -n "$SRL" ]] && python3 "$REPO/scripts/pyite-settings.py" "$SETTINGS" srl "$SRL"
   [[ -n "$SIZE" ]] && { python3 "$REPO/scripts/pyite-settings.py" "$SETTINGS" size "$SIZE" >/dev/null || exit 1; }
   [[ -n "$VMG" ]] && python3 "$REPO/scripts/pyite-settings.py" "$SETTINGS" vm "$VMG" >/dev/null
+  if [[ -n "$RH" ]]; then python3 "$REPO/scripts/pyite-settings.py" "$SETTINGS" helper "$RH" || exit 2; fi
   [[ -n "${PYITE_RERUN:-}" ]] && python3 "$REPO/scripts/pyite-settings.py" "$SETTINGS" rerun "$PYITE_RERUN"
   chmod 644 "$SETTINGS"
   python3 "$REPO/scripts/pyite-settings.py" "$SETTINGS"
@@ -87,6 +92,23 @@ galaxy_cache() {
   done
 }
 
+CONTEXT_LABEL=org.pyite.context   # labctl/pyite/imagesets.py CONTEXT_LABEL
+# Pull a release's prebuilt image by digest and tag it pyite/<name>:latest; false (and nothing tagged) when the
+# pull fails or the image's context label isn't this tree's, so the caller builds it instead.
+prebuilt_pull() {
+  local name="$1" hash="$2" ref="$3" got
+  echo "pull pyite/$name (prebuilt: ${ref%@*})"
+  if ! docker pull -q "$ref" >/dev/null 2>&1; then
+    echo "  not pulled (no internet, or the registry doesn't have it): building it instead"; return 1
+  fi
+  got="$(docker image inspect -f "{{ index .Config.Labels \"$CONTEXT_LABEL\" }}" "$ref" 2>/dev/null || true)"
+  if [[ "$got" != "$hash" ]]; then
+    echo "  the prebuilt image is from another build context: building it instead"
+    docker image rm -f "$ref" >/dev/null 2>&1 || true; return 1
+  fi
+  docker tag "$ref" "pyite/$name:latest"
+}
+
 lab_images() {
   log "Lab images"
   # Every input of these images is pinned, and each build ends by checking its packages against images/<name>/lock.txt
@@ -94,14 +116,22 @@ lab_images() {
   # from the release's tested images stops here. Which images: the image sets this install has (images.yaml
   # sets: and builds:, Gitea #1487); a set left out is neither built nor pulled. vmguest's build downloads
   # AlmaLinux's cloud image (0.5 GB).
-  local plan kind name digest ctx
+  # A release's prebuilt image (prebuilt.yaml, roadmap: one-step installers) is pulled by digest instead, when this
+  # tree's context hash for it is the one it was built from; it is checked again by its label after the pull. No
+  # match, no registry or no internet: it is built here as before. PYITE_BUILD_IMAGES=1 always builds.
+  local plan kind name digest ctx hash ref
   plan="$(python3 "$REPO/scripts/pyite-settings.py" "$SETTINGS" plan)" || exit 1
-  while read -r kind name digest; do
+  while read -r kind name hash ref; do
     [[ "$kind" == build ]] || continue
+    if [[ "$(docker image inspect -f "{{ index .Config.Labels \"$CONTEXT_LABEL\" }}" "pyite/$name:latest" 2>/dev/null)" == "$hash" ]]; then
+      echo "have pyite/$name"; continue   # already this tree's build (pulled or built before)
+    fi
+    if [[ -n "$ref" && "$ref" != - && -z "${PYITE_BUILD_IMAGES:-}" ]] && prebuilt_pull "$name" "$hash" "$ref"; then continue; fi
     echo "build pyite/$name"
     ctx=()
     if [[ -f "$REPO/images/$name/collections.txt" ]]; then galaxy_cache "$REPO/images/$name/collections.txt"; ctx=(--build-context galaxy="$GALAXY_CACHE"); fi
-    docker build -q --build-context pins="$REPO/images/pins" "${ctx[@]}" -t "pyite/$name:latest" "$REPO/images/$name" >/dev/null
+    docker build -q --build-context pins="$REPO/images/pins" "${ctx[@]}" --label "$CONTEXT_LABEL=$hash" \
+      -t "pyite/$name:latest" "$REPO/images/$name" >/dev/null
   done <<< "$plan"
   if [[ -z "${PYITE_SKIP_PULL:-}" ]]; then
     # a kind with a digest: pull exactly that build, then give it the image's tag
@@ -244,6 +274,11 @@ if [[ -z "${PYITE_SKIP_EDGESHARK:-}" ]]; then
   # pinned copy of upstream's compose file (image digests), not GitHub's main branch
   DOCKER_DEFAULT_PLATFORM='' docker compose -f "$REPO/vm/edgeshark-compose.yaml" -p edgeshark up -d >/dev/null 2>&1 \
     || echo "warn: edgeshark did not start (optional)"
+fi
+
+# The root helper (ADR-0022): on or off as root_helper: says (scripts/root-helper.sh, which also runs alone).
+if [[ -z "${PYITE_SKIP_UI_SERVICE:-}" ]]; then
+  SETTINGS="$SETTINGS" TARGET_USER="$TARGET_USER" bash "$REPO/scripts/root-helper.sh"
 fi
 
 if [[ -d /run/systemd/system && -z "${PYITE_SKIP_UI_SERVICE:-}" ]]; then

@@ -53,8 +53,8 @@ def iface_mac(nsenter_pid: int, iface: str) -> str:
     if not IFACE_RE.match(iface):
         return ""
     try:
-        r = subprocess.run(["nsenter", "-t", str(nsenter_pid), "-n", "ip", "-o", "link", "show", "dev", iface],
-                           capture_output=True, text=True, timeout=5)
+        from . import priv
+        r = priv.netns_at(nsenter_pid, ["ip", "-o", "link", "show", "dev", iface], timeout=5)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return link_mac(r.stdout) if r.returncode == 0 else ""

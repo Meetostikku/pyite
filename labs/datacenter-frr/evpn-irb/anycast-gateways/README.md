@@ -229,6 +229,13 @@ eos:
     interface Vlan10
      ip address virtual 192.168.10.1/24
   doc: https://www.arista.com/en/um-eos/eos-ethernet-vpn-evpn
+ios-xe:
+  cmd: |
+    # manual method: the same MAC and IP on this SVI on every leaf
+    interface Vlan10
+     mac-address 0000.5e00.0101
+     ip address 192.168.10.1 255.255.255.0
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/26-x/configuration_guide/vxlan/26x-bgp-evpn-vxlan-9300-cg/configuring_evpn_vxlan_integrated_routing_and_bridging.html
 ```
 
 ```bash on:leaf2

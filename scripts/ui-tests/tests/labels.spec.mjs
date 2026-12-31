@@ -88,6 +88,37 @@ for (const lab of ["ospf-external-stub-nssa-totally-stubby", "mpls-ldp-discovery
   });
 }
 
+// Chips keep off the area and address lines under the port names too (ROADMAP §3, "a chip on a downward link
+// can cover the node's area label"): Layers ▸ IP addresses and OSPF areas on, two lines per port, with the
+// same two-line chips as above, on labs whose routers have links going down from them.
+for (const lab of ["ospf-multi-area-abr-summary", "ospf-external-stub-nssa-totally-stubby", "ospf-adjacencies-dr-bdr", "mpls-ldp-discovery"]) {
+  test(`live peering chips cover no area or address line on ${lab}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await openLab(page, lab);
+    const r = await page.evaluate(() => {
+      const ends = [], info = {}, router = id => { const n = lab.nodes.find(x => x.id === id) || {};
+        return !/host|pc|switch|server|client/i.test(JSON.stringify({id, label: n.label, kind: n.kind, role: n.role}).slice(0, 300)); };
+      lab.links.forEach((l, k) => {
+        for (const [n, i, h] of [[l.a, l.a_if, 1], [l.b, l.b_if, 2]]) if (i) info[`${n}|${i}`] = [`10.0.${k}.${h}/24`, `area 0.0.0.${k % 3}`];
+        if (l.a_if && l.b_if && router(l.a) && router(l.b))
+          for (const proto of ["ospf", "ldp"]) {
+            const state = proto === "ldp" ? "OPERATIONAL" : "Full";
+            ends.push({node: l.a, if: l.a_if, proto, peer: l.b, state, level: "up", self_role: proto === "ospf" ? "DR" : undefined},
+                      {node: l.b, if: l.b_if, proto, peer: l.a, state, level: "up"});
+          }
+      });
+      TOPO.portInfo(info);
+      LAYERS.peer.ospf = LAYERS.peer.ldp = true;
+      drawPeers({ends, sessions: []});
+      return {chips: document.querySelectorAll(".topo [data-chip]").length, ports: document.querySelectorAll(".topo [data-port]").length};
+    });
+    expect(r.chips).toBeGreaterThan(1);
+    expect(r.ports).toBeGreaterThan(1);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(overlaps)).toEqual([]);
+  });
+}
+
 test("the Top flows box moves to a corner where it covers no node", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await openLab(page, "qos-queuing-aqm");

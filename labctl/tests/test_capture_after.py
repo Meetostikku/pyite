@@ -1,11 +1,12 @@
 """labctl capture --after <task>: solve up to a task, then save a pcap (Q71)."""
 import struct
+import subprocess
 import sys
 import types
 
 import pytest
 
-from pyite import cli, core
+from pyite import cli, core, priv
 from pyite.core import LabError
 
 HDR = struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
@@ -85,8 +86,8 @@ def fake(monkeypatch, tmp_path):
     lab = types.SimpleNamespace(id="L", run_dir=tmp_path / "run")
     monkeypatch.setattr(core, "find_lab", lambda name: lab)
     monkeypatch.setattr(core, "solution_tasks", lambda l: {1: [], 2: [], 3: []})
-    monkeypatch.setattr(core, "tcpdump_argv", lambda l, n, i, b, pcap=False, count=0:
-                        [sys.executable, str(script), str(log)])
+    monkeypatch.setattr(priv, "capture_open", lambda l, n, i, tool, bpf="", pcap=False, count=0, **popen:
+                        subprocess.Popen([sys.executable, str(script), str(log)], **popen))
 
     def solve(l, task=None):
         with open(log, "a") as f:

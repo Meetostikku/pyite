@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# pyite: set up, start, update and stop PYITE on macOS and Linux. It wraps vm/up.sh (docs/INSTALL.md).
+#   pyite up [options]     set up the PYITE VM, or start it and re-run the installer (vm/up.sh's options:
+#                          --size L, --areas linux,automation, --videos all, --yes, --dry-run, ...)
+#   pyite start            start the VM as it is (the web UI comes up with it), no installer
+#   pyite stop             stop the VM: frees its memory; labs and progress are kept
+#   pyite update           get the newest release (or git pull in a git checkout), then pyite up
+#   pyite areas            choose which areas' lab images are installed (asks, showing each size)
+#   pyite areas add linux  / pyite areas drop telephony     the same without questions
+#   pyite videos           list the lesson videos by area and choose which to keep for offline use
+#   pyite videos get linux / pyite videos rm linux / pyite videos get all
+#   pyite open             open the web UI (http://localhost:8080)
+#   pyite status | version | help
+# Where PYITE lives: the git checkout this command is in, or else $PYITE_HOME (default ~/PYITE), filled from a
+# release tarball (get-pyite.sh, pyite update) or from Homebrew's copy (brew install pyite). The VM is $PYITE_VM
+# (default pyite). Updating keeps your progress, your packs, your downloaded videos and, backed up, any course
+# file you changed (packaging/pyite-sync.sh).
+set -euo pipefail
+
+VM="${PYITE_VM:-pyite}"
+RELEASES="${PYITE_RELEASES:-https://github.com/Meetostikku/pyite/releases}"
+
+# this command's own folder, through symlinks (Homebrew links bin/pyite to it)
+src="${BASH_SOURCE[0]}"
+while [[ -L "$src" ]]; do
+  d="$(cd -P "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"; [[ "$src" == /* ]] || src="$d/$src"
+done
+HERE="$(cd -P "$(dirname "$src")" && pwd)"
+BUNDLE=""   # the PYITE tree this command came in (a checkout, an unpacked tarball, Homebrew's copy)
+[[ -f "$HERE/../vm/up.sh" && -f "$HERE/../VERSION" ]] && BUNDLE="$(cd "$HERE/.." && pwd)"
+if [[ -n "$BUNDLE" && -e "$BUNDLE/.git" ]]; then
+  HOME_DIR="$BUNDLE"; MODE=git
+else
+  HOME_DIR="${PYITE_HOME:-$HOME/PYITE}"; MODE=release
+fi
+BREW=""; [[ "$BUNDLE" == */Cellar/* || "$BUNDLE" == */homebrew/* ]] && BREW=1
+
+die() { echo "$*" >&2; exit 1; }
+version_of() { tr -d ' \n' < "$1/VERSION" 2>/dev/null || true; }
+newer() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" == "$1" ]]; }   # is $1 newer than $2
+need_vm() { limactl list -q 2>/dev/null | grep -qx "$VM" || die "There is no PYITE VM ($VM) yet: run pyite up"; }
+sync_from() { bash "$1/packaging/pyite-sync.sh" "$1" "$HOME_DIR"; }
+
+# a release folder that is missing, or older than the copy this command came with, is filled from that copy
+ensure_home() {
+  [[ "$MODE" == git ]] && return 0
+  local have; have="$(version_of "$HOME_DIR")"
+  if [[ -n "$BUNDLE" ]] && { [[ -z "$have" ]] || newer "$(version_of "$BUNDLE")" "$have"; }; then
+    sync_from "$BUNDLE"
+  fi
+  [[ -f "$HOME_DIR/vm/up.sh" ]] || die "PYITE isn't in $HOME_DIR. Install it: see docs/INSTALL.md (get-pyite.sh or brew install pyite)."
+}
+
+fetch_release() {   # download, check and unpack the newest release, then sync it into HOME_DIR
+  local url latest tmp tgz
+  command -v curl >/dev/null || die "pyite update needs curl"
+  url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$RELEASES/latest")" || die "Can't reach $RELEASES (no internet?)"
+  latest="${url##*/}"; latest="${latest#v}"
+  [[ "$latest" =~ ^[0-9][0-9A-Za-z.+-]*$ ]] || die "Can't tell the newest release from $url"
+  if ! newer "$latest" "$(version_of "$HOME_DIR")" && [[ -z "${FORCE:-}" ]]; then
+    echo "PYITE $(version_of "$HOME_DIR") is the newest release."; return 0
+  fi
+  tmp="$(mktemp -d)"
+  tgz="pyite-${latest}.tar.gz"
+  echo "Downloading PYITE ${latest}."
+  curl -fsSL -o "$tmp/$tgz" "$RELEASES/download/v${latest}/${tgz}"
+  curl -fsSL -o "$tmp/$tgz.sha256" "$RELEASES/download/v${latest}/${tgz}.sha256"
+  (cd "$tmp" && if command -v sha256sum >/dev/null; then sha256sum -c --quiet "$tgz.sha256"; else shasum -a 256 -c -s "$tgz.sha256"; fi) \
+    || { rm -rf "$tmp"; die "The download's checksum is wrong, so nothing was changed. Try again later."; }
+  tar -xzf "$tmp/$tgz" -C "$tmp"
+  sync_from "$tmp/pyite-${latest}"
+  rm -rf "$tmp"
+}
+
+cmd="${1:-help}"; [[ $# -gt 0 ]] && shift
+case "$cmd" in
+  up)
+    ensure_home
+    exec "$HOME_DIR/vm/up.sh" "$@" ;;
+  start)
+    need_vm; limactl start "$VM" >/dev/null && echo "PYITE is running: http://localhost:8080" ;;
+  stop)
+    need_vm; limactl stop "$VM" >/dev/null && echo "PYITE stopped (labs and progress are kept). Start it again: pyite start" ;;
+  update)
+    [[ "${1:-}" == --force ]] && { FORCE=1; shift; }
+    if [[ "$MODE" == git ]]; then
+      git -C "$HOME_DIR" pull --ff-only
+    elif [[ -n "$BREW" ]]; then
+      echo "This PYITE came from Homebrew: brew upgrade pyite gets the new release, then pyite up installs it."
+      newer "$(version_of "$BUNDLE")" "$(version_of "$HOME_DIR")" || exit 0
+    else
+      fetch_release
+    fi
+    ensure_home
+    exec "$HOME_DIR/vm/up.sh" "$@" ;;
+  areas)
+    ensure_home
+    case "${1:-}" in
+      "") exec "$HOME_DIR/vm/up.sh" --only-areas ;;
+      add) [[ -n "${2:-}" ]] || die "usage: pyite areas add AREA[,AREA...]"; exec "$HOME_DIR/vm/up.sh" --add-areas "$2" ;;
+      drop) [[ -n "${2:-}" ]] || die "usage: pyite areas drop AREA[,AREA...]"; exec "$HOME_DIR/vm/up.sh" --drop-areas "$2" ;;
+      *) die "usage: pyite areas [add|drop AREA[,AREA...]]" ;;
+    esac ;;
+  videos)
+    need_vm
+    case "${1:-}" in
+      get|rm)
+        [[ $# -ge 2 ]] || die "usage: pyite videos $1 AREA... (or all)"
+        exec limactl shell "$VM" labctl videos "$@" ;;
+      ""|list)
+        limactl shell "$VM" labctl videos list
+        [[ -t 0 ]] || exit 0
+        tsv="$(limactl shell "$VM" labctl videos list --tsv)"; [[ -n "$tsv" ]] || exit 0
+        read -r -p "Numbers to download, e.g. 1,3 (all = every area; Enter = none): " a || true
+        a="${a// /}"; [[ -n "$a" ]] || exit 0
+        ids=(); while IFS=$'\t' read -r id _; do ids+=("$id"); done <<<"$tsv"
+        if [[ "$a" == all ]]; then pick=(all); else
+          pick=(); for x in ${a//,/ }; do
+            [[ "$x" =~ ^[0-9]+$ ]] && (( x >= 1 && x <= ${#ids[@]} )) || die "Type numbers from 1 to ${#ids[@]}, or all"
+            pick+=("${ids[$((x - 1))]}")
+          done
+        fi
+        exec limactl shell "$VM" labctl videos get "${pick[@]}" ;;
+      *) die "usage: pyite videos [get|rm AREA... | all]" ;;
+    esac ;;
+  open)
+    url=http://localhost:8080
+    if command -v open >/dev/null; then open "$url"; elif command -v xdg-open >/dev/null; then xdg-open "$url"; else echo "$url"; fi ;;
+  status)
+    echo "PYITE $(version_of "$HOME_DIR") in $HOME_DIR ($MODE)"
+    if limactl list -q 2>/dev/null | grep -qx "$VM"; then limactl list "$VM"; else echo "No PYITE VM ($VM) yet: pyite up"; fi ;;
+  version|--version|-V)
+    echo "pyite $(version_of "${BUNDLE:-$HOME_DIR}")" ;;
+  help|-h|--help)
+    sed -n '2,19p' "$src" | sed 's/^# \{0,1\}//' ;;
+  *)
+    die "unknown command: $cmd (pyite help lists them)" ;;
+esac

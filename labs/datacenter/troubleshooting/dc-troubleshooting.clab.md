@@ -175,6 +175,8 @@ show network-instance default protocols bgp routes evpn route-type 4 summary
 quit
 ```
 
+> *The same commands on other vendors here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#dc-troubleshooting).*
+
 **Task 2.** Diagnose why `leaf1` and `leaf2` are not peering on the same EVPN Ethernet Segment for `h1` and restore all-active multihoming with a single elected DF.
 
 ### Verify your fix
@@ -203,6 +205,8 @@ info network-instance vlan10
 quit
 ```
 
+> *The same commands on other vendors here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#dc-troubleshooting).*
+
 **Task 3.** Diagnose why `vlan10` is isolated between `leaf3` and `leaf1`/`leaf2`, and restore Layer 2 VXLAN reachability between `h1` and `h2`.
 
 ### Verify your fix
@@ -230,6 +234,8 @@ show network-instance tenant-a route-table ipv4-unicast summary
 info network-instance tenant-a
 quit
 ```
+
+> *The same commands on other vendors here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#dc-troubleshooting).*
 
 **Task 4.** Diagnose why `h3` cannot reach its gateway or route to `vlan10`, and restore full symmetric IRB connectivity between `h3` (`192.168.20.30`) and `h1` (`192.168.10.10`), and routing between `h2` and `h3`.
 

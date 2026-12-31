@@ -1,0 +1,74 @@
+    interface ethernet-1/1 {
+        subinterface 0 {
+            ipv4 {
+                address 10.0.10.1/24 {
+                    origin static
+                    primary
+                    status preferred
+                }
+            }
+        }
+    }
+    interface ethernet-1/2 {
+        subinterface 0 {
+            ipv4 {
+                address 10.0.1.0/31 {
+                    origin static
+                    primary
+                    status preferred
+                }
+            }
+        }
+    }
+    interface mgmt0 {
+        subinterface 0 {
+            ipv4 {
+                address 172.20.20.3/24 {
+                    origin dhcp
+                    status preferred
+                }
+            }
+        }
+    }
+    interface system0 {
+        subinterface 0 {
+            ipv4 {
+                address 10.255.0.1/32 {
+                    origin static
+                    status preferred
+                }
+            }
+        }
+    }
+    interface mgmt0 {
+        subinterface 0 {
+            ipv6 {
+                address 3fff:172:20:20::3/64 {
+                    type global-unicast
+                    origin dhcp
+                    status preferred
+                }
+                address fe80::1834:ff:fe00:0/64 {
+                    type link-local-unicast
+                    origin link-layer
+                    status preferred
+                }
+            }
+        }
+    }
+    network-instance default {
+        protocols {
+            ospf {
+                instance main {
+                    area 0.0.0.0 {
+                        interface ethernet-1/1.0 {
+                            oper-state waiting
+                        }
+                        interface system0.0 {
+                            oper-state waiting
+                        }
+                    }
+                }
+            }
+        }
+    }

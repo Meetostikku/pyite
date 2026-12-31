@@ -711,6 +711,14 @@ ios-xe:
      neighbor 10.200.2.2 fall-over bfd
     # FRR's strict hold-time option is left out here
   doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-sup-for-bfd.html
+junos:
+  cmd: |
+    # at [edit protocols bgp group <group> neighbor 10.200.1.2], and again for 10.200.2.2
+    bfd-liveness-detection {
+        minimum-interval 300;
+        multiplier 3;
+    }
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/bfd-liveness-detection-edit-protocols-bgp.html
 ```
 
 On `edge2`:
@@ -733,6 +741,12 @@ show bfd peers brief
 ios-xe:
   cmd: show bfd neighbors
   doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-sup-for-bfd.html
+junos:
+  cmd: show bfd session
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/ref/command/show-bfd-session.html
+sros:
+  cmd: show router bfd session
+  doc: https://documentation.nokia.com/sr/25-7/7750-sr/pdf/Peering_Quick_Reference_Guide_25.7.R1.pdf
 ```
 
 ```text

@@ -1374,6 +1374,8 @@ sh -c 'nft add rule inet fw forward limit rate 10/minute burst 5 packets counter
 nft list chain inet fw forward'
 ```
 
+> *The same commands on other vendors here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#security-firewalls-logging).*
+
 Listen on group 1 in one terminal on fw, then run **Test your defense: Port scan of pc1** in **Tests**:
 
 ```sh exec=fw

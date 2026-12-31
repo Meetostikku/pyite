@@ -15,7 +15,7 @@ import threading
 import time
 from collections import deque
 
-from . import core, decoders, pktparse, tgen
+from . import core, decoders, pktparse, priv, tgen
 from .capture import open_capture, read_frame
 from .pktparse import FIELDS, fields as parse_frame
 
@@ -107,7 +107,7 @@ def endpoint_macs(lab: core.Lab) -> dict:
                     out[(node, i)] = set()
         else:
             try:
-                r = core.sh(["nsenter", "-t", str(core.pid(lab, node)), "-n", "ip", "-j", "link"], timeout=10)
+                r = priv.netns(lab, node, ["ip", "-j", "link"], timeout=10)
                 macs = {x["ifname"]: x.get("address", "") for x in json.loads(r.stdout or "[]")}
             except (core.LabError, ValueError):
                 macs = {}

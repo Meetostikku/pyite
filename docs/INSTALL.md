@@ -227,6 +227,10 @@ Continue? [Y/n]
    Type the numbers you want, separated by commas; Enter keeps the ones marked (a new VM: everything). SR Linux
    is question 2, so it isn't listed here.
 
+5. **Lesson videos**, asked once the VM is ready and only while some reading lessons have videos: which
+   areas' videos to download for offline use, each with its size. Enter downloads none; the videos then
+   stream from the internet when you play them. Change it later with `pyite videos` ([below](#the-pyite-command)).
+
 Run it again on an existing VM and the defaults are the VM's current choices: press Enter four times
 and nothing changes. A new size resizes the VM (it restarts; your labs and progress are kept).
 
@@ -242,7 +246,9 @@ question, when you pass `--yes` (every default), or when it doesn't run in a ter
 | `--add-areas containers` | `-AddAreas containers` | add image sets to an existing VM (no questions) |
 | `--drop-areas telephony` | `-DropAreas telephony` | leave image sets out |
 | `--vscode` / `--no-vscode` | `-VsCode` / `-NoVsCode` | the VS Code extension, or not |
-| `--yes` | `-Yes` | every default, no questions |
+| `--only-areas` | `-OnlyAreas` | an existing VM: ask question 4 alone; size, lab versions and VS Code stay as they are (`pyite areas`) |
+| `--videos linux,automation` (`all`, `none`) | `-Videos linux,automation` | after the install, download these areas' lesson videos (question 5) |
+| `--yes` | `-Yes` | every default, no questions (no video downloads) |
 | `--dry-run` | `-DryRun` | ask as usual, show what it would do, change nothing |
 | `--no-vmguest` (or `PYITE_VMGUEST=0`) / `--vmguest` | — | leave out the [guest-VM](#guest-vms) lab nodes, or put them back |
 | `--no-nested` (or `PYITE_NO_NESTED=1`) | — | keep guest-VM nodes but never turn on nested virtualization |
@@ -318,6 +324,8 @@ images take (measured Dec 23, 2026):
   `automation` and `linux`.
 - **Add a set later:** `./vm/up.sh --add-areas containers` (Windows: `-AddAreas containers`). It asks
   nothing and only builds or downloads the new images; the VM, your labs and progress stay as they are.
+- **Choose again, with the questions:** `pyite areas` ([the pyite command](#the-pyite-command)) asks question 4
+  alone (`./vm/up.sh --only-areas`).
 - **Leave a set out:** `./vm/up.sh --drop-areas telephony`. Its images stay on disk until you remove them
   (`limactl shell pyite docker image rm pyite/voip:latest`).
 
@@ -420,6 +428,23 @@ the VM (Windows). Nothing else on your computer was changed, apart from the tool
 To start again later, install as at the top of this page: a new VM starts with no labs running and no
 learners.
 
+### The pyite command
+
+`packaging/pyite` wraps `vm/up.sh` on macOS and Linux in a few short commands. From a git checkout, link it
+onto your `PATH` once (`ln -s ~/pyite/packaging/pyite ~/.local/bin/pyite`, or type `./packaging/pyite`):
+
+| Command | Does |
+|---|---|
+| `pyite up` | set up the VM, or start it and re-run the installer (takes every `vm/up.sh` option: `pyite up --size L`) |
+| `pyite start` · `pyite stop` | start the VM as it is, or stop it to free its memory (labs and progress are kept) |
+| `pyite update` | `git pull`, then `pyite up` |
+| `pyite areas` | choose the [image sets](#image-sets-areas) again, with question 4 alone; `pyite areas add linux` and `pyite areas drop telephony` ask nothing |
+| `pyite videos` | the lesson videos by area, with their sizes and what is downloaded; it asks which areas to download. `pyite videos get linux` (or `all`) downloads them, `pyite videos rm linux` deletes them |
+| `pyite open` · `status` · `version` | open the web UI, show the VM, print the release |
+
+Downloaded videos are checked by their sha256 and kept in `.run/videos/` in the PYITE folder; they play with
+no internet. In the VM, `labctl videos` does the same (`labctl videos list`, `get <area>`, `rm <area>`).
+
 ## Command line
 
 Everything in the UI also works from `labctl`, inside the VM (`limactl shell pyite` on macOS and
@@ -439,6 +464,7 @@ handy for scripting and for lab authors:
 | `labctl guide <lab>` | print a lab's workbook as a containerlab lab guide (`.clab.md`); `--write` writes it, with the canvas buttons, next to the lab's `.clab.yml` |
 | `labctl agent` | keep PYITE's state right when labs are deployed or destroyed outside labctl (the VS Code extension, `containerlab deploy`) |
 | `labctl move <lab> <module>` · `move <module> <area>` | move a lesson or series to another module (it keeps its id; `--rename` takes the new one), or a module to another area, with everything that names it; `--dry-run` prints what would change |
+| `labctl videos` · `videos get <area>` · `videos rm <area>` | lesson videos by area: list them with their sizes, download them for offline use (checked by sha256), delete them |
 | `labctl export <lab or pack>` · `import <file or URL>` · `packs` | share labs as one file, add shared ones, list or remove packs |
 | `labctl ui` | the web UI |
 

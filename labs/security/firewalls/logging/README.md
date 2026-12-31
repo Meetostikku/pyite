@@ -175,6 +175,18 @@ nft add rule inet fw forward limit rate 10/minute burst 5 packets counter log pr
 nft list chain inet fw forward
 ```
 
+```vendors
+junos:
+  cmd: |
+    # SRX: a deny policy logs its denied connections with log on session-init
+    set security policies from-zone untrust to-zone trust policy deny-all match source-address any
+    set security policies from-zone untrust to-zone trust policy deny-all match destination-address any
+    set security policies from-zone untrust to-zone trust policy deny-all match application any
+    set security policies from-zone untrust to-zone trust policy deny-all then deny
+    set security policies from-zone untrust to-zone trust policy deny-all then log session-init
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-policies/security-policies.pdf
+```
+
 Listen on group 1 in one terminal on fw, then run **Test your defense: Port scan of pc1** in **Tests**:
 
 ```bash on:fw

@@ -17,6 +17,12 @@
 #   ... -Name pyite2                     # another VM (default pyite); its UI is at http://pyite2.mshome.net:8080
 #   ... -Source C:\path\pyite.bundle     # install from a git bundle (or another git URL) instead of GitHub
 #   ... -NoLocalhost                     # don't make localhost reach the VM (vm\localhost.ps1): use <name>.mshome.net
+#   ... -Release latest                  # install a release tarball (latest, or a version such as 0.3.2) instead of git;
+#                                        # an update keeps progress, packs and videos (packaging/pyite-sync.sh)
+#   ... -Source C:\path\pyite-0.3.2.tar.gz # the same from a downloaded tarball (checked by the .sha256 beside it)
+#   ... -OnlyAreas                       # an existing VM: ask only which areas (question 4); nothing else changes
+#   ... -Videos linux,automation         # after the install, download these areas' lesson videos (all, none); in a
+#                                        # console, without it, question 5 asks once the VM is ready, showing each size
 # localhost:8080 (the UI) and *.localhost:8081 (lab web pages) reach the VM through vm\localhost.ps1, a
 # loopback-only relay started at sign-in (no administrator rights), so addresses match macOS and Linux.
 # Run it again to update: it pulls the latest PYITE into the VM and reruns the installer.
@@ -29,6 +35,9 @@ param(
   [string]$Areas = "",
   [string]$AddAreas = "",
   [string]$DropAreas = "",
+  [string]$Release = "",
+  [string]$Videos = "",
+  [switch]$OnlyAreas,
   [switch]$NoSrLinux,
   [switch]$WithSrLinux,
   [switch]$VsCode,
@@ -46,6 +55,9 @@ function Step([string]$msg) { Write-Host ""; Write-Host "==> $msg" -ForegroundCo
 function Fail([string]$msg, [int]$code = 1) { Write-Host $msg; exit $code }
 
 if (-not $Size -and $env:PYITE_SIZE) { $Size = $env:PYITE_SIZE }
+if (-not $Videos -and $env:PYITE_VIDEOS) { $Videos = $env:PYITE_VIDEOS }
+$Releases = if ($env:PYITE_RELEASES) { $env:PYITE_RELEASES } else { "https://github.com/Meetostikku/pyite/releases" }
+if ($Release -and $Release -notmatch '^(latest|v?[0-9][0-9A-Za-z.+-]*)$') { Fail "-Release takes latest or a version such as 0.3.2, not '$Release'." 2 }
 $Srl = ""
 if ($NoSrLinux -or $env:PYITE_NO_SRLINUX) { $Srl = "off" }
 if ($WithSrLinux) { $Srl = "on" }
@@ -71,8 +83,20 @@ if ($build -lt 22000) {
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
   [Security.Principal.WindowsBuiltInRole]::Administrator)
 
-$vmp = Get-CimInstance -ClassName Win32_OptionalFeature -Filter "Name='VirtualMachinePlatform'" -ErrorAction SilentlyContinue
-if (-not $vmp -or $vmp.InstallState -ne 1) {
+# #2918: a normal user's console may be refused the WMI query (Access denied). Then the Host Compute Service, which
+# Windows has only with the feature on, tells; if that can't either, say so and carry on (Multipass says if it isn't).
+$vmpOn = $null
+try {
+  $vmp = Get-CimInstance -ClassName Win32_OptionalFeature -Filter "Name='VirtualMachinePlatform'" -ErrorAction Stop
+  $vmpOn = [bool]($vmp -and $vmp.InstallState -eq 1)
+} catch {
+  if (Get-Service vmcompute -ErrorAction SilentlyContinue) { $vmpOn = $true }
+}
+if ($null -eq $vmpOn) {
+  Say "Can't tell whether the Windows feature 'Virtual Machine Platform' is on (Windows refused the query); carrying on."
+  Say "  If Multipass can't start the VM, turn it on in PowerShell as Administrator, then restart Windows:"
+  Say "  Enable-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform -All"
+} elseif (-not $vmpOn) {
   Say "PYITE's VM runs on Windows' own hypervisor, which needs the Windows feature 'Virtual Machine Platform'."
   Say "It is off on this computer. Turning it on changes no security setting."
   if ($DryRun) { Fail "Dry run: nothing changed. Turn it on first (this script offers to), then try the dry run again." 0 }
@@ -136,9 +160,18 @@ if ($env:PYITE_HOST_GB) {          # tests: pretend to be another machine
   $hostGB = [int]$env:PYITE_HOST_GB
   $hostCPUs = if ($env:PYITE_HOST_CPUS) { [int]$env:PYITE_HOST_CPUS } else { 8 }
 } else {
-  $cs = Get-CimInstance -ClassName Win32_ComputerSystem
-  $hostGB = [int][math]::Floor($cs.TotalPhysicalMemory / 1GB)
-  $hostCPUs = [int]$cs.NumberOfLogicalProcessors
+  # #2918: WMI can refuse a normal user's console; memory and CPUs then come from .NET and the environment
+  $mem = 0; $hostCPUs = 0
+  try {
+    $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+    $mem = [double]$cs.TotalPhysicalMemory; $hostCPUs = [int]$cs.NumberOfLogicalProcessors
+  } catch { }
+  if (-not $mem) {
+    try { Add-Type -AssemblyName Microsoft.VisualBasic; $mem = [double](New-Object Microsoft.VisualBasic.Devices.ComputerInfo).TotalPhysicalMemory } catch { }
+  }
+  if (-not $hostCPUs) { $hostCPUs = [int]$env:NUMBER_OF_PROCESSORS }
+  if (-not $mem) { Fail "Can't read how much memory this computer has (Windows refused the query). Run this again in a normal PowerShell window, or as Administrator." }
+  $hostGB = [int][math]::Floor($mem / 1GB)
 }
 # the largest size that leaves the host a third of its memory (suggested), or a quarter (allowed)
 function Largest([int]$num, [int]$den) {
@@ -204,6 +237,12 @@ function StartVm {
 $nodeImage = "node:22-alpine"
 
 $interactive = ($env:PYITE_ASSUME_TTY -or -not [Console]::IsInputRedirected)
+# -OnlyAreas (pyite areas): question 4 alone, on an existing VM; nothing else changes
+if ($OnlyAreas) {
+  if (-not $exists) { Fail "There is no PYITE VM ($Name) yet: set it up first (pyite up, or this script without -OnlyAreas)." }
+  if (-not $interactive -and -not $Areas) { Fail "-OnlyAreas asks in a console; elsewhere give the areas: -Areas, -AddAreas or -DropAreas" 2 }
+  $Vsc = "no"
+}
 # -AddAreas / -DropAreas on their own change only the image sets: no questions
 $ask = (-not $Yes) -and (-not ($AddAreas -or $DropAreas)) -and $interactive -and ((-not $Size) -or (-not $Srl) -or ((-not $Vsc) -and $codeCmd) -or (-not $Areas))
 
@@ -256,7 +295,7 @@ if ($ask) {
   Write-Host ""
   Say "PYITE setup"
   Write-Host ""
-  if (-not $Size) {
+  if (-not $Size -and -not $OnlyAreas) {
     $allowed = @(); $line = ""
     foreach ($r in $Table) {
       if ($r.GB * 4 -gt $hostGB * 3 -and $allowed.Count) { break }
@@ -285,7 +324,7 @@ if ($ask) {
     }
     Write-Host ""
   }
-  if (-not $Srl) {
+  if (-not $Srl -and -not $OnlyAreas) {
     $def = if ($curSrl -eq "off") { "2" } else { "1" }
     $now = ""
     if ($curSrl) { $now = if ($curSrl -eq "off") { "  [$Name now: FRR only]" } else { "  [$Name now: Mixed]" } }
@@ -398,7 +437,9 @@ if ($DryRun) {
   if (-not $exists) { Say "  create $Name`: size $pick ($memGB GB, $cpus CPUs, 60 GB disk)" }
   elseif ($Size) { Say "  start $Name and check it is size $Size ($memGB GB, $cpus CPUs), or print the commands that resize it" }
   else { Say "  start $Name (no resize)" }
-  Say "  update PYITE in $Name and run: sudo bash /pyite/scripts/install.sh $($installArgs -join ' ')"
+  $how = if ($Release) { "release $Release (tarball)" } elseif ($Source -match '\.tar\.gz$') { "the tarball $Source" } else { "git" }
+  Say "  update PYITE in $Name from $how and run: sudo bash /pyite/scripts/install.sh $($installArgs -join ' ')"
+  if ($Videos -and $Videos -ne "none") { Say "  download the lesson videos of: $Videos (labctl videos get)" }
   if (-not $NoLocalhost) { Say "  make http://localhost:8080 and *.localhost:8081 reach $Name (vm\localhost.ps1, at every sign-in)" }
   if ($Vsc -eq "yes" -and $codeCmd) { Say "  build pyite.vsix in $Name (a Node.js container) and install it: code --install-extension" }
   elseif ($Vsc -eq "yes") { Say "  skip the VS Code extension: VS Code not found" }
@@ -449,23 +490,73 @@ for ($i = 0; $i -lt 30; $i++) {
 if (-not $synced) { Say "  The clock hasn't synced yet (no internet?); carrying on." }
 
 # ------------------------------------------------------------------ PYITE itself
-$repoSrc = $Source
-if ($bundle) {
-  Step "Copying $bundle into $Name"
-  & $mp transfer $bundle "${Name}:/var/tmp/pyite.bundle"
-  if ($LASTEXITCODE -ne 0) { Fail "Multipass could not copy the bundle into $Name (see above)." }
-  $repoSrc = "/var/tmp/pyite.bundle"
+# Run a bash script in the VM, passed as base64 so PowerShell's quoting never touches it.
+function VmBash([string]$script) {
+  $b = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($script -replace "`r", "") + "`n"))
+  Vm bash -c "echo $b | base64 -d > /var/tmp/pyite-step.sh && bash /var/tmp/pyite-step.sh; r=`$?; rm -f /var/tmp/pyite-step.sh; exit `$r"
 }
-Vm test -d /pyite/.git
-if ($LASTEXITCODE -eq 0) {
-  Step "Updating PYITE in $Name (git pull)"
-  if ($sourceGiven) { Vm sudo git -C /pyite remote set-url origin $repoSrc }
-  Vm sudo git -C /pyite pull --ff-only
-  if ($LASTEXITCODE -ne 0) { Fail "git pull failed in $Name (see above). Your files in /pyite are as they were." }
+# A release tarball (roadmap: one-step installers): -Release latest|<version> downloads it in the VM from the
+# GitHub release, -Source <file>.tar.gz copies one in; either is checked by its sha256 and put in /pyite by
+# packaging/pyite-sync.sh, which keeps progress, packs and downloaded videos and backs up changed course files.
+$tarball = $null
+if ($Source -match '\.tar\.gz$') {
+  if (-not (Test-Path -LiteralPath $Source)) { Fail "No such file: $Source" }
+  $tarball = (Resolve-Path -LiteralPath $Source).Path
+}
+if ($Release -or $tarball) {
+  Vm test -d /pyite/.git
+  if ($LASTEXITCODE -eq 0) { Fail "PYITE in $Name is a git checkout: update it with this script without -Release (git pull), or make a new VM with -Name." }
+  if ($tarball) {
+    Step "Copying $tarball into $Name"
+    & $mp transfer $tarball "${Name}:/var/tmp/pyite-release.tar.gz"
+    if ($LASTEXITCODE -ne 0) { Fail "Multipass could not copy the tarball into $Name (see above)." }
+    $sha = "$tarball.sha256"
+    if (Test-Path -LiteralPath $sha) {
+      $want = ((Get-Content -LiteralPath $sha -Raw) -split '\s+')[0]
+    } else {
+      Say "  No $([IO.Path]::GetFileName($sha)) beside it: its checksum isn't checked."
+      $want = ""
+    }
+    $get = "want='$want'; f=/var/tmp/pyite-release.tar.gz"
+  } else {
+    $get = @"
+R='$Releases'; v='$($Release -replace '^v', '')'
+if [ "`$v" = latest ]; then u=`$(curl -fsSLI -o /dev/null -w '%{url_effective}' "`$R/latest") || { echo "Can't reach `$R (no internet?)"; exit 1; }; v=`${u##*/}; v=`${v#v}; fi
+if [ "`$(cat /pyite/VERSION 2>/dev/null)" = "`$v" ]; then echo "PYITE `$v is already in /pyite."; exit 0; fi
+f=/var/tmp/pyite-release.tar.gz
+echo "Downloading PYITE `$v."
+curl -fsSL -o "`$f" "`$R/download/v`$v/pyite-`$v.tar.gz" && want=`$(curl -fsSL "`$R/download/v`$v/pyite-`$v.tar.gz.sha256" | cut -d' ' -f1) || { echo "The download failed (see above)."; exit 1; }
+"@
+  }
+  $put = @'
+if [ -n "$want" ] && ! echo "$want  $f" | sha256sum -c --quiet -; then echo "The tarball's checksum is wrong, so nothing was changed."; rm -f "$f"; exit 1; fi
+t=$(mktemp -d); tar -xzf "$f" -C "$t"; rm -f "$f"
+d=$(ls -d "$t"/pyite-*/ | head -1)
+sudo bash "$d/packaging/pyite-sync.sh" "$d" /pyite
+rm -rf "$t"
+'@
+  Step "Putting the PYITE release into $Name (/pyite)"
+  VmBash ("set -eu`n" + $get + "`n" + $put)
+  if ($LASTEXITCODE -ne 0) { Fail "PYITE could not be put into $Name (see above). Nothing in /pyite was changed." }
 } else {
-  Step "Getting PYITE into $Name (/pyite)"
-  Vm sudo git clone $repoSrc /pyite
-  if ($LASTEXITCODE -ne 0) { Fail "git clone failed in $Name (see above)." }
+  $repoSrc = $Source
+  if ($bundle) {
+    Step "Copying $bundle into $Name"
+    & $mp transfer $bundle "${Name}:/var/tmp/pyite.bundle"
+    if ($LASTEXITCODE -ne 0) { Fail "Multipass could not copy the bundle into $Name (see above)." }
+    $repoSrc = "/var/tmp/pyite.bundle"
+  }
+  Vm test -d /pyite/.git
+  if ($LASTEXITCODE -eq 0) {
+    Step "Updating PYITE in $Name (git pull)"
+    if ($sourceGiven) { Vm sudo git -C /pyite remote set-url origin $repoSrc }
+    Vm sudo git -C /pyite pull --ff-only
+    if ($LASTEXITCODE -ne 0) { Fail "git pull failed in $Name (see above). Your files in /pyite are as they were." }
+  } else {
+    Step "Getting PYITE into $Name (/pyite)"
+    Vm sudo git clone $repoSrc /pyite
+    if ($LASTEXITCODE -ne 0) { Fail "git clone failed in $Name (see above)." }
+  }
 }
 
 Step "Installing PYITE in $Name (the first time downloads a few GB: 10-20 minutes)"
@@ -556,6 +647,45 @@ if ($Vsc -eq "yes") {
   }
 }
 
+# 5. Lesson videos for offline use (they stream without it), as vm/up.sh asks: once the VM is ready, since the list
+# by area comes from labctl in the VM. -Videos LIST|all|none answers it; -Yes or no console: none. Nothing is asked
+# while videos.yaml lists no videos.
+if ($Videos -ne "none" -and ($Videos -or ($ask -and -not $OnlyAreas))) {
+  $tsv = (Vm labctl videos list --tsv 2>$null | Out-String).Trim()
+  if ($LASTEXITCODE -eq 0 -and $tsv) {
+    $list = @()
+    if ($Videos) { $list = @($Videos -split '[,\s]+' | Where-Object { $_ }) }
+    else {
+      Write-Host ""
+      Say "5. Lesson videos: download them for offline use? (Without a download they stream from the internet.)"
+      $rows = @($tsv -split "`n" | ForEach-Object { , ($_.TrimEnd("`r") -split "`t") })
+      for ($i = 0; $i -lt $rows.Count; $i++) {
+        $r = $rows[$i]; $b = [double]$r[3]
+        $sz = if ($b -ge 1e8) { "{0:N1} GB" -f ($b / 1e9) } else { "{0:N0} MB" -f ($b / 1e6) }
+        $done = if ($r[4] -eq $r[3]) { " (downloaded)" } else { "" }
+        Say ("   {0,2}) {1,-14} {2,7}  {3} lessons, {4}{5}" -f ($i + 1), $r[0], $sz, $r[2], $r[1], $done)
+      }
+      while ($true) {
+        $a = (Read-Host "   Numbers to download, e.g. 1,3 (all = every area; Enter = none; later: pyite videos)").Trim() -replace '\s', ''
+        if (-not $a) { break }
+        if ($a -eq "all") { $list = @("all"); break }
+        $list = @(); $ok = $true
+        foreach ($x in ($a -split ',')) {
+          $n = 0
+          if ([int]::TryParse($x, [ref]$n) -and $n -ge 1 -and $n -le $rows.Count) { $list += $rows[$n - 1][0] } else { $ok = $false }
+        }
+        if ($ok -and $list.Count) { break }
+        Say "     Type numbers from 1 to $($rows.Count), separated by commas, or all"
+      }
+    }
+    if ($list.Count) {
+      Write-Host ""
+      Vm labctl videos get @list
+      if ($LASTEXITCODE -ne 0) { Say "Some videos did not download; try again later: pyite videos" }
+    }
+  }
+}
+
 Write-Host ""
 Say "PYITE VM is ready."
 if ($up) {
@@ -568,4 +698,4 @@ if ($up) {
 Say "  Shell into the VM:  multipass shell $Name"
 Say "  List labs:          multipass exec $Name -- labctl list"
 Say "  Stop it (frees its memory):  multipass stop $Name     start again:  multipass start $Name"
-Say "  Update PYITE:       run this script again"
+Say "  Update PYITE:       run this script again$(if ($Release -or $tarball) { ' with -Release latest' })"

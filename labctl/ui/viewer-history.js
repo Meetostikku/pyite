@@ -5,7 +5,7 @@
 
 (() => {
   const TH = PyiteTopo.history;
-  const {protoColor, fmtAgo, linkShort, exKey, histExchanges, histGroup} = TH;
+  const {protoColor, fmtAgo, linkShort, exKey, histConversations, histGroup} = TH;
   const base = () => `/labs/${encodeURIComponent(LAB_ID)}`;
 
   const VH = {
@@ -246,13 +246,14 @@
       ? `<line x1="${X(sel.t)}" x2="${X(sel.t)}" y1="0" y2="32" stroke="var(--ink)" stroke-width="2"/>`
       : "";
 
-    const row = (e, i, cls = "") => {
+    // copies: the same frame on other links (a conversation's member), one row that names its links
+    const row = (e, i, cls = "", copies = [i]) => {
       const tip = `${e.src || ""} → ${e.dst || ""}${e.info ? " · " + e.info : ""}`;
-      return `<div class="vh-ev${cls}${i === VH.sel ? " sel" : ""}" data-i="${i}" title="${esc(tip)}">
+      return `<div class="vh-ev${cls}${copies.includes(VH.sel) ? " sel" : ""}" data-i="${i}" title="${esc(tip)}">
         <div class="vh-r1">
           <span class="vh-t muted">${fmtAgo(d.now - e.t)}</span>
           <span class="vh-proto"><span class="sw" style="background:${protoColor(e.proto)}"></span>${esc(e.proto)}${e.control ? "" : ' <span class="pill">data</span>'}</span>
-          <span class="vh-lk muted">${esc(linkShort(e.link))}</span>
+          <span class="vh-lk muted">${esc(linksText(copies.map(j => evs[j].link)))}</span>
         </div>
         <div class="vh-r2">
           <span class="vh-addr">${esc(e.src)} → ${esc(e.dst || "")}</span>
@@ -261,28 +262,30 @@
       </div>`;
     };
 
+    const linksText = ls => { ls = [...new Set(ls.map(linkShort))]; return ls.length > 2 ? `${ls.length} links` : ls.join(", "); };
     let rows;
     if (!VH.group) {
       rows = evs.map((e, i) => row(e, i)).join("");
     } else {
-      rows = histExchanges(evs).map(([a, b]) => {
-        if (a === b) return row(evs[a], a);
+      rows = histConversations(evs).map(({idx, label, frames}) => {
+        const a = idx[0], b = idx[idx.length - 1];
+        if (frames.length === 1) return row(evs[a], a, "", idx);
         const k = exKey(evs[a]);
-        const open = VH.open.has(k) || (VH.sel >= a && VH.sel <= b);
-        const ls = [...new Set(evs.slice(a, b + 1).map(e => linkShort(e.link)))];
+        const open = VH.open.has(k) || idx.includes(VH.sel);
+        const ls = [...new Set(idx.map(i => linkShort(evs[i].link)))];
         const dur = evs[b].t - evs[a].t;
         const durStr = dur < 1 ? `${Math.round(dur * 1000)} ms` : `${dur.toFixed(1)} s`;
-        return `<div class="vh-grp${open ? " open" : ""}" data-k="${esc(k)}" data-a="${a}" data-b="${b}" title="${esc(evs[a].info || "")}">
+        return `<div class="vh-grp${open ? " open" : ""}" data-k="${esc(k)}" data-idx="${idx.join(",")}" title="${esc(evs[a].info || "")}">
           <div class="vh-r1">
             <span class="vh-t muted">${fmtAgo(d.now - evs[a].t)}</span>
-            <span class="vh-proto"><span class="caret">${open ? "▾" : "▸"}</span><span class="sw" style="background:${protoColor(evs[a].proto)}"></span>${esc(evs[a].proto)} <b>×${b - a + 1}</b></span>
+            <span class="vh-proto"><span class="caret">${open ? "▾" : "▸"}</span><span class="sw" style="background:${protoColor(evs[a].proto)}"></span>${esc(evs[a].proto)} <b>×${frames.length}</b></span>
             <span class="vh-lk muted">${esc(ls.length > 2 ? `${ls.length} links` : ls.join(", "))}</span>
           </div>
           <div class="vh-r2">
-            <span class="vh-dur muted">${durStr}</span>
+            <span class="vh-dur muted">${durStr}${label ? ` · ${esc(label)}` : ""}</span>
             <span class="vh-info muted">${esc(evs[a].info)}</span>
           </div>
-        </div>` + (open ? evs.slice(a, b + 1).map((e, j) => row(e, a + j, " member")).join("") : "");
+        </div>` + (open ? frames.map(f => row(evs[f[0]], f[0], " member", f)).join("") : "");
       }).join("");
     }
 
@@ -323,7 +326,7 @@
       <div class="vh-ctl">
         <button class="play">${VH.playing ? "⏸ Pause" : "▶ Replay"}</button>
         <select class="f-speed" title="Replay speed">${[0.5, 1, 2, 4].map(v => `<option value="${v}" ${v === VH.speed ? "selected" : ""}>${v}×</option>`).join("")}</select>
-        <label class="vh-grplbl muted" title="Fold each exchange (packets of one protocol less than a second apart) into one row"><input type="checkbox" class="f-group" ${VH.group ? "checked" : ""}> group</label>
+        <label class="vh-grplbl muted" title="Fold each conversation into one row: one OSPF neighbor, one DHCP transaction, one ARP request and its reply (packets less than a second apart)"><input type="checkbox" class="f-group" ${VH.group ? "checked" : ""}> group</label>
         <span class="vh-cnt muted">${evs.length} pkts${d.truncated ? " (newest)" : ""}</span>
       </div>
       <div class="vh-filters">
@@ -390,10 +393,10 @@
     });
     $$(".vh-grp", body).forEach(r => {
       r.onclick = () => {
-        const k = r.dataset.k, a = +r.dataset.a, b = +r.dataset.b;
+        const k = r.dataset.k, idx = r.dataset.idx.split(",").map(Number);
         if (r.classList.contains("open")) {
           VH.open.delete(k);
-          if (VH.sel >= a && VH.sel <= b) VH.sel = -1;
+          if (idx.includes(VH.sel)) VH.sel = -1;
         } else {
           VH.open.add(k);
         }

@@ -1,0 +1,1798 @@
+{
+ "lab": "srmpls-segment-routing-prefix-node-sids",
+ "recorded": "2026-12-30, the Yoga (FRR 10.4.5), lab solved; dispatch.py --capture",
+ "links": [
+  {
+   "id": "h1:eth1--r1:eth3",
+   "a": "h1",
+   "a_if": "eth1",
+   "b": "r1",
+   "b_if": "eth3"
+  },
+  {
+   "id": "r1:eth1--r2:eth1",
+   "a": "r1",
+   "a_if": "eth1",
+   "b": "r2",
+   "b_if": "eth1"
+  },
+  {
+   "id": "r1:eth2--r4:eth1",
+   "a": "r1",
+   "a_if": "eth2",
+   "b": "r4",
+   "b_if": "eth1"
+  },
+  {
+   "id": "r2:eth2--r3:eth1",
+   "a": "r2",
+   "a_if": "eth2",
+   "b": "r3",
+   "b_if": "eth1"
+  },
+  {
+   "id": "r3:eth2--r5:eth1",
+   "a": "r3",
+   "a_if": "eth2",
+   "b": "r5",
+   "b_if": "eth1"
+  },
+  {
+   "id": "r4:eth2--r5:eth2",
+   "a": "r4",
+   "a_if": "eth2",
+   "b": "r5",
+   "b_if": "eth2"
+  },
+  {
+   "id": "r5:eth3--h2:eth1",
+   "a": "r5",
+   "a_if": "eth3",
+   "b": "h2",
+   "b_if": "eth1"
+  }
+ ],
+ "kinds": {
+  "h1": "host",
+  "r1": "frr",
+  "r2": "frr",
+  "r3": "frr",
+  "r4": "frr",
+  "r5": "frr",
+  "h2": "host"
+ },
+ "out": {
+  "h1 (shell): ip -j route get 10.255.0.5": [
+   {
+    "dst": "10.255.0.5",
+    "gateway": "192.168.1.1",
+    "dev": "eth1",
+    "prefsrc": "192.168.1.10",
+    "flags": [],
+    "uid": 0,
+    "cache": []
+   }
+  ],
+  "h1 (shell): ip -j route get 192.168.2.10": [
+   {
+    "dst": "192.168.2.10",
+    "gateway": "192.168.1.1",
+    "dev": "eth1",
+    "prefsrc": "192.168.1.10",
+    "flags": [],
+    "uid": 0,
+    "cache": []
+   }
+  ],
+  "r1: show ip route 10.255.0.5 json": {
+   "10.255.0.5/32": [
+    {
+     "prefix": "10.255.0.5/32",
+     "prefixLen": 32,
+     "protocol": "isis",
+     "vrfId": 0,
+     "vrfName": "default",
+     "selected": true,
+     "destSelected": true,
+     "distance": 115,
+     "metric": 40,
+     "installed": true,
+     "table": 254,
+     "internalStatus": 16,
+     "internalFlags": 8,
+     "internalNextHopNum": 1,
+     "internalNextHopActiveNum": 1,
+     "nexthopGroupId": 33,
+     "installedNexthopGroupId": 33,
+     "receivedNexthopGroupId": 33,
+     "uptime": "00:00:55",
+     "nexthops": [
+      {
+       "flags": 3,
+       "fib": true,
+       "ip": "10.0.1.1",
+       "afi": "ipv4",
+       "interfaceIndex": 47217,
+       "interfaceName": "eth1",
+       "active": true,
+       "labels": [
+        16005
+       ],
+       "weight": 1
+      }
+     ]
+    }
+   ]
+  },
+  "r1: show ip route 192.168.2.10 json": {
+   "192.168.2.0/24": [
+    {
+     "prefix": "192.168.2.0/24",
+     "prefixLen": 24,
+     "protocol": "bgp",
+     "vrfId": 0,
+     "vrfName": "default",
+     "selected": true,
+     "destSelected": true,
+     "distance": 200,
+     "metric": 0,
+     "installed": true,
+     "table": 254,
+     "internalStatus": 16,
+     "internalFlags": 13,
+     "internalNextHopNum": 2,
+     "internalNextHopActiveNum": 2,
+     "nexthopGroupId": 35,
+     "installedNexthopGroupId": 33,
+     "receivedNexthopGroupId": 35,
+     "uptime": "00:01:10",
+     "nexthops": [
+      {
+       "flags": 5,
+       "ip": "10.255.0.5",
+       "afi": "ipv4",
+       "active": true,
+       "recursive": true,
+       "weight": 1
+      },
+      {
+       "flags": 3,
+       "fib": true,
+       "ip": "10.0.1.1",
+       "afi": "ipv4",
+       "interfaceIndex": 47217,
+       "interfaceName": "eth1",
+       "resolver": true,
+       "active": true,
+       "labels": [
+        16005
+       ],
+       "weight": 1
+      }
+     ]
+    }
+   ]
+  },
+  "r1: show mpls table json": {
+   "15000": {
+    "inLabel": 15000,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.1.1",
+      "interface": "eth1"
+     }
+    ]
+   },
+   "15001": {
+    "inLabel": 15001,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.2.1",
+      "interface": "eth2"
+     }
+    ]
+   },
+   "16002": {
+    "inLabel": 16002,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.1.1",
+      "interface": "eth1"
+     }
+    ]
+   },
+   "16003": {
+    "inLabel": 16003,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 16003,
+      "outLabelStack": [
+       16003
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.1.1",
+      "interface": "eth1"
+     }
+    ]
+   },
+   "16004": {
+    "inLabel": 16004,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.2.1",
+      "interface": "eth2"
+     }
+    ]
+   },
+   "16005": {
+    "inLabel": 16005,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 16005,
+      "outLabelStack": [
+       16005
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.1.1",
+      "interface": "eth1"
+     }
+    ]
+   }
+  },
+  "r1 (shell): ip -j -4 addr": [
+   {
+    "ifindex": 1,
+    "ifname": "lo",
+    "flags": [
+     "LOOPBACK",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 65536,
+    "qdisc": "noqueue",
+    "operstate": "UNKNOWN",
+    "group": "default",
+    "txqlen": 1000,
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "127.0.0.1",
+      "prefixlen": 8,
+      "scope": "host",
+      "label": "lo",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     },
+     {
+      "family": "inet",
+      "local": "10.255.0.1",
+      "prefixlen": 32,
+      "broadcast": "10.255.0.1",
+      "scope": "global",
+      "label": "lo",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47215,
+    "link_index": 47216,
+    "ifname": "eth3",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 9500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "link_netnsid": 1,
+    "altnames": [
+     "clab-o-a5e7bd674c3b8074"
+    ],
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "192.168.1.1",
+      "prefixlen": 24,
+      "broadcast": "192.168.1.255",
+      "scope": "global",
+      "label": "eth3",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47217,
+    "link_index": 47218,
+    "ifname": "eth1",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 9500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "link_netnsid": 2,
+    "altnames": [
+     "clab-o-045ec1bad251fbd0"
+    ],
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "10.0.1.0",
+      "prefixlen": 31,
+      "broadcast": "255.255.255.255",
+      "scope": "global",
+      "label": "eth1",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47223,
+    "link_index": 47224,
+    "ifname": "eth2",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 9500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "link_netnsid": 3,
+    "altnames": [
+     "clab-o-f4a4216ff399fb64"
+    ],
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "10.0.2.0",
+      "prefixlen": 31,
+      "broadcast": "255.255.255.255",
+      "scope": "global",
+      "label": "eth2",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47227,
+    "link_index": 47228,
+    "ifname": "eth0",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 1500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "link_netnsid": 0,
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "172.20.20.8",
+      "prefixlen": 24,
+      "broadcast": "172.20.20.255",
+      "scope": "global",
+      "label": "eth0",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   }
+  ],
+  "r2: show ip route 10.255.0.5 json": {
+   "10.255.0.5/32": [
+    {
+     "prefix": "10.255.0.5/32",
+     "prefixLen": 32,
+     "protocol": "isis",
+     "vrfId": 0,
+     "vrfName": "default",
+     "selected": true,
+     "destSelected": true,
+     "distance": 115,
+     "metric": 30,
+     "installed": true,
+     "table": 254,
+     "internalStatus": 16,
+     "internalFlags": 8,
+     "internalNextHopNum": 1,
+     "internalNextHopActiveNum": 1,
+     "nexthopGroupId": 26,
+     "installedNexthopGroupId": 26,
+     "receivedNexthopGroupId": 26,
+     "uptime": "00:02:05",
+     "nexthops": [
+      {
+       "flags": 3,
+       "fib": true,
+       "ip": "10.0.3.1",
+       "afi": "ipv4",
+       "interfaceIndex": 47220,
+       "interfaceName": "eth2",
+       "active": true,
+       "labels": [
+        16005
+       ],
+       "weight": 1
+      }
+     ]
+    }
+   ]
+  },
+  "r2: show ip route 192.168.2.10 json": {
+   "0.0.0.0/0": []
+  },
+  "r2: show mpls table json": {
+   "15000": {
+    "inLabel": 15000,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.1.0",
+      "interface": "eth1"
+     }
+    ]
+   },
+   "15001": {
+    "inLabel": 15001,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.3.1",
+      "interface": "eth2"
+     }
+    ]
+   },
+   "16001": {
+    "inLabel": 16001,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.1.0",
+      "interface": "eth1"
+     }
+    ]
+   },
+   "16003": {
+    "inLabel": 16003,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.3.1",
+      "interface": "eth2"
+     }
+    ]
+   },
+   "16004": {
+    "inLabel": 16004,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 16004,
+      "outLabelStack": [
+       16004
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.1.0",
+      "interface": "eth1"
+     }
+    ]
+   },
+   "16005": {
+    "inLabel": 16005,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 16005,
+      "outLabelStack": [
+       16005
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.3.1",
+      "interface": "eth2"
+     }
+    ]
+   }
+  },
+  "r2 (shell): ip -j -4 addr": [
+   {
+    "ifindex": 1,
+    "ifname": "lo",
+    "flags": [
+     "LOOPBACK",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 65536,
+    "qdisc": "noqueue",
+    "operstate": "UNKNOWN",
+    "group": "default",
+    "txqlen": 1000,
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "127.0.0.1",
+      "prefixlen": 8,
+      "scope": "host",
+      "label": "lo",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     },
+     {
+      "family": "inet",
+      "local": "10.255.0.2",
+      "prefixlen": 32,
+      "broadcast": "10.255.0.2",
+      "scope": "global",
+      "label": "lo",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47211,
+    "link_index": 47212,
+    "ifname": "eth0",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 1500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "link_netnsid": 0,
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "172.20.20.9",
+      "prefixlen": 24,
+      "broadcast": "172.20.20.255",
+      "scope": "global",
+      "label": "eth0",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47218,
+    "link_index": 47217,
+    "ifname": "eth1",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 9500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "link_netnsid": 1,
+    "altnames": [
+     "clab-o-c562dad456c4f054"
+    ],
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "10.0.1.1",
+      "prefixlen": 31,
+      "broadcast": "255.255.255.255",
+      "scope": "global",
+      "label": "eth1",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47220,
+    "link_index": 47219,
+    "ifname": "eth2",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 9500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "link_netnsid": 2,
+    "altnames": [
+     "clab-o-ebed7f62cb896411"
+    ],
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "10.0.3.0",
+      "prefixlen": 31,
+      "broadcast": "255.255.255.255",
+      "scope": "global",
+      "label": "eth2",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   }
+  ],
+  "r3: show ip route 10.255.0.5 json": {
+   "10.255.0.5/32": [
+    {
+     "prefix": "10.255.0.5/32",
+     "prefixLen": 32,
+     "protocol": "isis",
+     "vrfId": 0,
+     "vrfName": "default",
+     "selected": true,
+     "destSelected": true,
+     "distance": 115,
+     "metric": 20,
+     "installed": true,
+     "table": 254,
+     "internalStatus": 16,
+     "internalFlags": 8,
+     "internalNextHopNum": 1,
+     "internalNextHopActiveNum": 1,
+     "nexthopGroupId": 26,
+     "installedNexthopGroupId": 26,
+     "receivedNexthopGroupId": 26,
+     "uptime": "00:03:01",
+     "nexthops": [
+      {
+       "flags": 3,
+       "fib": true,
+       "ip": "10.0.4.1",
+       "afi": "ipv4",
+       "interfaceIndex": 47233,
+       "interfaceName": "eth2",
+       "active": true,
+       "labels": [
+        3
+       ],
+       "weight": 1
+      }
+     ]
+    }
+   ]
+  },
+  "r3: show ip route 192.168.2.10 json": {
+   "0.0.0.0/0": []
+  },
+  "r3: show mpls table json": {
+   "15000": {
+    "inLabel": 15000,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.4.1",
+      "interface": "eth2"
+     }
+    ]
+   },
+   "15001": {
+    "inLabel": 15001,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.3.0",
+      "interface": "eth1"
+     }
+    ]
+   },
+   "16001": {
+    "inLabel": 16001,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 16001,
+      "outLabelStack": [
+       16001
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.3.0",
+      "interface": "eth1"
+     }
+    ]
+   },
+   "16002": {
+    "inLabel": 16002,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.3.0",
+      "interface": "eth1"
+     }
+    ]
+   },
+   "16004": {
+    "inLabel": 16004,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 16004,
+      "outLabelStack": [
+       16004
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.4.1",
+      "interface": "eth2"
+     }
+    ]
+   },
+   "16005": {
+    "inLabel": 16005,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.4.1",
+      "interface": "eth2"
+     }
+    ]
+   }
+  },
+  "r3 (shell): ip -j -4 addr": [
+   {
+    "ifindex": 1,
+    "ifname": "lo",
+    "flags": [
+     "LOOPBACK",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 65536,
+    "qdisc": "noqueue",
+    "operstate": "UNKNOWN",
+    "group": "default",
+    "txqlen": 1000,
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "127.0.0.1",
+      "prefixlen": 8,
+      "scope": "host",
+      "label": "lo",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     },
+     {
+      "family": "inet",
+      "local": "10.255.0.3",
+      "prefixlen": 32,
+      "broadcast": "10.255.0.3",
+      "scope": "global",
+      "label": "lo",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47219,
+    "link_index": 47220,
+    "ifname": "eth1",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 9500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "link_netnsid": 1,
+    "altnames": [
+     "clab-o-7002528c3599de04"
+    ],
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "10.0.3.1",
+      "prefixlen": 31,
+      "broadcast": "255.255.255.255",
+      "scope": "global",
+      "label": "eth1",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47231,
+    "link_index": 47232,
+    "ifname": "eth0",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 1500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "link_netnsid": 0,
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "172.20.20.10",
+      "prefixlen": 24,
+      "broadcast": "172.20.20.255",
+      "scope": "global",
+      "label": "eth0",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47233,
+    "link_index": 47234,
+    "ifname": "eth2",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 9500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "link_netnsid": 2,
+    "altnames": [
+     "clab-o-38fe2e92b06c8343"
+    ],
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "10.0.4.0",
+      "prefixlen": 31,
+      "broadcast": "255.255.255.255",
+      "scope": "global",
+      "label": "eth2",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   }
+  ],
+  "r4: show ip route 10.255.0.5 json": {
+   "10.255.0.5/32": [
+    {
+     "prefix": "10.255.0.5/32",
+     "prefixLen": 32,
+     "protocol": "isis",
+     "vrfId": 0,
+     "vrfName": "default",
+     "selected": true,
+     "destSelected": true,
+     "distance": 115,
+     "metric": 30,
+     "installed": true,
+     "table": 254,
+     "internalStatus": 16,
+     "internalFlags": 8,
+     "internalNextHopNum": 1,
+     "internalNextHopActiveNum": 1,
+     "nexthopGroupId": 28,
+     "installedNexthopGroupId": 28,
+     "receivedNexthopGroupId": 28,
+     "uptime": "00:03:52",
+     "nexthops": [
+      {
+       "flags": 3,
+       "fib": true,
+       "ip": "10.0.5.1",
+       "afi": "ipv4",
+       "interfaceIndex": 47226,
+       "interfaceName": "eth2",
+       "active": true,
+       "labels": [
+        3
+       ],
+       "weight": 1
+      }
+     ]
+    }
+   ]
+  },
+  "r4: show ip route 192.168.2.10 json": {
+   "0.0.0.0/0": []
+  },
+  "r4: show mpls table json": {
+   "15000": {
+    "inLabel": 15000,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.5.1",
+      "interface": "eth2"
+     }
+    ]
+   },
+   "15001": {
+    "inLabel": 15001,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.2.0",
+      "interface": "eth1"
+     }
+    ]
+   },
+   "16001": {
+    "inLabel": 16001,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.2.0",
+      "interface": "eth1"
+     }
+    ]
+   },
+   "16002": {
+    "inLabel": 16002,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 16002,
+      "outLabelStack": [
+       16002
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.2.0",
+      "interface": "eth1"
+     }
+    ]
+   },
+   "16003": {
+    "inLabel": 16003,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 16003,
+      "outLabelStack": [
+       16003
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.5.1",
+      "interface": "eth2"
+     }
+    ]
+   },
+   "16005": {
+    "inLabel": 16005,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.5.1",
+      "interface": "eth2"
+     }
+    ]
+   }
+  },
+  "r4 (shell): ip -j -4 addr": [
+   {
+    "ifindex": 1,
+    "ifname": "lo",
+    "flags": [
+     "LOOPBACK",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 65536,
+    "qdisc": "noqueue",
+    "operstate": "UNKNOWN",
+    "group": "default",
+    "txqlen": 1000,
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "127.0.0.1",
+      "prefixlen": 8,
+      "scope": "host",
+      "label": "lo",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     },
+     {
+      "family": "inet",
+      "local": "10.255.0.4",
+      "prefixlen": 32,
+      "broadcast": "10.255.0.4",
+      "scope": "global",
+      "label": "lo",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47213,
+    "link_index": 47214,
+    "ifname": "eth0",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 1500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "link_netnsid": 0,
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "172.20.20.11",
+      "prefixlen": 24,
+      "broadcast": "172.20.20.255",
+      "scope": "global",
+      "label": "eth0",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47224,
+    "link_index": 47223,
+    "ifname": "eth1",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 9500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "link_netnsid": 2,
+    "altnames": [
+     "clab-o-93e9734b7b82cc4a"
+    ],
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "10.0.2.1",
+      "prefixlen": 31,
+      "broadcast": "255.255.255.255",
+      "scope": "global",
+      "label": "eth1",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47226,
+    "link_index": 47225,
+    "ifname": "eth2",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 9500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "link_netnsid": 1,
+    "altnames": [
+     "clab-o-16840a3d9f6b29fd"
+    ],
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "10.0.5.0",
+      "prefixlen": 31,
+      "broadcast": "255.255.255.255",
+      "scope": "global",
+      "label": "eth2",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   }
+  ],
+  "r5: show ip route 10.255.0.5 json": {
+   "10.255.0.5/32": [
+    {
+     "prefix": "10.255.0.5/32",
+     "prefixLen": 32,
+     "protocol": "local",
+     "vrfId": 0,
+     "vrfName": "default",
+     "distance": 0,
+     "metric": 0,
+     "installed": true,
+     "table": 254,
+     "internalStatus": 16,
+     "internalFlags": 0,
+     "internalNextHopNum": 1,
+     "internalNextHopActiveNum": 1,
+     "nexthopGroupId": 15,
+     "receivedNexthopGroupId": 15,
+     "uptime": "00:05:30",
+     "nexthops": [
+      {
+       "flags": 3,
+       "fib": true,
+       "directlyConnected": true,
+       "interfaceIndex": 1,
+       "interfaceName": "lo",
+       "active": true,
+       "weight": 1
+      }
+     ]
+    },
+    {
+     "prefix": "10.255.0.5/32",
+     "prefixLen": 32,
+     "protocol": "connected",
+     "vrfId": 0,
+     "vrfName": "default",
+     "selected": true,
+     "destSelected": true,
+     "distance": 0,
+     "metric": 0,
+     "installed": true,
+     "table": 254,
+     "internalStatus": 16,
+     "internalFlags": 8,
+     "internalNextHopNum": 1,
+     "internalNextHopActiveNum": 1,
+     "nexthopGroupId": 15,
+     "installedNexthopGroupId": 15,
+     "receivedNexthopGroupId": 15,
+     "uptime": "00:05:30",
+     "nexthops": [
+      {
+       "flags": 3,
+       "fib": true,
+       "directlyConnected": true,
+       "interfaceIndex": 1,
+       "interfaceName": "lo",
+       "active": true,
+       "weight": 1
+      }
+     ]
+    }
+   ]
+  },
+  "r5: show ip route 192.168.2.10 json": {
+   "192.168.2.0/24": [
+    {
+     "prefix": "192.168.2.0/24",
+     "prefixLen": 24,
+     "protocol": "connected",
+     "vrfId": 0,
+     "vrfName": "default",
+     "selected": true,
+     "destSelected": true,
+     "distance": 0,
+     "metric": 0,
+     "installed": true,
+     "table": 254,
+     "internalStatus": 16,
+     "internalFlags": 8,
+     "internalNextHopNum": 1,
+     "internalNextHopActiveNum": 1,
+     "nexthopGroupId": 18,
+     "installedNexthopGroupId": 18,
+     "receivedNexthopGroupId": 18,
+     "uptime": "00:05:43",
+     "nexthops": [
+      {
+       "flags": 3,
+       "fib": true,
+       "directlyConnected": true,
+       "interfaceIndex": 47221,
+       "interfaceName": "eth3",
+       "active": true,
+       "weight": 1
+      }
+     ]
+    }
+   ]
+  },
+  "r5: show mpls table json": {
+   "15000": {
+    "inLabel": 15000,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.5.0",
+      "interface": "eth2"
+     }
+    ]
+   },
+   "15001": {
+    "inLabel": 15001,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.4.0",
+      "interface": "eth1"
+     }
+    ]
+   },
+   "16001": {
+    "inLabel": 16001,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 16001,
+      "outLabelStack": [
+       16001
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.4.0",
+      "interface": "eth1"
+     }
+    ]
+   },
+   "16002": {
+    "inLabel": 16002,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 16002,
+      "outLabelStack": [
+       16002
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.4.0",
+      "interface": "eth1"
+     }
+    ]
+   },
+   "16003": {
+    "inLabel": 16003,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.4.0",
+      "interface": "eth1"
+     }
+    ]
+   },
+   "16004": {
+    "inLabel": 16004,
+    "installed": true,
+    "nexthops": [
+     {
+      "type": "SR (IS-IS)",
+      "outLabel": 3,
+      "outLabelStack": [
+       3
+      ],
+      "distance": 150,
+      "installed": true,
+      "nexthop": "10.0.5.0",
+      "interface": "eth2"
+     }
+    ]
+   }
+  },
+  "r5 (shell): ip -j -4 addr": [
+   {
+    "ifindex": 1,
+    "ifname": "lo",
+    "flags": [
+     "LOOPBACK",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 65536,
+    "qdisc": "noqueue",
+    "operstate": "UNKNOWN",
+    "group": "default",
+    "txqlen": 1000,
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "127.0.0.1",
+      "prefixlen": 8,
+      "scope": "host",
+      "label": "lo",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     },
+     {
+      "family": "inet",
+      "local": "10.255.0.5",
+      "prefixlen": 32,
+      "broadcast": "10.255.0.5",
+      "scope": "global",
+      "label": "lo",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47221,
+    "link_index": 47222,
+    "ifname": "eth3",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 9500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "link_netnsid": 2,
+    "altnames": [
+     "clab-o-d839ee8fa495eb5e"
+    ],
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "192.168.2.1",
+      "prefixlen": 24,
+      "broadcast": "192.168.2.255",
+      "scope": "global",
+      "label": "eth3",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47225,
+    "link_index": 47226,
+    "ifname": "eth2",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 9500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "link_netnsid": 1,
+    "altnames": [
+     "clab-o-f4fd26258240c9d4"
+    ],
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "10.0.5.1",
+      "prefixlen": 31,
+      "broadcast": "255.255.255.255",
+      "scope": "global",
+      "label": "eth2",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47229,
+    "link_index": 47230,
+    "ifname": "eth0",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 1500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "link_netnsid": 0,
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "172.20.20.12",
+      "prefixlen": 24,
+      "broadcast": "172.20.20.255",
+      "scope": "global",
+      "label": "eth0",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47234,
+    "link_index": 47233,
+    "ifname": "eth1",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 9500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "link_netnsid": 3,
+    "altnames": [
+     "clab-o-4628be95e031d36c"
+    ],
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "10.0.4.1",
+      "prefixlen": 31,
+      "broadcast": "255.255.255.255",
+      "scope": "global",
+      "label": "eth1",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   }
+  ],
+  "h2 (shell): ip -j -4 addr": [
+   {
+    "ifindex": 1,
+    "ifname": "lo",
+    "flags": [
+     "LOOPBACK",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 65536,
+    "qdisc": "noqueue",
+    "operstate": "UNKNOWN",
+    "group": "default",
+    "txqlen": 1000,
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "127.0.0.1",
+      "prefixlen": 8,
+      "scope": "host",
+      "label": "lo",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47209,
+    "link_index": 47210,
+    "ifname": "eth0",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 1500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "txqlen": 0,
+    "link_netnsid": 0,
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "172.20.20.14",
+      "prefixlen": 24,
+      "broadcast": "172.20.20.255",
+      "scope": "global",
+      "label": "eth0",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47222,
+    "link_index": 47221,
+    "ifname": "eth1",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 9500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "txqlen": 0,
+    "link_netnsid": 1,
+    "altnames": [
+     "clab-o-8ef5aab3bd0587af"
+    ],
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "192.168.2.10",
+      "prefixlen": 24,
+      "scope": "global",
+      "label": "eth1",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   }
+  ],
+  "h1 (shell): ip -j -4 addr": [
+   {
+    "ifindex": 1,
+    "ifname": "lo",
+    "flags": [
+     "LOOPBACK",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 65536,
+    "qdisc": "noqueue",
+    "operstate": "UNKNOWN",
+    "group": "default",
+    "txqlen": 1000,
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "127.0.0.1",
+      "prefixlen": 8,
+      "scope": "host",
+      "label": "lo",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47207,
+    "link_index": 47208,
+    "ifname": "eth0",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 1500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "txqlen": 0,
+    "link_netnsid": 0,
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "172.20.20.13",
+      "prefixlen": 24,
+      "broadcast": "172.20.20.255",
+      "scope": "global",
+      "label": "eth0",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   },
+   {
+    "ifindex": 47216,
+    "link_index": 47215,
+    "ifname": "eth1",
+    "flags": [
+     "BROADCAST",
+     "MULTICAST",
+     "UP",
+     "LOWER_UP"
+    ],
+    "mtu": 9500,
+    "qdisc": "noqueue",
+    "operstate": "UP",
+    "group": "default",
+    "txqlen": 0,
+    "link_netnsid": 1,
+    "altnames": [
+     "clab-o-fe1c283b8dc1833b"
+    ],
+    "addr_info": [
+     {
+      "family": "inet",
+      "local": "192.168.1.10",
+      "prefixlen": 24,
+      "scope": "global",
+      "label": "eth1",
+      "valid_life_time": 4294967295,
+      "preferred_life_time": 4294967295
+     }
+    ]
+   }
+  ]
+ }
+}

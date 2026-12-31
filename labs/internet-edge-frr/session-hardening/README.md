@@ -519,6 +519,17 @@ ios-xe:
     router bgp 65001
      neighbor 10.0.1.1 ttl-security hops 1
   doc: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-neighbor-0.html
+eos:
+  cmd: |
+    # drops packets with a TTL below 255 minus the hop count
+    router bgp 65001
+     neighbor 10.0.1.1 ttl maximum-hops 1
+  doc: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
+sros:
+  cmd: |
+    # the number is the lowest TTL accepted, not a hop count
+    configure router "Base" bgp neighbor "10.0.1.1" ttl-security 255
+  doc: https://documentation.nokia.com/sr/25-3/7750-sr/books/md-cli-command-reference/router-router_0.html
 ```
 
 The session drops and stays down:
@@ -754,6 +765,11 @@ ios-xe:
     router bgp 65001
      neighbor 10.0.1.1 password nf-lab-md5-key
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-m1.html
+eos:
+  cmd: |
+    router bgp 65001
+     neighbor 10.0.1.1 password 0 nf-lab-md5-key
+  doc: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
 ```
 
 The session drops: only one side has the key. Watch the kernel reject `cust`'s unsigned packets:

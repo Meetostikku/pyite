@@ -10,7 +10,7 @@ import ipaddress
 import json
 from pathlib import Path
 
-from . import core, tgen
+from . import core, priv, tgen
 
 BIN = "/usr/local/bin/pyite-traffic"
 
@@ -76,7 +76,7 @@ def validate(lab: core.Lab) -> list[str]:
 
 
 def _exec(lab: core.Lab, node: str, cmd: str, input: str | None = None):
-    return core.sh(["docker", "exec", "-i", lab.container(node), "sh", "-c", cmd], timeout=30, input=input)
+    return priv.node_exec(lab, node, ["sh", "-c", cmd], stdin=True, timeout=30, input=input)
 
 
 def _install(lab: core.Lab, node: str):

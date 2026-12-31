@@ -309,6 +309,12 @@ ios-xr:
 junos:
   cmd: show isis database extensive
   doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-isis-database.html
+sros:
+  cmd: show router isis segment-routing-v6 locator
+  doc: https://documentation.nokia.com/acg/23-7-2/books/md-cli-part-i/m1235-srv6-for-vprn-md-cli.html
+eos:
+  cmd: show isis database detail
+  doc: https://www.arista.com/en/um-eos/eos-is-is
 ```
 
 Once fixed, confirm both the ping and the south path (`2001:db8:0:4::1` at hop 3). IS-IS has to advertise the change and run Shortest Path First (SPF) again first. If the ping still fails right after your fix, give it up to a minute (15–45 s was seen in testing) before you look further.

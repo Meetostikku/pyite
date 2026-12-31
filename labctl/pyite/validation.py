@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 from . import protocols
 
-from . import core
+from . import core, priv
 from .vblocks import workbook_of
 from .core import (CHECK_WAIT_MAX, DUPLICATES, LEVELS, Lab, SERIES_NEXT, TASK_DIR, VIEW_TYPES, _FAST, _load_yaml, _raw_topology_keys, kinds)
 
@@ -134,6 +134,7 @@ def validate(lab: Lab) -> list[str]:
                                 + "; the names are the views in images.yaml")
             if len(set(nv)) != len(nv):
                 errs.append("node_views: a view is listed twice")
+    errs += layers_errors(d.get("layers"))
     from . import tabs   # provider tabs (ADR-0020): `views: - tabs: [cloud-path, …]`
     errs += tabs.validate(lab)
     errs += validate_video(lab)
@@ -1194,11 +1195,44 @@ def scene_lint(lab: Lab) -> list[str]:
     return out
 
 
+# lab.yaml `layers:` (the map's Layers ▾ the lab opens with, and what "↺ Lab defaults" puts back)
+LAYER_LINKS = ("flows", "load", "vlans", "off")
+LAYER_FLAGS = ("cp", "ifnames", "ips", "areas")
+LAYER_PEERS = ("ospf", "ospf6", "bgp", "isis", "ldp", "msdp", "pim", "bfd", "lacp", "igmp", "mld", "lldp", "rpki", "bmp",
+               "stp", "vrrp", "ptp", "ntp")   # labctl/ui/topo-layers.js PEER_ITEMS
+
+
+def layers_errors(ly) -> list[str]:
+    if ly is None:
+        return []
+    if not isinstance(ly, dict) or not ly:
+        return ["layers: a mapping, e.g. {peering: [ospf], ips: true}"]
+    errs = []
+    for k, v in ly.items():
+        if k == "links":
+            if v not in LAYER_LINKS:
+                errs.append(f"layers: links must be one of {', '.join(LAYER_LINKS)}")
+        elif k in LAYER_FLAGS:
+            if not isinstance(v, bool):
+                errs.append(f"layers: {k} must be true or false")
+        elif k == "peering":
+            if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+                errs.append("layers: peering is a list of protocols, e.g. [ospf, bfd] (the others start off)")
+            else:
+                for x in v:
+                    if x not in LAYER_PEERS:
+                        near = difflib.get_close_matches(x, LAYER_PEERS, n=1)
+                        errs.append(f"layers: unknown peering protocol {x!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
+        else:
+            errs.append(f"layers: unknown key {k!r} (links, peering, {', '.join(LAYER_FLAGS)})")
+    return errs
+
+
 # The top-level keys a lab.yaml may set (docs/LAB_FORMAT.md, "lab.yaml"). module, order and the other derived
 # keys come from the folders, so they are not here. `id` only when `labctl move` kept it; `topology` is the old
 # inline form (packs written before ADR-0016).
 LAB_KEYS = {"title", "uid", "id", "aliases", "level", "duration", "tags", "summary", "objectives", "type",
-            "checks", "tests", "troubleshooting", "requires", "variant_of", "views", "node_views", "web", "names", "ipam",
+            "checks", "tests", "troubleshooting", "requires", "variant_of", "views", "node_views", "layers", "web", "names", "ipam",
             "daemons", "flows", "groups", "video", "builder", "topology"}
 
 
@@ -1753,7 +1787,7 @@ def exposed(lab) -> list[str]:
     out = []
     for n in lab.nodes:
         try:
-            r = core.sh(["docker", "exec", "-u", "0", lab.container(n), "sh", "-c", EXPOSED_SH], timeout=30)
+            r = priv.node_exec(lab, n, ["sh", "-c", EXPOSED_SH], user="0", timeout=30)
         except subprocess.TimeoutExpired:
             out.append(f"{n}: no answer")
             continue
@@ -1775,7 +1809,7 @@ def seal(lab, nodes=None) -> list[str]:
     left = []
     for n in nodes if nodes is not None else list(lab.nodes):
         try:
-            r = core.sh(["docker", "exec", "-u", "0", lab.container(n), "sh", "-c", seal_sh()], timeout=30)
+            r = priv.node_exec(lab, n, ["sh", "-c", seal_sh()], user="0", timeout=30)
         except subprocess.TimeoutExpired:
             left.append(n)
             continue

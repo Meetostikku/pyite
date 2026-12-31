@@ -197,6 +197,8 @@ show bgp l2vpn evpn route type es
 exit
 ```
 
+> *The same commands on other vendors here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#dc-troubleshooting-frr).*
+
 **Task 2.** Diagnose why `leaf1` and `leaf2` are not peering on the same EVPN Ethernet Segment for `h1` and restore all-active multihoming with a single elected DF.
 
 ### Verify your fix
@@ -224,6 +226,8 @@ show evpn mac vni 10010
 show bgp l2vpn evpn route type multicast
 exit
 ```
+
+> *The same commands on other vendors here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#dc-troubleshooting-frr).*
 
 ```sh exec=leaf3
 sh -c 'bridge fdb show dev vxlan10010'
@@ -262,6 +266,8 @@ show ip route vrf tenant-a
 show ip route 192.168.10.10
 exit
 ```
+
+> *The same commands on other vendors here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#dc-troubleshooting-frr).*
 
 ```sh exec=leaf3
 sh -c 'ip -br link show master tenant-a'

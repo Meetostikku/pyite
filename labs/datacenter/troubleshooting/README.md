@@ -646,6 +646,18 @@ show bgp l2vpn evpn route type es
 ```
 <!-- /only -->
 
+```vendors
+ios-xe:
+  cmd: show l2vpn evpn ethernet-segment detail
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst_standalones/Multihoming/multihoming-in-bgp-evpn-vxlan-fabric.pdf
+junos:
+  cmd: show evpn instance extensive
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/evpn/topics/topic-map/evpn-mh-df-election.html
+sros:
+  cmd: show router bgp routes evpn eth-seg
+  doc: https://documentation.nokia.com/sr/26-7/7750-sr/books/services-configuration-reference/show-commands.html
+```
+
 **Task 2.** Diagnose why `leaf1` and `leaf2` are not peering on the same EVPN Ethernet Segment for `h1` and restore all-active multihoming with a single elected DF.
 
 ### Verify your fix
@@ -779,6 +791,15 @@ show evpn mac vni 10010
 show bgp l2vpn evpn route type multicast
 ```
 <!-- /only -->
+
+```vendors
+ios-xe:
+  cmd: show nve peers
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-16/configuration_guide/vxlan/b_1716_bgp_evpn_vxlan_9300_cg/configuring_evpn_vxlan_layer_2_overlay_network.html
+sros:
+  cmd: show router bgp routes evpn incl-mcast
+  doc: https://documentation.nokia.com/sr/26-7/7750-sr/books/services-configuration-reference/show-commands.html
+```
 
 <!-- only: srl -->
 **Task 3.** Diagnose why `vlan10` is isolated between `leaf3` and `leaf1`/`leaf2`, and restore Layer 2 VXLAN reachability between `h1` and `h2`.
@@ -930,6 +951,15 @@ show ip route vrf tenant-a
 show ip route 192.168.10.10
 ```
 <!-- /only -->
+
+```vendors
+ios-xe:
+  cmd: show ip route vrf tenant-a
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/26-x/configuration_guide/vxlan/26x-bgp-evpn-vxlan-9300-cg/configuring_evpn_vxlan_integrated_routing_and_bridging.html
+junos:
+  cmd: show route table tenant-a.inet.0
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/evpn/topics/example/evpn-vxlan-irb-within-data-center.html
+```
 
 <!-- only: srl -->
 **Task 4.** Diagnose why `h3` cannot reach its gateway or route to `vlan10`, and restore full symmetric IRB connectivity between `h3` (`192.168.20.30`) and `h1` (`192.168.10.10`), and routing between `h2` and `h3`.

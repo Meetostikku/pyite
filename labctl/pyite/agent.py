@@ -25,7 +25,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import core
+from . import core, priv
 
 SETTLE = 3.0   # seconds without another container event before acting on a lab
 
@@ -83,7 +83,8 @@ class Agent:
             if lab is None:
                 return
             topo = self.topo.get(clab)
-            if topo and Path(topo).resolve() != lab.topo_file.resolve():
+            from . import topopolicy
+            if topo and Path(topo).resolve() not in (lab.topo_file.resolve(), topopolicy.staged_topo(lab).resolve()):
                 return   # same name, deployed from another checkout's file: not this agent's lab
             states = core._lab_containers(lab)
             running = [n for n in lab.nodes if states.get(lab.container(n)) == "running"]
@@ -119,10 +120,10 @@ def run() -> int:
     _log(f"labctl agent: following containerlab events for {'prefix ' + core.lab_prefix() if core.lab_prefix() else 'unprefixed labs'}")
     # labs already running when the agent starts get the same look
     for clab in core.running_labs():
-        r = core.sh(["docker", "ps", "--filter", f"label=containerlab={clab}", "--format", "{{.Label \"clab-topo-file\"}}"])
+        r = priv.docker_read(["ps", "--filter", f"label=containerlab={clab}", "--format", "{{.Label \"clab-topo-file\"}}"])
         agent.seen(clab, (r.stdout.split() or [None])[0])
     while True:
-        p = subprocess.Popen(["containerlab", "events", "--format", "json"], stdout=subprocess.PIPE, text=True)
+        p = priv.clab_events()
         assert p.stdout is not None
         for line in p.stdout:
             try:

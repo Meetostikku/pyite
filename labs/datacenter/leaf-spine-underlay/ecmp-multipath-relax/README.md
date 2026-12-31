@@ -579,6 +579,13 @@ eos:
      bgp bestpath as-path multipath-relax
      maximum-paths 2
   doc: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
+junos:
+  cmd: |
+    # under protocols bgp group
+    multipath {
+        multiple-as;
+    }
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/nce/evpn-vxlan-interoperability-arista-eos-junos-os/evpn-vxlan-interoperability-arista-eos-junos-os.pdf
 ```
 
 <!-- only: srl -->

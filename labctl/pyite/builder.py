@@ -16,6 +16,7 @@ import shutil
 import yaml
 
 from . import core, packs
+from . import store   # labs/ and packs/ through the root helper where this process can't write (#2903)
 
 STARTERS = {
     "blank": "Blank - hostnames only, no addressing",
@@ -361,9 +362,9 @@ def save(data: dict, starter: str, regenerate: bool = True) -> dict:
     data.setdefault("level", "intermediate")
     data.setdefault("objectives", ["Explore the topology"])
     data["builder"] = {"starter": starter}
-    path.mkdir(parents=True, exist_ok=True)
+    store.mkdir(path)
     if regenerate:
-        shutil.rmtree(path / "configs", ignore_errors=True)
+        store.rmtree(path / "configs", ignore_errors=True)
         files = generate(data, starter)
         data["checks"] = checks_for(p, starter)
         data["tests"] = tests_for(p)
@@ -372,14 +373,14 @@ def save(data: dict, starter: str, regenerate: bool = True) -> dict:
     else:
         files = {k: v for k, v in generate(data, starter).items() if not (path / k).exists()}
     for rel, text in files.items():
-        (path / rel).parent.mkdir(parents=True, exist_ok=True)
-        (path / rel).write_text(text)
+        store.mkdir((path / rel).parent)
+        store.write_text((path / rel), text)
     for n, s in data["topology"]["nodes"].items():
         ext = {"srl": "cli", "host": "sh"}.get((s or {}).get("kind", "frr"), "conf")
         s["config"] = f"{n}.{ext}"
     readme = path / "README.md"
     if not readme.exists() or GENERATED in readme.read_text():
-        readme.write_text(readme_for(data, p, starter))
+        store.write_text(readme, readme_for(data, p, starter))
     order = ["id", "title", "module", "order", "level", "duration", "tags", "summary", "objectives", "builder",
              "topology", "ipam", "checks", "tests"]
     ordered = {k: data[k] for k in order if k in data} | {k: v for k, v in data.items() if k not in order}
@@ -389,7 +390,7 @@ def save(data: dict, starter: str, regenerate: bool = True) -> dict:
     ordered.pop("uid", None)
     if old:   # a lab's uid never changes (ADR-0017): keep it across saves
         ordered = {"title": ordered.pop("title"), "uid": old, **ordered} if "title" in ordered else {"uid": old, **ordered}
-    (path / "lab.yaml").write_text(yaml.safe_dump(ordered, sort_keys=False, width=120, allow_unicode=True))
+    store.write_text((path / "lab.yaml"), yaml.safe_dump(ordered, sort_keys=False, width=120, allow_unicode=True))
     core.register_new_lab(path)   # a new lab: its uid and, in a listed module, its list line
     lab = _to_clab(core.load_lab(path))
     where = path.relative_to(core.REPO) if path.is_relative_to(core.REPO) else path

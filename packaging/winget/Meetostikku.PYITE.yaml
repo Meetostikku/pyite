@@ -1,0 +1,9 @@
+# winget manifest for PYITE (roadmap: one-step installers, step 4), the version file. The three files go to
+# microsoft/winget-pkgs as manifests/m/Meetostikku/PYITE/<version>/ when a release is submitted (the user's call);
+# PackageVersion, InstallerUrl and InstallerSha256 come from packaging/windows/build.sh's output for that release.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.6.0.schema.json
+PackageIdentifier: Meetostikku.PYITE
+PackageVersion: 0.0.0
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.6.0

@@ -27,3 +27,8 @@ ns.tld.lab.           A    10.0.0.3
 ns1.pyite.lab.        A    10.0.0.4
 ZONE
 nsd -c /etc/nsd/nsd.conf
+# wait until nsd answers for its zones: a resolver that asks earlier hears nothing and stops asking this server
+# for a while, so the lab's lookups fail although every server is up (#2904)
+for z in .; do
+  for i in $(seq 50); do dig +short +time=1 +tries=1 SOA "$z" @10.0.0.2 | grep -q . && break; sleep 0.2; done
+done

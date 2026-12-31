@@ -223,6 +223,17 @@ ios-xr:
       locator MAIN
        prefix fc00:0:1::/48
   doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
+junos:
+  cmd: |
+    # Junos documents a /64 locator; it has no global encapsulation source-address statement
+    set routing-options source-packet-routing srv6 locator MAIN fc00:0:1::/64
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/is-is/topics/example/isis-configuring-srv6-network-programming.html
+sros:
+  cmd: |
+    # MD-CLI; an SR OS locator is a /64 or a /96
+    configure router "Base" segment-routing segment-routing-v6 locator "MAIN" prefix ip-prefix fc00:0:1::/64
+    configure router "Base" segment-routing segment-routing-v6 locator "MAIN" admin-state enable
+  doc: https://documentation.nokia.com/sr/24-3/7x50-shared/segment-routing-pce-user/segment-rout-with-ipv6-data-plane-srv6.html
 ```
 
 Apply the same block on `r2`, `r3`, and `r4`, substituting each router's number (`2`, `3`, `4`) in `source-address` and `prefix`:
@@ -289,6 +300,12 @@ show ipv6 route fc00::/16
 ios-xr:
   cmd: show segment-routing srv6 locator MAIN detail
   doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
+sros:
+  cmd: show router segment-routing-v6 local-sid
+  doc: https://documentation.nokia.com/acg/23-7-2/books/md-cli-part-i/m1235-srv6-for-vprn-md-cli.html
+eos:
+  cmd: show srv6 locator MAIN
+  doc: https://www.arista.com/en/um-eos/eos-segment-routing-over-ipv6-srv6
 ```
 
 ```text

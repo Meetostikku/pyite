@@ -1,0 +1,109 @@
+{
+ "_comment": "One DHCP exchange (pc3 renews from scratch, udhcpc -n -q) in basics-dhcp-frr, recorded on pc3's link and on the server's link, Yoga 2026-12-30. Decoded with history.FIELDS (tshark), t from the first packet.",
+ "events": [
+  {
+   "t": 0.0,
+   "link": "pc3:eth1--sw2:eth2",
+   "dir": "ab",
+   "from": "pc3",
+   "to": "sw2",
+   "src": "0.0.0.0",
+   "dst": "255.255.255.255",
+   "proto": "DHCP",
+   "info": "DHCP Discover - Transaction ID 0xff224141",
+   "encap": "IPv4",
+   "control": false
+  },
+  {
+   "t": 0.000117,
+   "link": "dhcp:eth1--sw2:eth1",
+   "dir": "ba",
+   "from": "sw2",
+   "to": "dhcp",
+   "src": "0.0.0.0",
+   "dst": "255.255.255.255",
+   "proto": "DHCP",
+   "info": "DHCP Discover - Transaction ID 0xff224141",
+   "encap": "IPv4",
+   "control": false
+  },
+  {
+   "t": 0.000828,
+   "link": "dhcp:eth1--sw2:eth1",
+   "dir": "ab",
+   "from": "dhcp",
+   "to": "sw2",
+   "src": "dhcp",
+   "dst": "pc3",
+   "proto": "DHCP",
+   "info": "DHCP Offer    - Transaction ID 0xff224141",
+   "encap": "IPv4",
+   "control": false
+  },
+  {
+   "t": 0.000864,
+   "link": "pc3:eth1--sw2:eth2",
+   "dir": "ba",
+   "from": "sw2",
+   "to": "pc3",
+   "src": "dhcp",
+   "dst": "pc3",
+   "proto": "DHCP",
+   "info": "DHCP Offer    - Transaction ID 0xff224141",
+   "encap": "IPv4",
+   "control": false
+  },
+  {
+   "t": 0.014726,
+   "link": "pc3:eth1--sw2:eth2",
+   "dir": "ab",
+   "from": "pc3",
+   "to": "sw2",
+   "src": "0.0.0.0",
+   "dst": "255.255.255.255",
+   "proto": "DHCP",
+   "info": "DHCP Request  - Transaction ID 0xff224141",
+   "encap": "IPv4",
+   "control": false
+  },
+  {
+   "t": 0.014782,
+   "link": "dhcp:eth1--sw2:eth1",
+   "dir": "ba",
+   "from": "sw2",
+   "to": "dhcp",
+   "src": "0.0.0.0",
+   "dst": "255.255.255.255",
+   "proto": "DHCP",
+   "info": "DHCP Request  - Transaction ID 0xff224141",
+   "encap": "IPv4",
+   "control": false
+  },
+  {
+   "t": 0.029959,
+   "link": "dhcp:eth1--sw2:eth1",
+   "dir": "ab",
+   "from": "dhcp",
+   "to": "sw2",
+   "src": "dhcp",
+   "dst": "pc3",
+   "proto": "DHCP",
+   "info": "DHCP ACK      - Transaction ID 0xff224141",
+   "encap": "IPv4",
+   "control": false
+  },
+  {
+   "t": 0.030036,
+   "link": "pc3:eth1--sw2:eth2",
+   "dir": "ba",
+   "from": "sw2",
+   "to": "pc3",
+   "src": "dhcp",
+   "dst": "pc3",
+   "proto": "DHCP",
+   "info": "DHCP ACK      - Transaction ID 0xff224141",
+   "encap": "IPv4",
+   "control": false
+  }
+ ]
+}

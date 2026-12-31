@@ -302,6 +302,11 @@ rsyslogd
 junos:
   cmd: set system syslog host 192.168.40.10 any info
   doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/system-logging-on-a-single-chassis-system.html
+ios-xe:
+  cmd: |
+    logging host 192.168.40.10
+    # syslog servers get informational (level 6) and above by default
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-15/configuration_guide/sys_mgmt/b_1715_sys_mgmt_9300_cg/configuring_system_message_logs.html
 ```
 
 Run **Test your defense: pc2 scans srv1** in **Tests**, then **log: what the collector received**:

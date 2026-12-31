@@ -31,3 +31,4 @@ playwright-report/
 /packs/*
 !/packs/README.md
 .state/
+/dist/

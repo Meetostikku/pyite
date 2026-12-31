@@ -323,6 +323,11 @@ ios-xe:
     route-map FROM-UP1 permit 10
      set local-preference 200
   doc: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_pi/command/iri-cr-book/iri-cr-s1.html
+eos:
+  cmd: |
+    route-map FROM-UP1 permit 10
+     set local-preference 200
+  doc: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
 ```
 
 ```bash on:client

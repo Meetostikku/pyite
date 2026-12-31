@@ -10,6 +10,8 @@ except SR Linux and guest VMs, which keep their older settings (`kinds_off: [srl
 Only PyYAML and the standard library: scripts/install.sh and scripts/pyite-settings.py import this before
 labctl is installed.
 """
+import hashlib
+import os
 import re
 from pathlib import Path
 
@@ -17,6 +19,11 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 IMAGES = REPO / "images.yaml"
+# The release's prebuilt images (roadmap: one-step installers): per built image, its registry digest and the
+# context hash it was built from. install.sh pulls one only when this tree's context hash is the same.
+PREBUILT = Path(os.environ.get("PYITE_PREBUILT") or REPO / "prebuilt.yaml")   # PYITE_PREBUILT: tests
+CONTEXT_LABEL = "org.pyite.context"   # each built image carries its context hash (install.sh --label)
+SKIP_NAMES = {".DS_Store", "__pycache__"}
 # sets kept in kinds_off (older settings): leaving the set out is leaving its kind out
 KIND_SETS = {"srlinux": "srl", "vmguest": "vm"}
 # of those, the sets whose labs are left out of the list rather than greyed: SR Linux labs are listed in their
@@ -167,6 +174,57 @@ def _bases(repo: Path, build: str) -> list[str]:
     except OSError:
         return []
     return re.findall(r"^\s*FROM\s+pyite/([\w.-]+):latest\b", text, re.M | re.I)
+
+
+def _files(d: Path):
+    if not d.is_dir():
+        return
+    for f in sorted(d.rglob("*")):
+        if f.is_file() and not SKIP_NAMES & set(f.relative_to(d).parts):
+            yield f
+
+
+def context_hash(repo: Path, build: str, _memo: dict | None = None) -> str:
+    """sha256 over everything a build reads: every file of images/<build>/ and images/pins/ (path and bytes, not
+    mode or time), and the context hashes of the pyite/ images it starts FROM. The same tree gives the same hash
+    in a git checkout, a release tarball and the VM, so install.sh can tell whether a prebuilt image is this
+    tree's build."""
+    memo = {} if _memo is None else _memo
+    if build in memo:
+        return memo[build]
+    h = hashlib.sha256()
+    for label, d in ((f"images/{build}", repo / "images" / build), ("images/pins", repo / "images" / "pins")):
+        for f in _files(d):
+            h.update(f"{label}/{f.relative_to(d).as_posix()}\0{hashlib.sha256(f.read_bytes()).hexdigest()}\n".encode())
+    for b in _bases(repo, build):
+        h.update(f"FROM {b} {context_hash(repo, b, memo)}\n".encode())
+    memo[build] = h.hexdigest()
+    return memo[build]
+
+
+def load_prebuilt(path: Path | None = None) -> dict:
+    """prebuilt.yaml as {"registry": str, "release": str, "images": {name: {"digest", "context"}}}; none: empty."""
+    try:
+        data = yaml.safe_load(Path(path or PREBUILT).read_text()) or {}
+    except OSError:
+        data = {}
+    images = {}
+    for n, v in (data.get("images") or {}).items():
+        v = v or {}
+        d, c = str(v.get("digest") or ""), str(v.get("context") or "")
+        if re.fullmatch(r"sha256:[0-9a-f]{64}", d) and re.fullmatch(r"[0-9a-f]{64}", c):
+            images[str(n)] = {"digest": d, "context": c}
+    return {"registry": str(data.get("registry") or "").rstrip("/"), "release": str(data.get("release") or ""),
+            "images": images}
+
+
+def prebuilt_ref(pre: dict, build: str, context: str) -> str:
+    """The registry reference (registry/name@sha256:...) of this build's prebuilt image, or "" when there is none
+    or it was built from another context (a newer checkout than the release)."""
+    v = pre["images"].get(build)
+    if not v or not pre["registry"] or v["context"] != context:
+        return ""
+    return f"{pre['registry']}/{build}@{v['digest']}"
 
 
 def plan(spec: dict, off: set[str], kinds_off: set[str] = frozenset(), repo: Path = REPO) -> dict:

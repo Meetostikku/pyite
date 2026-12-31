@@ -24,6 +24,25 @@
   }
   const save = state => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} };
 
+  // Per lab (Gitea roadmap "per-lab default layers"): a lab's lab.yaml `layers:` says what it opens with, and
+  // the choices made in a lab are kept for that lab ("pyite.layers.<lab id>") as well as for the browser.
+  // labLayers {links?, peering?: [proto], cp?, ifnames?, ips?, areas?}: peering lists the protocols left on.
+  function labDefaults(defaults, labLayers) {
+    const d = structuredClone(defaults), ly = labLayers || {};
+    for (const k of ["links", "cp", "ifnames", "ips", "areas"]) if (ly[k] !== undefined) d[k] = ly[k];
+    if (Array.isArray(ly.peering)) for (const p of Object.keys(d.peer)) d.peer[p] = ly.peering.includes(p);
+    return d;
+  }
+  // what a lab opens with: what was chosen in it before, else its own layers:, else what was chosen last anywhere
+  function loadFor(defaults, labId, labLayers) {
+    try {
+      const v = localStorage.getItem(`${KEY}.${labId}`);
+      if (v) return merge(defaults, JSON.parse(v));
+    } catch { /* fall through */ }
+    return labLayers ? labDefaults(defaults, labLayers) : load(defaults);
+  }
+  const saveFor = (state, labId) => { save(state); if (labId) try { localStorage.setItem(`${KEY}.${labId}`, JSON.stringify(state)); } catch {} };
+
   // ---------------------------------------------------------------- the menu
   const LINK_ITEMS = [
     ["flows", "Traffic flows", "Animated lanes for the traffic crossing each link"],
@@ -46,13 +65,14 @@
     lldp: ["LLDP", "LLDP at each end: the name and port of the device on the other end of the cable"],
     rpki: ["RPKI-RTR", "The router's session to its RPKI validator cache, with how many validated prefixes (VRPs) it holds"],
     bmp: ["BMP", "The router's BMP session to its monitoring station, with the messages sent so far"],
+    stp: ["STP", "Spanning tree on each switch port: a dot colored by its state (forwarding, blocking, ...), a crown on the root bridge"],
     vrrp: ["VRRP", "Each router's VRRP role (Master or Backup) on the LAN, with the VRID"],
     ptp: ["PTP", "Each PTP port's state, and a follower's offset from its master"],
     ntp: ["NTP", "A line from each NTP client to its server, with each end's stratum"],
   };
   // peering: the rows of peering protocols this page offers (arrays of PEER_ITEMS keys); tips: a page's own
   // wording for an item (by its value or protocol key)
-  function menuHtml(state, {peering, timing = ["vrrp", "ptp", "ntp"], tips = {}}) {
+  function menuHtml(state, {peering, timing = ["vrrp", "ptp", "ntp"], tips = {}, labReset = false, portInfo = false}) {
     const tip = (k, t) => tips[k] ?? t;
     const radio = (v, t, tp) => `<label class="item" title="${tp}"><input type="radio" name="links" value="${v}"${state.links === v ? " checked" : ""}> ${t}</label>`;
     const box = (attr, on, t, tp) => `<label class="item" title="${tp}"><input type="checkbox" ${attr}${on ? " checked" : ""}> ${t}</label>`;
@@ -68,7 +88,10 @@
       seg(timing),
       `<div class="sep"></div><div class="hdr">Labels</div>`,
       box('data-k="ifnames"', state.ifnames, "Interface names", "Port names at each end of a link"),
+      ...(portInfo ? [box('data-k="ips"', state.ips === true, "IP addresses", "Each port's addresses, with their prefix length (from the running lab)"),
+        box('data-k="areas"', state.areas === true, "OSPF areas / IS-IS levels", "The OSPF area and IS-IS level each port is in: two ends that differ will not form a neighbor")] : []),
       box('data-k="legend"', state.legend === true, "Legend", "A key to every color, dot and line this lab's diagram can show"),
+      ...(labReset ? [`<div class="sep"></div><button class="item reset" data-reset="lab" aria-label="Lab defaults" title="Put back the layers this lab opens with">↺ Lab defaults</button>`] : []),
     ].join("\n    ");
   }
 
@@ -166,7 +189,7 @@
   window.PyiteTopo = window.PyiteTopo || {};
   window.PyiteTopo.layers = {
     KEY, LEVEL_ORDER, KIND_KEY, FLOW_COLORS, VLAN_PALETTE, STP_COLORS, PEER_ITEMS,
-    merge, load, save, menuHtml,
+    merge, load, save, labDefaults, loadFor, saveFor, menuHtml,
     worst, chipText, labelRest, visibleFlows, flowColor, portLink,
     vlanAssign, vlanLegend, legendHtml, sw, ln,
     recentFloods, floodStyle,

@@ -135,7 +135,7 @@ checks:
 ```
 
 The top-level keys a lab.yaml may set: `title`, `uid`, `aliases`, `level`, `duration`, `tags`, `summary`,
-`objectives`, `type`, `checks`, `tests`, `troubleshooting`, `requires`, `variant_of`, `views`, `node_views`, `web`,
+`objectives`, `type`, `checks`, `tests`, `troubleshooting`, `requires`, `variant_of`, `views`, `node_views`, `layers`, `web`,
 `names`, `ipam`, `daemons`, `flows`, `groups`, `video`, `builder`; `id` only when `labctl move` kept it, and `topology`
 only in the old inline form. `labctl validate` fails on any other key (`core.LAB_KEYS`), since labctl would
 ignore it: a typo such as `summery:` or `prereqs:` (the key is `requires:`) does nothing.
@@ -415,6 +415,22 @@ the same after the UI or the VM restarts, and a reinstalled VM gives the same po
 page took it first (two pages that want one port: the second gets the next free one, recorded too).
 labctl listens only on the page ports it has given out. Sign-in labs still use the localhost address
 (their variable, above), which never depends on what else ran.
+
+### The map's layers (`layers:`)
+
+The topology's **Layers ▾** menu starts with what the learner chose last. A lab that teaches one thing can
+open with the layers that show it instead; **↺ Lab defaults** in the menu puts them back, and the learner's
+own changes in that lab are kept for it:
+
+```yaml
+layers: {areas: true}                 # an OSPF multi-area lab: each port's area by its name
+layers: {peering: [ospf], ips: true}  # only OSPF chips (the other peering protocols start off), and addresses
+```
+
+Keys: `links` (`flows`, `load`, `vlans` or `off`), `peering` (the protocols left on; the Layers menu's
+names in lower case: `ospf`, `ospf6`, `bgp`, `isis`, `ldp`, `msdp`, `pim`, `bfd`, `lacp`, `igmp`, `mld`, `lldp`,
+`rpki`, `bmp`, `stp`, `vrrp`, `ptp`, `ntp`), and `cp`, `ifnames`, `ips`, `areas` (true or false). A key the
+lab leaves out keeps PYITE's default. `labctl validate` checks them.
 
 ### Node window views (`node_views:`)
 

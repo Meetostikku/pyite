@@ -870,6 +870,17 @@ junos:
     set routing-options bmp station collector station-port 1790
     # which RIB view to send (pre- or post-policy) is the route-monitoring statement
   doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/bgp-monitoring-protocol.html
+sros:
+  cmd: |
+    # MD-CLI; BMP and each station are disabled by default
+    configure bmp admin-state enable
+    configure bmp station "collector" admin-state enable
+    configure bmp station "collector" connection station-address ip-address 192.168.1.10
+    configure bmp station "collector" connection station-address port 1790
+    configure router bgp monitor admin-state enable
+    configure router bgp monitor station "collector"
+    # without route-monitoring, only peer-up and peer-down messages are sent
+  doc: https://documentation.nokia.com/sr/25-3/7750-sr/pdf/Unicast_Routing_Protocols_Guide_25.3.R1.pdf
 ```
 
 ```text

@@ -25,6 +25,7 @@
 //   node(id).style({root, flooding}), node(id).get()
 //   path({nodes, links: [{id, hop}]}) / path(null)   the highlighted path
 //   ifnames(on)                port names at the links' ends
+//   portInfo({"node|if": [lines]})  more lines under a port's name (its addresses, its OSPF area): Layers ▸ Labels
 //   chips(list) / chips(nodeId, list)  peering chips: [{node, link, end: "a"|"b", text, level, tip, flash}]
 //   sessions(list) / session(a, b, proto, st)  lines between routers that aren't linked: st {aText, bText, level, n}
 //   lanes(list) / lanes(linkId, flows)  flow lanes: [{id, link, src, dst, color, off, w, dim}]
@@ -108,7 +109,7 @@
     const auto = nodes.some(n => !n.pos) ? springLayout(nodes, links) : null;
     nodes.forEach(n => { P[n.id] = n.pos ? {x: n.pos[0], y: n.pos[1]} : auto[n.id]; });
     const M = {   // what is shown, besides the links' and nodes' own state
-      path: {nodes: new Set(), links: new Set()}, hop: {}, sel: null, ifnames: true, focus: new Set(),
+      path: {nodes: new Set(), links: new Set()}, hop: {}, sel: null, ifnames: true, portInfo: {}, focus: new Set(),
       chips: new Map(), sessions: new Map(), lanes: [], simChips: [], drops: [],
       chipAt: {}, portAt: {}, sessAt: {},   // where the placement pass put each chip, port name and session label
     };
@@ -267,18 +268,28 @@
           const hw = (t.box.x2 - t.box.x1) / 2, hh = (t.box.y2 - t.box.y1) / 2, ca = Math.abs(Math.cos(rot)), sa = Math.abs(Math.sin(rot));
           fixed.push({x1: c.x - hw * ca - hh * sa, y1: c.y - hw * sa - hh * ca, x2: c.x + hw * ca + hh * sa, y2: c.y + hw * sa + hh * ca});
         }
-        // port names: 36 px along the link from each end, slid along it by the placement pass
-        if (M.ifnames) for (const [end, name, from, to] of [["a", l.a_if, A, B], ["b", l.b_if, B, A]]) {
-          if (!name) continue;
+        // port names: 36 px along the link from each end, slid along it by the placement pass; the lines
+        // portInfo gives (addresses, OSPF area) go under the name, or stand alone when names are off
+        for (const [end, name, from, to, node] of [["a", l.a_if, A, B, l.a], ["b", l.b_if, B, A, l.b]]) {
+          const lines = [...(M.ifnames && name ? [name] : []), ...(M.portInfo[`${node}|${name}`] || [])];
+          if (!lines.length) continue;
           const d = Math.hypot(to.x - from.x, to.y - from.y) || 1, ux = (to.x - from.x) / d, uy = (to.y - from.y) / d, d0 = PORT_OFF();
           const c0 = {x: from.x + ux * d0, y: from.y + uy * d0};
-          const t = textBlock(gLinkLbl, c0.x, c0.y, [name], {size: 9 * s, weight: 400, color: css("--muted"), valign: "middle", bg: css("--graph-bg"), bgOpacity: 1, pad: 1,
+          const t = textBlock(gLinkLbl, c0.x, c0.y, lines, {size: 9 * s, weight: 400, color: css("--muted"), valign: "middle", bg: css("--graph-bg"), bgOpacity: 1, pad: 1,
             attrs: {"data-port": `${l.id}|${end}`}});
           const w = t.box.x2 - t.box.x1, h = t.box.y2 - t.box.y1, half = d / 2;
           const room = Math.max(d0, half - Math.abs(ux) * w / 2 - Math.abs(uy) * h / 2 - 2), step = 4 * s, spots = [];
           for (let dd = d0; dd <= room + 1e-9; dd += step)
             for (const dy of [0, 5, -5, 10, -10].map(v => v * s))
               spots.push({x: c0.x + ux * (dd - d0), y: c0.y + uy * (dd - d0) + dy, cost: dd - d0 + 1.5 * Math.abs(dy)});
+          // a block of several lines (addresses, area) on a short link: beside the link too, so the two ends'
+          // blocks can sit on opposite sides instead of on top of each other
+          if (lines.length > 1) {
+            const side = (Math.abs(ux) * h + Math.abs(uy) * w) / 2 + 3 * s;
+            for (let dd = d0; dd <= room + 1e-9; dd += step)
+              for (const sg of [1, -1])
+                spots.push({x: c0.x + ux * (dd - d0) - uy * side * sg, y: c0.y + uy * (dd - d0) + ux * side * sg, cost: dd - d0 + 1.5 * side});
+          }
           spots.sort((p, q) => p.cost - q.cost);
           const cc = midOf(t.box);
           portGroups.push({w, h, cx: cc.x - c0.x, cy: cc.y - c0.y, spots, soft: true, set: sp => t.g.setAttribute("transform", `translate(${sp.x - c0.x} ${sp.y - c0.y})`)});
@@ -690,6 +701,7 @@
         schedule();
       },
       ifnames(on) { if (M.ifnames !== on) { M.ifnames = on; schedule(); } },
+      portInfo(map) { const v = map || {}; if (JSON.stringify(v) !== JSON.stringify(M.portInfo)) { M.portInfo = v; schedule(); } },
       chips(node, list) {
         if (node === undefined) { M.chips.clear(); schedule(); return; }
         if (Array.isArray(node)) { const keep = new Set(node.map(setChip)); for (const id of [...M.chips.keys()]) if (!keep.has(id)) M.chips.delete(id); schedule(); return; }

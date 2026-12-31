@@ -22,12 +22,14 @@ file differs from what `build` writes (`labctl clab <lab> --write` brings it bac
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import re
 from pathlib import Path
 
 import yaml
+from . import store   # labs/ and packs/ through the root helper where this process can't write (#2903)
 
 START_FRR = "/etc/pyite/start.conf"
 START_INIT = "/pyite-init.sh"
@@ -296,10 +298,10 @@ def write(lab) -> Path:
     others = [o.name for o in d.glob("*.clab.yml") if o != f]
     if others:
         raise ValueError(f"{d} already has {', '.join(others)}")
-    f.write_text(dump(topo, lab.series["title"] if lab.series else lab.title))
+    store.write_text(f, dump(topo, lab.series["title"] if lab.series else lab.title))
     cur = read_annotations(f)
     cur["nodeAnnotations"] = ann["nodeAnnotations"]
-    annotations_path(f).write_text(json.dumps(cur, indent=2, ensure_ascii=False) + "\n")
+    store.write_text(annotations_path(f), json.dumps(cur, indent=2, ensure_ascii=False) + "\n")
     return f
 
 
@@ -346,6 +348,8 @@ def ignored(lab) -> list[str]:
 # ---------------------------------------------------------------- sessions
 
 IMAGE_MAP_ENV = "PYITE_IMAGE_TAG_MAP"
+# inside the root helper: the calling test session's map, for that request only (ADR-0022, Gitea #2898)
+IMAGE_MAP_OVERRIDE: contextvars.ContextVar[str | None] = contextvars.ContextVar("pyite_image_map", default=None)
 _MAP_ITEM = re.compile(r"(pyite/[a-z0-9][a-z0-9._-]*)=([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})")
 
 
@@ -355,7 +359,8 @@ def image_tag_map() -> dict[str, str]:
     by side (#1626). Only the lab-test runner (infra/laptop-runner/pyite-test.sh) sets it; unset, nothing changes.
     It reaches only labctl's own session copy (session_copy), never the committed .clab.yml, so drift() still
     compares the committed file with what labctl writes."""
-    raw = os.environ.get(IMAGE_MAP_ENV, "").strip()
+    raw = IMAGE_MAP_OVERRIDE.get()
+    raw = (os.environ.get(IMAGE_MAP_ENV, "") if raw is None else raw).strip()
     out = {}
     for item in filter(None, (x.strip() for x in raw.split(","))):
         m = _MAP_ITEM.fullmatch(item)
@@ -440,7 +445,7 @@ def migrate(lab) -> Path:
     src = d / ("series.yaml" if lab.series else "lab.yaml")
     f = write(lab)
     before = (_plain(lab.nodes), [l.id for l in lab.links])
-    src.write_text(strip_topology(src.read_text()))
+    store.write_text(src, strip_topology(src.read_text()))
     back = core.load_series(d)[0] if lab.series else core.load_lab(d)
     if (_plain(back.nodes), [l.id for l in back.links]) != before or back.clab_source != f:
         bad = [n for n in lab.nodes if before[0][n] != _plain(back.nodes).get(n)]

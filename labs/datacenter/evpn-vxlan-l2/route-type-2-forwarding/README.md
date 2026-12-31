@@ -564,6 +564,17 @@ eos:
     show mac address-table dynamic
     show bgp evpn route-type mac-ip
   doc: https://www.arista.com/en/um-eos/eos-ethernet-vpn-evpn
+junos:
+  cmd: show ethernet-switching table
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/nce/evpn-vxlan-interoperability-arista-eos-junos-os/evpn-vxlan-interoperability-arista-eos-junos-os.pdf
+ios-xe:
+  cmd: |
+    show mac address-table vlan 10
+    show bgp l2vpn evpn route-type 2
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-16/configuration_guide/vxlan/b_1716_bgp_evpn_vxlan_9300_cg/configuring_evpn_vxlan_layer_2_overlay_network.html
+sros:
+  cmd: show router bgp routes evpn mac
+  doc: https://documentation.nokia.com/sr/26-7/7750-sr/books/services-configuration-reference/show-commands.html
 ```
 
 <!-- only: srl -->

@@ -324,6 +324,9 @@ eos:
     show bgp evpn route-type auto-discovery
     show mac address-table dynamic
   doc: https://www.arista.com/en/um-eos/eos-ethernet-vpn-evpn
+sros:
+  cmd: show router bgp routes evpn auto-disc
+  doc: https://documentation.nokia.com/sr/26-7/7750-sr/books/services-configuration-reference/show-commands.html
 ```
 
 ```text
@@ -484,6 +487,9 @@ eos:
     show bgp evpn route-type auto-discovery
     show mac address-table dynamic
   doc: https://www.arista.com/en/um-eos/eos-ethernet-vpn-evpn
+sros:
+  cmd: show router bgp routes evpn auto-disc
+  doc: https://documentation.nokia.com/sr/26-7/7750-sr/books/services-configuration-reference/show-commands.html
 ```
 <!-- /only -->
 <!-- only: frr -->

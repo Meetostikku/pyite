@@ -150,9 +150,10 @@ WRITABLE = ("labs", "packs", "reviews", ".run")
 
 
 def up(tmp_path, *args, host_gb=36, cpus=14, exists=False, writable=WRITABLE, answers=None, settings="",
-       env_extra=None, nested="false"):
+       env_extra=None, nested="false", videos_tsv=""):
     """Run vm/up.sh against a stand-in limactl that only logs its calls. `writable`: the folders the
-    existing VM already mounts writable; `settings`: its /etc/pyite/settings.yaml. `answers`: lines typed
+    existing VM already mounts writable; `settings`: its /etc/pyite/settings.yaml; `videos_tsv`: what
+    `labctl videos list --tsv` prints in the VM. `answers`: lines typed
     at the questions (the script then acts as if in a terminal); without them stdin isn't a terminal.
     VS Code is absent unless env_extra sets PYITE_CODE."""
     bin_ = tmp_path / "bin"; bin_.mkdir(exist_ok=True)
@@ -160,6 +161,7 @@ def up(tmp_path, *args, host_gb=36, cpus=14, exists=False, writable=WRITABLE, an
     mounts = ",".join(f'{{"location":"{REPO}/{d}","writable":true}}' for d in writable)
     (tmp_path / "mounts.json").write_text(f'[{{"location":"{REPO}","writable":false}},{mounts}]')
     (tmp_path / "settings.yaml").write_text(settings)
+    (tmp_path / "videos.tsv").write_text(videos_tsv)
     (bin_ / "limactl").write_text(f"""#!/bin/sh
 echo "$@" >> {log}
 case "$1 $2 $4" in
@@ -169,6 +171,7 @@ case "$1 $2 $4" in
   *Status*) echo Running ;;
   "list pyite"*) echo "8 17179869184" ;;
   "shell pyite /etc/pyite/settings.yaml") cat {tmp_path / "settings.yaml"} ;;
+  "shell pyite videos") [ "$5" = list ] && cat {tmp_path / "videos.tsv"} ;;
 esac
 """)
     (bin_ / "limactl").chmod(0o755)

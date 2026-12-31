@@ -451,6 +451,8 @@ end
 exit
 ```
 
+> *The same commands on other vendors here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#inet-route-leaks-frr).*
+
 The refreshed routes take a few seconds to arrive and pass the new checks. Wait a moment, then look:
 
 ```sh terminal=isp1

@@ -17,6 +17,9 @@
 #                              #   builds their images, asking nothing); --drop-areas telephony leaves sets out.
 #                              #   --no-srlinux and --no-vmguest are the srlinux and vmguest sets.
 #   ./vm/up.sh --no-nested     # keep guest-VM nodes but don't turn on nested virtualization (or PYITE_NO_NESTED=1)
+#   ./vm/up.sh --only-areas    # an existing VM: ask only which areas (question 4); size, versions, VS Code unchanged
+#   ./vm/up.sh --videos linux,automation   # after the install, download these areas' lesson videos for offline
+#                              #   use (all, or none); in a terminal, without it, question 5 asks, showing each size
 # Guest-VM lab nodes (ADR-0019) boot with KVM when the VM has nested virtualization, which Lima gives on Apple M3
 # or later with macOS 15 or later. up.sh turns it on there, for a new VM and, with one restart, for an existing
 # one (the summary says so first); elsewhere, or with --no-nested, their labs boot in software emulation.
@@ -30,7 +33,7 @@ NAME="${PYITE_VM:-pyite}"
 HOST_OS="${PYITE_HOST_OS:-$(uname -s)}"   # PYITE_HOST_OS: tests
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 AREAS="${PYITE_AREAS:-}" ADD_AREAS="" DROP_AREAS=""
-SIZE="${PYITE_SIZE:-}" SRL="" VSC="" YES="" DRY="" NO_NESTED="${PYITE_NO_NESTED:-}" VMGUEST="${PYITE_VMGUEST:-1}" VMG_SET=""
+SIZE="${PYITE_SIZE:-}" SRL="" VSC="" YES="" DRY="" ONLY_AREAS="" VIDEOS="${PYITE_VIDEOS:-}" NO_NESTED="${PYITE_NO_NESTED:-}" VMGUEST="${PYITE_VMGUEST:-1}" VMG_SET=""
 [[ "${PYITE_VMGUEST:-}" == 0 ]] && VMG_SET=off
 [[ -n "${PYITE_NO_SRLINUX:-}" ]] && SRL=off
 while [[ $# -gt 0 ]]; do
@@ -52,8 +55,11 @@ while [[ $# -gt 0 ]]; do
     --add-areas=*) ADD_AREAS="${1#--add-areas=}" ;;
     --drop-areas) DROP_AREAS="${2:-}"; shift ;;
     --drop-areas=*) DROP_AREAS="${1#--drop-areas=}" ;;
-    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
-    *) echo "unknown option: $1 (use --size S|M|L|XL|XXL, --areas LIST, --add-areas LIST, --drop-areas LIST, --no-srlinux, --with-srlinux, --vscode, --no-vscode, --yes, --dry-run, --vmguest, --no-vmguest, --no-nested)"; exit 2 ;;
+    --only-areas) ONLY_AREAS=1 ;;
+    --videos) VIDEOS="${2:-}"; shift ;;
+    --videos=*) VIDEOS="${1#--videos=}" ;;
+    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
+    *) echo "unknown option: $1 (use --size S|M|L|XL|XXL, --areas LIST, --add-areas LIST, --drop-areas LIST, --no-srlinux, --with-srlinux, --vscode, --no-vscode, --yes, --dry-run, --vmguest, --no-vmguest, --no-nested, --only-areas, --videos LIST)"; exit 2 ;;
   esac
   shift
 done
@@ -234,6 +240,13 @@ if [[ -n "$EXISTS" ]] && limactl list "$NAME" --format '{{json .Config.NestedVir
 fi
 [[ -z "$NESTED_ON" ]] && nested_ok && NESTED_TODO=1
 
+# --only-areas (pyite areas): question 4 alone, on an existing VM; nothing else changes
+if [[ -n "$ONLY_AREAS" ]]; then
+  [[ -n "$EXISTS" ]] || { echo "There is no PYITE VM (${NAME}) yet: set it up first (./vm/up.sh, or pyite up)."; exit 1; }
+  { [[ -t 0 ]] || [[ -n "${PYITE_ASSUME_TTY:-}" ]]; } || [[ -n "$AREAS" ]] || \
+    { echo "--only-areas asks in a terminal; elsewhere give the areas: --areas LIST, --add-areas or --drop-areas"; exit 2; }
+  VSC=no
+fi
 ASK=""
 # --add-areas / --drop-areas on their own change only the image sets: no questions
 if [[ -z "$YES" && -z "$ADD_AREAS$DROP_AREAS" ]] && { [[ -t 0 ]] || [[ -n "${PYITE_ASSUME_TTY:-}" ]]; } \
@@ -277,7 +290,7 @@ if [[ -n "$ASK" ]]; then
   echo
   echo "PYITE setup"
   echo
-  if [[ -z "$SIZE" ]]; then
+  if [[ -z "$SIZE" && -z "$ONLY_AREAS" ]]; then
     allowed="" line=""
     for s in $SIZES; do
       n="${s%%:*}"
@@ -307,7 +320,7 @@ if [[ -n "$ASK" ]]; then
     fi
     echo
   fi
-  if [[ -z "$SRL" ]]; then
+  if [[ -z "$SRL" && -z "$ONLY_AREAS" ]]; then
     def=1; [[ "$CUR_SRL" == off ]] && def=2
     echo "2. Lab versions${CUR_SRL:+  [${NAME} now: $([[ $CUR_SRL == off ]] && echo FRR only || echo Mixed)]}"
     echo "     1) Mixed: FRR + Nokia SR Linux   (downloads about 0.7 GB, 2.3 GB on disk)"
@@ -437,6 +450,7 @@ if [[ -n "$DRY" ]]; then
     echo "  with nested virtualization (guest VMs with KVM)"
   fi
   echo "  run in ${NAME}: sudo bash /pyite/scripts/install.sh${INSTALL_ARGS[*]:+ ${INSTALL_ARGS[*]}}"
+  [[ -n "$VIDEOS" && "$VIDEOS" != none ]] && echo "  download the lesson videos of: ${VIDEOS} (labctl videos get)"
   if [[ "$VSC" == yes && -n "$CODE" ]]; then
     echo "  build vscode/pyite.vsix (npm ci, compile, package) and install it: code --install-extension"
   elif [[ "$VSC" == yes ]]; then
@@ -486,6 +500,43 @@ vscode_install() {
   else
     echo "VS Code didn't install ${vsix} (see above). Install it from VS Code: Extensions, ..., Install from VSIX."
   fi
+}
+
+# 5. Lesson videos for offline use (they stream without it): asked once the VM is ready, since the list by area
+# comes from labctl in the VM, with each area's size. --videos LIST|all|none answers it; --yes or no terminal: none.
+# Nothing is asked while videos.yaml lists no videos.
+videos_step() {
+  local tsv list="" a i n id title count bytes here opt=() x
+  [[ "$VIDEOS" == none ]] && return 0
+  [[ -n "$VIDEOS" || ( -n "$ASK" && -z "$ONLY_AREAS" ) ]] || return 0
+  tsv="$(limactl shell "$NAME" labctl videos list --tsv </dev/null 2>/dev/null)" || return 0
+  [[ -n "$tsv" ]] || return 0
+  if [[ -n "$VIDEOS" ]]; then
+    list="${VIDEOS//,/ }"
+  else
+    echo
+    echo "5. Lesson videos: download them for offline use? (Without a download they stream from the internet.)"
+    i=0
+    while IFS=$'\t' read -r id title count bytes here; do
+      i=$((i + 1)); opt+=("$id")
+      printf '   %2d) %-14s %7s  %s lessons, %s%s\n' "$i" "$id" "$(awk -v b="$bytes" 'BEGIN {printf (b >= 1e8 ? "%.1f GB" : "%.0f MB"), (b >= 1e8 ? b / 1e9 : b / 1e6)}')" \
+        "$count" "$title" "$([[ "$here" == "$bytes" ]] && echo ' (downloaded)')"
+    done <<<"$tsv"
+    while :; do
+      a="$(prompt "   Numbers to download, e.g. 1,3 (all = every area; Enter = none; later: pyite videos): " | tr -d ' ')"
+      [[ -z "$a" ]] && return 0
+      [[ "$a" == all ]] && { list=all; break; }
+      list="" n=1
+      for x in ${a//,/ }; do
+        if [[ "$x" =~ ^[0-9]+$ ]] && (( x >= 1 && x <= ${#opt[@]} )); then list+=" ${opt[$((x - 1))]}"; else n=""; fi
+      done
+      [[ -n "$n" && -n "$list" ]] && break
+      echo "     Type numbers from 1 to ${#opt[@]}, separated by commas, or all"
+    done
+  fi
+  echo
+  # shellcheck disable=SC2086
+  limactl shell "$NAME" labctl videos get $list </dev/null || echo "Some videos did not download; try again later: pyite videos"
 }
 
 if [[ "$HOST_OS" == Linux ]]; then
@@ -559,6 +610,7 @@ if [[ "$SRL" == off && "$CUR_SRL" == on && -n "$SRL_IMAGE" ]]; then
   echo "  limactl shell ${NAME} docker image rm ${SRL_IMAGE}"
 fi
 [[ "$VSC" == yes ]] && { echo; vscode_install; }
+videos_step
 
 cat <<EOF
 

@@ -326,6 +326,21 @@ eos:
     show bgp evpn route-type ethernet-segment
     show bgp evpn route-type auto-discovery
   doc: https://www.arista.com/en/um-eos/eos-ethernet-vpn-evpn
+junos:
+  cmd: |
+    show route table bgp.evpn.0 match-prefix *4:*
+    show evpn instance extensive
+  doc: https://networkingdocs.hpe.com/documentation/us/en/software/junos/evpn/topics/topic-map/evpn-mh-df-election.html
+ios-xe:
+  cmd: |
+    show bgp l2vpn evpn route-type 4
+    show l2vpn evpn ethernet-segment detail
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst_standalones/Multihoming/multihoming-in-bgp-evpn-vxlan-fabric.pdf
+sros:
+  cmd: |
+    show router bgp routes evpn eth-seg
+    show router bgp routes evpn auto-disc
+  doc: https://documentation.nokia.com/sr/26-7/7750-sr/books/services-configuration-reference/show-commands.html
 ```
 
 ```text

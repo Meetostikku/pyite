@@ -50,3 +50,23 @@ def test_main_prints_every_content_spec_for_many_labs(monkeypatch, capsys):
     out = dict(line.split("=", 1) for line in capsys.readouterr().out.splitlines())
     assert out["scope"] == "content" and out["ids"] == ""
     assert all(f"tests/{n}.spec.mjs" in out["specs"] for n in ui_scope.SPECS)   # overlap specs included, no filter
+
+
+def test_browser_only_runs_no_labctl_specs(monkeypatch):
+    # test-regime review #5: the labctl Playwright specs never load browser/dist
+    assert _scope(monkeypatch, ["browser/web/index.html", "browser/topics.json"]) == ("browser", [])
+    assert _scope(monkeypatch, ["browser/build.py", "CHANGELOG.md", "docs/BROWSER.md"]) == ("browser", [])
+
+
+def test_browser_with_labs_or_platform_does_not_skip(monkeypatch):
+    assert _scope(monkeypatch, ["browser/web/index.html", "labctl/ui/scene.js"])[0] == "full"
+    assert _scope(monkeypatch, ["browser/web/index.html", "labs/_checkins/x.yaml"])[0] == "full"
+    assert _scope(monkeypatch, ["docs/CURRICULUM.md"])[0] == "content"   # docs only: unchanged
+
+
+def test_main_prints_no_specs_for_browser(monkeypatch, capsys):
+    monkeypatch.setattr(ui_scope, "scope", lambda *a: ("browser", []))
+    monkeypatch.setattr(ui_scope.sys, "argv", ["ui-scope.py", "pull_request", "base", "head"])
+    ui_scope.main()
+    out = dict(line.split("=", 1) for line in capsys.readouterr().out.splitlines())
+    assert out["scope"] == "browser" and out["specs"] == ""

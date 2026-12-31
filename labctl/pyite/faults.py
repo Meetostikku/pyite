@@ -7,7 +7,9 @@ Four kinds, all undone by `restore`:
   SILENT_PREF), so neither router's interface goes down: only Hellos, a dead interval or BFD notice.
 - node, mode "off": power it off: every cable it has goes dark, so its neighbours notice at once.
 - node, mode "hang": freeze it (docker pause). Its cables stay up, so its neighbours notice only when
-  BGP's hold timer runs out (9 s with FRR's datacenter defaults): why timers and BFD matter.
+  BGP's hold timer runs out (9 s with FRR's datacenter defaults): why timers and BFD matter. Pausing
+  stops the node's processes but not its kernel, which would go on forwarding, so its own link ends
+  also drop every frame they send while it is frozen (tc, a matchall filter at HANG_PREF) (#2872).
 
 A probe measures what the fault did to a flow: ping at 100 per second from the flow's source to its
 destination, from a second before the fault until a while after it. The longest gap between replies
@@ -28,9 +30,10 @@ import subprocess
 import threading
 import time
 
-from . import core, flows
+from . import core, flows, priv
 
 SILENT_PREF = 49152                 # the silent fault's tc filter priority: removed by it, nothing else
+HANG_PREF = 49153                   # the hang fault's: a frozen node forwards nothing (#2872)
 INTERVAL = 0.01                     # the probe: 100 pings a second
 PRE = 1.0                           # seconds probed before the fault, so a gap at the fault shows
 POST = {"link": 6.0, "off": 6.0, "hang": 20.0, "restore": 12.0}   # seconds probed after it
@@ -73,7 +76,7 @@ def _held_down(st: dict, link_id: str, but: str) -> bool:
 
 
 def _paused(lab: core.Lab) -> set:
-    r = core.sh(["docker", "ps", "--filter", "status=paused", "--format", "{{.Names}}"], timeout=10)
+    r = priv.docker_read(["ps", "--filter", "status=paused", "--format", "{{.Names}}"], timeout=10)
     names = set(r.stdout.split())
     return {n for n in lab.nodes if lab.container(n) in names}
 
@@ -101,20 +104,30 @@ def active(lab: core.Lab, scan: bool = False) -> list[dict]:
 
 def _tc(lab: core.Lab, node: str, args: list[str]) -> subprocess.CompletedProcess:
     """tc in a node's network namespace, with the host's tc (the node may not have one)."""
-    return core.sh(["nsenter", "-t", str(core.pid(lab, node)), "-n", "tc", *args], timeout=10)
+    return priv.netns(lab, node, ["tc", *args], timeout=10)
+
+
+def _mute(lab: core.Lab, node: str, ifc: str, pref: int, on: bool):
+    """Drop every frame the node sends out of ifc (on), or stop (off)."""
+    if on:
+        _tc(lab, node, ["qdisc", "add", "dev", ifc, "clsact"])          # "exists" is fine
+        r = _tc(lab, node, ["filter", "replace", "dev", ifc, "egress", "pref", str(pref), "matchall", "action", "drop"])
+        if r.returncode:
+            raise core.LabError(f"could not silence {node}:{ifc}: {r.stderr.strip()}")
+    else:
+        _tc(lab, node, ["filter", "del", "dev", ifc, "egress", "pref", str(pref)])
+
+
+def stop_forwarding(lab: core.Lab, node: str, on: bool):
+    """A frozen node's kernel forwards nothing: every one of its own link ends drops what it sends (#2872)."""
+    for l in _node_links(lab, node):
+        _mute(lab, node, l.a_if if l.a == node else l.b_if, HANG_PREF, on)
 
 
 def silence(lab: core.Lab, link: core.Link, on: bool):
     """Drop every frame either end of the link sends, keeping carrier up (or stop dropping)."""
     for node, ifc in ((link.a, link.a_if), (link.b, link.b_if)):
-        if on:
-            _tc(lab, node, ["qdisc", "add", "dev", ifc, "clsact"])          # "exists" is fine
-            r = _tc(lab, node, ["filter", "replace", "dev", ifc, "egress", "pref", str(SILENT_PREF),
-                                "matchall", "action", "drop"])
-            if r.returncode:
-                raise core.LabError(f"could not silence {node}:{ifc}: {r.stderr.strip()}")
-        else:
-            _tc(lab, node, ["filter", "del", "dev", ifc, "egress", "pref", str(SILENT_PREF)])
+        _mute(lab, node, ifc, SILENT_PREF, on)
 
 
 def apply(lab: core.Lab, kind: str, target: str, mode: str = "") -> dict:
@@ -146,8 +159,10 @@ def apply(lab: core.Lab, kind: str, target: str, mode: str = "") -> dict:
                 ids.append(l.id)
             f = {"id": fid, "kind": "node", "target": target, "mode": "off", "links": ids}
         elif mode == "hang":
-            r = core.sh(["docker", "pause", lab.container(target)], timeout=20)
+            stop_forwarding(lab, target, True)   # before the pause: the kernel would keep forwarding
+            r = priv.node_pause(lab, target, True, timeout=20)
             if r.returncode:
+                stop_forwarding(lab, target, False)
                 raise core.LabError(f"could not freeze {target}: {r.stderr.strip()}")
             f = {"id": fid, "kind": "node", "target": target, "mode": "hang", "links": []}
         else:
@@ -168,9 +183,10 @@ def restore(lab: core.Lab, fid: str) -> dict:
     if not f:
         raise core.LabError(f"no active fault '{fid}'")
     if f["mode"] == "hang":
-        r = core.sh(["docker", "unpause", lab.container(f["target"])], timeout=20)
+        r = priv.node_pause(lab, f["target"], False, timeout=20)
         if r.returncode and "is not paused" not in r.stderr:
             raise core.LabError(f"could not unfreeze {f['target']}: {r.stderr.strip()}")
+        stop_forwarding(lab, f["target"], False)
     elif f["mode"] == "silent":
         silence(lab, core.find_link(lab, f["target"]), False)
     else:
@@ -196,7 +212,8 @@ def clear(lab: core.Lab):
     st = _lab_state(lab)
     try:
         for n in _paused(lab):
-            core.sh(["docker", "unpause", lab.container(n)], timeout=20)
+            priv.node_pause(lab, n, False, timeout=20)
+            stop_forwarding(lab, n, False)
     except (subprocess.TimeoutExpired, core.LabError):
         pass
     with _lock:
@@ -279,7 +296,7 @@ def pace(replies: dict) -> float:
 
 def _owns(lab: core.Lab, node: str, ip: str) -> bool:
     """Whether the node has this address on one of its interfaces now."""
-    r = subprocess.run(["docker", "exec", lab.container(node), "ip", "-o", "addr"], capture_output=True, text=True, timeout=10)
+    r = priv.node_exec(lab, node, ["ip", "-o", "addr"], timeout=10)
     return any(w.split("/")[0] == ip for line in r.stdout.splitlines() for w in line.split())
 
 
@@ -295,14 +312,13 @@ def _run_probe(lab: core.Lab, probe: dict, action, post: float):
     total = PRE + post
     # a count, not a deadline: with -w, iputils ping exits at the first ICMP error, such as a router's
     # "Destination Net Unreachable" while it has no route, and the probe would stop mid-outage (#87)
-    argv = ["docker", "exec", lab.container(node), "ping", "-D", "-n", "-i", str(INTERVAL), "-W", "1",
-            "-c", str(probes(total))]
+    argv = ["ping", "-D", "-n", "-i", str(INTERVAL), "-W", "1", "-c", str(probes(total))]
     if src and _owns(lab, node, src):   # a DHCP or SLAAC host may not have the flow's example address (#68)
         argv += ["-I", src]
     argv.append(dst)
     rec = probe
     try:
-        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        p = priv.node_popen(lab, node, argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     except OSError as e:
         rec.update(state="error", error=str(e))
         return

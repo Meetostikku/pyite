@@ -291,6 +291,17 @@ ios-xr:
        micro-segment behavior unode psp-usd
        prefix fc00:0:1::/48
   doc: https://www.cisco.com/c/en/us/td/docs/iosxr/cisco8000/segment-routing-v6/srv6-config-guide-cisco8000.html
+eos:
+  cmd: |
+    # EOS SRv6 locators are uSID (F3216): a 32-bit block plus a 16-bit uSID
+    router srv6
+     vrf default
+      micro-segment domain srv6_1
+       block fc00:0::/32
+      exit
+      locator MAIN
+       prefix micro-segment domain srv6_1 end usid 1
+  doc: https://www.arista.com/en/um-eos/eos-segment-routing-over-ipv6-srv6
 ```
 
 Apply the mirror image on `r2`, `r3`, `r4`, and `r5`, substituting each router's number (`2`, `3`, `4`, `5`) in `source-address` and `prefix`:

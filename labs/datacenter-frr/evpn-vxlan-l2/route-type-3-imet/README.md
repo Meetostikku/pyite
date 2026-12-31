@@ -259,6 +259,14 @@ show bgp l2vpn evpn route type multicast
 eos:
   cmd: show bgp evpn route-type imet
   doc: https://www.arista.com/en/um-eos/eos-ethernet-vpn-evpn
+ios-xe:
+  cmd: |
+    # per EVPN instance
+    show bgp l2vpn evpn evi 10 route-type 3
+  doc: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-16/configuration_guide/vxlan/b_1716_bgp_evpn_vxlan_9300_cg/configuring_evpn_vxlan_layer_2_overlay_network.html
+sros:
+  cmd: show router bgp routes evpn incl-mcast
+  doc: https://documentation.nokia.com/sr/26-7/7750-sr/books/services-configuration-reference/show-commands.html
 ```
 
 ```text

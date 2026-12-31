@@ -34,6 +34,7 @@ from importlib import metadata
 from pathlib import Path
 
 from . import core
+from . import store
 from .core import LabError
 
 GROUPS = {"importer": "pyite.importers", "generator": "pyite.lesson_generators", "ui": "pyite.ui"}
@@ -318,8 +319,12 @@ def lessons(lab_ref: str, name: str, log_lines: list[str] | None = None) -> dict
         for f in sorted(p for p in src.rglob("*") if p.is_file()):
             dst = lab.path / f.relative_to(src)
             if not dst.is_file() or dst.read_bytes() != f.read_bytes():
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(f, dst)
+                if store._via_helper(dst):   # through the root helper (#2903)
+                    store.mkdir(dst.parent)
+                    store.write_bytes(dst, f.read_bytes())
+                else:
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(f, dst)
                 changed.append(str(f.relative_to(src)))
         core._LABS["key"] = None
         log(f"saved {lab.id}: {len(changed)} file(s) changed")

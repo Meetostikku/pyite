@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 
 import yaml
 
-from . import core, pdu, protocols
+from . import core, pdu, priv, protocols
 from .vblocks import workbook_of
 
 # How long a card with no test watches for its packets: a BGP keepalive comes every 60 s by default. A card
@@ -124,8 +124,8 @@ class Capture:
         try:
             p = core.pid(lab, node)
             mac = pdu.iface_mac(p, iface)
-            self.proc = subprocess.Popen(pdu.argv(p, iface, card.bpf, core.DECODE_AS),
-                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.proc = priv.capture_open(lab, node, iface, "pdu", bpf=card.bpf,
+                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except (core.LabError, OSError, re.error) as e:
             self.proc, self.error = None, str(e)
             return
