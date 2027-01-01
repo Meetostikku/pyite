@@ -397,7 +397,7 @@ permissions.
 
 Following links has limits too. A link may point at another link, and the kernel keeps following
 until it reaches something that is not a link, a target that doesn't exist, or a loop. It detects
-loops simply by counting: past 40 links in one lookup, the call fails with the error ELOOP
+loops simply by counting: past 40 links in one lookup, the call fails with the error `ELOOP`
 ([path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html)). Commands differ
 in whether they follow a link at all. symlink(7) notes that on historical systems each command and
 system call adopted its own conventions "in a somewhat ad-hoc fashion"; on Linux, for example, mv and
@@ -567,7 +567,7 @@ choices:
 | Symbolic link (symlink) | A small file whose content is a path to follow | Two kinds of link |
 | Dangling link | A symbolic link whose target doesn't exist | Two kinds of link |
 | unlink | The system call rm uses to remove a name | Part 2 |
-| EXDEV | The kernel's error for a hard link across file systems, shown as Invalid cross-device link | Part 2 |
+| `EXDEV` | The kernel's error for a hard link across file systems, shown as Invalid cross-device link | Part 2 |
 | Release | One version of an application, kept in a folder of its own | Part 3 |
 | Symlink race | An attack that puts a link where a privileged program is about to write | Security lens |
 
@@ -610,7 +610,7 @@ access information of files as a flat array on the disk, with all the directory 
 apart from it. The i-number was an index into that array ([Ritchie, 2002](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html)).
 
 **Links.** The hard link is the older of the two kinds of link. In the source code of the Sixth Edition of research Unix, the
-link call already refuses to go past 127 links to one file and fails with the error EMLINK
+link call already refuses to go past 127 links to one file and fails with the error `EMLINK`
 ([UNIX V6 sys2.c, link()](https://www.tuhs.org/cgi-bin/utree.pl?file=V6/usr/sys/ken/sys2.c)). Symbolic links came later,
 through the Berkeley Software Distribution (BSD) of Unix: Bill Joy and Sam Leffler's note "Surviving with 4.1a bsd"
 lists them among the extra features of 4.1a, an experimental intermediate release
@@ -630,10 +630,10 @@ lists them among the extra features of 4.1a, an experimental intermediate releas
 - [rsync(1)](https://download.samba.org/pub/rsync/rsync.1): `--link-dest` hard-links unchanged files (Part 2); the option summary quoted in Part 2
 - Dennis Ritchie, [reply on what the "i" in inode stands for](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html), forwarded by Rob Landley to the linux-kernel list, July 20, 2002: the flat array of inodes kept apart from the directories (Background)
 - [Linux kernel documentation, ext4 Index Nodes](https://docs.kernel.org/filesystems/ext4/inodes.html): the inode table as a linear array, the file type copied into directory entries, the 65,000-link and 64,998-subdirectory limits, fixed inodes per block group (Concepts, Part 1)
-- [UNIX V6 sys2.c, link()](https://www.tuhs.org/cgi-bin/utree.pl?file=V6/usr/sys/ken/sys2.c), The Unix Heritage Society archive: the 127-link limit and EMLINK in the Sixth Edition kernel source (Background)
+- [UNIX V6 sys2.c, link()](https://www.tuhs.org/cgi-bin/utree.pl?file=V6/usr/sys/ken/sys2.c), The Unix Heritage Society archive: the 127-link limit and `EMLINK` in the Sixth Edition kernel source (Background)
 - Bill Joy and Sam Leffler, ["Surviving with 4.1a bsd"](https://github.com/dspinellis/unix-history-repo/blob/BSD-4_1c_2/usr/man/man0/changes.4-82), Berkeley Computer Systems Research Group: symbolic links among the features of the 4.1a intermediate release (Background)
 - [POSIX link() Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/functions/link.html): directory hard links historically restricted to the superuser, and prohibited by the standard (Part 2)
 - [POSIX ln Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ln.html): why ln does not remove an existing destination by default (Part 2)
 - [ln(1)](https://man7.org/linux/man-pages/man1/ln.1.html): the forms of ln, -d for directory hard links, -n and -f (Parts 2 and 3)
-- [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html): the 40-link limit and ELOOP (Part 3)
+- [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html): the 40-link limit and `ELOOP` (Part 3)
 - [rename(2)](https://man7.org/linux/man-pages/man2/rename.2.html): atomic replacement of an existing name (Part 3 fold)

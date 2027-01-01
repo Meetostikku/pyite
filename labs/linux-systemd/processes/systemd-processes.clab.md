@@ -496,7 +496,7 @@ The same page explains the bottom of the scale. People kept complaining that nic
 
 **Going deeper: from CFS to a deadline-based scheduler, and what nice can't say**
 
-A nice value says how much processor a program should get. It can't say how soon. A music player needs very little time, but it needs it promptly; a backup needs a lot and doesn't care when. The Completely Fair Scheduler had no way to express that difference ([LWN, "An EEVDF CPU scheduler for Linux"](https://lwn.net/Articles/925371/)).
+A nice value says how much processor a program should get. It can't say how soon. A music player needs very little time, but it needs it promptly; a backup needs a lot and doesn't care when. The Completely Fair Scheduler had no way to express that difference ([LWN, 2023](https://lwn.net/Articles/925371/)).
 
 From version 6.6, Linux began moving to a scheduler called Earliest Eligible Virtual Deadline First (EEVDF), proposed for the kernel by Peter Zijlstra in 2023 from an algorithm published in 1995.
 

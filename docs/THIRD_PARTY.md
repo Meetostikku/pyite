@@ -114,7 +114,7 @@ is not part of the public snapshot. Every download is pinned by version and SHA-
 | Grafana OSS 13.4.1 | AGPL-3.0 (run unmodified, not distributed) | CI host |
 | Business Text panel 6.3.1 (`marcusolsson-dynamictext-panel`, Grafana plugin by Grafana Labs, signed; zip SHA-256 checked) | Apache-2.0 | CI host Grafana |
 | Grafana Loki 3.7.11 | AGPL-3.0 (run unmodified, not distributed) | CI host |
-| Jaeger 2.23.0 | Apache-2.0 | CI host |
+| Jaeger 2.20.0 (the last release with the v1 query API that Grafana's Jaeger datasource uses) | Apache-2.0 | CI host |
 | node_exporter 1.13.1 (linux amd64/arm64, darwin arm64) | Apache-2.0 | every CI machine and lab VM |
 | Fluent Bit 5.2.2 (Ubuntu 24.04 packages) | Apache-2.0 | CI host and lab VMs |
 

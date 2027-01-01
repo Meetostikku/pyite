@@ -162,8 +162,13 @@ RequiresMountsFor=$REPO
 WorkingDirectory=$REPO
 ExecStart=$REPO/labctl/labctl rootd
 UMask=0002
-Restart=on-failure
+# a running containerlab deploy finishes when the helper restarts; the helper follows lab events from boot
+KillMode=process
+Restart=always
 RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
 UNIT
   mkdir -p "$(dirname "$DROPIN")"
   cat > "$DROPIN" <<UNIT
@@ -198,6 +203,10 @@ UNIT
   systemctl daemon-reload
   systemctl enable --now pyite-rootd.socket >/dev/null 2>&1 \
     || echo "warn: the root helper socket did not start (journalctl -u pyite-rootd.socket)"
+  # started now and at boot, not only on the first call: it follows lab events (labctl agent's job)
+  systemctl enable pyite-rootd.service >/dev/null 2>&1
+  systemctl restart pyite-rootd.service \
+    || echo "warn: the root helper did not start (journalctl -u pyite-rootd)"
   systemctl try-restart pyite-ui 2>/dev/null
   exit 0
 fi

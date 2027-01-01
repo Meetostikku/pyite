@@ -647,3 +647,14 @@ no_preset:
   STAMP: explained in the sdwan-paths readings; the paths-steer labs add a preset (udp port 862) once they capture it
   TWAMP: explained as STAMP's predecessor (RFC 5357), not run in the labs
   OWAMP: explained as TWAMP's predecessor (RFC 4656), not run in the labs
+  DVMRP: the first multicast routing protocol, in the PIM reading's history; no lab runs it
+  PPP: named where EAP and L2TP came from; no lab runs a point-to-point PPP link
+  SGMP: SNMP's 1987 predecessor, in the SNMP primer's history; no lab runs it
+  VXLAN-GPE: an expired Internet-Draft named in the EVPN multihoming reading; no implementation in the labs
+  GLBP: a Cisco-only first-hop protocol, compared in a reading; FRR and Linux don't run it
+  IDRP: the ISO protocol BGP confederations came from, in a reading's history; no lab runs it
+  IMAP: mail access, named in the LDAP lab for RFC 2595's argument about secure ports; no mail server in the labs
+  POP3: mail download, named beside IMAP for RFC 2595's argument; no mail server in the labs
+  IPDC: a 1998 gateway control proposal merged into MGCP, in a telephony history reading; no lab runs it
+  SGCP: a 1998 gateway control protocol merged into MGCP, in a telephony history reading; no lab runs it
+  L2TP: one of the VPN types macOS configures, in the macOS platform reading; no lab runs it

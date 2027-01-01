@@ -27,7 +27,7 @@ def test_remote_vteps_come_from_evpn_and_from_the_flood_entries_once_each():
 
 def test_two_leaves_make_one_tunnel_with_the_vni_they_share():
     t, loose = vxlan.tunnels({n: vteps(n) for n in ("leaf1", "leaf2")}, FX["addrs"])
-    assert t == [{"a": "leaf1", "b": "leaf2", "vnis": [10010], "flood": "HER"}] and loose == []
+    assert t == [{"a": "leaf1", "b": "leaf2", "vnis": [10010], "flood": "HER", "from": ["leaf1", "leaf2"]}] and loose == []
 
 
 def test_a_remote_vtep_no_node_holds_is_a_loose_end():
@@ -46,3 +46,8 @@ def test_the_layer_is_off_in_a_troubleshooting_lab(monkeypatch):
     monkeypatch.setattr(core, "is_troubleshooting", lambda lab: True)
     with pytest.raises(vxlan.VxlanError, match="troubleshooting"):
         vxlan.layer(object())
+
+
+def test_a_tunnel_only_one_end_sends_on_says_which_end():
+    t, _ = vxlan.tunnels({"leaf1": vteps("leaf1"), "leaf2": []}, FX["addrs"])
+    assert t[0]["from"] == ["leaf1"]

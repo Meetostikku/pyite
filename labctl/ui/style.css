@@ -593,9 +593,17 @@ td.pmark, th.pmark { background: color-mix(in srgb, #f59f00 30%, transparent); o
 .respop .rfoot { margin-top: 8px; font-size: .88em; line-height: 1.4; }
 
 /* topology Layers menu: sits under its button, stays open while boxes are ticked */
-.toolbar .menu.layers { position: absolute; top: calc(100% + 4px); right: 0; min-width: 220px; }
+.toolbar .menu.layers { position: absolute; top: calc(100% + 4px); right: 0; min-width: 220px; overflow-y: auto; overscroll-behavior: contain; }   /* max-height: set to the panel's room when opened (app.js) */
 .menu.layers label.item { display: flex; gap: 8px; align-items: center; }
 .menu.layers .seg label.item { flex: 1; padding: 3px 6px; white-space: nowrap; }
+.menu.layers div.routeEnds, .menu.layers div.routeMsg { cursor: default; }
+.menu.layers div.routeEnds:hover, .menu.layers div.routeMsg:hover { background: none; color: inherit; }
+.menu.layers .routeEnds { display: flex; gap: 6px; align-items: center; padding-left: 28px; }
+.menu.layers .routeEnds select { flex: 1; min-width: 0; font: inherit; }
+.menu.layers .routeMsg { padding-left: 28px; font-size: .9em; color: var(--muted); white-space: pre-line; max-width: 260px; }
+.menu.layers .probeRow input { width: 4.5em; font: inherit; }
+.menu.layers .probeRow button { font: inherit; white-space: nowrap; }
+.menu.layers .routeMsg:empty { display: none; }
 .menu.layers button.reset { display: block; width: 100%; text-align: left; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
 .menu.layers button.reset:hover { background: var(--hover, rgba(127,127,127,.12)); }
 
@@ -1137,3 +1145,16 @@ header .report-btn:hover { color: var(--ink); }
 .respop .rvm th:first-child, .respop .rvm td:first-child { text-align: left; }
 .respop .rvm td.more { color: var(--warn); }
 .respop .rvm code { white-space: normal; word-break: break-word; }
+/* Flows ▸ History's timeline strip along the bottom of the topology (app.js drawStrip): the map, legend and hint move
+   up while it shows, so it covers none of them */
+.topo .hstrip { left: 8px; right: 8px; bottom: 8px; height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 8px; }
+.topo .hstrip[hidden] { display: none; }
+.topo .hstrip .hs-bar { flex: 1; height: 22px; outline: 1px solid var(--line); cursor: ew-resize; touch-action: none; border-radius: 3px; }
+.topo .hstrip .hs-win { fill: var(--accent); fill-opacity: .22; }
+.topo .hstrip .hs-handle { stroke: var(--accent); stroke-width: 4; }   /* not a packet: the accent, wider than a tick */
+.topo .hstrip .hs-at { min-width: 44px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.topo .hstrip .hs-play { min-width: 30px; padding: 2px 6px; }
+.topo .hstrip .hs-lbl { color: var(--muted); font-weight: 600; cursor: help; }
+.topo.has-strip .cy { bottom: 50px; }
+.topo.has-strip .legend { bottom: 50px; }
+.topo.has-strip .hint { bottom: 82px; }

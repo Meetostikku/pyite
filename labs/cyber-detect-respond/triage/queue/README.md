@@ -237,6 +237,19 @@ live:
   match: SYN
   label: SSH
   color: "#c92a2a"
+simulate:
+  - caption: "mallory's guesses: one new SSH connection after another to srv1, each with a wrong password for deploy."
+    send:
+      - {path: [mallory, fw1, srv1], label: SSH guess, color: "#c92a2a"}
+      - {path: [mallory, fw1, srv1], label: SSH guess, color: "#c92a2a", at: 1.2}
+      - {path: [mallory, fw1, srv1], label: SSH guess, color: "#c92a2a", at: 2.4}
+  - caption: "The IDS hears the copies. The fifth new connection within 60 seconds trips sid:1000101, the alert that opened SOC-1."
+    send: [{from: fw1, to: ids, label: copy, color: "#868e96"}]
+    ports: {ids:eth1: {text: alert 1000101, tone: bad}}
+  - caption: "Then one guess works, and srv1 logs Accepted password for deploy."
+    send: [{path: [mallory, fw1, srv1], label: right password, color: "#c92a2a"}]
+    ports: {srv1:eth1: {text: deploy logged in, tone: bad}}
+  - caption: "An attacker who knows deploy's password and has logged in to srv1 is no longer an alert to triage: it is an incident, and the case goes to incident response."
 ```
 
 **Task 3.** Add a section `## Disposition` to `/root/cases/SOC-1.md` with three lines:

@@ -945,6 +945,7 @@ Step through the drain from `r1`'s point of view, and the rollback:
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#ospf-convergence-max-metric).*
 
+
 ## Summary
 
 - Shutting down a router's interfaces for an upgrade drops packets until its neighbors converge. RFC 6987 offers one

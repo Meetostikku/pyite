@@ -289,6 +289,8 @@ The `live` card showed the outside grid's two web requests (`R01`, `R02`) and th
 the DMZ link. Its SSH try (`D03`) never appeared there: the `outside_to_dmz` chain accepted only TCP
 80 and 443, the jump returned, and the policy dropped it on `fw1`.
 
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#firewall-policy-zones).*
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#firewall-policy-zones).*
 
 **Going deeper: zones with several ports, and other ways to key a zone**
@@ -941,6 +943,8 @@ Every forbidden flow now leaves two traces: a hit on its pair's deny counter, so
 a pair is probed, and a line on another machine, so the record survives if `fw1` is broken into.
 The allowed web flows (`R01`, `R02`) left neither. The `live` card showed every SYN from
 `inet-host` on the outside link; only the allowed ones had a SYN-ACK coming back.
+
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#firewall-policy-order).*
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#firewall-policy-order).*
 

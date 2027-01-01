@@ -307,6 +307,24 @@ live:
   link: fw:eth1
   filter: TCP
   after: 3
+tables:
+  "fw: connection web1 → app1:8080":
+    columns: [connection, state]
+    rows: []
+simulate:
+  - caption: "Before Task 3: web1's SYN reaches vrouter, which sends it through fw on its way to app1, and fw records a new connection."
+    send: [{path: [web1, vrouter, fw, vrouter, app1], label: "SYN :8080", color: "#1c7ed6"}]
+    tables: {"fw: connection web1 → app1:8080": {set: [[web1 → app1, SYN sent]]}}
+  - caption: "app1's SYN-ACK goes straight back through vrouter and around fw: rt-private has no route to the public subnet through it."
+    send: [{path: [app1, vrouter, web1], label: SYN-ACK, color: "#2b8a3e"}]
+  - caption: "web1's next packet reaches fw, which never saw the connection answered. ct state invalid drops it."
+    send: [{path: [web1, vrouter, fw, vrouter], label: ACK, color: "#1c7ed6", drop: ct state invalid}]
+  - caption: "Task 3 gives rt-private the route to the public subnet through fw, so the replies take the same appliance."
+  - caption: "Now every packet crosses fw's one link twice, once to fw and once back from it, in both directions, and fw sees the whole connection."
+    send:
+      - {path: [web1, vrouter, fw, vrouter, app1], label: "SYN :8080", color: "#1c7ed6"}
+      - {path: [app1, vrouter, fw, vrouter, web1], label: SYN-ACK, color: "#2b8a3e", at: 3}
+    tables: {"fw: connection web1 → app1:8080": {set: [[web1 → app1, "established, assured"]]}}
 ```
 
 **Task 3.** Give `rt-private` the route for the public subnet through `fw`, and rule 5 for the app tier's ports:

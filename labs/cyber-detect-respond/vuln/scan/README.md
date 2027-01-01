@@ -99,6 +99,18 @@ text: "Run Task 1 and watch the SSH session that carries the scan. One connectio
 live:
   link: scan1:eth1
   filter: SSH
+simplifies: "The copy, the run and the copy back are shown as single frames; each is many packets inside one SSH connection."
+simulate:
+  - caption: "oscap-ssh opens one master SSH connection to srv1. Every later step goes through it, over a control socket on scan1."
+    send: [{path: [scan1, sw1, srv1], label: SSH master, color: "#1c7ed6"}]
+  - caption: "It makes a temporary directory on srv1 and copies the OVAL file into it."
+    send: [{path: [scan1, sw1, srv1], label: OVAL file, color: "#1c7ed6"}]
+  - caption: "oscap runs on srv1 and evaluates every definition in the file against the packages installed there."
+    ports: {srv1:eth1: {text: oscap eval, tone: info}}
+  - caption: "The results and the report are copied back to scan1."
+    send: [{path: [srv1, sw1, scan1], label: "results, report", color: "#2b8a3e"}]
+    ports: {srv1:eth1: null}
+  - caption: "The remote temporary directory is removed and the connection closed, so the scan leaves nothing behind on srv1."
 ```
 
 **Predict.** `srv1` runs the `sudo` and `git-core` of AlmaLinux 10.0, and everything else as the image was built. Will the scan find only advisories for those two packages, or others too?
@@ -313,6 +325,7 @@ The **Checks** panel runs the same checks. They compare your results file with a
 - [OpenSCAP User Manual](https://static.open-scap.org/openscap-1.3/oscap_user_manual.html): `oscap oval eval` with `--results`, and `oscap-ssh` scanning a remote machine (Parts 1 and 2).
 - [NIST SP 800-40 Rev. 4, Guide to Enterprise Patch Management Planning (April 2022)](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf), Murugiah Souppaya and Karen Scarfone: authenticated scanning for software inventories (§3.2), unauthenticated scans underreporting (§3.6) (Concepts).
 - [oscap-ssh(8)](https://www.mankier.com/8/oscap-ssh): its arguments, user@host, port and the `oscap` command (Part 1).
+- [OpenSCAP, utils/oscap-ssh](https://github.com/OpenSCAP/openscap/blob/main/utils/oscap-ssh): the script itself, one master SSH connection over a control socket, a remote temporary directory, the copy, the run, the copy back and the clean-up (Part 1 card).
 - [oscap(8)](https://www.mankier.com/8/oscap): `oval eval` and `--report`; return codes (Part 1).
 - [AlmaLinux OVAL data](https://repo.almalinux.org/security/oval/): `org.almalinux.alsa-10.xml.bz2`, the source of the image's OVAL file (Parts 1 and 2).
 - [AlmaLinux ALSA-2025:11537](https://errata.almalinux.org/10/ALSA-2025-11537.html): the sudo advisory and its fixed packages (Part 2).

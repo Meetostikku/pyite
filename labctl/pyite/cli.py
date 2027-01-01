@@ -13,7 +13,7 @@ from pathlib import Path
 from . import core, priv
 from .core import LabError
 
-HELPER_ROOT = {"rootd", "agent"}   # root even with root_helper on: the helper, and labctl agent until it folds in
+HELPER_ROOT = {"rootd"}   # root even with root_helper on: the helper itself (labctl agent then only says the helper has it)
 NO_ROOT = {"list", "show", "validate", "render", "clab", "guide", "new", "prompt", "export", "import", "packs", "move", "plugins", "import-from", "lessons", None}
 
 C = {"ok": "\033[32m", "bad": "\033[31m", "dim": "\033[2m", "b": "\033[1m", "x": "\033[0m"}

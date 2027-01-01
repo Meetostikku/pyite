@@ -127,6 +127,15 @@ live:
   filter: tcp port 80
   label: HTTP probe
   color: "#1c7ed6"
+simulate:
+  - caption: "Every second, Prometheus on monitor scrapes probe2's blackbox_exporter over its own out-of-band link, asking for module http_2xx and the target http://web1/."
+    send: [{path: [monitor, probe2], label: "GET /probe?module=http_2xx", color: "#868e96"}]
+  - caption: "The exporter runs the probe the scrape asked for: a TCP connection and an HTTP GET to web1, across site B's router and path B."
+    send: [{path: [probe2, r2, r3, web1], label: HTTP probe, color: "#1c7ed6"}]
+  - caption: "web1 answers. A 2xx within the 800 ms timeout counts as success."
+    send: [{path: [web1, r3, r2, probe2], label: 200 OK, color: "#2b8a3e"}]
+  - caption: "The exporter answers the scrape with the result, probe_success 1 and the duration, and Prometheus stores it with site b."
+    send: [{path: [probe2, monitor], label: probe_success 1, color: "#2b8a3e"}]
 ```
 
 Run the test **monitor: what Prometheus scrapes**: four new targets, each `up`. Then **monitor: the probes now, per site**: four `probe_success` series at 1, and their durations.
@@ -241,6 +250,28 @@ live:
 **What happened.** Measured on this lab (capture slo-web, 2026-12-25, dispatch-logs/20261225-122610-obs-cur-c), a 60 ms delay made site B's probes take 121 ms on average, and 80 seconds after the delay went on site B's latency SLI was 0, while its availability stayed at 1: every probe still got its page, just too late to count as good.
 
 Site A's SLIs never moved: its latency SLI was 1 at its lowest over those two minutes. Two sites, one service, two different stories, and only the `site` label tells them apart.
+
+```show
+title: "What happened: 60 ms on path B, site by site"
+text: "Step through one site B probe with the delay on, then the two sites' SLIs 80 seconds after it went on."
+tables:
+  "SLIs by site":
+    columns: [site, latency SLI, availability SLI]
+    rows:
+      - [a, "1", "1"]
+      - [b, "1", "1"]
+simulate:
+  - caption: "Task 3 adds 60 ms of delay to every packet r2 sends out of eth1, towards web1. Nothing else changes."
+    ports: {r2:eth1: {text: +60 ms, tone: warn}}
+  - caption: "probe2's HTTP probe. The SYN waits 60 ms at r2 on its way out; web1's SYN-ACK comes straight back."
+    send: [{path: [probe2, r2, r3, web1], label: SYN +60 ms, color: "#e8590c"}, {path: [web1, r3, r2, probe2], label: SYN-ACK, color: "#1c7ed6", at: 2.2}]
+  - caption: "The request waits another 60 ms, and web1 answers it. The probe succeeds in 121 ms on average: over the 100 ms line, under the 800 ms timeout."
+    send: [{path: [probe2, r2, r3, web1], label: GET +60 ms, color: "#e8590c"}, {path: [web1, r3, r2, probe2], label: 200 OK, color: "#1c7ed6", at: 2.2}]
+  - caption: "probe1's probes go through r1 and r3, never through r2's eth1, so they stay as fast as before."
+    send: [{path: [probe1, r1, r3, web1], label: probe, color: "#2b8a3e"}, {path: [web1, r3, r1, probe1], label: 200 OK, color: "#2b8a3e", at: 2.2}]
+  - caption: "80 seconds after the delay went on: site B's latency SLI is 0 and its availability stays at 1. Site A's latency SLI was 1 at its lowest."
+    tables: {"SLIs by site": {set: [[b, "0", "1"]]}}
+```
 
 In the same capture, at the end of the series, 350 ms of delay made site B's probes take 707 ms on average, and all of them succeeded; at 400 ms they took 802 ms, the timeout, and all but one in 39 failed (an availability of 0.026 over 40 seconds), so the availability SLI fell too.
 

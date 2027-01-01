@@ -19,14 +19,15 @@ $Up = Join-Path $Here "up.ps1"
 $Shipped = if (Test-Path (Join-Path $Here "VERSION")) { (Get-Content (Join-Path $Here "VERSION") -Raw).Trim() } else { "" }
 
 function Fail([string]$msg) { Write-Host $msg; exit 1 }
-function Mp {
+# not Mp: PowerShell aliases win over functions, and mp is Move-ItemProperty (#2930)
+function MpExe {
   $mp = (Get-Command multipass -ErrorAction SilentlyContinue).Source
   if (-not $mp -and (Test-Path "$env:ProgramFiles\Multipass\bin\multipass.exe")) { $mp = "$env:ProgramFiles\Multipass\bin\multipass.exe" }
   if (-not $mp) { Fail "Multipass isn't installed: run pyite up, which says how to get it." }
   return $mp
 }
 function NeedVm {
-  $mp = Mp
+  $mp = MpExe
   & $mp info $Name *> $null
   if ($LASTEXITCODE -ne 0) { Fail "There is no PYITE VM ($Name) yet: run pyite up" }
   return $mp
@@ -36,12 +37,21 @@ function RunUp([string[]]$a) {
   & powershell -NoProfile -ExecutionPolicy Bypass -File $Up @a
   exit $LASTEXITCODE
 }
-# after an update, the VM's copies of up.ps1 and pyite.ps1 are the new release's: bring them here for next time
+# after an update, the VM's copies of up.ps1 and pyite.ps1 are the new release's: bring them here for next time.
+# For a normal user multipass transfer writes the file, then exits 2 ("cannot set permissions"), and its file's ACL
+# can't be moved over ours (#2939); exec + cat hangs on output over ~8 KB when stdout isn't a console. So: transfer into
+# %TEMP%, ignore its exit code, accept the file when its size is the VM's (stat), and write its bytes into our file.
 function Refresh {
-  $mp = Mp
+  $mp = MpExe
   foreach ($f in @(@("/pyite/vm/up.ps1", "up.ps1"), @("/pyite/packaging/windows/pyite.ps1", "pyite.ps1"), @("/pyite/VERSION", "VERSION"))) {
-    & $mp transfer "${Name}:$($f[0])" (Join-Path $Here "$($f[1]).new") 2>$null
-    if ($LASTEXITCODE -eq 0) { Move-Item -Force (Join-Path $Here "$($f[1]).new") (Join-Path $Here $f[1]) }
+    $tmp = Join-Path $env:TEMP "pyite-refresh-$($f[1])"
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    & $mp transfer "${Name}:$($f[0])" $tmp 2>$null
+    $want = (@($null | & $mp exec $Name -- stat -c %s $f[0] 2>$null) -join "").Trim()
+    if ($want -match '^[0-9]+$' -and [int64]$want -gt 0 -and (Test-Path -LiteralPath $tmp) -and (Get-Item -LiteralPath $tmp).Length -eq [int64]$want) {
+      [IO.File]::WriteAllBytes((Join-Path $Here $f[1]), [IO.File]::ReadAllBytes($tmp))
+    } else { Write-Host "Couldn't refresh $($f[1]) from $Name; the copy here stays as it was." }
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
   }
 }
 
@@ -92,7 +102,7 @@ switch ($cmd) {
     & $mp exec $Name -- labctl videos get @pick; exit $LASTEXITCODE
   }
   "open" { Start-Process "http://localhost:8080" }
-  "status" { $mp = Mp; Write-Host "pyite $Shipped"; & $mp info $Name 2>$null; if ($LASTEXITCODE -ne 0) { Write-Host "No PYITE VM ($Name) yet: pyite up" } }
+  "status" { $mp = MpExe; Write-Host "pyite $Shipped"; & $mp info $Name 2>$null; if ($LASTEXITCODE -ne 0) { Write-Host "No PYITE VM ($Name) yet: pyite up" } }
   { $_ -in "version", "--version" } { Write-Host "pyite $Shipped" }
   { $_ -in "help", "-h", "--help", "/?" } {
     Get-Content $PSCommandPath | Select-Object -First 14 | ForEach-Object { $_ -replace '^# ?', '' }

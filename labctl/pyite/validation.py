@@ -1366,6 +1366,9 @@ def _gloss_body(lab: Lab) -> str | None:
     body = re.sub(r"```.*?```", "", readme, flags=re.S)
     body = re.sub(r"`[^`]*`", "", body)
     body = re.sub(r"<!--.*?-->", "", body, flags=re.S)   # author notes (MEASURE: …) aren't shown to learners
+    # a link's URL isn't prose, its text is (#2950): [text](url) keeps [text]; <url> and a bare URL go
+    body = re.sub(r"\]\([^)\s]*(?:\s+\"[^\"]*\")?\)", "]", body)
+    body = re.sub(r"<?https?://[^\s>)]*>?", "", body)
     body = re.sub(r"\A#\s.*\n", "", body)        # the title: acronyms there are spelled out in the text
     return re.split(r"^## Reference\b", body, flags=re.M)[0]
 

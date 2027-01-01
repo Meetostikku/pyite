@@ -1,0 +1,17 @@
+# compliance-controls-boundary solved, fw1, `nft monitor trace` of one probe from ext1 (203.0.113.10) to srv1 192.168.2.10; recorded on the Yoga 2026-12-30 (dispatch.py --capture)
+trace id 8b33c04f inet pyite_trace_t80 pre packet: iif "eth1" ether saddr aa:c1:ab:b6:7d:27 ether daddr aa:c1:ab:27:eb:0c ip saddr 203.0.113.10 ip daddr 192.168.2.10 ip dscp cs0 ip ecn not-ect ip ttl 64 ip id 55605 ip protocol tcp ip length 60 tcp sport 53870 tcp dport 80 tcp flags == syn tcp window 64240 
+trace id 8b33c04f inet pyite_trace_t80 pre rule ip daddr 192.168.2.10 tcp dport 80 tcp flags & (syn | ack) == syn meta nftrace set 1 (verdict continue)
+trace id 8b33c04f inet pyite_trace_t80 pre policy accept 
+trace id 8b33c04f inet boundary forward packet: iif "eth1" oif "eth2" ether saddr aa:c1:ab:b6:7d:27 ether daddr aa:c1:ab:27:eb:0c ip saddr 203.0.113.10 ip daddr 192.168.2.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 55605 ip protocol tcp ip length 60 tcp sport 53870 tcp dport 80 tcp flags == syn tcp window 64240 
+trace id 8b33c04f inet boundary forward rule iifname "eth1" ip daddr 192.168.2.10 tcp dport 80 accept comment "Internet to the intranet page" (verdict accept)
+trace id 8b33c04f inet pyite_trace_t80 post packet: iif "eth1" oif "eth2" ether saddr aa:c1:ab:b6:7d:27 ether daddr aa:c1:ab:27:eb:0c ip saddr 203.0.113.10 ip daddr 192.168.2.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 55605 ip protocol tcp ip length 60 tcp sport 53870 tcp dport 80 tcp flags == syn tcp window 64240 
+trace id 8b33c04f inet pyite_trace_t80 post policy accept 
+trace id 6717a413 inet pyite_trace_t80 pre packet: iif "eth2" ether saddr aa:c1:ab:54:c8:46 ether daddr aa:c1:ab:b3:06:33 ip saddr 192.168.2.10 ip daddr 203.0.113.10 ip dscp cs0 ip ecn not-ect ip ttl 64 ip id 0 ip protocol tcp ip length 60 tcp sport 80 tcp dport 53870 tcp flags == 0x12 tcp window 65160 
+trace id 6717a413 inet pyite_trace_t80 pre rule ip saddr 192.168.2.10 tcp sport 80 tcp flags syn,rst meta nftrace set 1 (verdict continue)
+trace id 6717a413 inet pyite_trace_t80 pre rule ip daddr 203.0.113.10 tcp sport 80 tcp flags syn,rst meta nftrace set 1 (verdict continue)
+trace id 6717a413 inet pyite_trace_t80 pre policy accept 
+trace id 6717a413 inet boundary forward packet: iif "eth2" oif "eth1" ether saddr aa:c1:ab:54:c8:46 ether daddr aa:c1:ab:b3:06:33 ip saddr 192.168.2.10 ip daddr 203.0.113.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 0 ip protocol tcp ip length 60 tcp sport 80 tcp dport 53870 tcp flags == 0x12 tcp window 65160 
+trace id 6717a413 inet boundary forward rule ct state established,related accept (verdict accept)
+trace id 6717a413 inet pyite_trace_t80 post packet: iif "eth2" oif "eth1" ether saddr aa:c1:ab:54:c8:46 ether daddr aa:c1:ab:b3:06:33 ip saddr 192.168.2.10 ip daddr 203.0.113.10 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 0 ip protocol tcp ip length 60 tcp sport 80 tcp dport 53870 tcp flags == 0x12 tcp window 65160 
+trace id 6717a413 inet pyite_trace_t80 post policy accept 
+

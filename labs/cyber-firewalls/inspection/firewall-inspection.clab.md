@@ -218,6 +218,8 @@ and 4 of the 8 resets still were. The resets that passed were the ones liberal m
 checks against the window; the older-than-acknowledged check, which the kernel applies to every
 RST, still caught the rest.
 
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#firewall-inspection-state).*
+
 Liberal mode trades a firewall check for tolerance of broken paths, and
 asymmetric routing is the usual reason someone turns it on (`firewall-inspection-asymmetry`).
 
@@ -586,6 +588,8 @@ A static route sends the users' networks out over the backup link. A traceroute 
 its first hop, then stars: the routers' "time exceeded" replies and client's echo replies come back
 through fw1, which has no matching entry for them, so they are invalid too.
 
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#firewall-inspection-asymmetry).*
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#firewall-inspection-asymmetry).*
 
 ## Part 2 — Fix the path, not the firewall
@@ -814,6 +818,8 @@ SYN, each for two minutes. srv1 sent 1,991 SYN cookies, so its own backlog never
 is far from fw1's `nf_conntrack_max` of 262,144. But the attacker chose that number. A flood a hundred
 times longer, or from many attackers, fills fw1's table, and then every new connection through fw1
 fails, not only srv1's.
+
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#firewall-inspection-synproxy).*
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#firewall-inspection-synproxy).*
 
@@ -1428,6 +1434,8 @@ The last rule's counter counted the
 synchronize (SYN) segments to 5432 that fell through to the drop policy (6 packets in our run: two probes and their
 retransmissions). The same rules on fw1 would have needed zones; on br1 they need only srv1's
 address, because br1 has only one thing behind it.
+
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#firewall-inspection-transparent).*
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#firewall-inspection-transparent).*
 

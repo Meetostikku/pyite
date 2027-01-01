@@ -72,7 +72,8 @@
   };
   // peering: the rows of peering protocols this page offers (arrays of PEER_ITEMS keys); tips: a page's own
   // wording for an item (by its value or protocol key)
-  function menuHtml(state, {peering, timing = ["vrrp", "ptp", "ntp"], tips = {}, labReset = false, portInfo = false}) {
+  // overlays: {nodes: [node ids]}: the lab page's Paths and overlays rows (route path from/to, VXLAN tunnels)
+  function menuHtml(state, {peering, timing = ["vrrp", "ptp", "ntp"], tips = {}, labReset = false, portInfo = false, overlays = null}) {
     const tip = (k, t) => tips[k] ?? t;
     const radio = (v, t, tp) => `<label class="item" title="${tp}"><input type="radio" name="links" value="${v}"${state.links === v ? " checked" : ""}> ${t}</label>`;
     const box = (attr, on, t, tp) => `<label class="item" title="${tp}"><input type="checkbox" ${attr}${on ? " checked" : ""}> ${t}</label>`;
@@ -86,6 +87,7 @@
       ...peering.map(seg),
       `<div class="sep"></div><div class="hdr">Redundancy and timing (live)</div>`,
       seg(timing),
+      ...(overlays ? overlayRows(state, overlays.nodes) : []),
       `<div class="sep"></div><div class="hdr">Labels</div>`,
       box('data-k="ifnames"', state.ifnames, "Interface names", "Port names at each end of a link"),
       ...(portInfo ? [box('data-k="ips"', state.ips === true, "IP addresses", "Each port's addresses, with their prefix length (from the running lab)"),
@@ -93,6 +95,116 @@
       box('data-k="legend"', state.legend === true, "Legend", "A key to every color, dot and line this lab's diagram can show"),
       ...(labReset ? [`<div class="sep"></div><button class="item reset" data-reset="lab" aria-label="Lab defaults" title="Put back the layers this lab opens with">↺ Lab defaults</button>`] : []),
     ].join("\n    ");
+  }
+
+  // Layers ▸ Paths and overlays (live): the route path between two chosen nodes, and VXLAN tunnels
+  function overlayRows(state, nodes) {
+    const r = state.route || {};
+    const pick = (k, t) => `<select data-route="${k}" aria-label="Route path ${k}" title="${t}"><option value="">${k}…</option>${
+      nodes.map(n => `<option value="${esc(n)}"${r[k] === n ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
+    return [`<div class="sep"></div><div class="hdr">Paths and overlays (live)</div>`,
+      `<label class="item" title="The path one packet takes from one node to another, as each router's own route and label tables decide it, with the MPLS / SR labels on each hop"><input type="checkbox" data-route="on"${r.on ? " checked" : ""}> Route path</label>`,
+      `<div class="item routeEnds">${pick("from", "Where the packet starts")} → ${pick("to", "Where it goes: the node's loopback, else its first address")}</div>`,
+      `<div class="item routeEnds probeRow" title="Send ONE packet along the path and show the nftables rule each node on its way matched (a trace for a moment, nothing left in the ruleset)"><select data-route="proto" aria-label="Probe protocol">${
+        ["icmp", "tcp", "udp"].map(p => `<option value="${p}"${(r.proto || "icmp") === p ? " selected" : ""}>${p === "icmp" ? "ping" : p.toUpperCase()}</option>`).join("")}</select><input data-route="port" aria-label="Probe port" inputmode="numeric" size="5" placeholder="port" value="${esc(r.port || "")}"${(r.proto || "icmp") === "icmp" ? " hidden" : ""}><button type="button" data-probe="send">Probe ACLs</button></div>`,
+      `<div class="item routeMsg" aria-live="polite"></div>`,
+      `<label class="item" title="How often each rule of a BGP neighbor's route-map matched (FRR's own counts), at the router's end of the link to that neighbor"><input type="checkbox" data-k="rmap"${state.rmap !== false ? " checked" : ""}> Route-map hits</label>`,
+      `<label class="item" title="A dashed line between two VTEPs, with the VNIs they carry to each other (grey, "no tunnel back": only one end sends to the other)"><input type="checkbox" data-k="vxlan"${state.vxlan !== false ? " checked" : ""}> VXLAN tunnels</label>`];
+  }
+  // the label on one hop of a route path: "2 · swap 16005", "3 · pop", "1 · ospf"
+  function hopText(h, i) {
+    const lbl = (h.stack || []).join("/");
+    const what = h.op === "push" ? `push ${lbl}` : h.op === "swap" ? `swap ${lbl}` : h.op === "pop" ? (lbl ? `pop → ${lbl}` : "pop") : (h.proto || "IP");
+    return `${i + 1} · ${what}`;
+  }
+  // a route path response as TOPO.path wants it: every path's nodes and links (equal-cost paths together), the
+  // first path's hops labelled on their first link; a switch crossed between two routers is lit, unlabelled
+  // (probe: an ACL probe's answer: past a node that dropped the request, the hops are drawn as not taken, unnumbered,
+  // the first one "not reached", and the nodes after it are left out: the path ends at the drop)
+  function routeMarks(rp, probe) {
+    const nodes = new Set(), links = new Map(), stop = requestDrops(probe), gone = new Map();
+    (rp?.paths || []).forEach((p, pi) => {
+      let cut = false;
+      p.forEach((h, i) => {
+        if (!cut) nodes.add(h.node);
+        if (stop.has(h.node)) cut = true;
+        if (cut) { (h.links || []).forEach((id, j) => { if (!links.has(id)) gone.set(id, gone.get(id) || (pi === 0 && i === p.findIndex(x => stop.has(x.node)) && j === 0)); }); return; }
+        if (h.next) nodes.add(h.next);
+        (h.links || []).forEach((id, j) => { const t = pi === 0 && j === 0 ? hopText(h, i) : ""; if (t || !links.has(id)) links.set(id, t || links.get(id) || ""); gone.delete(id); });
+      });
+    });
+    return {nodes: [...nodes], links: [...[...links].map(([id, hop]) => hop ? {id, hop} : {id}),
+      ...[...gone].map(([id, first]) => first ? {id, untaken: true, hop: "not reached"} : {id, untaken: true})]};
+  }
+  // the nodes where an ACL probe's request (not its reply) was dropped or rejected
+  function requestDrops(probe) {
+    return new Set(Object.entries(probe?.nodes || {}).filter(([, v]) => (v.hits || []).some(h => h.dir === "request" && /^(drop|reject)$/.test(h.verdict))).map(([n]) => n));
+  }
+  // one line for the menu: where the path got to
+  function routeSummary(rp) {
+    if (!rp) return "";
+    if (rp.error) return rp.error;
+    const paths = rp.paths || [], n = paths[0]?.length || 0, end = (rp.end || [])[0] || "";
+    return end === "reached" ? `${rp.from} → ${rp.dst}: ${n} hop${n === 1 ? "" : "s"}${paths.length > 1 ? `, ${paths.length} equal-cost paths` : ""}` : end;
+  }
+  // ACL probe results as chips: at each traced node, on the end of the link the probe arrived on (the source:
+  // the link it left on), the rule that decided the request (→) and the reply (←)
+  function aclLine(h) { return `${h.dir === "reply" ? "←" : "→"} nft ${h.verdict}: ${h.comment || (h.rule === "policy" ? `${h.chain} policy` : h.rule).slice(0, 44)}`; }
+  function aclChips(res, rp, links) {
+    const at = {};
+    (rp?.paths || []).forEach(p => p.forEach((h, i) => {
+      const ids = h.links || [];
+      if (i === 0 && ids[0]) at[h.node] ||= ids[0];
+      if (h.next && ids.length) at[h.next] ||= ids[ids.length - 1];
+    }));
+    const out = [];
+    for (const [node, v] of Object.entries(res?.nodes || {})) {
+      const l = links.find(x => x.id === at[node]);
+      if (!l || !v.hits.length) continue;
+      const last = d => v.hits.filter(h => h.dir === d).at(-1);
+      const shown = [last("request"), last("reply")].filter(Boolean);
+      out.push({node, link: l.id, end: l.a === node ? "a" : "b", text: shown.map(aclLine).join("\n"), level: v.dropped ? "bad" : "up",
+        tip: v.hits.map(h => `${h.dir}: ${h.table} ${h.chain}: ${h.rule}${h.comment ? ` "${h.comment}"` : ""} → ${h.verdict}`).join("\n")});
+    }
+    return out;
+  }
+  // route-map hits as chips: "RM in import-isp1: 10 ✓1 · 100 ✓14", "· no match ✗25" for the implicit deny
+  function rmapLine(h) {
+    const rules = h.rules.map(r => `${r.seq} ${r.type === "deny" ? "✗" : "✓"}${r.invoked}`);
+    if (h.nomatch) rules.push(`no match ✗${h.nomatch}`);
+    return `RM ${h.dir} ${h.map}: ${rules.join(" · ")}`;
+  }
+  function rmapChips(data, links) {
+    const by = new Map();
+    for (const h of data?.hits || []) {
+      const far = portLink(links, h.peer_node, h.peer_if);
+      if (!far) continue;
+      const end = far.a === h.node ? "a" : far.b === h.node ? "b" : null;
+      if (!end) continue;
+      const k = `${far.id}|${end}`, c = by.get(k) || {node: h.node, link: far.id, end, lines: [], tips: [], level: "steady"};
+      c.lines.push(rmapLine(h));
+      c.tips.push(`${h.node} → ${h.peer} (${h.afi}) route-map ${h.map} ${h.dir}: applied ${h.invoked}× (counts shared by every neighbor using it)\n` +
+        h.rules.map(r => `  ${r.seq} ${r.type}${r.match.length ? " match " + r.match.join(", ") : " (matches all)"}${r.set.length ? "; set " + r.set.join(", ") : ""}: ${r.invoked}`).join("\n") +
+        (h.nomatch ? `\n  no rule matched (implicit deny): ${h.nomatch}` : ""));
+      by.set(k, c);
+    }
+    return [...by.values()].map(c => ({node: c.node, link: c.link, end: c.end, text: c.lines.join("\n"), level: c.level, tip: c.tips.join("\n")}));
+  }
+  function probeSummary(res) {
+    if (!res) return "";
+    if (res.error) return res.error;
+    const drop = Object.entries(res.nodes || {}).filter(([, v]) => v.dropped).map(([n]) => n);
+    const what = res.proto === "icmp" ? "ping" : `${res.proto.toUpperCase()} ${res.port}`;
+    return `${what}: ${res.sent?.words || ""}${drop.length ? ` · dropped at ${drop.join(", ")}` : ""}${Object.keys(res.nodes || {}).length ? "" : " · no node on the path has nftables rules"}`;
+  }
+  // VXLAN tunnels as session lines (the BGP session style): each end's VNIs; red when only one end sends
+  function vxlanSessions(vx, pairN = {}) {
+    return (vx?.tunnels || []).map(t => {
+      const txt = `VNI ${t.vnis.join(", ")}${t.flood ? " · " + t.flood : ""}`, both = t.from.length === 2;
+      const n = (pairN[`${t.a}:${t.b}`] = (pairN[`${t.a}:${t.b}`] ?? -1) + 1);
+      return {a: t.a, b: t.b, proto: "vxlan", n, level: both ? "up" : "down",
+        aText: t.from.includes(t.a) ? txt : "no tunnel back", bText: t.from.includes(t.b) ? txt : "no tunnel back"};
+    });
   }
 
   // ---------------------------------------------------------------- small helpers
@@ -103,6 +215,45 @@
     const by = {}; list.forEach(e => by[e.state] = (by[e.state] || 0) + 1);
     return `${name(proto)} ${me ? me + " · " : ""}` + Object.entries(by).map(([st, n]) => n > 1 ? `${st} ×${n}` : st).join(", ");
   }
+  // Peering v2 (peerlog.py): the states each router logged since the last poll, as frames to play before the
+  // poll's own: one frame per logged state, each a copy of the poll with that neighbor's state swapped in, so
+  // a link coming back steps its chip through Init, ExStart, Exchange, Loading in the order they happened. A
+  // neighbor the poll no longer lists (gone Down) is shown for its frames. `since` null: the first poll, nothing
+  // is played. MAX_FRAMES keeps a flapping link from playing for long.
+  const PEER_UP = new Set(["full", "established", "up", "operational"]), PEER_DOWN = new Set(["down", "idle", "attempt", "deleted", ""]);
+  const peerLevel = st => { const s = String(st || "").toLowerCase().replace(/^l\d /, ""); return PEER_UP.has(s) ? "up" : s === "2-way" ? "steady" : PEER_DOWN.has(s) ? "down" : "progress"; };
+  const MAX_FRAMES = 8;
+  function peerFrames(pd, since) {
+    if (since == null || !pd) return [];
+    const groups = new Map();
+    // a BGP change names no interface: it is drawn where the poll draws that session (its link end, if any)
+    const at = t => t.if || ((pd.ends || []).find(e => e.node === t.node && e.proto === t.proto && e.peer === t.peer) || {}).if;
+    for (const t0 of pd.trans || []) if (t0.t > since && at(t0)) {
+      const t = {...t0, if: at(t0)};
+      const k = [t.node, t.if, t.proto, t.peer].join("|");
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(t);
+    }
+    if (!groups.size) return [];
+    const n = Math.min(MAX_FRAMES, Math.max(...[...groups.values()].map(g => g.length)));
+    const frames = [];
+    for (let i = 0; i < n; i++) {
+      const ends = (pd.ends || []).map(e => ({...e}));
+      for (const g of groups.values()) {
+        const t = g[Math.max(0, g.length - n) + i];   // a long run of changes: its last MAX_FRAMES
+        if (!t) continue;
+        const e = ends.find(x => x.node === t.node && x.if === t.if && x.proto === t.proto && x.peer === t.peer);
+        const st = {state: t.to, level: peerLevel(t.to), self_role: ""};
+        if (e) Object.assign(e, st); else ends.push({node: t.node, if: t.if, proto: t.proto, peer: t.peer, addr: t.addr || "", role: "", ...st});
+      }
+      frames.push({...pd, ends, frame: i + 1});
+    }
+    return frames;
+  }
+  // the time the next poll's frames start after: the newest logged change seen, or the poll's own time
+  const peerSeen = (pd, since) => Math.max(since ?? -Infinity, pd && pd.t || -Infinity, ...((pd && pd.trans) || []).map(t => t.t));
+  const PEER_STEP_MS = 600;
+
   // A node's label without its own name: most labels start with it ("pc3 · Sales"), and the name is already
   // shown next to them, so "pc3 / pc3 · Sales" read twice (#342). "pc3" alone adds nothing.
   const labelRest = (id, label) => { const s = String(label ?? ""); return s === id ? "" : s.startsWith(id + " · ") ? s.slice(id.length + 3) : s; };
@@ -190,7 +341,8 @@
   window.PyiteTopo.layers = {
     KEY, LEVEL_ORDER, KIND_KEY, FLOW_COLORS, VLAN_PALETTE, STP_COLORS, PEER_ITEMS,
     merge, load, save, labDefaults, loadFor, saveFor, menuHtml,
-    worst, chipText, labelRest, visibleFlows, flowColor, portLink,
+    worst, chipText, labelRest, visibleFlows, flowColor, portLink, peerFrames, peerSeen, peerLevel, PEER_STEP_MS,
+    hopText, routeMarks, routeSummary, vxlanSessions, aclChips, probeSummary, rmapChips,
     vlanAssign, vlanLegend, legendHtml, sw, ln,
     recentFloods, floodStyle,
     get, poll, fetchSwitches, fetchFloods,

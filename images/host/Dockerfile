@@ -36,7 +36,9 @@ COPY --from=gnmic /app/gnmic /usr/local/bin/gnmic
 # apk upgrade first: the 3.25.1 base image's own packages (busybox, ...) lag the 3.25 repository, and a later
 # `apk add` in an image built FROM this one (busybox-extras in pyite/docker) would otherwise upgrade them there, so
 # the two locks would disagree (test_image_pins). lock.txt pins the result like every other package.
-RUN apk upgrade --no-cache && apk add --no-cache bash iproute2 iputils traceroute mtr iperf3 iperf curl tcpdump bind-tools \
+# musl, musl-utils and sqlite-libs are named with their lock revisions (#2934): a build cache made before the repository moved
+# kept the older ones in this layer; naming them changes the layer, so every runner rebuilds it to the lock.
+RUN apk upgrade --no-cache && apk add --no-cache musl=1.2.6-r9 musl-utils=1.2.6-r9 sqlite-libs=3.54.1-r2 bash iproute2 iputils traceroute mtr iperf3 iperf curl tcpdump bind-tools \
     socat lldpd jq ethtool python3 py3-pip tini ndisc6 dnsmasq nsd unbound \
     nftables conntrack-tools openssh-client freeradius freeradius-utils net-snmp-tools net-snmp chrony && \
     printf 'scapy==2.8.0 --hash=sha256:abf855145ee829a42b2eb28983cd6a0a52b12a31d3f861cb7be36791195ed9aa\n' > /tmp/req.txt && \
@@ -96,7 +98,7 @@ RUN apk add --no-cache ldns-tools=1.9.2-r0 bind-dnssec-tools=9.20.30-r1 postfix=
 # cyber-web (web applications and TLS), not started by default: Flask and SQLite for the PYITE Shop (ours,
 # deliberately weak, never reachable outside the lab), step-ca and step-cli (an offline ACME certificate authority)
 # and lego (the ACME client, which talks only to the lab's step-ca). nginx and openssl are above.
-RUN apk add --no-cache py3-flask=3.1.3-r2 sqlite=3.54.1-r1 step-certificates=0.30.2-r5 step-cli=0.31.0-r1 lego=5.5.2-r2
+RUN apk add --no-cache py3-flask=3.1.3-r2 sqlite=3.54.1-r2 step-certificates=0.30.2-r5 step-cli=0.31.0-r1 lego=5.5.2-r2
 # cyber-wireless, not started by default: iw (drives the simulated mac80211_hwsim radios: scan, monitor mode,
 # channels), aircrack-ng (reads a captured WPA handshake in the lab) and wireless-regdb (the channel rules).
 # hostapd, wpa_supplicant and FreeRADIUS are above.

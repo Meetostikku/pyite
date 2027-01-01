@@ -157,6 +157,18 @@ live:
   filter: udp port 4739
   label: IPFIX
   color: "#1c7ed6"
+simulate:
+  - caption: "softflowd on edge watches eth3, the link to isp1. The BGP session's keepalives cross it every few seconds, in both directions."
+    send:
+      - {from: edge, to: isp1, label: BGP keepalive, color: "#868e96"}
+      - {from: isp1, to: edge, label: BGP keepalive, color: "#868e96", at: 0.8}
+  - caption: "The keepalives go into the flow cache as one long TCP flow. Nothing is exported yet: the flow hasn't ended, and its first record waits for the active timeout, maxlife=60."
+    ports: {edge:eth3: {text: "1 flow in cache", tone: info}}
+  - caption: "softflowd sends its templates to the collector on UDP 4739: the layout its data records will use."
+    send: [{path: [edge, core, collector], label: IPFIX template, color: "#1c7ed6"}]
+  - caption: "When a flow ends or times out, its record leaves the cache in an IPFIX data message, across core's link to the collector."
+    send: [{path: [edge, core, collector], label: IPFIX data, color: "#1c7ed6"}]
+    ports: {edge:eth3: null}
 ```
 
 ```quiz

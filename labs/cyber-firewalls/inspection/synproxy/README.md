@@ -112,6 +112,28 @@ is far from fw1's `nf_conntrack_max` of 262,144. But the attacker chose that num
 times longer, or from many attackers, fills fw1's table, and then every new connection through fw1
 fails, not only srv1's.
 
+```show
+title: "What happened: 2,000 SYNs, 2,000 entries"
+text: Step through the flood the way our run counted it.
+tables:
+  "after the flood":
+    columns: [where, what, count]
+    rows: []
+simulate:
+  - caption: The attacker sends SYNs from spoofed addresses in 198.51.100.0/24. fw1 forwards each one to srv1 and keeps an entry for it, SYN_SENT and unreplied.
+    send: [{path: [attacker, ra, fw1, rb, br1, srv1], label: "SYN ×2000", color: "#c92a2a"}]
+    tables: {"after the flood": {set: [[fw1, SYN_SENT entries, "2,000"]]}}
+  - caption: srv1 answers with SYN cookies, so its own backlog never fills. The SYN-ACKs die at rb, which has no route back to 198.51.100.0/24.
+    send: [{path: [srv1, br1, rb], label: SYN-ACK (cookie), color: "#2b8a3e", drop: no route}]
+    tables: {"after the flood": {set: [[srv1, SYN cookies sent, "1,991"]]}}
+  - caption: During the flood, client's own fetch still gets a 200 in 8 ms. Each of fw1's 2,000 entries stays for the 120-second SYN_SENT timeout.
+    send:
+      - {path: [client, ra, fw1, rb, br1, srv1], label: GET /, color: "#1c7ed6"}
+      - {path: [srv1, br1, rb, fw1, ra, client], label: 200 OK, color: "#2b8a3e", at: 3}
+  - caption: "2,000 is far below fw1's nf_conntrack_max of 262,144. A flood long enough to fill the table makes every new connection through fw1 fail."
+    tables: {"after the flood": {set: [[fw1, nf_conntrack_max, "262,144"]]}}
+```
+
 ```quiz
 question: "srv1 answered every SYN, yet fw1's entries say SYN_SENT. Why?"
 choices:

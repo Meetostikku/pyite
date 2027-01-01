@@ -521,7 +521,7 @@ What that buys you: no program you start can damage your shell's settings, by mi
 
 By habit, environment variables have names in capitals (`HOME`, `PATH`, `EDITOR`), and your own shell variables are in lower case, so you don't overwrite one by accident.
 
-The habit is written into the standard. The Portable Operating System Interface (POSIX), the shared standard for Unix-like systems, says names that contain lowercase letters are reserved for applications, which leaves the capitals to the system's own variables. It also says uppercase and lowercase letters stay distinct, so office and OFFICE are two different variables ([POSIX Base Definitions, ch. 8](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap08.html)).
+The habit is written into the standard. The Portable Operating System Interface (POSIX), the shared standard for Unix-like systems, says names that contain lowercase letters are reserved for applications, which leaves the capitals to the system's own variables. It also says uppercase and lowercase letters stay distinct, so office and `OFFICE` are two different variables ([POSIX Base Definitions, ch. 8](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap08.html)).
 
 **Going deeper: what the environment is, inside a process**
 
@@ -697,15 +697,15 @@ You can change `PATH` like any variable:
 
 Always keep `$PATH` in the new value: `PATH=/opt/office/bin` alone would leave the shell unable to find `ls`.
 
-**Going deeper: who sets PATH in the first place**
+**Going deeper: who sets `PATH` in the first place**
 
 No single program owns the value. Each program that starts a session writes its own, and every child inherits it from there:
 
-- the login program sets PATH, with a default of /usr/local/bin:/bin:/usr/bin for ordinary users ([login(1)](https://man7.org/linux/man-pages/man1/login.1.html));
+- the login program sets `PATH`, with a default of /usr/local/bin:/bin:/usr/bin for ordinary users ([login(1)](https://man7.org/linux/man-pages/man1/login.1.html));
 - the util-linux su sets it from the ENV_PATH setting, with the same default, when it starts a login shell ([su(1)](https://man7.org/linux/man-pages/man1/su.1.html));
-- bash itself uses a fallback only when nothing set PATH. The bash manual says that default is system-dependent, chosen by whoever builds and installs bash ([bash(1)](https://manpages.debian.org/trixie/bash/bash.1.en.html)). The Security lens prints Debian's.
+- bash itself uses a fallback only when nothing set `PATH`. The bash manual says that default is system-dependent, chosen by whoever builds and installs bash ([bash(1)](https://manpages.debian.org/trixie/bash/bash.1.en.html)). The Security lens prints Debian's.
 
-So two terminals on the same server can show different PATH values, depending on how each was started. The next lab adds the startup files, which change PATH again.
+So two terminals on the same server can show different `PATH` values, depending on how each was started. The next lab adds the startup files, which change `PATH` again.
 
 **Predict.** `type -a report` lists every file `report` could mean. In what order will it list them, and which one is first?
 
@@ -730,7 +730,7 @@ report is /bin/report
 
 Whenever a command behaves like an older version, `type -a` is the first thing to run: it shows **shadowing**, an earlier file hiding a later one of the same name, at a glance.
 
-Shadowing also defeats upgrades quietly. The package manager installed report 2.0, as it was told, into /usr/bin. But the bare word still runs 1.0, and nothing warns you: no error, no message, just old numbers. The same would happen to a security fix delivered by a package, for every user whose PATH finds a hand-copied version first.
+Shadowing also defeats upgrades quietly. The package manager installed report 2.0, as it was told, into /usr/bin. But the bare word still runs 1.0, and nothing warns you: no error, no message, just old numbers. The same would happen to a security fix delivered by a package, for every user whose `PATH` finds a hand-copied version first.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-environment-variables).*
 
@@ -744,7 +744,7 @@ The memory belongs to one shell, and bash trusts it. By default it doesn't check
 
 What the memory buys is a little speed, and the standard is modest about even that. POSIX defines the hash command as the way a shell remembers where it found utilities. Its rationale section, where the standard usually explains its choices, says only "None", and its usage notes say hashing may give a performance improvement on a few implementations ([POSIX, hash](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/hash.html)). The cost is the stale path Part 3 shows: a remembered answer that was true once.
 
-The standard also limits the damage. It requires the list to be cleared whenever the contents of PATH change, and its usage notes suggest assigning PATH its own value as one way to clear it. Moving a file, as in the task below, changes no variable, so nothing clears the list for you.
+The standard also limits the damage. It requires the list to be cleared whenever the contents of `PATH` change, and its usage notes suggest assigning `PATH` its own value as one way to clear it. Moving a file, as in the task below, changes no variable, so nothing clears the list for you.
 
 ### See it
 
@@ -804,7 +804,7 @@ The opposite also happens. Say you install a new `report` into a directory earli
 - A shell variable stays in the shell that set it. An exported variable also goes into the environment of every program the shell starts from then on.
 - A child process gets a copy of the environment. It can change its copy, but nothing flows back to the parent.
 - You exported a variable and the script saw it. An assignment in front of a command sets the variable for that one command only.
-- For a name without a slash, bash looks for a function, then a builtin, then a remembered path, and then searches the directories in PATH from left to right. The first match runs.
+- For a name without a slash, bash looks for a function, then a builtin, then a remembered path, and then searches the directories in `PATH` from left to right. The first match runs.
 - You found that an old copy of a program hid the packaged one, because its directory comes earlier in the search path. Listing every match with type -a shows this.
 - bash remembers where it found each command and doesn't check that the file is still there. After you moved the old copy away, you had to clear that memory before bash found the new one.
 - Whoever can write to an early directory in the search path decides what your commands run, so never put the current directory in root's.
@@ -818,7 +818,7 @@ The opposite also happens. Say you install a new `report` into a directory earli
 | Parent and child | The process that starts another, and the process it starts | Two kinds of variable |
 | Environment | The list of names and values a process was given when it started | Two kinds of variable |
 | Export | To mark a variable for the environment of programs started from now on | Two kinds of variable |
-| PATH | The list of directories, separated by colons, that the shell searches for a command | How a command name becomes a file |
+| `PATH` | The list of directories, separated by colons, that the shell searches for a command | How a command name becomes a file |
 | Exit status | The number every command returns; 0 means success | How a command name becomes a file |
 | Shadowing | An earlier file on the search path hiding a later one of the same name | Part 2 |
 | Hash table | The shell's own list of commands and the paths where it found them | Part 3 |
@@ -843,7 +843,7 @@ The **Checks** panel runs the same checks.
 
 1. cron starts its jobs with `PATH=/usr/bin:/bin` (crontab(5)), much shorter than your terminal's. What would you expect to happen to a script that calls `report` with no path, and how would you make it robust?
 2. Why might a distribution put `/usr/local/bin` first in `PATH`, given that it makes shadowing like this possible? What would you lose by putting it last?
-3. POSIX requires a shell to clear its remembered paths whenever PATH changes. Which line of Task 3 could you have replaced with an assignment to PATH, and why might the explicit hash command still be the clearer choice in a script someone else will read?
+3. POSIX requires a shell to clear its remembered paths whenever `PATH` changes. Which line of Task 3 could you have replaced with an assignment to `PATH`, and why might the explicit hash command still be the clearer choice in a script someone else will read?
 
 ## Background
 
@@ -865,11 +865,11 @@ The **Checks** panel runs the same checks.
 - [Dennis M. Ritchie, "The Evolution of the Unix Time-sharing System"](https://www.read.seas.harvard.edu/~kohler/class/aosref/ritchie84evolution.pdf), first presented at the Language Design and Programming Methodology conference, Sydney, September 1979: the shell's read, fork, exec and wait cycle, and why chdir had to move inside the shell (Part 1, Background)
 - [M. Douglas McIlroy, "A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986"](https://mcilroy.cs.dartmouth.edu/reader.pdf), §3.1 "The Shell": the shell that looked only in /bin, and the search path reinstated with /usr/bin in the Third Edition (Concepts, Background)
 - ["The A-Z of Programming Languages: Bourne shell"](https://www.computerwoche.de/article/2720775/the-a-z-of-programming-languages-bourne-shell.html), interview with Steve Bourne, Computerworld: work on his shell at Bell Labs from about 1975, and environment variables added so values need not be passed down by hand (Concepts, Background)
-- [The Open Group Base Specifications Issue 8, Base Definitions, ch. 8 "Environment Variables"](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap08.html): lowercase names reserved for applications, case kept distinct, the colon-separated PATH searched from beginning to end, and the empty entry as a legacy feature (Concepts)
-- [The Open Group Base Specifications Issue 8, "hash"](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/hash.html): remembered utility locations, the empty rationale, the "few implementations" usage note, and the list cleared when PATH changes (Part 3, Further consideration)
-- [login(1)](https://man7.org/linux/man-pages/man1/login.1.html): the PATH login sets for ordinary users (Part 2 fold)
+- [The Open Group Base Specifications Issue 8, Base Definitions, ch. 8 "Environment Variables"](https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap08.html): lowercase names reserved for applications, case kept distinct, the colon-separated `PATH` searched from beginning to end, and the empty entry as a legacy feature (Concepts)
+- [The Open Group Base Specifications Issue 8, "hash"](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/hash.html): remembered utility locations, the empty rationale, the "few implementations" usage note, and the list cleared when `PATH` changes (Part 3, Further consideration)
+- [login(1)](https://man7.org/linux/man-pages/man1/login.1.html): the `PATH` login sets for ordinary users (Part 2 fold)
 - [su(1)](https://man7.org/linux/man-pages/man1/su.1.html): the util-linux su and its ENV_PATH default (Part 2 fold)
-- [bash(1), Debian trixie](https://manpages.debian.org/trixie/bash/bash.1.en.html): the default PATH is system-dependent and set by whoever installs bash (Part 2 fold)
+- [bash(1), Debian trixie](https://manpages.debian.org/trixie/bash/bash.1.en.html): the default `PATH` is system-dependent and set by whoever installs bash (Part 2 fold)
 - [env(1)](https://man7.org/linux/man-pages/man1/env.1.html) and [printenv(1)](https://man7.org/linux/man-pages/man1/printenv.1.html): printing and changing a command's environment (Concepts)
 - [Filesystem Hierarchy Standard 3.0, `/usr/local`](https://specifications.freedesktop.org/fhs/latest/usrLocal.html), FreeDesktop Filesystem Hierarchy Standard Project: the place for software the administrator installs locally, safe from overwrite by system updates (Part 2)
 - [crontab(5)](https://man7.org/linux/man-pages/man5/crontab.5.html): the `PATH` cron gives its jobs (Further consideration)
@@ -913,7 +913,7 @@ One thing differs: how your terminal starts. Nobody logs in to `srv1`. The lab o
 
 To see what `alice`'s shells do, you start shells as her. `su alice` (substitute user) starts a shell as `alice`. You are `root`, so `su` doesn't ask for her password. `exit` ends that shell and brings you back to your own. With a dash, `su - alice` starts her shell as if she had just logged in, with a clean environment. `su - alice -c CMD` runs one command that way and returns.
 
-"A clean environment" has a precise meaning. With the dash (the long form is --login), su as documented by the util-linux project clears every environment variable except a few that describe your terminal, such as TERM. It then sets HOME, SHELL, USER, LOGNAME and PATH for the new user, changes to her home folder, and starts her shell with a dash as the first character of its name, the sign that makes it a login shell ([su(1)](https://man7.org/linux/man-pages/man1/su.1.html)).
+"A clean environment" has a precise meaning. With the dash (the long form is --login), su as documented by the util-linux project clears every environment variable except a few that describe your terminal, such as TERM. It then sets `HOME`, `SHELL`, `USER`, `LOGNAME` and `PATH` for the new user, changes to her home folder, and starts her shell with a dash as the first character of its name, the sign that makes it a login shell ([su(1)](https://man7.org/linux/man-pages/man1/su.1.html)).
 
 Without the dash, su leaves most of your environment in place, which Part 3 and the Security lens come back to.
 
@@ -975,7 +975,7 @@ The bash manual's INVOCATION section lists some cases the table leaves out ([bas
 
 - **Different real and effective user identifiers (IDs)**, as in a program that runs with someone else's rights. Unless given -p, bash then reads no startup file, imports no functions from the environment and resets its effective user ID to the real one.
 
-- **The sh name.** Started as sh, an interactive shell that is not a login shell reads the file named by the ENV variable. The Portable Operating System Interface (POSIX) standard limits ENV to interactive shells, and tells the shell to ignore it when the real and effective user or group IDs differ ([POSIX, sh](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/sh.html)). The standard's rationale gives no reason for either rule.
+- **The sh name.** Started as sh, an interactive shell that is not a login shell reads the file named by the `ENV` variable. The Portable Operating System Interface (POSIX) standard limits `ENV` to interactive shells, and tells the shell to ignore it when the real and effective user or group IDs differ ([POSIX, sh](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/sh.html)). The standard's rationale gives no reason for either rule.
 
 ## Part 1 — Measuring what each shell reads
 
@@ -1186,7 +1186,7 @@ Neither `PATH` has `/opt/office/bin`, so neither shell finds the tool.
 
 You could edit `/etc/profile`, but then your lines are mixed in with the distribution's, and the next person has to read the whole file to find them. There is a better place. `/etc/profile` reads every file in `/etc/profile.d` whose name ends in `.sh`, in name order. A file you drop in there (a *drop-in*) is yours alone: easy to find, to review and to remove. `PATH` is inherited, so setting it once at login reaches every program of the session.
 
-The cost of that reach is the other side of the same coin. A drop-in is code that runs at the start of every login shell, for every user, root included. A typing mistake in it prints its error at every login on the server, and a mistake in PATH can leave every user's shell unable to find ordinary commands. Test a drop-in with a login shell, as Task 3 does, before you log out of the shell you are using.
+The cost of that reach is the other side of the same coin. A drop-in is code that runs at the start of every login shell, for every user, root included. A typing mistake in it prints its error at every login on the server, and a mistake in `PATH` can leave every user's shell unable to find ordinary commands. Test a drop-in with a login shell, as Task 3 does, before you log out of the shell you are using.
 
 **Going deeper: which names /etc/profile.d accepts**
 
@@ -1298,7 +1298,7 @@ The **Checks** panel runs the same checks.
 - `man bash` on `srv1`, section INVOCATION and FILES: Debian's `/etc/bash.bashrc`, read by interactive shells (Concepts)
 - [su(1)](https://man7.org/linux/man-pages/man1/su.1.html): what `-` (`--login`) resets, and the `-` in front of the shell's name (Concepts, Parts 1 and 3); also the variables it keeps and sets, and its history from the coreutils su by David MacKenzie, refactored by Karel Zak (Background)
 - [bash(1), Debian trixie](https://manpages.debian.org/trixie/bash/bash.1.en.html), INVOCATION and ALIASES: the definition of a login shell, the first readable personal login file, the sh mode that mimics historical sh, the network-connection case, --noprofile, --norc and --rcfile, the rule for different real and effective user identifiers, and aliases superseded by functions (Concepts, Parts 1 and 2, Security lens)
-- [The Open Group Base Specifications Issue 8, "sh"](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/sh.html): ENV read only by interactive shells, and ignored when the real and effective user or group identifiers differ (Concepts fold)
+- [The Open Group Base Specifications Issue 8, "sh"](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/sh.html): `ENV` read only by interactive shells, and ignored when the real and effective user or group identifiers differ (Concepts fold)
 - [Wikipedia, "Bash (Unix shell)"](https://en.wikipedia.org/wiki/Bash_%28Unix_shell%29), citing Computerworld: bash created in 1989 by Brian Fox for the GNU Project, as a free alternative to the Bourne shell (Concepts, Background)
 - [OpenSSH `session.c`](https://github.com/openssh/openssh-portable/blob/master/session.c): with no command, the shell is started with a dash in front of its name, as a login shell (Part 1)
 - [run-parts(8)](https://manpages.debian.org/trixie/debianutils/run-parts.8.en.html): the `--list` and `--regex` options `/etc/profile` uses on `/etc/profile.d` (Part 3)

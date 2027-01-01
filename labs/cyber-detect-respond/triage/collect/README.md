@@ -86,6 +86,24 @@ live:
   match: SYN
   label: SYN
   color: "#e8590c"
+tables:
+  "fw1: forward chain":
+    columns: [rule, action]
+    rows:
+      - [established, accept]
+      - ["new SSH to srv1", accept]
+      - ["web to srv1", accept]
+      - ["anything else from br-out", drop]
+simulate:
+  - caption: "mallory's scan sends a TCP synchronize (SYN) packet to port 3389 on srv1. No rule allows that port, so the last rule drops it at fw1."
+    send: [{path: [mallory, fw1, srv1], label: "SYN :3389", color: "#e8590c", drop: "no rule: drop"}]
+  - caption: "A dropped packet gets no answer at all, so the scanner waits out its timeout on every closed port before it tries the next."
+  - caption: "Then the guesses start: a SYN to port 22. The SSH rule accepts it, and srv1 answers."
+    send:
+      - {path: [mallory, fw1, srv1], label: "SYN :22", color: "#e8590c"}
+      - {path: [srv1, fw1, mallory], label: SYN-ACK, color: "#2b8a3e", at: 1.6}
+  - caption: "Every guess is a new connection, and fw1 lets each one in. So far it writes down nothing about either kind of packet: Task 1 adds the log statements."
+    ports: {fw1:eth1: {text: no log yet, tone: warn}}
 ```
 
 **Task 1.** On `fw1`, log what the firewall drops from the internet with the prefix `DROP-IN `, and new SSH connections it lets in with `SSH-NEW `, both to NFLOG group 1. Start ulogd with a JSON stack, and send its file to `siem` with rsyslog under the program name `firewall`:
@@ -187,6 +205,21 @@ live:
   match: SYN
   label: new SSH
   color: "#e8590c"
+tables:
+  "where each record is written":
+    columns: [host, file, what]
+    rows: []
+simulate:
+  - caption: "mallory opens a new SSH connection to srv1, and fw1 lets it through."
+    send: [{path: [mallory, fw1, srv1], label: "SYN :22", color: "#e8590c"}]
+  - caption: "The IDS gets a copy of the traffic on its sensor port. It has no address there: it only listens."
+    send: [{from: fw1, to: ids, label: copy, color: "#868e96"}]
+  - caption: "The fifth new SSH connection from one address within 60 seconds matches the site's rule sid:1000101, and Suricata writes an alert as one JSON line."
+    ports: {ids:eth1: {text: alert 1000101, tone: bad}}
+    tables: {"where each record is written": {set: [[ids, /var/log/suricata/eve.json, the alert]]}}
+  - caption: "On srv1, sshd hands each login attempt to the system log with the facility auth or authpriv, and rsyslog writes it to /var/log/auth.log: Failed password, then Accepted password."
+    tables: {"where each record is written": {set: [[srv1, /var/log/auth.log, each login attempt]]}}
+  - caption: "Both records stay on the host that wrote them. Nothing reaches siem until Task 2 forwards them."
 ```
 
 **Task 2.** Send the IDS's `eve.json` to `siem` under the program name `suricata`, and `srv1`'s auth and authpriv messages to `siem` in the traditional format:

@@ -59,7 +59,7 @@ Only three of the five steps can turn one word into several: brace expansion, wo
 
 The Portable Operating System Interface (POSIX) standard, which bash aims to follow, allows brace expansion but doesn't require it. If a shell has it, it must run before all the standard expansions. The standard's authors considered a variant that ran it after word splitting, and rejected it: if a variable or a command's output happened to look like a brace expression, it would be expanded by surprise, and a script could no longer trust a variable holding an arbitrary path ([POSIX.1-2024 Rationale, C.2.6](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)).
 
-Word splitting has a similar lesson. The splitting characters, set in the variable IFS (the internal field separator), are used only on the results of variables and substitutions. Earlier shells split every word with them, which had severe problems: the shell could no longer parse its own script, and there were important security implications ([POSIX.1-2024 Rationale, C.2.6](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)).
+Word splitting has a similar lesson. The splitting characters, set in the variable `IFS` (the internal field separator), are used only on the results of variables and substitutions. Earlier shells split every word with them, which had severe problems: the shell could no longer parse its own script, and there were important security implications ([POSIX.1-2024 Rationale, C.2.6](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)).
 
 </details>
 
@@ -163,7 +163,7 @@ bash looks at the disk only when a word holds an unquoted star, question mark or
 
 <details class="deeper"><summary>Going deeper: when a glob is too big</summary>
 
-All the names a glob produces must fit in the space the kernel allows for a new program's arguments and environment. POSIX lets a system advertise that limit as ARG_MAX. On Linux since 2.6.23, most architectures size it at a quarter of the stack size limit. Past it, starting the program fails with the error E2BIG, before the program runs at all ([execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html)). find's -exec ... + form (lab 4) sidesteps the limit: POSIX requires it to split the names into runs that each stay under ARG_MAX ([POSIX find](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html)).
+All the names a glob produces must fit in the space the kernel allows for a new program's arguments and environment. POSIX lets a system advertise that limit as ARG_MAX. On Linux since 2.6.23, most architectures size it at a quarter of the stack size limit. Past it, starting the program fails with the error `E2BIG`, before the program runs at all ([execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html)). find's -exec ... + form (lab 4) sidesteps the limit: POSIX requires it to split the names into runs that each stay under ARG_MAX ([POSIX find](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html)).
 
 </details>
 
@@ -517,7 +517,7 @@ labctl check shell-files-expansion
 - Notice it: `ls -la` before a wildcard `rm`, or `echo rm *` to see the words; names starting with `-` stand out.
 - Stop it: write `./*` instead of `*` so every name starts with `./`, and put `--` before file names (`rm -- *`), which most GNU tools read as "no more options".
 - Unquoted variables in scripts are split and globbed again: a file name with a space or a `*` from an untrusted source can make a script touch files it shouldn't. Quote every `"$var"`.
-- The splitting characters themselves were once a weapon. McIlroy notes that the research system's su of his day resets IFS (the variable that holds them; see the first fold), which he calls the burglars' favorite shell variable, and leaves the current directory out of the search path ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)). A privileged script should never trust the IFS or the search path it inherited.
+- The splitting characters themselves were once a weapon. McIlroy notes that the research system's su of his day resets `IFS` (the variable that holds them; see the first fold), which he calls the burglars' favorite shell variable, and leaves the current directory out of the search path ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)). A privileged script should never trust the `IFS` or the search path it inherited.
 
 ## Further consideration
 
@@ -542,9 +542,9 @@ labctl check shell-files-expansion
 - [glob(7)](https://man7.org/linux/man-pages/man7/glob.7.html): `*`, `?`, `[...]`, `[!...]` and the leading-dot rule (Part 1); also /etc/glob in UNIX V6 becoming a shell built-in (Background), the original empty-list rule against POSIX's unchanged pattern, slashes never matched by wildcards, and ranges following the locale's collating order
 - [bash(1), GNU Bash 5.3 manual page](https://man7.org/linux/man-pages/man1/bash.1.html): bash as a reimplementation of the Bourne shell with ksh and csh features; which expansions can add words; brace expansion being strictly textual, needing a comma or range, unsorted, zero-padded ranges; nullglob and failglob; PS4; the backslash inside double quotes; a single quote never inside single quotes; dollar-single-quotes (Concepts, Parts 1 to 4, Background)
 - [Bash FAQ](https://tiswww.case.edu/php/chet/bash/FAQ), hosted at Case Western Reserve University: A1, Brian Fox as the original author and Chet Ramey as maintainer; D2, bash's braces against csh's (Background, Part 2)
-- M. Douglas McIlroy, [A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986](https://www.cs.dartmouth.edu/~doug/reader.pdf), Bell Labs: the Bourne shell in v7, glob as a separate program in v1 because of the 8K shell, cp and mv cut back to one pair, su resetting IFS (Security lens, Background)
-- [POSIX.1-2024 Rationale, Shell and Utilities](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): C.2.2 on why few characters are special, C.2.2.2 on mixing quote kinds, C.2.2.4 on dollar-single-quotes, C.2.6 on optional brace expansion before all other expansions and the history of IFS, C.2.6.3 on the dollar-parentheses form, C.2.6.7 on quote removal's golden rule, C.2.14.3 on when patterns are matched against the disk (Concepts, Parts 1 to 4)
+- M. Douglas McIlroy, [A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986](https://www.cs.dartmouth.edu/~doug/reader.pdf), Bell Labs: the Bourne shell in v7, glob as a separate program in v1 because of the 8K shell, cp and mv cut back to one pair, su resetting `IFS` (Security lens, Background)
+- [POSIX.1-2024 Rationale, Shell and Utilities](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): C.2.2 on why few characters are special, C.2.2.2 on mixing quote kinds, C.2.2.4 on dollar-single-quotes, C.2.6 on optional brace expansion before all other expansions and the history of `IFS`, C.2.6.3 on the dollar-parentheses form, C.2.6.7 on quote removal's golden rule, C.2.14.3 on when patterns are matched against the disk (Concepts, Parts 1 to 4)
 - [locale(7)](https://man7.org/linux/man-pages/man7/locale.7.html): what a locale is (Part 1)
-- [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): ARG_MAX, the Linux argument-space limit and E2BIG (Part 1 fold)
+- [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): ARG_MAX, the Linux argument-space limit and `E2BIG` (Part 1 fold)
 - [POSIX find](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html): -exec ... + sets kept under ARG_MAX (Part 1 fold)
 - [GNU Coreutils manual, Common options](https://www.gnu.org/software/coreutils/manual/html_node/Common-options.html): `--` ends the options (Security lens)

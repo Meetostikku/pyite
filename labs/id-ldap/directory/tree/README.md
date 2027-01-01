@@ -192,6 +192,26 @@ exists before its children. The top entry is a `dcObject` (it holds `dc: harbor`
 (it holds `o: Harbor Logistics`): an entry may have several object classes, as long as exactly one chain
 of them is structural (`ldap-reading-design`).
 
+```show
+title: "What happened: people.ldif refused, base.ldif from the top down"
+text: "Step through Task 1's two ldapadd runs from ws1 to ldap1, and the tree ldap1 holds after each answer."
+tables:
+  "ldap1: entries under dc=harbor,dc=test":
+    columns: [entry, parent]
+    rows: []
+simulate:
+  - caption: "people.ldif first. ws1 binds as cn=admin,dc=harbor,dc=test and sends its first entry, uid=alice,ou=people,dc=harbor,dc=test."
+    send: [{path: [ws1, sw1, ldap1], label: "add uid=alice,ou=people…"}]
+  - caption: "Nothing exists yet, not even dc=harbor,dc=test. ldap1 refuses with No such object (32), and ldapadd stops: the rest of the file is never sent."
+    send: [{path: [ldap1, sw1, ws1], label: "No such object (32)", color: "#c92a2a"}]
+  - caption: "base.ldif. Its first entry is dc=harbor,dc=test itself, the top of the suffix slapd serves, and ldap1 adds it."
+    send: [{path: [ws1, sw1, ldap1], label: "add dc=harbor,dc=test"}, {path: [ldap1, sw1, ws1], label: success, color: "#2b8a3e", at: 1.6}]
+    tables: {"ldap1: entries under dc=harbor,dc=test": {set: [["dc=harbor,dc=test", "(top)"]]}}
+  - caption: "Then ou=people and ou=groups. Their parent exists now, so both are added. Each parent came before its children."
+    send: [{path: [ws1, sw1, ldap1], label: "add ou=people, ou=groups"}, {path: [ldap1, sw1, ws1], label: success, color: "#2b8a3e", at: 1.6}]
+    tables: {"ldap1: entries under dc=harbor,dc=test": {set: [["ou=people", "dc=harbor,dc=test"], ["ou=groups", "dc=harbor,dc=test"]]}}
+```
+
 ```quiz
 question: "Later, with the top entry in place, an ldapadd of uid=alice,ou=people,dc=harbor,dc=test stops with No such object (32) and matched DN dc=harbor,dc=test. What does the server tell you?"
 choices:

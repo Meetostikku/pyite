@@ -1729,7 +1729,7 @@ Arrays make per-key sums just as short. `b[$1] += $10` keeps one total per clien
 | Hold space | sed's second area, which carries text from one line to a later one | Part 3 |
 | Address (sed) | The line number, range or regex in front of a command that says which lines it applies to | Part 3 |
 | Condition and action | The two halves of an awk rule: when to act, and what to do | Part 4 |
-| END block | The awk action that runs once, after the last line | Part 4 |
+| `END` block | The awk action that runs once, after the last line | Part 4 |
 
 ## Verify
 
@@ -2040,7 +2040,7 @@ Each program documents the order it checks them in:
 
 Why a fixed path such as /usr/bin/editor instead of one named program? Debian Policy gives the reason: Debian ships many editors, and both the administrator and each user should be able to pick their own. The two paths for the editor and the pager "are managed through the dpkg 'alternatives' mechanism", so every package that provides an editor registers with update-alternatives, and one stable name points at whichever editor the administrator chose.
 
-The policy also lets programs check VISUAL, which then takes precedence over EDITOR ([Debian Policy §11.4](https://www.debian.org/doc/debian-policy/ch-customized-programs.html#editors-and-pagers)). The policy doesn't say why there are two variables at all.
+The policy also lets programs check `VISUAL`, which then takes precedence over `EDITOR` ([Debian Policy §11.4](https://www.debian.org/doc/debian-policy/ch-customized-programs.html#editors-and-pagers)). The policy doesn't say why there are two variables at all.
 
 ### See it
 
@@ -2129,7 +2129,7 @@ That is the real choice between the two editors. nano spends a modifier key on e
 - A substitution has a range, a pattern, a replacement and flags. You replaced the old server's name on every line and confirmed each match.
 - You deleted a whole section with a count before the delete command. A line range on the command line does the same.
 - nano has no modes: letters are always text and commands use the Ctrl key. Its bottom lines list the commands.
-- Programs that open an editor look in environment variables to choose it. You exported EDITOR from root's startup file, and only a new shell saw it.
+- Programs that open an editor look in environment variables to choose it. You exported `EDITOR` from root's startup file, and only a new shell saw it.
 
 ### Key terms
 
@@ -2145,7 +2145,7 @@ That is the real choice between the two editors. nano spends a modifier key on e
 | Range | The part in front of an Ex command that says which lines it applies to | Part 2 |
 | Flag | A letter at the end of a substitution, such as g for every match or c to confirm | Part 2 |
 | Environment variable | A named value that a program inherits from the shell that started it | Part 3 |
-| VISUAL and EDITOR | The two environment variables that name your editor | Part 3 |
+| `VISUAL` and `EDITOR` | The two environment variables that name your editor | Part 3 |
 
 ## Verify
 

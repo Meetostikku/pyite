@@ -123,7 +123,7 @@ fields:
 
 If a router may not split a packet that's too big for its outgoing link, what does it do? It drops the packet and tells the sender. The message is an **ICMPv6 Packet Too Big (PTB)**: Type `2`, Code `0` (RFC 4443 §3.2). It carries the 32-bit MTU of the narrow link, plus as much of the dropped packet as fits within 1280 bytes.
 
-The sender caches that Path MTU per destination and shrinks future packets to fit. This is **PMTUD** (RFC 8201). Linux keeps the value for `net.ipv6.route.mtu_expires`, 600 seconds ([Linux route.c](https://github.com/torvalds/linux/blob/master/net/ipv6/route.c) sets 10*60*HZ). What shrinking means depends on the protocol:
+The sender caches that Path MTU per destination and shrinks future packets to fit. This is **PMTUD** (RFC 8201). Linux keeps the value for `net.ipv6.route.mtu_expires`, 600 seconds ([Linux route.c](https://github.com/torvalds/linux/blob/master/net/ipv6/route.c) sets 10*60*`HZ`). What shrinking means depends on the protocol:
 
 - **TCP** makes its segments small enough to fit without fragmentation. The **Maximum Segment Size (MSS)** for the path becomes `1400 − 40 (IPv6) − 20 (TCP) = 1340` bytes. With the 12-byte TCP timestamps option in every segment, each carries `1328` bytes of data.
 - **UDP and ICMPv6** can't resize a datagram that's already built, so the sender fragments it at the source, with the Fragment extension header.

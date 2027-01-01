@@ -482,6 +482,17 @@ live:
   filter: tcp port 57400
   label: on-change
   color: "#c92a2a"
+simulate:
+  - caption: "r1's eth1 goes down. On the other end, srl1's ethernet-1/2 goes oper-state down."
+    links: {r1:eth1: down}
+  - caption: "srl1 doesn't wait for a sample: its on-change update crosses its telemetry link to gnmic on the collector at once."
+    send: [{path: [srl1, collector], label: oper-state down, color: "#c92a2a"}]
+  - caption: "gnmic's link-down trigger posts an alert to Alertmanager. Alertmanager waits its 1 s group_wait, then sends the page. In the capture the page came 1.06 s after the pull, all inside the collector."
+    ports: {collector:eth1: {text: LinkDownGNMI firing, tone: bad}}
+  - caption: "r1's eth1 comes back, srl1 sends up, and the link-up trigger posts the same alert with an endsAt in the past: the pager gets resolved."
+    links: {r1:eth1: up}
+    send: [{path: [srl1, collector], label: oper-state up, color: "#2b8a3e"}]
+    ports: {collector:eth1: {text: resolved, tone: ok}}
 ```
 
 ```quiz

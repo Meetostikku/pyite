@@ -336,7 +336,7 @@ The capture also shows the outer header's Flow Label, the field routers use to s
 
 **Why must it be the last segment?** RFC 8986 makes this a firm rule ("MUST") for the SID but does not say why. The lesson's own reasoning: the outer header is gone afterwards, and the segment list with it.
 
-**Table or neighbor?** There are two ways to finish a tunnel for IPv6. End.DT6 looks the inner address up in a table, so one SID covers every subnet in that table and new subnets need no new SID. Its sibling End.DX6 skips the table and sends everything to one set of adjacencies, in the simplest case one neighbor.
+**Table or neighbor?** There are two ways to finish a tunnel for IPv6. End.DT6 looks the inner address up in a table, so one SID covers every subnet in that table and new subnets need no new SID. Its sibling End.DX6 (Decapsulation and IPv6 Cross-Connect) skips the table and sends everything to one set of adjacencies, in the simplest case one neighbor.
 
 RFC 8986 calls the first the equivalent of a per-VRF (Virtual Routing and Forwarding) label in a Multiprotocol Label Switching (MPLS) virtual private network, one per customer table, and the second the equivalent of a per-CE (customer edge) label, one per customer-edge attachment ([§4.4, §4.6](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.4)). The next lab uses the IPv4 version of the second kind.
 

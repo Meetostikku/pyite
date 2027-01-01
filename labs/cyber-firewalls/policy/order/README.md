@@ -330,6 +330,33 @@ a pair is probed, and a line on another machine, so the record survives if `fw1`
 The allowed web flows (`R01`, `R02`) left neither. The `live` card showed every SYN from
 `inet-host` on the outside link; only the allowed ones had a SYN-ACK coming back.
 
+```show
+title: "What happened: the outside grid against the new denies"
+text: Step through our run of the outside grid after Task 2.
+tables:
+  "fw1: deny counters (packets)":
+    columns: [chain, packets]
+    rows:
+      - [outside_to_dmz, 0]
+      - [forward (no-pair), 0]
+simulate:
+  - caption: "D01: inet-host opens app1 on TCP 443. Outside to servers has no chain, so the SYN falls to the end of forward, is logged and dropped. The SYN is sent again once inside flowgrid's 1.5-second timeout, and that one is dropped too."
+    send: [{path: [inet-host, inet, fw1], label: "SYN app1:443 ×2", color: "#c92a2a", drop: deny no-pair}]
+    tables: {"fw1: deny counters (packets)": {set: [[forward (no-pair), 2]]}}
+  - caption: "D02: SSH to staff1. Outside to staff has no chain either, so the same deny counts both tries."
+    send: [{path: [inet-host, inet, fw1], label: "SYN staff1:22 ×2", color: "#c92a2a", drop: deny no-pair}]
+    tables: {"fw1: deny counters (packets)": {set: [[forward (no-pair), 4]]}}
+  - caption: "D03: SSH to web. Outside to the DMZ has a chain, which accepts only web services and DNS, so its own deny at the end counts the two SYNs."
+    send: [{path: [inet-host, inet, fw1], label: "SYN web:22 ×2", color: "#c92a2a", drop: deny outside_to_dmz}]
+    tables: {"fw1: deny counters (packets)": {set: [[outside_to_dmz, 2]]}}
+  - caption: fw1's log lines go to log1 in the management zone, where they arrive with the sender fw1 and the tag fw1-nflog.
+    send: [{from: fw1, to: log1, label: fw1-nflog lines, color: "#5f3dc4"}]
+  - caption: "R01 and R02, the allowed web flows, are accepted by outside_to_dmz. web answers with a SYN-ACK, and neither a counter nor the log moves."
+    send:
+      - {path: [inet-host, inet, fw1, web], label: SYN web, color: "#1c7ed6"}
+      - {path: [web, fw1, inet, inet-host], label: SYN-ACK, color: "#2b8a3e", at: 2}
+```
+
 ```quiz
 question: "A scan sends 10,000 SYNs that all hit the deny in staff_to_outside in one minute. What do the counter and the log show?"
 choices:

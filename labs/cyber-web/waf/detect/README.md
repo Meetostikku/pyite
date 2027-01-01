@@ -183,6 +183,29 @@ shop: GET / reached the application, from 192.168.20.10, for 198.51.100.10
 as a header. That header is a claim, not a fact: anyone who reaches `shop` directly can send their own.
 In the capture the requests into `shop` now come from `waf`. Nothing is inspected yet.
 
+```show
+title: "What happened: two connections instead of one"
+text: Step through the customer's request before and after the proxy.
+tables:
+  "shop: who sent GET /":
+    columns: [when, connected from, X-Forwarded-For]
+    rows: []
+simulate:
+  - caption: Before Task 1, client's request goes through r1 and fw1 straight to shop. shop's peer is the customer itself.
+    send: [{path: [client, r1, fw1, shop], label: GET /, color: "#1c7ed6"}]
+    tables: {"shop: who sent GET /": {set: [[before the proxy, 198.51.100.10, none]]}}
+  - caption: After Task 1, client asks for http://waf/. Its TCP connection ends at waf, which reads the whole request.
+    send: [{path: [client, r1, fw1, waf], label: GET /, color: "#1c7ed6"}]
+    ports: {waf:eth1: {text: nginx proxy, tone: info}}
+  - caption: waf opens a second connection of its own to shop, keeps the Host header and adds X-Forwarded-For with the customer's address.
+    send: [{path: [waf, fw1, shop], label: GET / + XFF, color: "#2b8a3e"}]
+    tables: {"shop: who sent GET /": {set: [[through waf, 192.168.20.10, 198.51.100.10]]}}
+  - caption: shop's answer goes back to waf, and waf sends it on to client over the first connection.
+    send:
+      - {path: [shop, fw1, waf], label: "from .20.10, for …", color: "#868e96"}
+      - {path: [waf, fw1, r1, client], label: answer, color: "#868e96", at: 1.5}
+```
+
 ```quiz
 question: "Through the proxy, shop reports `from 192.168.20.10, for 198.51.100.10`. Which of the two addresses can shop trust, and why?"
 choices:
@@ -265,6 +288,38 @@ The one miss is instructive:
 `| whoami` matched four rules, `; id` none. A generic rule set can't flag every two-letter word after a
 semicolon without flagging ordinary text too; `websec-waf-tuning` closes that gap with a rule that knows
 this one page.
+
+```show
+title: "What happened: nine attacks reach shop, eight leave an entry"
+text: Step through the replay with the engine in DetectionOnly.
+tables:
+  "waf: audit log entries":
+    columns: [attack, rule families]
+    rows: []
+simulate:
+  - caption: attacker sends sqli-login through r1 and fw1 to waf. Rule 942100 matches the user field, and 949110 reports the score of 5.
+    send: [{path: [attacker, r1, fw1, waf], label: POST /login, color: "#c92a2a"}]
+    tables: {"waf: audit log entries": {set: [[sqli-login, "942 → 949110"]]}}
+  - caption: waf still hands the request to shop, and attacker gets 200. The audit log keeps the entry.
+    send:
+      - {path: [waf, fw1, shop], label: POST /login, color: "#c92a2a"}
+      - {path: [waf, fw1, r1, attacker], label: "200", color: "#2b8a3e", at: 1.5}
+  - caption: Six more attacks are scored the same way, each by its own family of rules, and each reaches shop.
+    send:
+      - {path: [attacker, r1, fw1, waf], label: 6 attacks, color: "#c92a2a"}
+      - {path: [waf, fw1, shop], label: 6 attacks, color: "#c92a2a", at: 2.2}
+    tables: {"waf: audit log entries": {set: [[sqli-union, "942 → 949110"], [xss-search, "941 → 949110"], [xss-review, "941 → 949110"], [traversal, "930, 932 → 949110"], [cmd-pipe, "932 → 949110"], [ssrf-metadata, "931, 934 → 949110"]]}}
+  - caption: "crs-test, CRS's own install test, matches 930120 and 932160. Eight entries so far."
+    send:
+      - {path: [attacker, r1, fw1, waf], label: crs-test, color: "#c92a2a"}
+      - {path: [waf, fw1, shop], label: crs-test, color: "#c92a2a", at: 2.2}
+    tables: {"waf: audit log entries": {set: [[crs-test, "930, 932 → 949110"]]}}
+  - caption: "cmd-semicolon, host=warehouse; id, matches no rule at all. It reaches shop like the rest, and the audit log gets no entry."
+    send:
+      - {path: [attacker, r1, fw1, waf], label: "GET /ping", color: "#c92a2a"}
+      - {path: [waf, fw1, shop], label: "GET /ping", color: "#c92a2a", at: 2.2}
+    ports: {waf:eth1: {text: no entry, tone: warn}}
+```
 
 ```quiz
 question: "In detection only, the audit log shows 949110 'Inbound Anomaly Score Exceeded (Total Score: 5)' for the login attack, but the attacker got 200. Why?"

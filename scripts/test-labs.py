@@ -41,11 +41,20 @@ and its peak goes into labs/_sizes/<lab id>.json, a committed file per lab that 
 prefers (Gitea #1488). A "SIZE <id> <MB> MB peak" line in each lab's block says what was measured, so
 the CI box's logs carry it too (scripts/dev/sizes-from-ci.py). The file is rewritten only when the peak
 moves by more than 10%. PYITE_NO_SIZES=1 measures without writing.
+
+Failure records (Gitea #2992): when infra/ci-obs/failrec/failrec.py is there, every check (before, after, live),
+solution, setup and deploy outcome also goes into a ci-failrec/1 record (runner test-labs, case = lab id), through
+that library's own folder and CI_* variables (plans/ci-observability.md §6.6). A pass before the solution is a
+fail there (the lab gives the check away); a check failing before it is a pass. Without the library nothing
+changes and no record is written.
 """
 from __future__ import annotations
 
+import ast
+import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -61,6 +70,9 @@ BASELINE_WAIT, EARLY_WAIT = 90, 60   # before the solution: baselines to pass, a
 LIVE = os.environ.get("LIVE_CARDS", "") not in ("", "0")   # --live sets it too (main())
 
 
+LAST_OUTPUT = [""]   # the last quiet labctl's output, for a DEPLOY-FAIL's failure record (#2992)
+
+
 def labctl(*args: str, quiet: bool = False) -> int:
     """Run labctl; quiet keeps its output to itself, except on failure, when its last lines are printed
     so a DEPLOY-FAIL says why (#684). Its heartbeat lines (`labctl: still …`) pass through at once."""
@@ -74,6 +86,7 @@ def labctl(*args: str, quiet: bool = False) -> int:
         else:
             lines.append(ln)
     p.wait()
+    LAST_OUTPUT[0] = "".join(lines)
     if p.returncode and p.returncode != 3:   # 3: a setup script failed, which the caller reports itself (#1948)
         tail = "".join(lines).rstrip().splitlines()[-15:]
         print(f"  labctl {' '.join(args)} exited {p.returncode}:", *(f"    | {ln}" for ln in tail), sep="\n", flush=True)
@@ -112,6 +125,143 @@ def show(results: list[dict]) -> None:
                 if extra:
                     print(f"        {extra}")
             print("".join(f"        | {ln}\n" for ln in (r.get("output") or "").rstrip().splitlines()[-15:]), end="")
+
+
+# ---------------------------------------------------------------- failure records (ci-failrec/1, Gitea #2992)
+
+FAILREC_PY = REPO / "infra" / "ci-obs" / "failrec" / "failrec.py"
+FAILREC = None   # the open failrec.Run while main() runs, when the library loaded
+
+
+def load_failrec(path: Path = FAILREC_PY):
+    """The failrec writer module, or None when it is missing or fails to import: the test runs as before."""
+    try:
+        if not path.is_file():
+            return None
+        spec = importlib.util.spec_from_file_location("failrec", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:
+        return None
+
+
+def fr_record(outcome: str, lab, step: str, name: str, **kw) -> None:
+    """One record; never lets the writer (or a stand-in lab missing a field) fail the test."""
+    if FAILREC is None:
+        return
+    try:
+        FAILREC.record(outcome, case=getattr(lab, "id", str(lab)), step=step, name=name, **kw)
+    except Exception:
+        pass
+
+
+def _expected(check: dict) -> str | None:
+    """What the check matches its output against, in its own words."""
+    parts = []
+    if "contains" in check:
+        parts.append(f"output contains {str(check['contains'])!r}")
+    if "not_contains" in check:
+        parts.append(f"output does not contain {str(check['not_contains'])!r}")
+    if "regex" in check:
+        parts.append(f"output matches /{check['regex']}/")
+    if "jq" in check:
+        return str(check.get("equals", "true"))   # a jq check's actual is the value it got
+    return "; ".join(parts) or None
+
+
+def _actual(check: dict, r: dict) -> str | None:
+    detail = r.get("detail") or None
+    if detail and "jq" in check:   # "jq .x = 'got', expected 'want'" (core.eval_check)
+        m = re.match(r"jq .* = (.*), expected .*$", detail, re.S)
+        if m:
+            try:
+                return str(ast.literal_eval(m.group(1)))
+            except (ValueError, SyntaxError):
+                return m.group(1)
+    return detail
+
+
+def fr_checks(phase: str, lab, checks: list[dict], results: list[dict], before: bool = False) -> None:
+    """A record per check of one phase. Before the solution a check is meant to fail (unless it is a
+    baseline), so there its outcome is the test's verdict: a pass there is the fail."""
+    if FAILREC is None:
+        return
+    for c, r in zip(checks, results):
+        meant = is_baseline(c) or not before
+        good = bool(r.get("ok")) == meant
+        name = str(r.get("name") or c.get("name") or c.get("cmd"))
+        kw = {"duration_s": r.get("duration_s")}
+        if not good:
+            if r.get("ok"):   # passed before the solution
+                kw.update(expected="the check fails before the solution", actual="it passed",
+                          message="passed before the solution: the lab gives it away, or it tests nothing")
+            else:
+                kw.update(expected=_expected(c), actual=_actual(c, r), message=r.get("detail") or "check failed")
+            kw.update(command=r.get("cmd") or c.get("cmd"), stdout=r.get("output") or None)
+        else:
+            kw["command"] = r.get("cmd") or c.get("cmd")
+        fr_record("pass" if good else "fail", lab, f"{phase} / {c.get('part') or name}", name, **kw)
+
+
+def fr_live(lab, results: list[dict]) -> None:
+    """A record per Live card played (livecheck.result)."""
+    for r in results:
+        name = str(r.get("title"))
+        kw = {}
+        if not r.get("ok"):
+            kw = {"expected": f"a packet on {r.get('link')} matching filter {r.get('filter') or '(none)'!r},"
+                              f" match {r.get('match') or '(any)'!r}",
+                  "actual": r.get("detail"), "message": r.get("detail"),
+                  "stdout": "\n".join([f"traffic: {', '.join(r.get('tests') or []) or 'the lab’s own'}",
+                                       *(r.get("notes") or [])])}
+        fr_record("pass" if r.get("ok") else "fail", lab, f"live / {name}", name, **kw)
+
+
+def fr_start_failed(lab, start_args: list[str], rc: int, failed: dict) -> None:
+    """SETUP-FAIL and DEPLOY-FAIL: the runner could not build the lab, so outcome error."""
+    run_dir = getattr(lab, "run_dir", None)
+    setup_log = Path(run_dir) / core.SETUP_FILE if run_dir else None
+    arts = [{"kind": "log", "path": str(setup_log)}] if setup_log and setup_log.is_file() else []
+    for n, f in sorted(failed.items()):
+        fr_record("error", lab, f"setup / {n}", f"setup script on {n}", command=f.get("command"),
+                  actual=f"exited {f.get('rc')}", message=f"setup script on {n} exited {f.get('rc')}",
+                  stderr="\n".join(f.get("tail") or []) or None, artifacts=arts)
+    if not failed and rc:
+        fr_record("error", lab, "deploy", "labctl start", command=" ".join(["labctl", "start", "--keep", *start_args]),
+                  actual=f"exited {rc}", message=f"labctl start exited {rc}", stderr=LAST_OUTPUT[0] or None,
+                  artifacts=arts)
+
+
+def timed(fn):
+    """core.eval_check with its duration_s, for the records."""
+    def eval_check(*a, **k):
+        t0 = time.monotonic()
+        r = fn(*a, **k)
+        if isinstance(r, dict):
+            r["duration_s"] = round(time.monotonic() - t0, 3)
+        return r
+    eval_check.failrec_timed = True
+    return eval_check
+
+
+_CI_IMAGES_SET = "CI_IMAGES" in os.environ   # the pipeline's own CI_IMAGES wins
+
+
+def set_images(lab) -> None:
+    """CI_IMAGES for this lab's records: each image of its deployed topology and its local image id."""
+    if FAILREC is None or _CI_IMAGES_SET:
+        return
+    os.environ.pop("CI_IMAGES", None)
+    try:
+        imgs = core.topo_images(core._load_yaml(Path(lab.topo_file).read_text()))
+        out = {}
+        for i in sorted(imgs):
+            r = core.priv.docker_read(["image", "inspect", "--format", "{{.Id}}", i])
+            out[i] = r.stdout.strip() if not r.returncode else None
+        os.environ["CI_IMAGES"] = json.dumps(out)
+    except Exception:
+        pass
 
 
 class Peak:
@@ -211,9 +361,12 @@ def _test_one(target: str, lab: core.Lab, step: int | None, settle: int) -> str:
     cards = livecheck.cards(lab) if LIVE else []
     start = [target, "--at", str(step)] if step else [target]
     rc = labctl("start", "--keep", *start, quiet=True)
+    set_images(lab)
     failed = core.setup_failed(lab)   # a node's setup script failed: the lab is half built, its checks mean nothing (#1948)
     for n, f in sorted(failed.items()):
         print(f"  SETUP-FAIL  {n}: {f['command']} exited {f['rc']}", *(f"    | {ln}" for ln in f["tail"]), sep="\n")
+    if failed or rc:
+        fr_start_failed(lab, start, rc, failed)
     if failed:
         return f"BAD  {lab.id}  {core.setup_text(failed, tail=False)}"
     if rc:
@@ -223,9 +376,12 @@ def _test_one(target: str, lab: core.Lab, step: int | None, settle: int) -> str:
     for x in leaks:
         print(f"  SETUP-READABLE  {x}")
     if leaks:
+        fr_record("fail", lab, "setup", "setup scripts not readable on the nodes", actual="\n".join(map(str, leaks)),
+                  message=f"setup scripts readable on the nodes ({len(leaks)})")
         return f"BAD  {lab.id}  setup scripts readable on the nodes ({len(leaks)})"
     checks = lab.data.get("checks") or []
     if not checks:
+        fr_record("fail", lab, "checks", "the lab has checks", message="no checks")
         return f"BAD  {lab.id}  before=- after=- (no checks)"
     before = core.run_checks(lab, check_waits=False)
     # A lab still converging (a BGP session not up yet) can't show its fault: wait for its baselines. A lab with
@@ -248,8 +404,10 @@ def _test_one(target: str, lab: core.Lab, step: int | None, settle: int) -> str:
     if informational:   # an informational lab (the big labs): nothing to solve, all must pass
         print("  informational lab (baseline checks only):")
         show(before)
+        fr_checks("baseline", lab, checks, before)
         bad = sum(not r["ok"] for r in before)
         lv = live_pass(lab, cards, solve=False)[0] if cards else []
+        fr_live(lab, lv)
         livecheck.show([], [c for c in cards if c.skip])
         return f"{'BAD' if bad or not all(r['ok'] for r in lv) else 'OK '}  {lab.id}  baseline={'pass' if not bad else f'FAIL({bad})'}{live_word(cards, lv)}"
     early = [r for c, r in zip(checks, before) if r["ok"] and not is_baseline(c)]
@@ -261,12 +419,14 @@ def _test_one(target: str, lab: core.Lab, step: int | None, settle: int) -> str:
     print(f"  before the solution: {sum(not r['ok'] for r in before)}/{len(before)} checks fail")
     for r in early:   # these should have failed: the lab gives them away, or they test nothing
         print(f"  PASSED-BEFORE  [{r['node']}] {r['name']}")
+    fr_checks("before", lab, checks, before, before=True)
     after: list[dict] = []
 
     def checks_after():
         after[:] = core.run_checks(lab, wait=WAIT)
         print("  after the solution:")
         show(after)
+        fr_checks("after", lab, checks, after)
     if cards:
         t0 = time.monotonic()
         lv, solved = live_pass(lab, cards, solve=True, after_checks=checks_after)
@@ -276,6 +436,10 @@ def _test_one(target: str, lab: core.Lab, step: int | None, settle: int) -> str:
         lv = []
         solved = labctl("solve", lab.id) == 0   # a node's solution that fails makes the lab BAD, checks or not (#1704)
         checks_after()
+    fr_live(lab, lv)
+    if not solved:
+        fr_record("fail", lab, "solve", "the solution applies", command=f"labctl solve {lab.id}",
+                  message="a node's solution step failed")
     ok_after = all(r["ok"] for r in after)
     b = f"{len(early)}-passed-early" if early else "fails"
     a = "pass" if ok_after else f"FAIL({sum(not r['ok'] for r in after)})"
@@ -326,6 +490,39 @@ def main() -> int:
         hint = "" if prefix else " exactly (--prefix matches the start of ids)"
         print(f"no lab matches {' '.join(args)}{hint}")
         return 1
+    open_failrec()
+    try:
+        return _run(groups)
+    finally:
+        close_failrec()
+
+
+def open_failrec() -> None:
+    """Start this run's failure records (#2992), when the writer library is there."""
+    global FAILREC
+    mod = load_failrec()
+    if mod is None:
+        return
+    try:
+        FAILREC = mod.Run("test-labs", case_kind="lab")
+    except Exception:
+        FAILREC = None
+        return
+    if not getattr(core.eval_check, "failrec_timed", False):
+        core.eval_check = timed(core.eval_check)   # run_checks calls it by name: each result gets its duration
+
+
+def close_failrec() -> None:
+    global FAILREC
+    if FAILREC is not None:
+        try:
+            FAILREC.close()
+        except Exception:
+            pass
+    FAILREC = None
+
+
+def _run(groups: list[tuple[str, list[core.Lab]]]) -> int:
     summary = []
     for target, labs in groups:
         series = labs[0].series is not None

@@ -148,6 +148,31 @@ synchronize (SYN) segments to 5432 that fell through to the drop policy (6 packe
 retransmissions). The same rules on fw1 would have needed zones; on br1 they need only srv1's
 address, because br1 has only one thing behind it.
 
+```show
+title: "What happened: br1's filter on the probe"
+text: Step through client's probe of srv1's four open ports, with Task 1's rules on br1.
+start:
+  ports: {br1:eth1: {text: "no IP address", tone: muted}}
+tables:
+  "client probes srv1":
+    columns: [port, before Task 1, after]
+    rows:
+      - [22, open, ""]
+      - [80, open, ""]
+      - [443, open, ""]
+      - [5432, open, ""]
+simulate:
+  - caption: client's SYNs to 22, 80 and 443 reach br1 from rb. Each matches the rule for srv1's three services as a new connection, and br1 bridges it on.
+    send: [{path: [client, ra, fw1, rb, br1, srv1], label: "SYN :22 :80 :443", color: "#1c7ed6"}]
+  - caption: srv1's answers are established traffic, so br1 lets them back. The three ports show open.
+    send: [{path: [srv1, br1, rb, fw1, ra, client], label: SYN-ACK, color: "#2b8a3e"}]
+    tables: {"client probes srv1": {set: [[22, open, open], [80, open, open], [443, open, open]]}}
+  - caption: The SYN to 5432 matches no accept rule. The last counter counts it and the drop policy drops it, 6 packets in our run with the retransmissions.
+    send: [{path: [client, ra, fw1, rb, br1], label: "SYN :5432", color: "#1c7ed6", drop: policy drop}]
+    tables: {"client probes srv1": {set: [[5432, open, closed]]}}
+  - caption: rb and srv1 are unchanged, and br1 still has no address on the wire, only lo and its management interface eth0.
+```
+
 ```quiz
 question: "rb's interface address changes from 192.168.30.1 to 192.168.30.254. What must change on br1?"
 choices:

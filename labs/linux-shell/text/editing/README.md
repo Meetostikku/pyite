@@ -338,7 +338,7 @@ Each program documents the order it checks them in:
 
 Why a fixed path such as /usr/bin/editor instead of one named program? Debian Policy gives the reason: Debian ships many editors, and both the administrator and each user should be able to pick their own. The two paths for the editor and the pager "are managed through the dpkg 'alternatives' mechanism", so every package that provides an editor registers with update-alternatives, and one stable name points at whichever editor the administrator chose.
 
-The policy also lets programs check VISUAL, which then takes precedence over EDITOR ([Debian Policy §11.4](https://www.debian.org/doc/debian-policy/ch-customized-programs.html#editors-and-pagers)). The policy doesn't say why there are two variables at all.
+The policy also lets programs check `VISUAL`, which then takes precedence over `EDITOR` ([Debian Policy §11.4](https://www.debian.org/doc/debian-policy/ch-customized-programs.html#editors-and-pagers)). The policy doesn't say why there are two variables at all.
 
 ### See it
 
@@ -463,7 +463,7 @@ choices:
 - A substitution has a range, a pattern, a replacement and flags. You replaced the old server's name on every line and confirmed each match.
 - You deleted a whole section with a count before the delete command. A line range on the command line does the same.
 - nano has no modes: letters are always text and commands use the Ctrl key. Its bottom lines list the commands.
-- Programs that open an editor look in environment variables to choose it. You exported EDITOR from root's startup file, and only a new shell saw it.
+- Programs that open an editor look in environment variables to choose it. You exported `EDITOR` from root's startup file, and only a new shell saw it.
 
 ### Key terms
 
@@ -479,7 +479,7 @@ choices:
 | Range | The part in front of an Ex command that says which lines it applies to | Part 2 |
 | Flag | A letter at the end of a substitution, such as g for every match or c to confirm | Part 2 |
 | Environment variable | A named value that a program inherits from the shell that started it | Part 3 |
-| VISUAL and EDITOR | The two environment variables that name your editor | Part 3 |
+| `VISUAL` and `EDITOR` | The two environment variables that name your editor | Part 3 |
 
 ## Verify
 

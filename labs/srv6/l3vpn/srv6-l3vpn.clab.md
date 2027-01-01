@@ -282,7 +282,7 @@ The SRv6 parts of the route should pass through a reflector unchanged as long as
 - You brought up one iBGP session between the IPv6 loopbacks of pe1 and pe2 that can carry both VPNv4 and VPNv6. The IP version of the session says nothing about what flows through it.
 - Each router lists its address families as capabilities when the session opens. A family left out on one side doesn't stop the session, so look at the summary of each family.
 - A number under State/PfxRcd proves the session is Established with that family negotiated. It is 0 here because VRF cust-a has not been exported yet.
-- Binding BGP to locator MAIN creates no SIDs yet. It tells bgpd which pool to draw from, and Zebra hands out every SID, so bgpd and isisd can't collide.
+- Binding BGP to locator `MAIN` creates no SIDs yet. It tells bgpd which pool to draw from, and Zebra hands out every SID, so bgpd and isisd can't collide.
 - A misspelled locator name is accepted and nothing looks wrong in this lab, so read the name and its prefix back from BGP.
 
 ### Key terms
@@ -298,7 +298,7 @@ The SRv6 parts of the route should pass through a reflector unchanged as long as
 | Route Distinguisher (RD) | 8 bytes in front of a customer route that keep overlapping addresses unique inside BGP | MP-BGP over IPv6 carrying VPNv4 and VPNv6 |
 | Route Target (RT) | An extended community that decides which VRFs import a route | MP-BGP over IPv6 carrying VPNv4 and VPNv6 |
 | VRF device | A Linux virtual interface bound to one routing table, 100 for cust-a | The customer's own table: Linux VRF cust-a |
-| Zebra | FRR's central daemon, which owns the kernel routing table, holds the locator and hands out every SID | Binding BGP to Zebra's MAIN locator |
+| Zebra | FRR's central daemon, which owns the kernel routing table, holds the locator and hands out every SID | Binding BGP to Zebra's `MAIN` locator |
 
 ## Verify
 
@@ -429,7 +429,7 @@ FRR rebuilds the full SID only when it installs the route in Zebra. A router tha
 
 **What the behaviors do.** Both mean "decapsulate, then look up in a specific table". Each does the job of an MPLS per-VRF VPN label.
 
-**Why look up again?** In this lesson's reading, a PE might have several Customer Edge (CE) routers in one VRF, and one SID for all of them can't say which one is meant. So the SID picks the table, and the table picks the CE. The alternative is a cross-connect SID, End.DX4 or End.DX6 (Endpoint with Decapsulation and IPv4 or IPv6 Cross-Connect). It names one neighbor and skips the table, which RFC 8986 compares to a per-CE label in MPLS ([§4.5](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.5)). That costs a SID for every CE instead of one for the whole VRF. The labs use table SIDs because those are what FRR 10.4's BGP requests.
+**Why look up again?** In this lesson's reading, a PE might have several Customer Edge (CE) routers in one VRF, and one SID for all of them can't say which one is meant. So the SID picks the table, and the table picks the CE. The alternative is a cross-connect SID, End.DX4 or End.DX6 (Decapsulation and IPv4 Cross-Connect, or Decapsulation and IPv6 Cross-Connect). It names one neighbor and skips the table, which RFC 8986 compares to a per-CE label in MPLS ([§4.5](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.5)). That costs a SID for every CE instead of one for the whole VRF. The labs use table SIDs because those are what FRR 10.4's BGP requests.
 
 | Behavior | RFC 8986 | Accepts a payload of | Upper-layer header |
 |---|---|---|---|

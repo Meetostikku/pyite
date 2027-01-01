@@ -1,0 +1,365 @@
+{
+ "_note": "Made from labctl/tests/fixtures/fibpath and fixtures/vxlan and fixtures/rmap (recorded on the Yoga, FRR 10.4.5, 2026-12-30) by fibpath.walk and vxlan.tunnels and rmap.hits: what GET route-path, GET vxlan and GET route-maps answer there.",
+ "route_path": {
+  "lab": "srmpls-segment-routing-prefix-node-sids",
+  "answer": {
+   "from": "h1",
+   "dst": "192.168.2.10",
+   "dst_node": "h2",
+   "paths": [
+    [
+     {
+      "node": "h1",
+      "next": "r1",
+      "out_if": "eth1",
+      "via": "192.168.1.1",
+      "proto": "kernel",
+      "op": "ip",
+      "stack_in": [],
+      "stack": [],
+      "links": [
+       "h1:eth1--r1:eth3"
+      ]
+     },
+     {
+      "node": "r1",
+      "next": "r2",
+      "out_if": "eth1",
+      "via": "10.0.1.1",
+      "proto": "bgp",
+      "op": "push",
+      "stack_in": [],
+      "stack": [
+       16005
+      ],
+      "links": [
+       "r1:eth1--r2:eth1"
+      ]
+     },
+     {
+      "node": "r2",
+      "next": "r3",
+      "out_if": "eth2",
+      "via": "10.0.3.1",
+      "proto": "SR (IS-IS)",
+      "op": "swap",
+      "stack_in": [
+       16005
+      ],
+      "stack": [
+       16005
+      ],
+      "links": [
+       "r2:eth2--r3:eth1"
+      ]
+     },
+     {
+      "node": "r3",
+      "next": "r5",
+      "out_if": "eth2",
+      "via": "10.0.4.1",
+      "proto": "SR (IS-IS)",
+      "op": "pop",
+      "stack_in": [
+       16005
+      ],
+      "stack": [],
+      "links": [
+       "r3:eth2--r5:eth1"
+      ]
+     },
+     {
+      "node": "r5",
+      "next": "h2",
+      "out_if": "eth3",
+      "via": "",
+      "proto": "connected",
+      "op": "ip",
+      "stack_in": [],
+      "stack": [],
+      "links": [
+       "r5:eth3--h2:eth1"
+      ]
+     }
+    ]
+   ],
+   "end": [
+    "reached"
+   ]
+  }
+ },
+ "vxlan": {
+  "lab": "dc-evpn-vxlan-l2-route-type-2-forwarding-frr",
+  "answer": {
+   "vteps": {
+    "leaf1": [
+     {
+      "vni": 10010,
+      "if": "vxlan10010",
+      "local": "10.255.0.11",
+      "port": 4789,
+      "bridge": "br10",
+      "remote": "",
+      "group": "",
+      "up": true,
+      "remotes": [
+       "10.255.0.12"
+      ],
+      "flood": "HER",
+      "type": "L2",
+      "evpn": true
+     }
+    ],
+    "leaf2": [
+     {
+      "vni": 10010,
+      "if": "vxlan10010",
+      "local": "10.255.0.12",
+      "port": 4789,
+      "bridge": "br10",
+      "remote": "",
+      "group": "",
+      "up": true,
+      "remotes": [
+       "10.255.0.11"
+      ],
+      "flood": "HER",
+      "type": "L2",
+      "evpn": true
+     }
+    ]
+   },
+   "tunnels": [
+    {
+     "a": "leaf1",
+     "b": "leaf2",
+     "vnis": [
+      10010
+     ],
+     "flood": "HER",
+     "from": [
+      "leaf1",
+      "leaf2"
+     ]
+    }
+   ],
+   "loose": []
+  }
+ },
+ "route_maps": {
+  "lab": "bgp-best-path-decision-localpref-frr",
+  "answer": {
+   "hits": [
+    {
+     "node": "edge1",
+     "peer": "10.0.1.1",
+     "peer_node": "isp1",
+     "peer_if": "eth1",
+     "afi": "IPv4",
+     "dir": "in",
+     "map": "import-isp1",
+     "rules": [
+      {
+       "seq": 10,
+       "type": "permit",
+       "invoked": 1,
+       "match": [
+        "ip address prefix-list pfx-lp"
+       ],
+       "set": [
+        "local-preference 200"
+       ]
+      },
+      {
+       "seq": 100,
+       "type": "permit",
+       "invoked": 14,
+       "match": [],
+       "set": []
+      }
+     ],
+     "invoked": 15,
+     "nomatch": 0
+    },
+    {
+     "node": "edge1",
+     "peer": "10.0.1.1",
+     "peer_node": "isp1",
+     "peer_if": "eth1",
+     "afi": "IPv4",
+     "dir": "out",
+     "map": "export-ebgp",
+     "rules": [
+      {
+       "seq": 10,
+       "type": "permit",
+       "invoked": 4,
+       "match": [
+        "ip address prefix-list LOCAL-LAN"
+       ],
+       "set": []
+      }
+     ],
+     "invoked": 29,
+     "nomatch": 25
+    },
+    {
+     "node": "edge1",
+     "peer": "10.0.2.1",
+     "peer_node": "isp2",
+     "peer_if": "eth1",
+     "afi": "IPv4",
+     "dir": "in",
+     "map": "import-isp2",
+     "rules": [
+      {
+       "seq": 100,
+       "type": "permit",
+       "invoked": 10,
+       "match": [],
+       "set": []
+      }
+     ],
+     "invoked": 10,
+     "nomatch": 0
+    },
+    {
+     "node": "edge1",
+     "peer": "10.0.2.1",
+     "peer_node": "isp2",
+     "peer_if": "eth1",
+     "afi": "IPv4",
+     "dir": "out",
+     "map": "export-ebgp",
+     "rules": [
+      {
+       "seq": 10,
+       "type": "permit",
+       "invoked": 4,
+       "match": [
+        "ip address prefix-list LOCAL-LAN"
+       ],
+       "set": []
+      }
+     ],
+     "invoked": 29,
+     "nomatch": 25
+    },
+    {
+     "node": "edge2",
+     "peer": "10.0.4.1",
+     "peer_node": "isp2",
+     "peer_if": "eth2",
+     "afi": "IPv4",
+     "dir": "in",
+     "map": "ISP-IN",
+     "rules": [
+      {
+       "seq": 10,
+       "type": "permit",
+       "invoked": 10,
+       "match": [],
+       "set": []
+      }
+     ],
+     "invoked": 10,
+     "nomatch": 0
+    },
+    {
+     "node": "edge2",
+     "peer": "10.0.4.1",
+     "peer_node": "isp2",
+     "peer_if": "eth2",
+     "afi": "IPv4",
+     "dir": "out",
+     "map": "ISP-OUT",
+     "rules": [
+      {
+       "seq": 10,
+       "type": "permit",
+       "invoked": 1,
+       "match": [
+        "ip address prefix-list LOCAL-LAN"
+       ],
+       "set": []
+      }
+     ],
+     "invoked": 17,
+     "nomatch": 16
+    }
+   ]
+  }
+ },
+ "acl_probe": {
+  "lab": "compliance-controls-boundary",
+  "_note": "answers: acltrace.hits on fw1's recorded traces (fixtures/acltrace); the route path ext1 -> fw1 -> srv1 is written in the spec from the lab's links",
+  "tcp80": {
+   "from": "ext1",
+   "dst": "192.168.2.10",
+   "dst_node": "srv1",
+   "skipped": [
+    "ext1",
+    "srv1"
+   ],
+   "proto": "tcp",
+   "port": "80",
+   "sent": {
+    "reached": true,
+    "words": "the connection opened"
+   },
+   "nodes": {
+    "fw1": {
+     "hits": [
+      {
+       "dir": "request",
+       "table": "boundary",
+       "chain": "forward",
+       "rule": "iifname \"eth1\" ip daddr 192.168.2.10 tcp dport 80 accept",
+       "comment": "Internet to the intranet page",
+       "verdict": "accept"
+      },
+      {
+       "dir": "reply",
+       "table": "boundary",
+       "chain": "forward",
+       "rule": "ct state established,related accept",
+       "comment": "",
+       "verdict": "accept"
+      }
+     ],
+     "dropped": false
+    }
+   }
+  },
+  "tcp22": {
+   "from": "ext1",
+   "dst": "192.168.2.10",
+   "dst_node": "srv1",
+   "skipped": [
+    "ext1",
+    "srv1"
+   ],
+   "proto": "tcp",
+   "port": "22",
+   "sent": {
+    "reached": null,
+    "words": "no answer in 1 s"
+   },
+   "nodes": {
+    "fw1": {
+     "hits": [
+      {
+       "dir": "request",
+       "table": "boundary",
+       "chain": "forward",
+       "rule": "policy",
+       "comment": "",
+       "verdict": "drop"
+      }
+     ],
+     "dropped": true
+    }
+   }
+  }
+ }
+}

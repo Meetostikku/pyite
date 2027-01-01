@@ -487,7 +487,7 @@ The manual page explains why that was tolerated: the hardware was too slow to cr
 | `-r` | keeps backslashes as they are: measured, `read` turns the line `a\b` into `ab`, and `read -r` keeps `a\b` |
 | `< /etc/passwd` after `done` | feeds the file to the whole loop, one line per `read` |
 
-**Why the separator is set on the same line.** IFS controls how the shell cuts up *every* unquoted value, not only what read sees. Change it for the whole script and a line far below starts splitting at colons instead of spaces. Written in front of a single command, the change lasts for that command only. POSIX notes that all the useful jobs for IFS are these two: splitting input for read, and splitting the results of expansions ([POSIX Rationale, C.2.6](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)).
+**Why the separator is set on the same line.** `IFS` controls how the shell cuts up *every* unquoted value, not only what read sees. Change it for the whole script and a line far below starts splitting at colons instead of spaces. Written in front of a single command, the change lasts for that command only. POSIX notes that all the useful jobs for `IFS` are these two: splitting input for read, and splitting the results of expansions ([POSIX Rationale, C.2.6](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)).
 
 ### The trap: a pipe runs the loop in a subshell
 
@@ -631,7 +631,7 @@ choices:
 | Option | An argument that changes how a command works, written as a dash and a letter | Concepts for this lab |
 | Operand | An argument the command works on, such as a file name | Concepts for this lab |
 | Double dash | The argument that ends the options, so that what follows is never read as one | Concepts for this lab |
-| IFS | The Internal Field Separator: the characters at which bash splits text into fields or words | Concepts for this lab |
+| `IFS` | The Internal Field Separator: the characters at which bash splits text into fields or words | Concepts for this lab |
 | Optstring | The letters getopts accepts; a colon after a letter means it takes a value | Part 2 |
 | nullglob | A shell option that makes a pattern with no match expand to nothing | Part 3 |
 | UID | The user identifier, the number Linux knows an account by | Part 4 |
@@ -683,5 +683,5 @@ The builtin with the extra s first appears in the Bourne shell of Unix System V 
 - [POSIX getopts, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/getopts.html): chosen because it handles option values with blanks; what the error message must identify (Part 2)
 - [POSIX read, Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/read.html): read must be built in and has no effect from a subshell; input with no final newline (Concepts, Part 4)
 - [S. R. Bourne, "UNIX Time-Sharing System: The UNIX Shell"](https://archive.org/details/bstj57-6-1971): an unmatched pattern is passed on unchanged (Part 3)
-- [POSIX.1-2024 Rationale, Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): uses of IFS (C.2.6), pipelines and subshells (C.2.13) (Part 4)
+- [POSIX.1-2024 Rationale, Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): uses of `IFS` (C.2.6), pipelines and subshells (C.2.13) (Part 4)
 - [Chet Ramey, "The Bourne-Again Shell"](https://aosabook.org/en/v1/bash.html): what process substitution is for (Part 4)

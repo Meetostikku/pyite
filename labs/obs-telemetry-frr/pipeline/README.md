@@ -441,6 +441,33 @@ Now take r1's session to r2 down and up once (`ip link set eth2 down; sleep 2; i
 
 In the capture, the link went down at 06:22:53 for 2 seconds; r1's session was in OpenSent at 06:22:56.039 and Established at 06:22:56.701, within 2 seconds of the link coming back. The scrapes every 15 seconds read `frr_bgp_peer_state` as 1 at every one of them, from 06:21:45 to 06:23:30, but `bgp_neighbor_connections_dropped_total` went from 0 to 1. `tel-events-frr` builds an alert on that difference.
 
+```show
+title: "What happened: the counters on r1's page, then in the store"
+text: "Step through the scrapes after Task 4: the keep rule, the fix, and the link bounce that only the counter remembers."
+tables:
+  "collector: Prometheus has":
+    columns: ["series (r1, peer r2)", value]
+    rows:
+      - [frr_bgp_peer_state, "1"]
+simulate:
+  - caption: "Prometheus on collector scrapes r1's node_exporter, 10.255.0.1:9100. r1's page now carries the two bgp_neighbor counters from the textfile."
+    send: [{path: [collector, r3, r1], label: GET /metrics, color: "#e8590c"}, {path: [r1, r3, collector], label: page + bgp_neighbor_*, color: "#1c7ed6", at: 1.6}]
+  - caption: "Task 3's keep rule drops every name it doesn't list, so the counters never reach the store."
+    ports: {collector:eth1: {text: keep rule drops, tone: warn}}
+  - caption: "The regex now lists bgp_neighbor_connections_(established|dropped)_total. After reload-prom, the next scrape stores both."
+    send: [{path: [collector, r3, r1], label: GET /metrics, color: "#e8590c"}, {path: [r1, r3, collector], label: page + bgp_neighbor_*, color: "#1c7ed6", at: 1.6}]
+    ports: {collector:eth1: {text: counters kept, tone: ok}}
+    tables: {"collector: Prometheus has": {set: [[bgp_neighbor_connections_dropped_total, "0"]]}}
+  - caption: "r1's eth2 goes down for 2 seconds at 06:22:53, and the session to r2 with it."
+    links: {r1:eth2: down}
+  - caption: "The link comes back. r1's session is in OpenSent at 06:22:56.039 and Established at 06:22:56.701, all between two scrapes."
+    links: {r1:eth2: up}
+    send: [{from: r1, to: r2, label: OPEN, color: "#2b8a3e"}, {from: r2, to: r1, label: OPEN, color: "#2b8a3e", at: 0.8}]
+  - caption: "The next scrape: frr_bgp_peer_state reads 1, as at every scrape from 06:21:45 to 06:23:30. The counter went from 0 to 1."
+    send: [{path: [collector, r3, r1], label: GET /metrics, color: "#e8590c"}, {path: [r1, r3, collector], label: page, color: "#1c7ed6", at: 1.6}]
+    tables: {"collector: Prometheus has": {set: [[bgp_neighbor_connections_dropped_total, "1"]]}}
+```
+
 ```quiz
 question: "bgp-textfile stops (someone kills it). What does Prometheus show for r1's counters a minute later?"
 choices:

@@ -197,7 +197,7 @@ Open the dashboard: [Open Grafana](web:noc:3000) (`admin` / `pyite-lab`), pick `
 
 Flow records are the one source that counts traffic by conversation, and the easiest to get subtly wrong: a record only leaves `r1` when its flow ends or the active timeout cuts it, then waits for `nfcapd`'s next file. Check it the way `flow-edge-export` did: send a known number of bytes and add up what the records say.
 
-**Task 3.** On `cli1`, send exactly 20 MiB (20,971,520 bytes) to `web1`'s free iperf3 port:
+**Task 3.** On `cli1`, send 20 MiB to `web1`'s free iperf3 port, paced at 10 Mbit/s:
 
 ```sh terminal=cli1
 iperf3 -c 203.0.113.10 -p 5203 -b 10M -n 20M
@@ -210,7 +210,7 @@ grep 'dport=5203' /var/log/noc/flows.log
 grep 'dport=5203' /var/log/noc/flows.log | sed 's/.*bytes=//' | awk '{s += $1} END {print s}'
 ```
 
-In this lab's test run (Dec 24), the transfer came back as one record of 21,088,305 bytes in 2,245 packets, plus iperf3's small control connection (1,262 bytes). That's 0.6% more than iperf3's 20,971,520: the IP and Transmission Control Protocol (TCP) headers, which the record counts and iperf3 doesn't. The packet count is low for that many bytes because the kernel hands softflowd large merged packets on these virtual links (`flow-edge-export` shows the same).
+`-n 20M` asks for 20,971,520 bytes, but with `-b` iperf3 can send a little more than `-n`. In this lab's test run (Dec 31, iperf3 3.22.2), it sent 21,364,736 bytes, three 128 KiB blocks (1.9%) more, and `web1` received all of them. So compare the records with what iperf3 says it sent, not with `-n`: the sender line of its summary shows the amount. The transfer came back as one record of 21,483,705 bytes in 2,287 packets, plus iperf3's small control connection (1,367 bytes). That's 0.6% more than iperf3 sent: the IP and Transmission Control Protocol (TCP) headers, which the record counts and iperf3 doesn't. The packet count is low for that many bytes because the kernel hands softflowd large merged packets on these virtual links (`flow-edge-export` shows the same).
 
 Each line names the link it crossed, `r1-eth4 (to r2)`: `softflowd` was started as `-i 4:eth4`, and puts that 4 in each record as the interface, so `flow2loki` can name the path. Without it, a router's records from two interfaces can't be told apart.
 

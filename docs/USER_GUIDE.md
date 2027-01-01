@@ -600,12 +600,52 @@ bottom of the menu, puts back what the lab opens with:
 | **Links show** (one at a time) | **Traffic flows**, **Link load** (width and dash speed follow the packet rate), **VLANs** (a trunk is striped with the VLANs it carries), or **Nothing**. **Control-plane flows too** adds routing-protocol, LLDP and ARP/ND traffic |
 | **Peering (live)** | **OSPF**, **OSPFv3**, **BGP**, **IS-IS**, **LDP**, **MSDP**, **PIM**, **BFD**, **LACP**, **IGMP**, **MLD** (querier or not, groups joined), **LLDP** (the far device and port), **RPKI-RTR** (session to the validator, VRPs held), **BMP** (session to the monitoring station, messages sent), **STP** (spanning-tree port dots and the root's crown) |
 | **Redundancy and timing (live)** | **VRRP**, **PTP**, **NTP** |
+| **Paths and overlays (live)** | **Route path** between two nodes you pick (**Probe ACLs** under it), **Route-map hits**, **VXLAN tunnels** |
 | **Labels** | **Interface names**, **IP addresses** (each port's addresses with their prefix length), **OSPF areas / IS-IS levels** (the area and level each port is in; **≠** marks a link whose two ends are in different areas, which never forms a neighbor), **Legend** |
 
 **Peering chips** sit on each router's own end of a link and show *that router's* view of its
 neighbor: an OSPF state and DR/BDR role, a BGP session state, an IS-IS level. Because each end shows
-its own view, a link whose two ends disagree stands out, and that's often where a problem is. The
+its own view, a link whose two ends disagree stands out, and that's often where a problem is. On FRR
+routers an OSPF or IS-IS chip also steps through the states the router logged since the last refresh, a
+little over half a second each, so a link coming back shows OSPF's Init, ExStart, Exchange and Loading (a few
+milliseconds each) before Full. While the layer is on, PYITE turns on the debugs that log those changes
+(`show debugging` lists them); one that was off goes off again a minute after the layer is turned off. BGP
+chips show the refresh only. The
 **Legend** explains every color, dot and line the lab can show; **✕** folds it away.
+
+**Route path** lights the path one packet takes from the node you pick on the left to the node on the right,
+as each router's own tables decide it (not as the diagram suggests): a host's route, a router's route while the
+packet is plain IP, and its label table while the packet carries an MPLS or SR label. Each hop is labelled with
+what that router did: **push 16005** (put a label on), **swap 16005**, **pop** (take it off one hop early, as
+penultimate-hop popping does), or the protocol that put the route there (**ospf**, **isis**, **connected**).
+On an SR Linux router it reads the route table of the default network-instance (plain IP; the MPLS labs run on
+FRR), so a path through a mixed FRR and SR Linux network is followed end to end.
+Equal-cost paths light up together. Right-click a node on the map for **Route path from here** and **Route path to
+here** (✓ marks the end it already is; once both ends are set the path turns on), and **Turn the route path off**.
+The two ends belong to the lab, and the viewer's own **Layers** menu has the same rows and draws the same path,
+chips and tunnels. The line under the two pickers says how many hops it took, or where the path
+stopped and why ("r3 has no route to 10.255.0.9"). It's read again every 10 seconds while the lab runs, so
+pulling a cable shows the new path. A flow you select in the Flows panel takes over the highlight until you
+clear it. **Probe ACLs** sends ONE packet along that path (a ping, one TCP SYN to a port, or one UDP datagram)
+and puts a chip on each node that has nftables rules: the rule that decided the packet (**→**) and its reply
+(**←**), with the rule's comment when it has one, red when it dropped. When the packet was dropped on its way out,
+the path ends at that node: the hops after it turn grey and dashed, the first one marked *not reached*. PYITE watches with a trace table of its
+own for that moment and deletes it straight after; nothing is added to the lab's rules. Both are off in
+troubleshooting labs, where the CLI is the evidence.
+
+**Route-map hits** puts a chip at a router's end of the link to each BGP neighbor that has a route-map, one line
+per direction: `RM in import-isp1: 10 ✓1 · 100 ✓14` says the route-map applied to routes from that neighbor
+matched one route with its rule 10 and fourteen with rule 100. **no match ✗25** counts the routes that matched
+no rule and fell to the route-map's implicit deny at the end: refused from that neighbor on the way in, not sent
+to it on the way out. The counts are FRR's own (`show route-map`), counted since the router started or since
+someone last ran `clear route-map counter`, and belong to the
+route-map: one used toward two neighbors counts both. Hover a chip for each rule's match and set clauses.
+Off in troubleshooting labs. A neighbor reached over a loopback (iBGP) has no link of its own and no chip.
+
+**VXLAN tunnels** draws a dashed line between two VTEPs (the switches or routers that wrap Ethernet frames in
+VXLAN), with the VNIs they carry to each other and how they flood broadcast traffic (**HER**: head-end
+replication, a copy to each remote VTEP). An end that has no tunnel back says **no tunnel back**, and the line
+turns grey: traffic can only go one way.
 
 ![The topology with live OSPF peering chips on every link and the Layers menu open](images/guide/topology-layers.png)
 
@@ -645,6 +685,12 @@ History shows a timeline (drag across it to zoom) over a list you can filter by 
 control or data plane; **group conversations** folds each conversation into one row: one OSPF neighbor (r1 ↔ r2), one DHCP transaction (by its transaction ID), one ARP request and its reply, with each packet less than a second after the one before. Two conversations at once each get their own row. A packet the recorder saw on several links (a DHCP Discover on the client's link and the server's) is one row inside it, with the links it crossed. Click an event
 to send that packet across the topology and open its **Packet decode**; **▶ Replay** plays them in
 order, at 0.5× to 4×. **⤓ pcap** downloads everything recorded, for Wireshark.
+
+While History is on, the same minutes run as a strip along the bottom of the topology, one tick per packet in its
+protocol's color. Drag its handle to a moment: every link that carried a packet within a second of it lights up in that
+packet's color, and the rest fade, so you see where the traffic was at that moment without reading the list. **▶** on
+the strip replays from the handle, the same replay as **▶ Replay**, and the handle follows it. Back in **● Live** the
+strip goes away.
 
 ![Flows in History mode: the timeline, the filtered event list, and one packet decoded](images/guide/flows-history.png)
 

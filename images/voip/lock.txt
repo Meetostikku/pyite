@@ -196,9 +196,9 @@ mariadb-connector-c-3.4.9-r0
 mpdecimal-4.0.1-r0
 mpg123-libs-1.33.7-r0
 mtr-0.96-r3
-musl-1.2.6-r7
+musl-1.2.6-r9
 musl-fts-1.2.7-r7
-musl-utils-1.2.6-r7
+musl-utils-1.2.6-r9
 ncurses-terminfo-base-6.6_p20261114-r0
 ndisc6-1.0.8-r1
 net-snmp-5.9.5.2-r2
@@ -303,8 +303,8 @@ socat-1.8.1.3-r1
 sox-14.4.2-r15
 speex-1.2.1-r2
 speexdsp-1.2.1-r2
-sqlite-3.54.1-r1
-sqlite-libs-3.54.1-r1
+sqlite-3.54.1-r2
+sqlite-libs-3.54.1-r2
 ssl_client-1.38.0-r13
 step-certificates-0.30.2-r5
 step-cli-0.31.0-r1

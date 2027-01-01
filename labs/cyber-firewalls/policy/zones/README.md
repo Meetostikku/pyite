@@ -322,6 +322,32 @@ The `live` card showed the outside grid's two web requests (`R01`, `R02`) and th
 the DMZ link. Its SSH try (`D03`) never appeared there: the `outside_to_dmz` chain accepted only TCP
 80 and 443, the jump returned, and the policy dropped it on `fw1`.
 
+```show
+title: "What happened: the map picks a chain, or nothing"
+text: Step through web's try at log1 and the outside grid, with Task 2's zones.
+start:
+  ports:
+    fw1:eth1: outside
+    fw1:eth2: dmz
+    fw1:eth6: mgmt
+tables:
+  "fw1: map zones, the key looked up":
+    columns: [flow, key, result]
+    rows: []
+simulate:
+  - caption: web's SYN to log1 on TCP 22 enters fw1 on eth2, group dmz, and would leave on eth6, group mgmt. The map has no dmz . mgmt key, so the packet reaches forward's drop policy, and web's probe times out.
+    send: [{path: [web, fw1], label: "SYN log1:22", color: "#c92a2a", drop: policy drop}]
+    tables: {"fw1: map zones, the key looked up": {set: [[web → log1:22, dmz . mgmt, "no element, policy drop"]]}}
+  - caption: "The outside grid's web requests (R01, R02) enter on eth1, group outside, toward eth2. outside . dmz jumps to outside_to_dmz, which accepts TCP 80 and 443."
+    send: [{path: [inet-host, inet, fw1, web], label: "SYN web:80/443", color: "#1c7ed6"}]
+    tables: {"fw1: map zones, the key looked up": {set: [[inet-host → web:80/443, outside . dmz, outside_to_dmz accepts]]}}
+  - caption: web's answers match ct state established,related, so they need no zone pair of their own.
+    send: [{path: [web, fw1, inet, inet-host], label: SYN-ACK, color: "#2b8a3e"}]
+  - caption: "The grid's SSH try at web (D03) gets the same jump, but outside_to_dmz accepts nothing on TCP 22. The jump returns and the policy drops it on fw1, so it never shows on the DMZ link."
+    send: [{path: [inet-host, inet, fw1], label: "SYN web:22", color: "#c92a2a", drop: policy drop}]
+    tables: {"fw1: map zones, the key looked up": {set: [[inet-host → web:22, outside . dmz, "no accept, policy drop"]]}}
+```
+
 ```quiz
 question: "After Task 2, which chain decides staff1's SSH attempt to app1 (D10)?"
 choices:

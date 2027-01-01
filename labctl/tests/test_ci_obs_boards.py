@@ -1,4 +1,5 @@
-"""The CI observability exporter's Branch flow board: which processes count as a prehandover run (#1946)."""
+"""The CI observability exporter's Branch flow board: which processes count as a prehandover run (#1946), and
+which failed branches were redone under a newer name."""
 import importlib.util
 from pathlib import Path
 
@@ -33,3 +34,19 @@ def test_a_script_under_a_prehandover_temp_folder_is_not_a_run():
 def test_days_in_etime_and_sh():
     ln = "1 2-03:04:05 sh ./prehandover.sh /w/x"
     assert boards.prehandover_runs(ln) == [("/w/x", 2 * 86400 + 3 * 3600 + 4 * 60 + 5)]
+
+
+def test_a_failed_branch_redone_and_landed_is_hidden():
+    br = {"x": {"state": "failed"}, "x-2": {"state": "landed"}}
+    assert boards.redone("x", br)
+
+
+def test_a_failed_branch_whose_redo_also_failed_still_shows():
+    br = {"x": {"state": "failed"}, "x-2": {"state": "failed"}}
+    assert not boards.redone("x", br) and not boards.redone("x-2", br)
+
+
+def test_a_redo_in_flight_hides_the_old_failure_and_a_lookalike_name_does_not():
+    br = {"fix-1": {"state": "failed"}, "fix-1-merge": {"state": "lab-testing"}, "fix-10": {"state": "landed"}}
+    assert boards.redone("fix-1", br)
+    assert not boards.redone("fix-10", {"fix-10": {"state": "failed"}, "fix-1": {"state": "landed"}})

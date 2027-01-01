@@ -254,6 +254,14 @@ text: "Watch r1–nms with the SNMP preset while you run the get above: the comm
 live:
   link: r1:eth2
   filter: SNMP
+simulate:
+  - caption: "nms sends a v2c get with the community lab-ro for ifName.1, sysUpTime.0 and sysContact.0. The community travels in the packet as plain text."
+    send: [{from: nms, to: r1, label: "get, lab-ro", color: "#1c7ed6"}]
+  - caption: "r1 looks lab-ro up in VACM: its security name, its group, and the access rule that names the view monView."
+    ports: {r1:eth2: {text: view monView, tone: info}}
+  - caption: "The response carries ifName and sysUpTime, and No Such Object for sysContact, which is outside the view."
+    send: [{from: r1, to: nms, label: "2 values, 1 noSuchObject", color: "#2b8a3e"}]
+  - caption: "Every value crossed the wire readable. The view limits what the community can read; anyone on the path still reads the community and the answers."
 ```
 
 ### What happened

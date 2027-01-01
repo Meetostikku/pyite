@@ -9,7 +9,8 @@
 (() => {
   const PROTO_COLORS = ["#1c7ed6", "#2b8a3e", "#e8590c", "#ae3ec9", "#0c8599", "#d6336c", "#5c940d", "#f08c00"];
   const protoColor = p => { let h = 0; for (const c of String(p || "").split(" ")[0]) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PROTO_COLORS[h % PROTO_COLORS.length]; };
-  const fmtAgo = s => { s = Math.max(0, s); return `-${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`; };
+  // rounded to a tenth before the minutes are split off: 119.97 s is -2:00.0, not -1:60.0 (#2958)
+  const fmtAgo = s => { s = Math.round(Math.max(0, s) * 10) / 10; const m = Math.floor(s / 60); return `-${m}:${(s - m * 60).toFixed(1).padStart(4, "0")}`; };
   // "r1:eth1--r2:eth1" -> "r1–r2"
   const linkShort = id => {
     const parts = String(id || "").split("--");

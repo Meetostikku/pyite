@@ -1,0 +1,24 @@
+{
+  "title": "G. Advanced routing",
+  "labs": [
+    "labs/isis-frr/fundamentals/below-ip-three-way",
+    "labs/isis-frr/fundamentals/interop-padding-timers",
+    "labs/isis-frr/fundamentals/lsps-flooding-spf",
+    "labs/isis-frr/fundamentals/wide-metrics-steering",
+    "labs/isis-frr/broadcast-dis/lan-dis-pseudonode",
+    "labs/isis-frr/broadcast-dis/dis-election-preemption",
+    "labs/isis-frr/broadcast-dis/dis-csnp-sync",
+    "labs/isis-frr/broadcast-dis/p2p-over-lan",
+    "labs/isis-frr/levels/levels-and-att-bit",
+    "labs/isis-frr/levels/route-leaking",
+    "labs/isis-frr/levels/area-summarization",
+    "labs/isis-frr/ipv6-multi-topology/single-topology-blackhole",
+    "labs/isis-frr/ipv6-multi-topology/multi-topology-mt2",
+    "labs/isis-frr/ipv6-multi-topology/independent-ipv6-metrics",
+    "labs/isis-frr/operations-convergence/overload-bit",
+    "labs/isis-frr/operations-convergence/lsp-lifetime-poi",
+    "labs/isis-frr/operations-convergence/spf-backoff-throttling",
+    "labs/isis-frr/operations-convergence/bfd-for-isis",
+    "labs/isis-frr/operations-convergence/hmac-md5-auth"
+  ]
+}

@@ -293,7 +293,7 @@ The two commands side by side, as `r1` answered them after Task 1:
 - Nothing in the function number says what it does, so the router has to announce the behavior next
   to the SID.
 - Zebra owns the pool and hands out each SID on request, so two daemons never get the same one.
-- You defined the locator MAIN on all four routers, and r1 still had no fc00 route. A locator is only
+- You defined the locator `MAIN` on all four routers, and r1 still had no fc00 route. A locator is only
   a local pool until IS-IS advertises it.
 - The encapsulation source address becomes the outer source address when FRR is the headend. Set to
   the loopback, it brings ICMPv6 errors back to the right router.
@@ -305,11 +305,11 @@ The two commands side by side, as `r1` answered them after Task 1:
 | Term | Meaning | Taught in |
 |---|---|---|
 | Segment Identifier (SID) | A 128-bit IPv6 address with an instruction written into it | Why SRv6 drops the MPLS label plane |
-| Locator | The routable prefix that one router owns, here a /48 | The 128-bit SID layout (LOC:FUNCT:ARG) |
-| Locator Block | The top 32 bits, the same across the whole SRv6 domain | The 128-bit SID layout (LOC:FUNCT:ARG) |
-| Locator Node | The next 16 bits, which identify one router | The 128-bit SID layout (LOC:FUNCT:ARG) |
-| Function | A local instruction number that means something only on the router that owns the SID | The 128-bit SID layout (LOC:FUNCT:ARG) |
-| Argument | The optional last part of a SID; its length is 0 in this lab | The 128-bit SID layout (LOC:FUNCT:ARG) |
+| Locator | The routable prefix that one router owns, here a /48 | The 128-bit SID layout (`LOC:FUNCT:ARG`) |
+| Locator Block | The top 32 bits, the same across the whole SRv6 domain | The 128-bit SID layout (`LOC:FUNCT:ARG`) |
+| Locator Node | The next 16 bits, which identify one router | The 128-bit SID layout (`LOC:FUNCT:ARG`) |
+| Function | A local instruction number that means something only on the router that owns the SID | The 128-bit SID layout (`LOC:FUNCT:ARG`) |
+| Argument | The optional last part of a SID; its length is 0 in this lab | The 128-bit SID layout (`LOC:FUNCT:ARG`) |
 | Zebra | FRR's central routing manager, which owns the SID pool | Zebra's role as the local SID manager |
 | Chunk | A part of the locator that older FRR releases leased to a daemon | Zebra's role as the local SID manager |
 | Headend | The router that wraps a packet in an outer IPv6 header to send it into SRv6 | Zebra's role as the local SID manager |

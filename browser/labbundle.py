@@ -116,6 +116,9 @@ def up_script(lab: core.Lab) -> str:
             elif not any(k in e for k in SKIP_EXEC):
                 lines.append(f"node_exec {n} {q(e)}")
         out += lines if placed else init + lines
+    hosts = [n for n, s in lab.nodes.items() if not core.is_frr(s["kind"])]
+    if hosts:   # their listeners are up before the lab counts as started (#2885)
+        out.append("host_ready " + " ".join(hosts))
     out.append(f"echo LAB_UP {lab.id}")
     return "\n".join(out) + "\n"
 

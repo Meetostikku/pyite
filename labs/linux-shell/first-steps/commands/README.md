@@ -797,7 +797,7 @@ choices:
 - The shell is an ordinary program that runs a loop: show a prompt, read a line, run it, show the prompt again. On these hosts it is bash.
 - The prompt says which machine you are on, which folder you are in, and whether you are root. Read it before you press Enter.
 - A command line is a command, then options, then arguments, separated by spaces. Linux tells capital and small letters apart.
-- bash finds most commands by searching the folders in PATH, in order. A few, such as cd, are built into bash because they must change the shell itself.
+- bash finds most commands by searching the folders in `PATH`, in order. A few, such as cd, are built into bash because they must change the shell itself.
 - All files sit in one tree that starts at /. An absolute path starts with /, and a relative one starts from your working directory.
 - A command's own help text matches the version in front of you. You used it to find the ping option that sets a count, and Ctrl+C to stop a ping that has none.
 - Commands print nothing when they succeed, so check with a second command such as ls.
@@ -815,7 +815,7 @@ choices:
 | Root directory | The top of the file tree, written / | The file tree |
 | Absolute path | A path that starts with / and means the same file wherever you are | The file tree |
 | Relative path | A path that starts from the folder you are in | The file tree |
-| PATH | The list of folders bash searches, in order, for a command | Part 1 |
+| `PATH` | The list of folders bash searches, in order, for a command | Part 1 |
 | Process | A program while it runs | Part 1 |
 | Working directory | The folder you are in now | Part 1 |
 | Gateway | The router a host sends traffic to when the destination is on another network | Scenario |

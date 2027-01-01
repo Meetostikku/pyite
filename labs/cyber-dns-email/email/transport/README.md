@@ -118,6 +118,33 @@ Received: from mta1.pyite.lab (unknown [198.51.100.10])
 `with ESMTP`, not `ESMTPS`, and from the router's address, not mta1's: something on the path made the
 connection to mx2. For the defender, that `Received:` line is the clue to look for.
 
+```show
+title: "What happened: STARTTLS removed between mta1 and mx2"
+text: Step through the second delivery, during the defense test.
+tables:
+  "The delivery, as logged":
+    columns: [where, what it shows]
+    rows: []
+simulate:
+  - caption: mta1 connects to mx2 on port 25. The attacker, the router in front of mx2, catches the connection and opens its own to mx2.
+    send:
+      - {path: [mta1, r1, attacker], label: "connect :25"}
+      - {path: [attacker, mx2], label: "connect :25", color: "#c92a2a", at: 1.4}
+    ports: {attacker:eth1: {text: "intercepts :25", tone: bad}}
+  - caption: mx2 greets and answers EHLO with its extensions, 250-STARTTLS among them. The answer goes to the attacker.
+    send: [{path: [mx2, attacker], label: "EHLO answer: 250-STARTTLS", color: "#2b8a3e"}]
+  - caption: The attacker passes the answer on to mta1 with that one line deleted.
+    send: [{path: [attacker, r1, mta1], label: "EHLO answer, no STARTTLS", color: "#c92a2a"}]
+    tables: {"The delivery, as logged": {set: [[attacker, "stripped: 250-STARTTLS"]]}}
+  - caption: mta1 sees no STARTTLS offer and sends the message in clear, readable on the way. The attacker hands it on to mx2.
+    send:
+      - {path: [mta1, r1, attacker], label: "message, in clear", color: "#e8590c"}
+      - {path: [attacker, mx2], label: "message, in clear", color: "#e8590c", at: 1.4}
+  - caption: mx2 queues it and the 250 goes back to mta1, which logs status=sent. carol's copy says with ESMTP, not ESMTPS, from the router's address.
+    send: [{path: [mx2, attacker, r1, mta1], label: "250 Ok: queued", color: "#2b8a3e"}]
+    tables: {"The delivery, as logged": {set: [[mta1, status=sent], [carol's Received, "ESMTP, from 198.51.100.10"]]}}
+```
+
 ```quiz
 question: "Why does mta1 send in clear instead of refusing?"
 choices:

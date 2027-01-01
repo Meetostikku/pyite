@@ -58,6 +58,18 @@ live:
   filter: udp and host 198.51.100.1
   label: the mix
   color: "#e8590c"
+simulate:
+  - caption: "cli2's mix goes out through edge to 198.51.100.1, isp2's loopback: every packet crosses edge's eth4."
+    send:
+      - {path: [cli2, edge, isp2], label: packet 1, color: "#e8590c"}
+      - {path: [cli2, edge, isp2], label: packet 2, color: "#868e96", at: 0.4}
+      - {path: [cli2, edge, isp2], label: packet 3, color: "#868e96", at: 0.8}
+  - caption: "The second softflowd, on eth4 with -s 10, keeps one count for the whole interface: it takes one packet and skips the next nine, whatever flow they belong to."
+    ports: {edge:eth4: {text: "-s 10: 1 in 10", tone: info}}
+  - caption: "Only the sampled packets reach its flow cache. Both exporters' records go to the same collector and port; each IPFIX header carries an Observation Domain ID."
+    send:
+      - {path: [edge, core, collector], label: IPFIX (eth3), color: "#1c7ed6"}
+      - {path: [edge, core, collector], label: IPFIX (eth4), color: "#e8590c", at: 0.6}
 ```
 
 ```quiz

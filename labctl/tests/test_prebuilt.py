@@ -78,6 +78,15 @@ def test_install_pulls_prebuilt_and_falls_back_to_building():
     assert '--label "$CONTEXT_LABEL=$hash"' in text   # every build carries its context, so a push can check it
 
 
+def test_installers_and_update_pull_prebuilt_by_default():
+    """User, 2026-12-31: a tagged release's learners pull the prebuilt images; building is only the fallback.
+    So nothing on the install or update path may set PYITE_BUILD_IMAGES (which always builds)."""
+    paths = ["vm/up.sh", "vm/up.ps1", "packaging/get-pyite.sh", "packaging/pyite", "packaging/pyite-sync.sh",
+             "packaging/windows/pyite.ps1", "packaging/windows/pyite.nsi", "packaging/homebrew/pyite.rb"]
+    for rel in paths:
+        assert "PYITE_BUILD_IMAGES" not in (REPO / rel).read_text(), rel
+
+
 def fake_docker(tmp_path, labels, arch="aarch64"):
     """A docker that answers inspect from `labels`, records every call, and gives pushed tags a digest."""
     log = tmp_path / "calls.log"

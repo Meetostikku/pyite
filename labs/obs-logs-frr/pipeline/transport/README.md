@@ -70,6 +70,14 @@ live:
   filter: udp port 514
   label: syslog
   color: "#e8590c"
+simulate:
+  - caption: "After Task 1, the relay hands each line to the network as one UDP datagram and moves on. There is no answer, so there is no retry."
+    send: [{path: [relay, logs], label: udp-test 1, color: "#e8590c"}]
+  - caption: "netem on relay's eth5 drops about one packet in 20. A datagram it drops is simply gone."
+    ports: {relay:eth5: {text: netem 5% loss, tone: bad}}
+    send: [{path: [relay, logs], label: udp-test 2, color: "#e8590c", drop: netem loss}]
+  - caption: "The next line goes out as if nothing happened. Neither end ever learns that one was lost; only the numbered lines on logs show the gap."
+    send: [{path: [relay, logs], label: udp-test 3, color: "#e8590c"}]
 ```
 
 **Task 1.** On `relay`, forward over UDP instead of TCP, and make the link to `logs` lose 5% of its packets:
@@ -139,6 +147,17 @@ live:
   filter: tcp port 514
   label: syslog
   color: "#1c7ed6"
+start:
+  ports: {relay:eth5: {text: netem 5% loss, tone: bad}}
+simulate:
+  - caption: "After Task 2, the lines go over TCP again: many lines share one segment, each with its length in front."
+    send: [{path: [relay, logs], label: "segment: many lines", color: "#1c7ed6"}]
+  - caption: "netem drops the next segment, the same as it dropped datagrams."
+    send: [{path: [relay, logs], label: next segment, color: "#1c7ed6", drop: netem loss}]
+  - caption: "logs acknowledges only what it has, so the relay sends the missing segment again, a little later. The loss costs delay, not lines."
+    send:
+      - {path: [logs, relay], label: "ACK: what arrived", color: "#2b8a3e"}
+      - {path: [relay, logs], label: lost segment again, color: "#1c7ed6", at: 1.2}
 ```
 
 **Task 2.** On `relay`, put the TCP forward back, with octet counting and the in-memory queue, and leave the loss on:
@@ -335,6 +354,17 @@ live:
   filter: tcp port 6514
   label: syslog over TLS
   color: "#2f9e44"
+simulate:
+  - caption: "The relay fetches the lab CA's certificate, never its key, from http://logs:8080/ca.pem."
+    send:
+      - {path: [relay, logs], label: GET /ca.pem, color: "#868e96"}
+      - {path: [logs, relay], label: CA certificate, color: "#868e96", at: 0.9}
+  - caption: "After Task 4, the relay opens its one connection to port 6514, and logs presents its certificate, CN=logs."
+    send: [{path: [logs, relay], label: certificate CN=logs, color: "#1c7ed6"}]
+  - caption: "In x509/name mode the relay makes two checks: the lab CA signed it, and it names logs, the permitted peer. Both pass."
+    ports: {relay:eth5: {text: verified logs, tone: ok}}
+  - caption: "Each line now crosses inside encrypted TLS records, octet counting inside: a capture on the link shows sizes and times, no text."
+    send: [{path: [relay, logs], label: TLS record, color: "#2f9e44"}]
 ```
 
 **Task 4.** On `relay`, fetch the lab CA's certificate, move the forward to TLS, and restart rsyslog:

@@ -317,6 +317,8 @@ A router that gives CS5 a guaranteed share would leave alice's SIP in the best-e
 This is normal. Phones, PBXs and gateways each ship with their own defaults, and some phones mark
 nothing until told to. That is one reason a network doesn't leave marking to the endpoints.
 
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#voip-qos-marking).*
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#voip-qos-marking).*
 
 ## Part 4 — The trust boundary at r1

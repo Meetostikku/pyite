@@ -4,7 +4,14 @@ forwarding table decides it, with the MPLS / SR label stack on each hop.
 From a source node, hop by hop: on a host, `ip -j route get <dst>` (its gateway and port); on an FRR router,
 zebra's route (`show ip route <dst> json`: the protocol, each active next hop, the labels it pushes) while the
 packet is plain IP, and the label table (`show mpls table json`: in-label to out-label stack and next hop) while
-it carries a label, since a label switch router forwards on the label, not the address (RFC 3031 §3.10). Label 3
+it carries a label, since a label switch router forwards on the label, not the address (RFC 3031 §3.10). On an SR
+Linux router, the default network-instance's route table (`info from state network-instance default route-table |
+as json`, one read per node): the longest active prefix that holds the destination, its next-hop-group, and that
+group's next hops, a `direct` one (an address and a subinterface) or an `indirect` one (a BGP next hop, resolved
+through the route its `resolving-route` names). A `local` route's direct next hop is the router's own address on
+that subinterface: the destination is on that link (Nokia SR Linux 25.10 Configuration Basics, "Network
+instances", `info from state route-table`; the JSON as SR Linux 25.10.1 answers it in
+tests/fixtures/fibpath/srl-leaf-spine-ecmp.json). IP only: the MPLS labs run on FRR. Label 3
 (implicit null, RFC 3032 §2.1) means pop: the next router gets the packet with one label less (PHP). The next node
 is the one that holds the next hop's address (the lab's address map), reached over the lab's links; plain
 switches between them are crossed. Equal-cost next hops branch (at most BRANCHES paths).
@@ -53,6 +60,43 @@ def mpls_entry(mpls_json: dict, label: int) -> list[dict]:
     return [n for n in e.get("nexthops") or [] if n.get("installed", True)]
 
 
+def _srl_if(name: str) -> str:
+    """ethernet-1/1.0 -> e1-1, the lab's name for the port (as peers.py)."""
+    import re
+    m = re.match(r"ethernet-(\d+)/(\d+)", name or "")
+    return f"e{m.group(1)}-{m.group(2)}" if m else (name or "").split(".")[0]
+
+
+def srl_route(rt: dict, dst: str) -> dict | None:
+    """The active IPv4 route of an SR Linux route table (as json) with the longest prefix holding dst."""
+    ip, best = ipaddress.ip_address(dst), None
+    for r in ((rt or {}).get("ipv4-unicast") or {}).get("route") or []:
+        try:
+            net = ipaddress.ip_network(r.get("ipv4-prefix", ""), strict=False)
+        except ValueError:
+            continue
+        if r.get("active") and ip in net and (best is None or net.prefixlen > best[0].prefixlen):
+            best = (net, r)
+    return best[1] if best else None
+
+
+def srl_nexthops(rt: dict, group: str, local: bool = False, depth: int = 0) -> list[tuple[str, str]]:
+    """(out port, via) for each next hop of an SR Linux next-hop-group; via "" when the destination is on the link
+    (a local route). An indirect next hop leaves where the route resolving it leaves, toward its own address."""
+    groups = {g.get("index"): g for g in (rt or {}).get("next-hop-group") or []}
+    hops = {h.get("index"): h for h in (rt or {}).get("next-hop") or []}
+    out = []
+    for ref in (groups.get(group) or {}).get("next-hop") or []:
+        h = hops.get(ref.get("next-hop")) or {}
+        if h.get("type") == "direct" and h.get("subinterface"):
+            out.append((_srl_if(h["subinterface"]), "" if local else h.get("ip-address", "")))
+        elif h.get("type") == "indirect" and depth < 4:
+            res = (h.get("indirect") or {}).get("resolving-route") or {}
+            under = srl_nexthops(rt, res.get("next-hop-group", ""), res.get("route-type") == "local", depth + 1)
+            out += [(port, via or h.get("ip-address", "")) for port, via in under]
+    return out
+
+
 def host_route(route_get_json) -> dict | None:
     """`ip -j route get <dst>`: {gateway, dev} (no gateway: the destination is on that port's subnet)."""
     if isinstance(route_get_json, list) and route_get_json:
@@ -93,7 +137,7 @@ def _reach(links, kinds, node: str, ifname: str, target: str) -> list[str]:
 
 
 def walk(src: str, dst: str, ask, addrs: dict, kinds: dict, links: list, stack=()) -> dict:
-    """ask(node, "route"|"mpls"|"host", dst) -> that node's output text. addrs: ip -> node. kinds: node ->
+    """ask(node, "route"|"mpls"|"host"|"srl", dst) -> that node's output text. addrs: ip -> node. kinds: node ->
     frr|host|switch|srl. links: [{id, a, a_if, b, b_if}]. stack: the labels the packet arrives at src with."""
     ipaddress.ip_address(dst)   # an address only: nothing else reaches a command
     owner = addrs.get(dst)
@@ -130,6 +174,17 @@ def walk(src: str, dst: str, ask, addrs: dict, kinds: dict, links: list, stack=(
                 labels = [x for x in n.get("labels") or [] if x != IMPLICIT_NULL]
                 via = n.get("ip", "") if not n.get("directlyConnected") else ""
                 nexts.append((n.get("interfaceName", ""), via, r.get("protocol", ""), "push" if labels else "ip", labels))
+        elif kind == "srl" and not stack:
+            rt = _js(ask(node, "srl", dst), {})
+            r = srl_route(rt, dst)
+            if not r:
+                paths.append(hops); ends.append(f"{node} has no route to {dst}"); continue
+            local = r.get("route-type") == "local"
+            proto = "connected" if local else r.get("route-type", "")
+            for port, via in srl_nexthops(rt, r.get("next-hop-group", ""), local):
+                nexts.append((port, via, proto, "ip", []))
+            if not nexts:
+                paths.append(hops); ends.append(f"{node}: {r.get('ipv4-prefix')} has no next hop it forwards on"); continue
         else:
             paths.append(hops); ends.append(f"{node}: not followed ({kind or 'unknown'} node)"); continue
         for out_if, via, proto, op, after in nexts[:BRANCHES]:
@@ -187,6 +242,8 @@ def path(lab, src: str, dst: str) -> dict:
     def ask(node, what, arg):
         if what == "host":
             return core.run(lab, node, f"ip -j route get {dst}", via="sh", timeout=10).stdout
+        if what == "srl":
+            return core.run(lab, node, "info from state network-instance default route-table | as json", timeout=15).stdout
         if what == "mpls":
             return core.run(lab, node, "show mpls table json", timeout=15).stdout
         return core.run(lab, node, f"show ip route {dst} json", timeout=15).stdout

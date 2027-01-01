@@ -669,6 +669,118 @@ choices:
     why: "OSPF never waits for a mode change; SPF simply picks the best path that exists now."
 ```
 
+<!-- only: frr -->
+## Explore: when a drain comes too late
+
+### Why
+
+Task 1 drained `r2` and then waited. Nothing depended on how long. In a real maintenance window someone types the
+drain, glances at a dashboard, and starts the work. If `r2` fails a moment after the drain, did the drain have time to
+work? That depends on something you set in the last lab: how long each router waits before it runs SPF.
+
+A drain is only a new Router-LSA from `r2`. It moves no traffic until `r1` and `r4` have it **and** have run SPF on
+it. With FRR's default SPF wait (`timers throttle spf 0 50 5000`: the first SPF at once), that's a few milliseconds. With
+a slow first wait, the drain sits in their databases, unused, for that long.
+
+### How
+
+Open the **Viewer** and its **Experiments** tab. The strip on top has three levers:
+
+| Lever | What it sets | The commands it types |
+|---|---|---|
+| **Failure** | What breaks a second into the run: `r2` *freezes* (its links stay up, as when its software hangs; Bidirectional Forwarding Detection (BFD) from this series' first lab notices in under a second), or the `r1–r2` cable is pulled (the carrier goes at once) | nothing: the run puts it in and repairs it |
+| **Drain r2** | *Before the run* (Task 1), *10 s before the failure*, *0.5 s before the failure*, or *not drained* | `r2`: `router ospf`, `max-metric router-lsa administrative` (or the `no` form before the run); the 10 s and 0.5 s choices type it that long before the failure, while the probe runs |
+| **SPF wait** | FRR's default (SPF at once), or a slow `2 s` first wait, on all four routers | under `router ospf`: `no timers throttle spf`, or `timers throttle spf 2000 2000 10000` |
+
+**▶ Run** sets the levers and waits until the network has settled. Then `h1` pings `h2` about 100 times a second, and a
+second later the failure goes in. A drain on a timer goes in that long before the failure; its mark on the event strip
+sits a little earlier than that, because the strip counts from when the command-line interface (CLI) starts taking the commands. **Reset** puts
+back Task 1's design: `r2` drained, FRR's default SPF wait.
+
+```show
+title: "A drain 0.5 s before r2 freezes, with a 2 s SPF wait"
+text: "Why a late drain still loses traffic when the routers wait before SPF: the order of events, as the runs below measured it."
+simplifies: "One run's order of events; times rounded from the table below."
+scene:
+  type: lanes
+  from: "this lab's Runs on FRR 10.4, 2026-12-31: run 3 below (3 runs)"
+  lanes: [{r2: "r2"}, {r1: "r1 and r4"}, {pr: "h1's probe"}]
+  slots: [{drain: "-0.5 s"}, {freeze: "0 s"}, {bfd: "+0.6 s"}, {spf: "+1.5 s"}]
+simulate:
+  - caption: "The drain goes in. r2 floods a Router-LSA with 65535 on its transit links. r1 and r4 receive it and schedule an SPF 2 s later."
+    pins: {now: drain}
+    mark: {r2.drain: {text: "max-metric", tone: warn}, r1.drain: {text: "SPF in 2 s", tone: warn}, pr.drain: {text: "via r2", tone: info}}
+  - caption: "r2 freezes half a second later. r1 and r4 still route through it: the drain is in their databases, but no SPF has used it yet."
+    pins: {now: freeze}
+    mark: {r2.freeze: {text: frozen, tone: bad}, r1.freeze: {text: "still via r2", tone: warn}, pr.freeze: {text: "probes lost", tone: bad}}
+  - caption: "BFD notices after about 0.6 s and OSPF drops r2 as a neighbor. That's one more change for the SPF that is already waiting."
+    pins: {now: bfd}
+    mark: {r1.bfd: {text: "neighbor down", tone: warn}, pr.bfd: {text: "probes lost", tone: bad}}
+  - caption: "The SPF runs 2 s after the drain arrived, about 1.5 s after the freeze. The routes move to r3 and the probe gets answers again."
+    pins: {now: spf}
+    mark: {r1.spf: {text: "via r3", tone: ok}, pr.spf: {text: "back", tone: ok}}
+```
+
+**Predict.** With FRR's default SPF wait, does a drain 0.5 s before the freeze save the probe? With a 2 s SPF wait? And
+how does a drain 0.5 s before the freeze compare with no drain at all?
+
+1. **Reset**, set **Failure** to *r2 freezes* and **Drain r2** to *Not drained*, **▶ Run**. **Pin this run**.
+2. **Drain r2** *Drained 0.5 s before the failure*, **▶ Run**.
+3. **SPF wait** *2 s before the first SPF*, **▶ Run**. Compare it with the pinned run.
+4. **Drain r2** *Not drained* (SPF wait still 2 s), **▶ Run**; then *Drained 10 s before the failure*, **▶ Run**.
+5. **Failure** *Pull the r1–r2 cable*, **Drain r2** *Drained 0.5 s before the failure* (SPF wait still 2 s), **▶ Run**.
+6. **Reset** when you're done, so the checks see Task 1's design.
+
+Each case below was run 3 times on our test machine (FRR 10.4 on a Linux laptop that was running other lab tests
+at the same time); the cells give the lowest and highest of the three. Yours will differ in the milliseconds, not in the
+pattern.
+
+| Run | Levers | Detected in | Downtime | Probes lost |
+|---|---|---|---|---|
+| 1 | Freeze, not drained, default SPF | 568–670 ms (BFD) | 0.71–0.83 s | 59–65 |
+| 2 | Freeze, drained 0.5 s before, default SPF | 588–723 ms (BFD) | 0 | 0 |
+| 3 | Freeze, drained 0.5 s before, 2 s SPF | 516–818 ms (BFD) | 1.55–1.74 s | 132–136 |
+| 4a | Freeze, not drained, 2 s SPF | 544–801 ms (BFD) | 2.65–2.88 s | 199–233 |
+| 4b | Freeze, drained 10 s before, 2 s SPF | 471–664 ms (BFD) | 0 | 0 |
+| 5 | Cable pulled, drained 0.5 s before, 2 s SPF | 33–57 ms (carrier) | 1.68–1.84 s | 131–143 |
+
+Drained before the run or 10 s before with the default SPF wait, the freeze also lost nothing (3 runs each).
+
+### What happened
+
+Run 1 is the freeze with nothing prepared: BFD noticed in well under a second, OSPF dropped `r2` as a neighbor, and
+with the default SPF wait the routes moved at once. What was lost was the detection time.
+
+Run 2 shows how quickly a drain works when nobody waits: half a second ahead was plenty. `r1` and `r4` had run SPF on
+`r2`'s new Router-LSA long before the freeze, so nothing the probe used went through `r2` when it stopped.
+
+Run 3 is the same drain with a 2 s SPF wait. The drain reached `r1` and `r4` in time, but it sat in their databases:
+their first route change came 1.48–1.52 s after the freeze, about 2 s after the drain. The neighbor going down at
++0.6 s didn't bring that SPF forward; it was one more change for the SPF already scheduled.
+
+Runs 4a and 4b frame it. With no drain, the routers waited for the failure to be detected and then 2 s more, so the
+first route change came at 2.56–2.81 s. With the drain 10 s ahead, the SPF had long run. A late drain is better than
+none (about a second less), but only a drain older than the SPF wait loses nothing.
+
+Run 5 pulls the cable instead. The carrier told `r1` in tens of milliseconds, yet the downtime barely changed: the time
+was spent waiting for SPF, not for detection.
+
+So before work starts on a drained router, check that the others have moved: on `r1`, `show ip route 192.168.2.0/24`
+names `10.0.2.1`, as in Task 1. That's the wait Task 1 made by hand, and the one a run makes before it starts when `r2` is drained before the run.
+
+```quiz
+question: "In run 3, r1 had r2's drained Router-LSA before r2 froze. Why did the probe still lose traffic?"
+choices:
+  - text: "r1 had not run SPF on it yet: with a 2 s first wait, its routes still pointed at r2 when r2 froze"
+    correct: true
+    why: "A new LSA changes nothing until SPF runs on it; r1's first route change came about 2 s after the drain."
+  - text: "max-metric takes 2 s to flood"
+    why: "The routes moved about 2 s after the drain: the SPF wait you set, not the flooding."
+  - text: "BFD was slower with the drain"
+    why: "Detection took about the same time in every freeze; the difference is when SPF ran."
+```
+<!-- /only -->
+
 ## Summary
 
 - Shutting down a router's interfaces for an upgrade drops packets until its neighbors converge. RFC 6987 offers one
@@ -683,6 +795,10 @@ choices:
 - The method helps only where the network has a second path.
 - You drained r2. On r1 the route to h2's subnet moved from metric 30 through r2 to metric 50 through r3, the ping lost
   nothing in our run, and r2's loopback stayed at metric 10.
+<!-- only: frr -->
+- A drain works only once the other routers have run SPF on it. With a 2 s SPF wait, a drain half a second before a
+  failure still lost about 1.6 s of traffic in our runs; one 10 s ahead lost nothing.
+<!-- /only -->
 
 ### Key terms
 

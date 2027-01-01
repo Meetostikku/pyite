@@ -427,8 +427,10 @@ def page(dist: Path, labs: list) -> None:
     sys.path.insert(0, str(HERE))
     import apisnap
     apisnap.write(labs, dist / "api.json")
+    import topics
     (dist / "labs" / "index.json").write_text(json.dumps({"first_mb": FIRST_MB, "labs": [
-        {"id": l.id, "title": l.title, "summary": l.data.get("summary", "")} for l in labs]}, indent=1))
+        {"id": l.id, "title": l.title, "summary": l.data.get("summary", "")} for l in labs],
+        "sections": topics.sections(labs)}, indent=1))   # the landing page's topics (topics.json)
 
 
 def main() -> None:

@@ -114,6 +114,27 @@ live:
   match: SYN
   label: SYN
   color: "#e8590c"
+tables:
+  "what siem holds about 203.0.113.66":
+    columns: [order, job, line]
+    rows: []
+simulate:
+  - caption: "The scan: SYNs to closed ports, each dropped at fw1 and logged with the prefix DROP-IN."
+    send: [{path: [mallory, fw1, srv1], label: "SYN, closed port", color: "#e8590c", drop: DROP-IN}]
+    tables: {"what siem holds about 203.0.113.66": {set: [["1", firewall, DROP-IN]]}}
+  - caption: "The guesses: new SSH connections fw1 lets through, logged with the prefix SSH-NEW."
+    send: [{path: [mallory, fw1, srv1], label: "SYN :22", color: "#e8590c"}]
+    tables: {"what siem holds about 203.0.113.66": {set: [["2", firewall, SSH-NEW]]}}
+  - caption: "ids hears the copies and alerts on the fifth new connection within 60 seconds."
+    send: [{from: fw1, to: ids, label: copy, color: "#868e96"}]
+    tables: {"what siem holds about 203.0.113.66": {set: [["3", suricata, "alert, sid 1000101"]]}}
+  - caption: "srv1 logs each login: Failed password, then one Accepted password."
+    tables: {"what siem holds about 203.0.113.66": {set: [["4", auth, "Failed, then Accepted"]]}}
+  - caption: "All three sources forward their lines to siem, each under its own job. With src_ip a label in every job, one selector finds the address in all of them."
+    send:
+      - {from: fw1, to: siem, label: firewall, color: "#1c7ed6"}
+      - {path: [ids, fw1, siem], label: suricata, color: "#1c7ed6"}
+      - {path: [srv1, fw1, siem], label: auth, color: "#1c7ed6"}
 ```
 
 **Task 1.** On `siem`, create the case record `/root/cases/SOC-1.md` with a title line and two fields, each on its own line:

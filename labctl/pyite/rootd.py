@@ -370,7 +370,10 @@ def serve(path: Path | None = None, ready: threading.Event | None = None, stop: 
     audit({"start": True, "protocol": PROTOCOL, "pid": os.getpid()})
     if stop is None:
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    # labctl agent's event follower moves in here with step 3, when install.sh replaces its unit (ADR-0022)
+    if stop is None:   # the real helper, not a test's: it follows containerlab events too (labctl agent, ADR-0022)
+        IN_HELPER.set(True)
+        from . import agent
+        agent.start_in_helper()
     if ready:
         ready.set()
     s.settimeout(0.2 if stop else None)

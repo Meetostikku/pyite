@@ -205,6 +205,30 @@ Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down Sta
 
 The agent's line names the same commit as before: `main` didn't change, the secret did. `Up/Down` is a few seconds: the session restarted with the new password. The Predict: r2 dropped them, since their digests didn't match its password (RFC 2385). In the live card that's a short silence before the new session.
 
+```show
+title: "What happened: one end with the new password, then both"
+text: "Step through Task 2 on the r1–r2 link: the seconds when only r1 has the new password, and the new session."
+start:
+  ports: {r1:eth2: {text: BGP up, tone: ok}, r2:eth2: {text: BGP up, tone: ok}}
+tables:
+  "TCP MD5 password for the r1–r2 session":
+    columns: [router, password]
+    rows:
+      - [r1, old]
+      - [r2, old]
+simulate:
+  - caption: "You change the value on r1. Its agent applies it on the next poll, and r1 now signs its BGP segments to r2 with the new password."
+    tables: {"TCP MD5 password for the r1–r2 session": {set: [[r1, Vq4-bgp-2026]]}}
+  - caption: "r2 checks each segment's MD5 digest against its own, old password. They don't match, so r2 drops them. The live card shows a short silence."
+    send: [{from: r1, to: r2, label: BGP · new digest, color: "#c92a2a", drop: digest mismatch}]
+    ports: {r1:eth2: {text: no session, tone: bad}, r2:eth2: {text: no session, tone: bad}}
+  - caption: "You change r2 right after, and its agent applies the same password. Both ends match again."
+    tables: {"TCP MD5 password for the r1–r2 session": {set: [[r2, Vq4-bgp-2026]]}}
+  - caption: "A new session opens with OPEN messages. show bgp summary on r1: Up/Down 00:00:14, 2 prefixes from r2, and the agent still names the same main commit."
+    send: [{from: r1, to: r2, label: OPEN, color: "#1c7ed6"}, {from: r2, to: r1, label: OPEN, color: "#1c7ed6", at: 0.8}]
+    ports: {r1:eth2: {text: BGP up, tone: ok}, r2:eth2: {text: BGP up, tone: ok}}
+```
+
 ```quiz
 question: "Why does Git never see Vq4-bgp-2026?"
 choices:

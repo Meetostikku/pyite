@@ -193,6 +193,8 @@ shop: GET / reached the application, from 192.168.20.10, for 198.51.100.10
 as a header. That header is a claim, not a fact: anyone who reaches `shop` directly can send their own.
 In the capture the requests into `shop` now come from `waf`. Nothing is inspected yet.
 
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-waf-detect).*
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-waf-detect).*
 
 ## Part 2 — The rule set, watching only
@@ -258,6 +260,8 @@ The one miss is instructive:
 `| whoami` matched four rules, `; id` none. A generic rule set can't flag every two-letter word after a
 semicolon without flagging ordinary text too; `websec-waf-tuning` closes that gap with a rule that knows
 this one page.
+
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-waf-detect).*
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-waf-detect).*
 
@@ -515,6 +519,8 @@ passed untouched. On `log1` the same verdicts now read `Access denied with code 
 ```sh terminal=log1
 grep -c 'Access denied' /var/log/remote/waf.log
 ```
+
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-waf-block).*
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-waf-block).*
 
@@ -962,6 +968,8 @@ what this one field may hold, a positive rule inside a negative rule set. It als
 day the code runs `ping` with an argument list instead of a shell, rule `1101` should go, or it becomes
 one more rule nobody remembers.
 
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-waf-tuning).*
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-waf-tuning).*
 
 ## Security lens
@@ -1168,6 +1176,8 @@ MD
 looks like an attack, because nothing in them is one. The attack is in what they ask for, and only the
 application knows that.
 
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-waf-limits).*
+
 Even the two blocked findings belong in the code: the WAF stops today's form of
 the login injection and the semicolon, but the flaw is still in the shop, waiting for a form nobody wrote
 a rule for. The fixes the developers need are in the code: an owner check in `get_order()`, a
@@ -1237,6 +1247,8 @@ shop-browse | tail -1
 `waf to shop` remain. Now every request the shop sees has come through the WAF, so its audit log and the
 copy on `log1` cover all of the shop's web traffic, and `X-Forwarded-For` at the shop comes only from a
 proxy you run.
+
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-waf-limits).*
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#websec-waf-limits).*
 

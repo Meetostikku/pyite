@@ -60,6 +60,7 @@ print("LABCTL-FIRST", os.environ["PATH"].split(":")[0])
 print("SETTLE", os.environ.get("SETTLE"))
 print("LABPREFIX", os.environ.get("PYITE_LAB_PREFIX", "-"))
 print("TAGMAP", os.environ.get("PYITE_IMAGE_TAG_MAP", "-"))
+print("CI", *(os.environ.get(k, "-") for k in ("CI_BRANCH", "CI_HEAD", "CI_NODE", "CI_TRY")))
 if os.environ.get("FAKE_KILL_GROUP"):   # the job's group dies without its traps (Gitea #1757)
     import signal
     os.kill(os.getppid(), signal.SIGKILL)
@@ -231,11 +232,13 @@ def test_a_job_group_that_dies_without_its_traps_does_not_hang_the_runner(env):
 
 def test_a_branch_with_unchanged_images_runs_its_own_test_labs(env):
     b = bundle(env, "main.bundle", "main")
-    r = run(env, str(b), "main", "ospf-adjacencies", "--prefix", SETTLE="5")
+    r = run(env, str(b), "main", "ospf-adjacencies", "--prefix", SETTLE="5", CI_BRANCH="topic", CI_HEAD="abc123",
+            CI_NODE="yoga", CI_TRY="2")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "TEST-LABS ospf-adjacencies --prefix" in r.stdout
     assert "LABCTL-FIRST " in r.stdout and r.stdout.split("LABCTL-FIRST ")[1].split("\n")[0].endswith("/labctl")
     assert "SETTLE 5" in r.stdout
+    assert "CI topic abc123 yoga 2" in r.stdout   # the dispatcher's CI_* reach test-labs.py (#2992)
     assert builds(env) == []   # the branch's images are the installed ones
     assert not list((env["tmp"] / "work").glob("job-*")), "the checkout is removed afterwards"
 
@@ -556,7 +559,8 @@ def test_the_windows_half_stays_user_level_and_offline():
     assert '"--probe"' in ps1 and "probe.json" in ps1, "--probe answers without starting a stopped VM"
     # #2912: the idle check stopped the VM under a probe just before a job; a probe of the running VM is a use, and
     # the VM is never stopped while a multipass exec (at most 60 minutes old) is running
-    assert 'if ($state -eq "Running") { Touch }' in ps1, "a probe of a running VM counts as use (#2912)"
+    probe = ps1[ps1.index('if ($first -eq "--probe")'):ps1.index('if ($first -eq "--logs")')]
+    assert "Touch" not in probe, "a routine probe is not a use of the VM: it mustn't reset the idle timer (#2933)"
     assert "function ExecOpen" in ps1 and "if (ExecOpen) { Touch; continue }" in ps1, "an open exec keeps the VM up (#2912)"
     assert "AddMinutes(-60)" in ps1, "a hung exec doesn't keep the VM up for good (#2912)"
     assert "idle-stop.pid" in ps1, "only the newest idle check acts (#2912)"
@@ -737,3 +741,81 @@ fi
     assert r.returncode == 0, r.stdout + r.stderr
     assert "gone before deploy, making again: pyite/frr:" in r.stdout
     assert (env["imgs"] / f"pyite_frr_{tag_of(r, 'frr')}").exists()
+
+
+# #2985: the Windows half run for real (PowerShell) against a stand-in multipass. It names a VM that doesn't exist
+# (pyite-stubtest) and refuses to run unless `multipass` resolves to the stand-in, so it can never touch a real VM.
+# CI has no PowerShell, so these skip there; they run on the Windows laptop and wherever pwsh is installed.
+PROBE_HARNESS = r'''param([string]$Script, [string]$Case)
+$ErrorActionPreference = "Stop"
+$d = Join-Path ([IO.Path]::GetTempPath()) ("pyite-probe-" + [guid]::NewGuid().ToString("N"))
+$bin = Join-Path $d "bin"; $app = Join-Path $d "app"
+New-Item -ItemType Directory -Force -Path $bin, (Join-Path $app "PYITE\runner") | Out-Null
+Set-Content -LiteralPath (Join-Path $bin "multipass.ps1") -Value @'
+$d = $env:STUB_DIR
+Add-Content -LiteralPath (Join-Path $d "calls.log") -Value ($args -join " ")
+$sf = Join-Path $d "state"; $state = "$(Get-Content -LiteralPath $sf)".Trim()
+switch ("$($args[0])") {
+  "list"    { $flip = Join-Path $d "flip"   # the idle stop begins right after this read
+              if (Test-Path -LiteralPath $flip) { Remove-Item -LiteralPath $flip; Set-Content -LiteralPath $sf -Value "Stopped" }
+              "Name,State,IPv4,Image"; "$env:PYITE_VM,$state,10.0.0.2,Ubuntu 24.04 LTS" }
+  "start"   { Set-Content -LiteralPath $sf -Value "Running" }
+  "stop"    { Set-Content -LiteralPath $sf -Value "Stopped" }
+  "exec"    { if ($state -eq "Running") { '{"slots":8,"node":"win","fresh":true}' } }
+  "version" { "multipassd 1.17.2" }
+}
+'@
+$env:STUB_DIR = $d; $env:LOCALAPPDATA = $app; $env:PYITE_VM = "pyite-stubtest"
+$env:PATH = $bin + [IO.Path]::PathSeparator + $env:PATH
+if ((Get-Command multipass).Source -ne (Join-Path $bin "multipass.ps1")) { Write-Output "ABORT: multipass isn't the stand-in"; exit 3 }
+$probe = Join-Path $app "PYITE\runner\probe.json"
+switch ($Case) {
+  "race" { Set-Content -LiteralPath (Join-Path $d "state") -Value "Running"; Set-Content -LiteralPath (Join-Path $d "flip") -Value 1
+           Set-Content -LiteralPath $probe -Value '{"slots":8,"node":"win"}' }
+  "cold" { Set-Content -LiteralPath (Join-Path $d "state") -Value "Stopped" }
+}
+$ErrorActionPreference = "Continue"   # 5.1 makes the child's stderr notes errors under Stop
+$out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $Script --probe 2>&1 | Out-String
+Write-Output "EXIT $LASTEXITCODE"
+Write-Output "OUT $($out.Trim())"
+Get-Content -LiteralPath (Join-Path $d "calls.log") | ForEach-Object { Write-Output "CALL $_" }
+Write-Output "STATE $("$(Get-Content -LiteralPath (Join-Path $d 'state'))".Trim())"
+Remove-Item -Recurse -Force -LiteralPath $d
+'''
+
+PWSH = shutil.which("pwsh") or shutil.which("powershell")
+
+
+def probe_case(tmp_path, case):
+    h = tmp_path / "probe-harness.ps1"
+    h.write_text(PROBE_HARNESS)
+    r = sh([PWSH, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(h), str(RUNNER / "pyite-test.ps1"), case],
+           capture_output=True, text=True, timeout=120)
+    assert "ABORT" not in r.stdout, r.stdout
+    calls = [l[5:] for l in r.stdout.splitlines() if l.startswith("CALL ")]
+    state = next(l[6:] for l in r.stdout.splitlines() if l.startswith("STATE "))
+    return r, calls, state
+
+
+@pytest.mark.skipif(not PWSH, reason="needs PowerShell")
+def test_probe_does_not_undo_an_idle_stop(tmp_path):
+    """#2985: the probe read Running, the idle stop began, and the probe's StartVm started the VM again."""
+    r, calls, state = probe_case(tmp_path, "race")
+    assert not any(c.startswith("start") for c in calls), calls
+    assert state == "Stopped", "the idle stop stands"
+    assert '"slots":8' in r.stdout and "EXIT 0" in r.stdout, "the probe still answers, from its saved probe.json"
+
+
+@pytest.mark.skipif(not PWSH, reason="needs PowerShell")
+def test_a_first_probe_starts_a_stopped_vm_and_stops_it_again(tmp_path):
+    r, calls, state = probe_case(tmp_path, "cold")
+    assert [c.split()[0] for c in calls if c.split()[0] in ("start", "stop")] == ["start", "stop"], calls
+    assert state == "Stopped" and '"fresh":true' in r.stdout and "EXIT 0" in r.stdout, r.stdout
+
+
+def test_the_probe_starts_only_a_vm_it_found_stopped():
+    ps1 = (RUNNER / "pyite-test.ps1").read_text()
+    probe = ps1[ps1.index('if ($first -eq "--probe")'):ps1.index('if ($first -eq "--logs")')]
+    assert 'if ($state -eq "Running") { SaveProbe }' in probe, "#2985: a Running VM may be mid idle stop: don't start it"
+    assert probe.index("StartVm; SaveProbe") > probe.index("elseif (-not (Test-Path -LiteralPath $probeFile))"), \
+        "StartVm only on the branch where the first read found the VM stopped"

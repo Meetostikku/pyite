@@ -26,3 +26,71 @@ checks:
     cmd: ping -c2 -W1 10.255.0.2
     contains: " 0% packet loss"
     hint: Stub-router max-metric raises only transit links to 65535, leaving stub/loopback prefixes reachable.
+views:
+  - runs:
+      workload: convergence
+      protocol: ospf
+      note: "For the Explore part, after Task 1: each run sets when r2 is drained and how long every router waits before an SPF, then freezes r2 (or pulls r1–r2) while h1 pings h2. Reset puts back Task 1's design: r2 drained, FRR's SPF defaults."
+      measured_on: "h1's probe to h2 (100 pings a second), the recorder's captures on every link, and every router's FRR logs, SPF counters and routes"
+      probe: {node: h1, dst: 192.168.2.10}
+      seconds: 20          # BFD (this series' first lab) notices a freeze in under a second
+      settle: 8            # r2's undrain Router-LSA must be older than FRR's 5 s LSA interval before the drain's
+      levers:
+        - id: fault
+          kind: fault
+          label: Failure
+          default: hang
+          tip: "What breaks a second into the run. A frozen r2 keeps its links up, so r1 and r4 learn of it from BFD (the first lab of this series) in under a second. Pulling r1–r2 takes the carrier away, so r1 knows at once."
+          choices:
+            - {value: hang, label: "r2 freezes", fault: hang, node: r2}
+            - {value: cut, label: "Pull the r1–r2 cable", fault: cut, link: "r2:eth1"}
+        - id: drain
+          label: Drain r2
+          role: drain
+          default: always
+          tip: "When r2 gets max-metric router-lsa administrative: before the run (Task 1's design), a few seconds before the failure, just before it, or never"
+          choices:
+            - value: always
+              label: "Drained before the run (Task 1)"
+              cmd:
+                r2: ["configure terminal", "router ospf", " max-metric router-lsa administrative", "end"]
+            - value: early
+              label: "Drained 10 s before the failure"
+              cmd:
+                r2: ["configure terminal", "router ospf", " no max-metric router-lsa administrative", "end"]
+              before_fault:
+                seconds: 10
+                cmd:
+                  r2: ["configure terminal", "router ospf", " max-metric router-lsa administrative", "end"]
+            - value: late
+              label: "Drained 0.5 s before the failure"
+              cmd:
+                r2: ["configure terminal", "router ospf", " no max-metric router-lsa administrative", "end"]
+              before_fault:
+                seconds: 0.5
+                cmd:
+                  r2: ["configure terminal", "router ospf", " max-metric router-lsa administrative", "end"]
+            - value: never
+              label: "Not drained"
+              cmd:
+                r2: ["configure terminal", "router ospf", " no max-metric router-lsa administrative", "end"]
+        - id: spf
+          label: SPF wait
+          role: spf
+          default: defaults
+          tip: "How long every router waits before an SPF: FRR's default (at once), or 2 s first. A drain takes effect only when r1 and r4 have run SPF on r2's new Router-LSA."
+          choices:
+            - value: defaults
+              label: "FRR's default (SPF at once)"
+              cmd:
+                r1: ["configure terminal", "router ospf", " no timers throttle spf", "end"]
+                r2: ["configure terminal", "router ospf", " no timers throttle spf", "end"]
+                r3: ["configure terminal", "router ospf", " no timers throttle spf", "end"]
+                r4: ["configure terminal", "router ospf", " no timers throttle spf", "end"]
+            - value: slow
+              label: "2 s before the first SPF"
+              cmd:
+                r1: ["configure terminal", "router ospf", " timers throttle spf 2000 2000 10000", "end"]
+                r2: ["configure terminal", "router ospf", " timers throttle spf 2000 2000 10000", "end"]
+                r3: ["configure terminal", "router ospf", " timers throttle spf 2000 2000 10000", "end"]
+                r4: ["configure terminal", "router ospf", " timers throttle spf 2000 2000 10000", "end"]

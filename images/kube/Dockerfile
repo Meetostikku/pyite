@@ -23,8 +23,14 @@ RUN apk add --no-cache skopeo curl && mkdir -p /out /manifests && \
              quay.io/metallb/controller:v0.16.2@sha256:34a6f107f29c4fc6e9d084a7f3bdb781aae7b5ee2b534195a2775ab68c09c503 \
              quay.io/metallb/speaker:v0.16.2@sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231; do \
       tag=${i%@*}; n=${tag#*/}; \
-      skopeo copy --override-os linux --override-arch "${TARGETARCH}" "docker://${tag%:*}@${i#*@}" \
-        "docker-archive:/out/$(echo "$n" | tr '/:' '__').tar:$tag" ; \
+      skopeo copy --retry-times 3 --override-os linux --override-arch "${TARGETARCH}" "docker://${tag%:*}@${i#*@}" \
+        "docker-archive:/out/$(echo "$n" | tr '/:' '__').tar:$tag" || exit 1; \
+    done && \
+    # #2949: a failed copy used to be ignored (the loop's status is its last copy's); a build on the Windows VM came
+    # out without the pause image, and every pod there stayed ContainerCreating. All six must be here.
+    for t in rancher_mirrored-pause_3.10.2 rancher_mirrored-coredns-coredns_1.15.0 library_busybox_1.36.1 \
+             library_traefik_v3.3.4 metallb_controller_v0.16.2 metallb_speaker_v0.16.2; do \
+      test -s "/out/$t.tar" || { echo "missing /out/$t.tar" >&2; exit 1; }; \
     done && \
     curl -fsSL -o /manifests/metallb-native.yaml \
       https://raw.githubusercontent.com/metallb/metallb/v0.16.2/config/manifests/metallb-native.yaml && \

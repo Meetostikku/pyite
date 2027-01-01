@@ -645,7 +645,7 @@ expect it.
 Rewriting the line first is how Unix shells have always worked. The 1974 paper already describes
 the shell splitting a line into a command name and its arguments, looking for a file of that name,
 and, if none is found, trying again with /bin/ in front; the list of directories to search could be changed by the user ([Ritchie and Thompson, 1974](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/cacm.html)).
-The PATH variable does that job in bash.
+The `PATH` variable does that job in bash.
 
 bash is a later rewrite of the Unix shell written by Steve Bourne. Its manual calls it "a
 reimplementation and extension of the Bourne shell" with features from the Korn and C shells
@@ -743,8 +743,8 @@ Third, a filename pattern (a **glob** such as `*.log`) that matches nothing is l
 default. That is why a command can end up receiving a literal `*.log`.
 
 The rules have reasons. Word splitting cuts at the characters held in the Internal Field Separator
-(IFS) variable, which by default are a space, a tab and a newline ([bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html)).
-Why only expansion results? The POSIX rationale says earlier versions of the shell used IFS to split
+(`IFS`) variable, which by default are a space, a tab and a newline ([bash(1)](https://man7.org/linux/man-pages/man1/bash.1.html)).
+Why only expansion results? The POSIX rationale says earlier versions of the shell used `IFS` to split
 every word on the line, and that this had "important security implications" ([POSIX rationale, C.2.6](https://pubs.opengroup.org/onlinepubs/9699919799/xrat/V4_xcu_chap02.html)).
 Splitting only what an expansion produced means the words you typed stay the words you typed.
 
@@ -1611,7 +1611,7 @@ bash is a later rewrite: its manual calls it "a reimplementation and extension o
 - [pty(7)](https://man7.org/linux/man-pages/man7/pty.7.html): the pseudoterminal pair and Ctrl-C becoming `SIGINT` for the foreground process group (terminal and shell); also the users of pseudoterminals (ssh, terminal emulators), the BSD and System V interfaces, BSD-style deprecated since Linux 2.6.4, and the master clone device (terminal and shell, Going deeper)
 - [termios(3)](https://man7.org/linux/man-pages/man3/termios.3.html): the terminal interface for asynchronous communications ports (serial lines); `VINTR`, Ctrl-C, "Send a SIGINT signal" (terminal and shell).; canonical mode, line by line input with erase and kill editing (terminal and shell)
 - [ping(8)](https://manpages.debian.org/trixie/iputils-ping/ping.8.en.html): on `SIGINT`, ping prints a brief summary and exits (terminal and shell).
-- [bash(1), GNU Bash 5.3](https://man7.org/linux/man-pages/man1/bash.1.html): JOB CONTROL (foreground process group and keyboard signals), SIGNALS (interactive bash catches `SIGINT`), DEFINITIONS (metacharacters), SIMPLE COMMAND EXPANSION (assignments and redirections saved, words expanded, redirections performed), EXPANSION (the order, process substitution, which expansions add words), Word Splitting, Pathname Expansion (unmatched patterns left unchanged, `nullglob`, `failglob`), Quote Removal, COMMAND EXECUTION (functions, builtins, `PATH` and the hash table) (how bash reads a line). Also DESCRIPTION (a reimplementation and extension of the Bourne shell, with Korn and C shell features), AUTHORS (Brian Fox, Chet Ramey), IFS and its default, Brace Expansion (the incompatibility with historical sh), the builtin cd, EXIT STATUS (127, 126, 128 plus N), and that bash ignores the quit signal (how bash reads a line, terminal and shell).
+- [bash(1), GNU Bash 5.3](https://man7.org/linux/man-pages/man1/bash.1.html): JOB CONTROL (foreground process group and keyboard signals), SIGNALS (interactive bash catches `SIGINT`), DEFINITIONS (metacharacters), SIMPLE COMMAND EXPANSION (assignments and redirections saved, words expanded, redirections performed), EXPANSION (the order, process substitution, which expansions add words), Word Splitting, Pathname Expansion (unmatched patterns left unchanged, `nullglob`, `failglob`), Quote Removal, COMMAND EXECUTION (functions, builtins, `PATH` and the hash table) (how bash reads a line). Also DESCRIPTION (a reimplementation and extension of the Bourne shell, with Korn and C shell features), AUTHORS (Brian Fox, Chet Ramey), `IFS` and its default, Brace Expansion (the incompatibility with historical sh), the builtin cd, EXIT STATUS (127, 126, 128 plus N), and that bash ignores the quit signal (how bash reads a line, terminal and shell).
 - [GNU Bash manual, §3.1.1 Shell Operation](https://www.gnu.org/software/bash/manual/html_node/Shell-Operation.html) and [§3.5 Shell Expansions](https://www.gnu.org/software/bash/manual/html_node/Shell-Expansions.html): the same steps and order in the reference manual (how bash reads a line).
 - [stdin(3)](https://manpages.debian.org/trixie/manpages-dev/stdin.3.en.html): every program starts with standard input, output and error open, on file descriptors 0, 1 and 2 (everything is a file).
 - [proc(5)](https://man7.org/linux/man-pages/man5/proc.5.html): `/proc` as a pseudo-filesystem (everything is a file).

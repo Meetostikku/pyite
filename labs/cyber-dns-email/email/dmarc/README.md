@@ -124,6 +124,32 @@ live:
   filter: SMTP
 ```
 
+```show
+title: "What happened: the look-alike spoof and alice's mail under p=none"
+text: Step through the defense test and alice writes to carol, as mx2 judged them after Task 1.
+tables:
+  "mx2: DMARC for From pyite.lab":
+    columns: [message, SPF, DKIM, DMARC, delivered]
+    rows: []
+simulate:
+  - caption: Task 1 published pyite.lab's policy on ns1 at _dmarc.pyite.lab, p=none, with an address for aggregate reports.
+    ports: {ns1:eth1: {text: "DMARC p=none", tone: info}}
+  - caption: The attacker's server, 198.51.100.10, sends mx2 the look-alike. Its envelope is in pyite-lab.example; its From line says ceo@pyite.lab.
+    send: [{path: [attacker, mx2], label: "From: ceo@pyite.lab", color: "#c92a2a"}]
+  - caption: rspamd asks the resolver for the policy at _dmarc.pyite.lab, the From line's domain.
+    send: [{path: [mx2, attacker, r1, resolver], label: "TXT _dmarc.pyite.lab?", pdu: {proto: DNS query, Name: _dmarc.pyite.lab, Type: TXT}}]
+  - caption: SPF passed, but for pyite-lab.example, which isn't aligned with pyite.lab, and there is no valid DKIM signature, so DMARC fails. Under p=none rspamd logs DMARC_POLICY_SOFTFAIL, takes no action, and carol gets the spoof.
+    tables: {"mx2: DMARC for From pyite.lab": {set: [[spoof, pass (not aligned), no valid, fail, "yes"]]}}
+    ports: {mx2:eth1: {text: "no action", tone: warn}}
+  - caption: alice's mail goes from her computer to mta1, and mta1 delivers it to mx2.
+    send:
+      - {path: [clients, r1, mta1], label: "alice's mail"}
+      - {path: [mta1, r1, attacker, mx2], label: "From: alice@pyite.lab", at: 1.6}
+  - caption: "Its checks pass for pyite.lab itself, and carol's copy ends dmarc=pass (policy=none)."
+    tables: {"mx2: DMARC for From pyite.lab": {set: [[alice, pass, pass, pass, "yes"]]}}
+    ports: {mx2:eth1: null}
+```
+
 ```quiz
 question: "Why does a domain start at p=none instead of going straight to reject?"
 choices:

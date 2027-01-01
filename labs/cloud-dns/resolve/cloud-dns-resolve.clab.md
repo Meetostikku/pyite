@@ -2724,6 +2724,8 @@ The billing team's zone is correct; it is simply never asked. Nothing in the zon
 
 It is the same trap `cloud.corp.example` fell into in `cloud-dns-resolve-outbound-forwarding`, Part 4.
 
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#cloud-dns-resolve-query-logging).*
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#cloud-dns-resolve-query-logging).*
 
 ## Part 4 — Fix it, and prove the fix

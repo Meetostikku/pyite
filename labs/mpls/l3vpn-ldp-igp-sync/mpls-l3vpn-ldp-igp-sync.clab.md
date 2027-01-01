@@ -292,6 +292,8 @@ The replies hit the same gap in the other direction. `pe2`'s route to `pe1`'s lo
 
 Plain IP traffic between the routers' loopbacks would not notice this window: every core router has an IP route to every loopback. That is why the problem is easy to miss with a ping between routers, and why RFC 5443 calls out VPNs and BGP-free cores.
 
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#mpls-l3vpn-ldp-igp-sync).*
+
 > **Think about it:** The cable was out for only 10 seconds here. Would a longer outage make the black hole after the repair longer, shorter, or the same?
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#mpls-l3vpn-ldp-igp-sync).*

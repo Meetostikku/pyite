@@ -509,6 +509,26 @@ The billing team's zone is correct; it is simply never asked. Nothing in the zon
 
 It is the same trap `cloud.corp.example` fell into in `cloud-dns-resolve-outbound-forwarding`, Part 4.
 
+```show
+title: "What happened: app1's query went to the data center"
+text: "Step through Task 3's query the way the query log and dcdns's log recorded it."
+tables:
+  "resolver-queries: api.billing.corp.example.":
+    columns: [field, value]
+    rows: []
+simulate:
+  - caption: "app1 asks vpc-app's resolver, 10.20.0.2 on rsa, for the A record of api.billing.corp.example."
+    send: [{path: [app1, vra, rsa], label: "A api.billing…?"}]
+  - caption: "The private zone billing.corp.example is not asked. The resolver sends the query on from out-app's addresses, through vra, the transit gateway hub and the VPN, to dcdns."
+    send: [{path: [rsa, vra, hub, inet, onprem1, dcdns], label: "via out-app", color: "#c92a2a"}]
+    ports: {rsa:eth1: {text: out-app, tone: warn}}
+  - caption: "dcdns logs a query from 10.20.2.20, one of out-app's addresses. Its zone corp.example has no billing.corp.example, so it answers NXDOMAIN."
+    send: [{path: [dcdns, onprem1, inet, hub, vra, rsa], label: NXDOMAIN, color: "#c92a2a"}]
+  - caption: "The resolver passes NXDOMAIN on to app1 and writes the record: the rcode, and the endpoint the query passed through."
+    send: [{path: [rsa, vra, app1], label: NXDOMAIN, color: "#c92a2a"}]
+    tables: {"resolver-queries: api.billing.corp.example.": {set: [[srcaddr, 10.20.1.10], [rcode, NXDOMAIN], [answers, "[]"], [resolver_endpoint, "rslvr-out-42a6… (out-app)"]]}}
+```
+
 ```quiz
 question: "A record shows rcode NXDOMAIN for a name in a private zone associated with the VPC, and srcids.resolver_endpoint names an outbound endpoint. What does that prove?"
 choices:

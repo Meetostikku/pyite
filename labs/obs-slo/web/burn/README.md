@@ -77,6 +77,27 @@ live:
 
 The fast page's pair stayed apart too: the 2.5-second window reached 16.7 % for a moment, over its 14.4 %, but its long partner, the 30-second window, reached only 5 %. No pair held at once, so nothing fired, and `pages since blip` showed nothing sent.
 
+```show
+title: "What happened: three seconds of loss, and no pair that holds"
+text: "Step through Task 1: the probes that stop on path B, then the highest value each page condition reached in the minute after."
+tables:
+  "page conditions: highest after the blip":
+    columns: [window, threshold, highest]
+    rows: []
+simulate:
+  - caption: "Task 1 puts 100 % loss on r2's eth1. Site B's probes to web1 stop on the r2–r3 link; site A's go on through r1. The error ratio is 50 %."
+    send: [{path: [probe1, r1, r3, web1], label: probe, color: "#2b8a3e"}, {path: [probe2, r2, r3], label: probe, color: "#c92a2a", drop: netem loss 100%}]
+    ports: {r2:eth1: {text: loss 100%, tone: bad}}
+  - caption: "Three seconds later tc removes the loss, and site B's probes reach web1 again: 1.5 error-seconds in all."
+    send: [{path: [probe1, r1, r3, web1], label: probe, color: "#2b8a3e"}, {path: [probe2, r2, r3, web1], label: probe, color: "#2b8a3e"}]
+    ports: {r2:eth1: null}
+  - caption: "The slow page's pair: the 15-second window reached 10 %, over its 6 %, for seconds. Its partner, the 3-minute window, read 0.8 %."
+    tables: {"page conditions: highest after the blip": {set: [["15 s", "6 %", "10 %"], ["3 min", "6 %", "0.8 %"]]}}
+  - caption: "The fast page's pair: the 2.5-second window reached 16.7 %, over its 14.4 %, for a moment. The 30-second window reached only 5 %."
+    tables: {"page conditions: highest after the blip": {set: [["2.5 s", "14.4 %", "16.7 %"], ["30 s", "14.4 %", "5 %"]]}}
+  - caption: "In each pair one window stayed under its threshold, so no alert fired and pager received nothing."
+```
+
 ```quiz
 question: "Make the blip 10 seconds long. Which alert fires?"
 choices:
@@ -169,6 +190,16 @@ live:
   filter: tcp port 80
   label: probe
   color: "#e8590c"
+simulate:
+  - caption: "Task 3 puts netem loss 6% on r2's eth1: about one packet in sixteen that r2 sends towards web1 is dropped."
+    ports: {r2:eth1: {text: netem loss 6%, tone: warn}}
+  - caption: "Most of site B's probes still get through and count as successes."
+    send:
+      - {path: [probe2, r2, r3, web1], label: probe, color: "#1c7ed6"}
+      - {path: [web1, r3, r2, probe2], label: 200 OK, color: "#2b8a3e", at: 1.2}
+  - caption: "Now and then a probe's first handshake packet is lost. It isn't sent again within the 800 ms timeout, so the probe fails."
+    send: [{path: [probe2, r2, r3], label: SYN, color: "#e8590c", drop: netem loss}]
+  - caption: "The error ratio settles near 3 %: over the ticket's thresholds, under the page's. One failed probe is a big share of a 2.5-second window and a small one of the 30-second window, so the fast page stays quiet."
 ```
 
 Then use the **Runs** tab to measure the whole thing from a clean start: set **Loss on path B** to 6 % and **Fault lasts** to 880 s, and run (15 minutes). Pin it, then run the heavy fault (100 %, 60 s) and the blip (100 %, 3 s) and compare. The **36 m window at the start** tile says how much of an earlier run is still in the slowest window; for a fair comparison, wait until it is 0.

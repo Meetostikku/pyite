@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import builder, checkins, conditions, conversations, core, exchanges, faults, flows, history, levers, measure, packs, peers, plugins, priv, probes, progress, protocols, resources, routing, runs, search, streams, videos
+from . import builder, checkins, conditions, conversations, core, exchanges, faults, flows, history, levers, measure, packs, peerlog, peers, plugins, priv, probes, progress, protocols, resources, routing, runs, search, streams, videos
 from .vblocks import workbook_of
 from .core import LabError
 from . import webproxy   # lab web pages (own listener, own origin)
@@ -840,8 +840,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(JOBS.get(lab.id) or {})
             if method == "GET" and action == "links":
                 return self._json(core.link_states(lab))
-            if method == "GET" and action == "peers":
-                return self._json(peers.snapshot(lab))
+            if method == "GET" and action == "peers":   # + trans: the routers' own log of each state change (peerlog.py)
+                return self._json({**peers.snapshot(lab), "trans": peerlog.recent(lab)})
             if method == "GET" and action == "ports":   # Layers ▸ IP addresses, OSPF areas / IS-IS levels
                 return self._json(peers.ports(lab))
             if method == "GET" and action == "switches":
@@ -994,6 +994,19 @@ class Handler(BaseHTTPRequestHandler):
                         return self._json(routing.everyone(lab, q.get("prefix") or ""))
                     return self._json(routing.bgp(lab, q.get("node") or "", q.get("prefix") or None))
                 except routing.RoutingError as e:
+                    raise LabError(str(e))
+            if method == "POST" and action == "acl-probe":   # next layers: one probe, the nftables rule each node matched
+                from . import acltrace
+                b = self._body()
+                try:
+                    return self._json(acltrace.probe(lab, b.get("from") or "", b.get("to") or "", b.get("proto") or "icmp", str(b.get("port") or "")))
+                except acltrace.AclError as e:
+                    raise LabError(str(e))
+            if method == "GET" and action == "route-maps":   # next layers: BGP route-map rule hits (rmap.py)
+                from . import rmap
+                try:
+                    return self._json(rmap.layer(lab))
+                except rmap.RmapError as e:
                     raise LabError(str(e))
             if method == "GET" and action == "vxlan":   # next layers: VTEPs, VNIs and the tunnels between them (vxlan.py)
                 from . import vxlan

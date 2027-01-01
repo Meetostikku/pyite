@@ -116,6 +116,14 @@ def test_a_heading_is_not_a_first_use_and_a_compound_is_not_a_use(tmp_path):
     assert lint(tmp_path, text, {**FU, "SYN": {"expansion": "Synchronize"}}) == []
 
 
+def test_a_link_url_is_not_prose_but_its_text_is(tmp_path):
+    """#2950: capitals in a link's URL (a path, a file name) aren't terms; the link text still is."""
+    text = ("# T\n\nSee [the guide](https://example.org/ZZQ/QQX.html) and <https://example.org/XQZ>, "
+            "or https://example.org/QZX.\n")
+    assert lint(tmp_path, text, {}) == []
+    assert "ZZQ" in lint(tmp_path, "# T\n\nSee [the ZZQ guide](https://example.org/a).\n", {})[0]
+
+
 def test_first_use_as_an_error(tmp_path, monkeypatch):
     """Once on, GLOSS_FIRST_USE_IS_ERROR moves the §1.2 check from warnings to validate's errors."""
     (tmp_path / "README.md").write_text("# T\n\nRun BFD here. Bidirectional Forwarding Detection.\n")

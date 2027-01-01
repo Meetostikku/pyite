@@ -89,7 +89,7 @@ FRR rebuilds the full SID only when it installs the route in Zebra. A router tha
 
 **What the behaviors do.** Both mean "decapsulate, then look up in a specific table". Each does the job of an MPLS per-VRF VPN label.
 
-**Why look up again?** In this lesson's reading, a PE might have several Customer Edge (CE) routers in one VRF, and one SID for all of them can't say which one is meant. So the SID picks the table, and the table picks the CE. The alternative is a cross-connect SID, End.DX4 or End.DX6 (Endpoint with Decapsulation and IPv4 or IPv6 Cross-Connect). It names one neighbor and skips the table, which RFC 8986 compares to a per-CE label in MPLS ([§4.5](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.5)). That costs a SID for every CE instead of one for the whole VRF. The labs use table SIDs because those are what FRR 10.4's BGP requests.
+**Why look up again?** In this lesson's reading, a PE might have several Customer Edge (CE) routers in one VRF, and one SID for all of them can't say which one is meant. So the SID picks the table, and the table picks the CE. The alternative is a cross-connect SID, End.DX4 or End.DX6 (Decapsulation and IPv4 Cross-Connect, or Decapsulation and IPv6 Cross-Connect). It names one neighbor and skips the table, which RFC 8986 compares to a per-CE label in MPLS ([§4.5](https://www.rfc-editor.org/rfc/rfc8986.html#section-4.5)). That costs a SID for every CE instead of one for the whole VRF. The labs use table SIDs because those are what FRR 10.4's BGP requests.
 
 | Behavior | RFC 8986 | Accepts a payload of | Upper-layer header |
 |---|---|---|---|

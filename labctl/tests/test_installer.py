@@ -3,6 +3,7 @@ the pyite command; pyite-sync.sh, which updates a release folder and keeps the l
 import argparse
 import hashlib
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -100,6 +101,10 @@ def test_labctl_videos_list_tsv_and_empty(tmp_path, monkeypatch, capsys):
     assert videos.cmd_videos(argparse.Namespace(action=None, areas=[], tsv=False)) == 0
     assert "No lesson videos are listed yet" in capsys.readouterr().out
     assert videos.cmd_videos(argparse.Namespace(action="get", areas=["linux"], tsv=False)) == 2
+    # all, with nothing listed: says so and succeeds, rather than "Name the areas ... (or all)" (#2938)
+    for action in ("rm", "get"):
+        assert videos.cmd_videos(argparse.Namespace(action=action, areas=["all"], tsv=False)) == 0
+        assert "nothing to" in capsys.readouterr().out
 
 
 BY_AREA = videos.by_area
@@ -216,6 +221,28 @@ def test_windows_scripts_are_ascii_and_know_the_new_options():
     for cmd in ('"up"', '"update"', '"start"', '"stop"', '"areas"', '"videos"', '"open"', '"-OnlyAreas"'):
         assert cmd in pyite
     assert "pyite.ps1" in (REPO / "packaging/windows/pyite.cmd").read_text()
+    # pyite.ps1's commands and up.ps1 work on the same VM: both read PYITE_VM (#2928)
+    # Refresh: transfer into %TEMP% with its exit code ignored, checked by size, bytes written into our file; never
+    # exec + cat (hangs over ~8 KB) nor Move-Item of the transferred file (#2939)
+    refresh = pyite[pyite.index("function Refresh"):pyite.index("$cmd = ")]
+    assert "$env:TEMP" in refresh and "stat -c %s" in refresh and "WriteAllBytes" in refresh
+    assert "-- cat" not in refresh and "Move-Item" not in refresh and "LASTEXITCODE" not in refresh
+    assert "$env:PYITE_VM" in pyite and '$env:PYITE_VM) { $Name = $env:PYITE_VM }' in up_ps1
+
+
+# Windows PowerShell 5.1's built-in aliases: they win over a function of the same name (#2930: mp)
+PS_ALIASES = set("""ac asnp cat cd cfs chdir clc clear clhy cli clp cls clv cnsn compare copy cp cpi cpp curl cvpa dbp
+del diff dir dnsn ebp echo epal epcsv epsn erase etsn exsn fc fhx fl foreach ft fw gal gbp gc gcb gci gcm gcs gdr ghy
+gi gin gjb gl gm gmo gp gps gpv group gsn gsnp gsv gtz gu gv gwmi h history icm iex ihy ii ipal ipcsv ipmo ipsn irm ise
+iwmi iwr kill lp ls man md measure mi mount move mp mv nal ndr ni nmo npssc nsn nv ogv oh popd ps pushd pwd r rbp rcjb
+rcsn rd rdr ren ri rjb rm rmdir rmo rni rnp rp rsn rsnp rujb rv rvpa rwmi sajb sal saps sasv sbp sc scb select set shcm
+si sl sleep sls sort sp spjb spps spsv start stz sujb sv swmi tee trcm type wget where wjb write""".split())
+
+
+def test_no_powershell_function_is_named_like_a_builtin_alias():
+    for f in ("vm/up.ps1", "packaging/windows/pyite.ps1"):
+        names = re.findall(r"(?mi)^\s*function\s+([\w-]+)", (REPO / f).read_text())
+        assert names and not {n.lower() for n in names} & PS_ALIASES, f
 
 
 def test_the_nsis_script_installs_what_build_sh_stages():

@@ -455,6 +455,22 @@ because pam_radius signs. On the reply side, the servers sign theirs too, as the
 line in Part 1's Accept shows. pam_radius has its own `require_message_authenticator` option to refuse
 replies without one (pam_radius source); the lab leaves it off.
 
+```show
+title: "What happened: unsigned requests get no answer"
+text: "Step through Task 3's probes from sw1, then r1's login, after both servers require a Message-Authenticator."
+simulate:
+  - caption: "Task 3 sets require_message_authenticator = yes for r1 and sw1 in clients.conf on radius1 and radius2, and restarts both."
+    ports: {radius1:eth1: {text: signed only, tone: info}, radius2:eth1: {text: signed only, tone: info}}
+  - caption: "radius-probe --no-ma sends alice's Access-Request from sw1 with sw1's secret but no Message-Authenticator. radius1 discards it and sends nothing back; the probe prints no answer in 3 s."
+    send: [{path: [sw1, r1, sw2, radius1], label: "Access-Request, no MA", color: "#c92a2a", drop: discarded}]
+  - caption: "The same request, signed, is processed as before, and the check expects an Access-Accept."
+    send: [{path: [sw1, r1, sw2, radius1], label: "Access-Request + MA"}, {path: [radius1, sw2, r1, sw1], label: Access-Accept, color: "#2b8a3e", at: 2.2}]
+  - caption: "radius2 has the same rule: the unsigned probe gets nothing, the signed one an answer."
+    send: [{path: [sw1, r1, sw2, radius2], label: "Access-Request, no MA", color: "#c92a2a", drop: discarded}, {path: [sw1, r1, sw2, radius2], label: "Access-Request + MA", at: 2.2}, {path: [radius2, sw2, r1, sw1], label: Access-Accept, color: "#2b8a3e", at: 4.4}]
+  - caption: "alice logs in to r1 from noc1 again. pam_radius on r1 signs its request, so radius1 answers and the login still works."
+    send: [{path: [noc1, sw2, r1], label: try-login alice}, {path: [r1, sw2, radius1], label: "Access-Request + MA", at: 1.6}, {path: [radius1, sw2, r1], label: Access-Accept, color: "#2b8a3e", at: 3.0}]
+```
+
 ```quiz
 question: "radius1 requires a Message-Authenticator from sw1. What can someone on the UDP path between sw1 and radius1 still do?"
 choices:

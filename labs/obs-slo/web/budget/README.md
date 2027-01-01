@@ -257,6 +257,17 @@ live:
   filter: tcp port 80
   label: probe, dropped
   color: "#c92a2a"
+simulate:
+  - caption: "During Task 3's outage, site B's probes leave probe2 and cross r2, and everything on r2–r3 is dropped for 5 seconds."
+    links: {r2:eth1: blocked}
+    send: [{path: [probe2, r2, r3], label: probe, color: "#c92a2a", drop: path B down}]
+  - caption: "Path A's probes go on and succeed, so the error ratio across both sites is 50 %."
+    send:
+      - {path: [probe1, r1, r3, web1], label: probe, color: "#1c7ed6"}
+      - {path: [web1, r3, r1, probe1], label: 200 OK, color: "#2b8a3e", at: 1.2}
+  - caption: "Path B comes back. No alert fires, but the budget stat drops sharply: the 6-hour ratio averages only the few hundred samples this young Prometheus has."
+    links: {r2:eth1: up}
+  - caption: "Each clean second makes the history longer and the stat climbs back. With a full 6 hours, the same outage is under 2 % of the budget."
 ```
 
 **What happened.** For 5 seconds every site B probe failed: an error ratio of 50 %. The 2.5-second and 15-second windows jumped first and fell back first; read in the 75 seconds after, the 15-second one was at most 23.3 % and the 30-second one at most 11.7 % (seven failed probes out of 60) before the outage left them. With a full history that would be all: the fast page needs 14.4 % in both of its windows, and the slow page 6 % over 3 minutes.

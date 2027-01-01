@@ -119,6 +119,27 @@ live:
   filter: SMTP
 ```
 
+```show
+title: "What happened: a look-alike envelope under a forged From line"
+text: Step through the defense test as mx2's rspamd logged it.
+tables:
+  "mx2: rspamd's verdict":
+    columns: [item, value]
+    rows: []
+simulate:
+  - caption: The attacker's server, 198.51.100.10, connects to mx2. The envelope says MAIL FROM ceo@pyite-lab.example, the attacker's own look-alike domain.
+    send: [{path: [attacker, mx2], label: "envelope: pyite-lab.example", color: "#c92a2a", pdu: {proto: SMTP command, Command: "MAIL FROM", Address: "<ceo@pyite-lab.example>"}}]
+    tables: {"mx2: rspamd's verdict": {set: [[envelope_from, ceo@pyite-lab.example]]}}
+  - caption: Inside the message, the From line says ceo@pyite.lab, Dana Boss. That is the line carol reads.
+    send: [{path: [attacker, mx2], label: "From: ceo@pyite.lab", color: "#c92a2a"}]
+    tables: {"mx2: rspamd's verdict": {set: [[header_from, ceo@pyite.lab]]}}
+  - caption: rspamd's SPF check passes, R_SPF_ALLOW, for pyite-lab.example. FORGED_SENDER notes only that the two senders differ, which most mailing lists do too.
+    tables: {"mx2: rspamd's verdict": {set: [[SPF, pass for pyite-lab.example], [FORGED_SENDER, senders differ]]}}
+  - caption: rspamd's action is no action. The message lands in carol's mailbox as Dana Boss's, with spf=pass, and nothing yet ties its From line to pyite.lab.
+    ports: {mx2:eth1: {text: no action, tone: warn}}
+    tables: {"mx2: rspamd's verdict": {set: [[action, no action]]}}
+```
+
 ```quiz
 question: "Why does SPF pass for the attacker's message?"
 choices:

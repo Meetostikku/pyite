@@ -65,6 +65,19 @@ live:
   match: NOTIFICATION
   label: NOTIFICATION
   color: "#e8590c"
+simulate:
+  - caption: "r2 shuts its session to r1: it sends r1 a NOTIFICATION, the BGP message that closes a session, and closes it."
+    send: [{from: r2, to: r1, label: NOTIFICATION, color: "#c92a2a"}]
+    ports: {r2:eth1: {text: BGP down, tone: bad}}
+  - caption: "Both routers log a %ADJCHANGE line for the Down, and the lines travel as before: to the relay, then to logs."
+    send:
+      - {path: [r1, relay, logs], label: "%ADJCHANGE Down", color: "#e8590c"}
+      - {path: [r2, relay, logs], label: "%ADJCHANGE Down", color: "#e8590c", at: 0.5}
+  - caption: "A few seconds later r2 opens the session again, and both log the Up. This Part turns those lines into fields, at query time."
+    send:
+      - {from: r2, to: r1, label: OPEN, color: "#1c7ed6"}
+      - {path: [r2, relay, logs], label: "%ADJCHANGE Up", color: "#2b8a3e", at: 1.2}
+    ports: {r2:eth1: null}
 ```
 
 **Task 1.** On `r2`, take its session to `r1` down, wait about five seconds, and bring it back:

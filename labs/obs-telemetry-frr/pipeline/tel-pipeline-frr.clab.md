@@ -316,6 +316,8 @@ Now take r1's session to r2 down and up once (`ip link set eth2 down; sleep 2; i
 
 In the capture, the link went down at 06:22:53 for 2 seconds; r1's session was in OpenSent at 06:22:56.039 and Established at 06:22:56.701, within 2 seconds of the link coming back. The scrapes every 15 seconds read `frr_bgp_peer_state` as 1 at every one of them, from 06:21:45 to 06:23:30, but `bgp_neighbor_connections_dropped_total` went from 0 to 1. `tel-events-frr` builds an alert on that difference.
 
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#tel-pipeline-frr).*
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#tel-pipeline-frr).*
 
 ## Implementation notes

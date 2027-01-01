@@ -1,0 +1,7 @@
+{
+ "_": "The landing page's sections (index.html): one per topic, a lab's labs/<folder> without -frr, in this order. A topic not listed here comes after these, so a new module never breaks the page. Titles come from the topic's module.yaml; one here replaces it.",
+ "order": ["basics", "switching", "routing", "ospf", "ip-services", "security", "qos", "bgp", "wan-vpn", "srv6",
+   "isis", "internet-edge", "mpls", "sr-mpls", "datacenter", "ai-networking", "troubleshooting",
+   "tcp", "linux-shell", "linux-networking", "automation", "obs-snmp", "cloud-foundations", "sdwan-overlays", "sdwan-operations"],
+ "titles": {"ip-services": "IP services"}
+}

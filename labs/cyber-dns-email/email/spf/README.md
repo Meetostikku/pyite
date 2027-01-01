@@ -152,6 +152,33 @@ mail later: mail that a forwarder passes on can fail SPF through no fault of the
 domain doubts the host but won't commit itself, and a receiver should not reject on that result alone
 ([RFC 7208 §8.5](https://www.rfc-editor.org/rfc/rfc7208.html#section-8.5)).
 
+```show
+title: "What happened: the forged boss, before and after pyite.lab's SPF record"
+text: Step through the defense test, alice's mail and the defense test again, as carol's mailbox recorded them.
+tables:
+  "carol's mailbox":
+    columns: [message, sent from, SPF]
+    rows: []
+simulate:
+  - caption: Before Task 1. The attacker's server, 198.51.100.10, hands mx2 a message with MAIL FROM ceo@pyite.lab.
+    send: [{path: [attacker, mx2], label: "MAIL FROM ceo@pyite.lab", color: "#c92a2a"}]
+  - caption: rspamd on mx2 asks the resolver for pyite.lab's TXT records. pyite.lab has no SPF policy, so the result is spf=none, and mx2 queues the message for carol.
+    send: [{path: [mx2, attacker, r1, resolver], label: "TXT pyite.lab?", pdu: {proto: DNS query, Name: pyite.lab, Type: TXT}}]
+    tables: {"carol's mailbox": {set: [[forged boss, 198.51.100.10, none]]}}
+  - caption: Task 1 adds pyite.lab's SPF record on ns1. It names one sender, 192.168.3.10, which is mta1.
+    ports: {ns1:eth1: {text: "SPF: mta1 only", tone: ok}}
+  - caption: alice's computer hands her mail to mta1, and mta1 delivers it to mx2 from 192.168.3.10.
+    send:
+      - {path: [clients, r1, mta1], label: "alice's mail"}
+      - {path: [mta1, r1, attacker, mx2], label: "MAIL FROM alice@pyite.lab", at: 1.6}
+  - caption: rspamd looks up pyite.lab's record again. It designates 192.168.3.10 as a permitted sender, so spf=pass.
+    send: [{path: [mx2, attacker, r1, resolver], label: "TXT pyite.lab?", pdu: {proto: DNS query, Name: pyite.lab, Type: TXT}}]
+    tables: {"carol's mailbox": {set: [[alice, 192.168.3.10, pass]]}}
+  - caption: The defense test again, from 198.51.100.10. The record doesn't designate that address, so spf=fail, and the message still lands in carol's mailbox. SPF gave mx2 a verdict; acting on it is mx2's decision.
+    send: [{path: [attacker, mx2], label: "MAIL FROM ceo@pyite.lab", color: "#c92a2a"}]
+    tables: {"carol's mailbox": {set: [[forged boss again, 198.51.100.10, fail]]}}
+```
+
 ```quiz
 question: "pyite.lab's record is v=spf1 ip4:192.168.3.10 -all. Which result does a message with MAIL FROM alice@pyite.lab get when it arrives from 192.168.7.10?"
 choices:

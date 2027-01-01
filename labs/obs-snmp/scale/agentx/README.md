@@ -245,6 +245,22 @@ text: "Watch r1–nms with the SNMP preset while r2 shuts the session and opens 
 live:
   link: r1:eth2
   filter: SNMP
+simulate:
+  - caption: "r2 shuts the session down. Its bgpd sends r1 a NOTIFICATION: error 6, Cease, subcode 2, administrative shutdown."
+    send: [{from: r2, to: r1, label: "NOTIFICATION 6/2", color: "#c92a2a"}]
+    ports: {r1:eth3: {text: BGP idle, tone: bad}}
+  - caption: "bgpd on r1 tells snmpd, its AgentX master, and snmpd sends bgpBackwardTransNotification to nms: the peer, the last error 06 02 and the new state, idle."
+    send: [{from: r1, to: nms, label: bgpBackwardTrans, color: "#e8590c"}]
+  - caption: "The master sends it to every destination it has: as an inform, which nms answers, and as an SNMPv3 trap, which nothing answers."
+    send:
+      - {from: r1, to: nms, label: inform, color: "#e8590c"}
+      - {from: nms, to: r1, label: Response, color: "#2b8a3e", at: 0.9}
+      - {from: r1, to: nms, label: v3 trap, color: "#e8590c", at: 1.8}
+  - caption: "r2 opens the session again. Once it reaches Established, r1 sends bgpEstablishedNotification, state 6, the same two ways."
+    send:
+      - {from: r2, to: r1, label: OPEN, color: "#1c7ed6"}
+      - {from: r1, to: nms, label: bgpEstablished, color: "#2b8a3e", at: 1.2}
+    ports: {r1:eth3: {text: BGP established, tone: ok}}
 ```
 
 ### What happened

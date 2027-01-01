@@ -1223,6 +1223,8 @@ because pam_radius signs. On the reply side, the servers sign theirs too, as the
 line in Part 1's Accept shows. pam_radius has its own `require_message_authenticator` option to refuse
 replies without one (pam_radius source); the lab leaves it off.
 
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#aaa-office-radius-resilient).*
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#aaa-office-radius-resilient).*
 
 ## Part 4 — RadSec for sw1

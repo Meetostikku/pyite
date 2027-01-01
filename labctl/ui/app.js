@@ -325,11 +325,29 @@ function nodeMenu(x, y, id, doc = document) {
     ...(n.kind !== "host" ? [{label: "Linux shell", fn: () => openTerm(id, "shell")}] : []),
     {label: "Flows through this node", fn: () => openNode(id, "__flows")},
     ...webPages(id).map(w => ({label: `${w.label} ↗ (web page, new tab)`, fn: () => openWeb(w)})),
+    ...routeMenu(id),
     "-", {hdr: "Capture on"},
     ...ifs.map(({l, ifc, peer}) => ({label: `${ifc}  →  ${peer}`, fn: () => openCapture(l.id, id)})),
     ...nodeRadios(id).map(ifc => ({label: `${ifc}  (Wi-Fi radio)`, fn: () => openCapture(`${RADIO}${id}:${ifc}`, id)})),
   ], doc);
 }
+
+// Right-click a node ▸ Route path: make it one end of Layers ▸ Route path (ROADMAP §3, user Jan 1). Once both ends are set
+// and differ, the path turns on; the pickers in the Layers menu show the same ends, and the lab remembers them.
+function routeMenu(id) {
+  const r = LAYERS.route || {}, mark = k => r[k] === id ? " ✓" : "";
+  return ["-", {hdr: "Route path"},
+    {label: `Route path from here${mark("from")}`, fn: () => setRouteEnd("from", id)},
+    {label: `Route path to here${mark("to")}`, fn: () => setRouteEnd("to", id)},
+    ...(r.on ? [{label: "Turn the route path off", fn: () => setRoute({...r, on: false})}] : [])];
+}
+function setRouteEnd(end, id) {
+  const r = {...(LAYERS.route || {}), [end]: id}, other = end === "from" ? "to" : "from";
+  if (r[other] === id) r[other] = "";   // a path from a node to itself: the other end is picked again
+  if (r.from && r.to) r.on = true;
+  setRoute(r);
+}
+function setRoute(r) { setLayers({...LAYERS, route: r}); saveLayers(); }
 
 // =====================================================================================
 // Header, lab drawer, node strip, lab lifecycle
@@ -934,6 +952,8 @@ async function openLab(id) {
   document.body.classList.toggle("reading", lab.type === "reading");   // no lab buttons for a lesson
   selectedFlow = null; flowData = []; prevCounters = null; addrMap = null;
   PEERS.last = null;   // the lab before's peering never draws on this map (#2877)
+  stopPeerFrames();
+  ROUTE.data = null; ROUTE.at = 0; VX.data = null; VX.at = 0; ACL.res = null; ACL.chips = []; RM.chips = []; RM.at = 0;
   PORTS.data = PORTS.lab = null;   // the lab before's port labels never draw on this map
   setLayers(TOPO_L.loadFor(LAYERS_DEFAULT, lab.id, lab.layers), true);   // this lab's own layers (lab.yaml layers:, or as last left)
   restoreLayout();   // its panels draw with them
@@ -1385,20 +1405,27 @@ components.topology = (params, el, api) => {
         <button class="clearSel" style="display:none">Clear selection</button>
       </div>
       <div class="hint"></div>
+      <div class="float hstrip" hidden></div>
       <div class="float vlegend" hidden></div>
       <div class="float legend"></div><div class="cytip" hidden></div>
     </div></div>`;
   const lm = $(".layers", el);
-  $(".layersBtn", el).onclick = e => { e.stopPropagation(); lm.hidden = !lm.hidden; };
+  $(".layersBtn", el).onclick = e => {
+    e.stopPropagation(); lm.hidden = !lm.hidden;
+    // as tall as the panel leaves room for below the toolbar, scrolled inside past that (the menu outgrew a short panel)
+    if (!lm.hidden) { const top = lm.getBoundingClientRect().top - el.getBoundingClientRect().top; lm.style.maxHeight = Math.max(160, el.clientHeight - top - 10) + "px"; }
+  };
   el.ownerDocument.addEventListener("click", e => { if (!e.composedPath().includes(lm)) lm.hidden = true; });
   lm.addEventListener("change", e => {
     const i = e.target, before = {...LAYERS, peer: {...LAYERS.peer}};
     if (i.name === "links") LAYERS.links = i.value;
+    else if (i.dataset.route) LAYERS.route = {...(LAYERS.route || {}), [i.dataset.route]: i.dataset.route === "on" ? i.checked : i.value};
     else if (i.dataset.peer) LAYERS.peer[i.dataset.peer] = i.checked;
     else if (i.dataset.k) LAYERS[i.dataset.k] = i.checked;
     saveLayers();
     layersChanged(before);
   });
+  lm.addEventListener("click", e => { if (e.target.closest("[data-probe]")) sendProbe(); });
   lm.addEventListener("click", e => {   // ↺ Lab defaults: what the lab opens with (its lab.yaml layers:, else PYITE's)
     if (!e.target.closest("[data-reset]") || !lab) return;
     setLayers(TOPO_L.labDefaults(LAYERS_DEFAULT, lab.layers)); saveLayers();
@@ -1441,11 +1468,11 @@ const T = sel => topoEl && (topoEl.querySelector(sel) || document.querySelector(
 // One menu, each layer chosen on its own and remembered in this browser. "links" colours the links, so its
 // choices are exclusive; everything else stacks.
 const LAYERS_KEY = TOPO_L.KEY;
-const LAYERS_DEFAULT = {links: "flows", cp: false, ifnames: true, ips: false, areas: false, peer: {ospf: true, ospf6: true, isis: true, bgp: true, ldp: true,
+const LAYERS_DEFAULT = {links: "flows", cp: false, ifnames: true, ips: false, areas: false, vxlan: true, rmap: true, route: {on: false, from: "", to: ""}, peer: {ospf: true, ospf6: true, isis: true, bgp: true, ldp: true,
   msdp: true, pim: true, bfd: true, lacp: true, vrrp: true, ptp: true, ntp: true, igmp: true, mld: true, lldp: true, rpki: true, bmp: true, stp: true}};
 const LAYERS = TOPO_L.load(LAYERS_DEFAULT);
 const saveLayers = () => TOPO_L.saveFor(LAYERS, lab?.id);   // for this lab, and the browser's last choice
-function layersMenuHtml() { return TOPO_L.menuHtml(LAYERS, {labReset: !!lab, portInfo: true, peering: [["ospf", "ospf6", "bgp"], ["isis", "ldp", "msdp"], ["pim", "bfd", "lacp"], ["igmp", "mld", "lldp"], ["rpki", "bmp", "stp"]]}); }
+function layersMenuHtml() { return TOPO_L.menuHtml(LAYERS, {labReset: !!lab, portInfo: true, overlays: lab ? {nodes: lab.nodes.map(n => n.id)} : null, peering: [["ospf", "ospf6", "bgp"], ["isis", "ldp", "msdp"], ["pim", "bfd", "lacp"], ["igmp", "mld", "lldp"], ["rpki", "bmp", "stp"]]}); }
 // after the layers change (a menu click, a lab opening, ↺ Lab defaults): redraw what they show, now
 function layersChanged(before) {
   const el = topoEl;
@@ -1454,6 +1481,14 @@ function layersChanged(before) {
   if (before.peer.stp !== LAYERS.peer.stp) applySwitchStates(SWITCHES);
   if ((LAYERS.ips || LAYERS.areas) && !(before.ips || before.areas)) PORTS.at = 0;   // fetch them now
   PEERS.prev = {}; clearPeers(); if (showPeers() && PEERS.last) drawPeers(PEERS.last);   // redraw now, not on the next (slow) poll
+  if (JSON.stringify(before.route) !== JSON.stringify(LAYERS.route)) {
+    const b = before.route || {}, r = LAYERS.route || {};
+    if (b.on !== r.on || b.from !== r.from || b.to !== r.to) { ROUTE.at = 0; ACL.res = null; ACL.chips = []; drawChips(); }
+    const port = T(".probeRow input"); if (port) port.hidden = (r.proto || "icmp") === "icmp";
+    drawRoute();
+  }
+  if (before.vxlan !== LAYERS.vxlan) { VX.at = 0; drawSessions(); }
+  if (before.rmap !== LAYERS.rmap) { RM.at = 0; drawChips(); }
   applyIfNames(); overlayTick();
 }
 function setLayers(next, quiet = false) {   // quiet: a lab is opening, and its panels will draw with them
@@ -1729,12 +1764,80 @@ async function overlayTick() {
     await pollPorts();
     applyIfNames();
     if (pd && TOPO && showPeers() && same()) try { drawPeers(pd); } catch (e) { console.warn("peers", e); }
+    if (TOPO && same()) { pollRoute(); pollVxlan(); pollRmap(); }
     if (wantFlows) flowData = await TOPO_L.get(api, `/labs/${lab.id}`, "flows", flowData);
     drawFlows();
     refreshFlowViews();
   } else { clearLanes(); clearPeers(); }
   overlayTimer = setTimeout(overlayTick, NF_PREFS.refresh * 1000);   // Display ▸ Live refresh
   if (!switchTimer) switchTick();
+}
+
+// ---------------------------------------------------------------- Layers ▸ Paths and overlays
+// Route path: the path one packet takes between the two chosen nodes, from each router's own tables
+// (GET /labs/<id>/route-path, fibpath.py), drawn as the highlighted path with each hop's label operation.
+// A selected flow's path wins while it is selected. Read again every ROUTE_EVERY ms while the layer is on.
+const ROUTE = {data: null, at: 0, key: "", busy: false}, ROUTE_EVERY = 10000;
+const routeOn = () => { const r = LAYERS.route || {}; return !!(r.on && r.from && r.to && lab?.running); };
+async function pollRoute() {
+  if (!routeOn()) { if (ROUTE.data) { ROUTE.data = null; drawRoute(); } return; }
+  const r = LAYERS.route, key = `${lab.id}|${r.from}|${r.to}`;
+  if (ROUTE.busy || (key === ROUTE.key && Date.now() - ROUTE.at < ROUTE_EVERY)) return;
+  ROUTE.busy = true; ROUTE.at = Date.now();
+  const id = lab.id;
+  let d;
+  try { d = await api(`/labs/${id}/route-path?from=${encodeURIComponent(r.from)}&dst=${encodeURIComponent(r.to)}`); }
+  catch (e) { d = {error: e.message, paths: []}; }
+  ROUTE.busy = false;
+  if (lab?.id !== id) return;
+  ROUTE.key = key; ROUTE.data = d; drawRoute();
+}
+function drawRoute() {
+  const msg = T(".routeMsg");
+  const r = LAYERS.route || {};
+  if (msg) msg.textContent = !r.on ? "" : !(r.from && r.to) ? "Pick where the packet starts and where it goes" : !lab?.running ? "Start the lab to see its path" :
+    [TOPO_L.routeSummary(ROUTE.data) || "Reading the routers' tables…", ACL.busy ? "Probing…" : TOPO_L.probeSummary(ACL.res)].filter(Boolean).join("\n");
+  const btn = T(".probeRow button"); if (btn) btn.disabled = !routeOn() || ACL.busy;
+  if (!TOPO || selectedFlow) return;
+  TOPO.path(routeOn() && ROUTE.data?.paths?.length ? TOPO_L.routeMarks(ROUTE.data, ACL.lab === lab?.id ? ACL.res : null) : null);
+  placeAll();
+}
+// Probe ACLs: ONE packet along the route path (POST /labs/<id>/acl-probe, acltrace.py); each node's nftables
+// decision drawn as a chip on the link it arrived on, until the path's ends change
+const ACL = {res: null, chips: [], lab: null, busy: false};
+async function sendProbe() {
+  if (!routeOn() || ACL.busy) return;
+  const r = LAYERS.route, id = lab.id;
+  ACL.busy = true; drawRoute();
+  let d;
+  try { d = await post(`/labs/${id}/acl-probe`, {from: r.from, to: r.to, proto: r.proto || "icmp", port: r.port || ""}); }
+  catch (e) { d = {error: e.message, nodes: {}}; }
+  ACL.busy = false;
+  if (lab?.id !== id) return;
+  ACL.lab = id; ACL.res = d; ACL.chips = TOPO_L.aclChips(d, ROUTE.data, lab.links);
+  drawChips(); drawRoute();
+}
+// Route-map hits: each BGP neighbor's route-map rules with FRR's own match counts, as a chip at the router's end
+// of the link to that neighbor (GET /labs/<id>/route-maps, rmap.py); read every RM_EVERY ms
+const RM = {chips: [], at: 0, lab: null, busy: false}, RM_EVERY = 15000;
+async function pollRmap() {
+  if (LAYERS.rmap === false || !lab?.running || RM.busy || (RM.lab === lab.id && Date.now() - RM.at < RM_EVERY)) return;
+  RM.busy = true; RM.at = Date.now();
+  const id = lab.id, d = await api(`/labs/${id}/route-maps`).catch(() => null);
+  RM.busy = false;
+  if (lab?.id !== id) return;
+  RM.lab = id; RM.chips = TOPO_L.rmapChips(d, lab.links); drawChips(); placeAll();
+}
+// VXLAN tunnels: one dashed line between two VTEPs with the VNIs they carry (GET /labs/<id>/vxlan, vxlan.py),
+// beside the peering layer's sessions. Only labs with a VXLAN interface have any; read every VX_EVERY ms.
+const VX = {data: null, at: 0, lab: null, busy: false}, VX_EVERY = 15000;
+async function pollVxlan() {
+  if (LAYERS.vxlan === false || !lab?.running || VX.busy || (VX.lab === lab.id && Date.now() - VX.at < VX_EVERY)) return;
+  VX.busy = true; VX.at = Date.now();
+  const id = lab.id, d = await api(`/labs/${id}/vxlan`).catch(() => null);
+  VX.busy = false;
+  if (lab?.id !== id) return;
+  VX.lab = id; VX.data = d; drawSessions(); placeAll();
 }
 
 // ---------------------------------------------------------------- flows (overlay + panel)
@@ -1765,13 +1868,39 @@ function clearLanes() { if (TOPO) TOPO.lanes(); }
 
 // ---------------------------------------------------------------- live peering state chips
 // Each router's own view of its neighbors (labctl/pyite/peers.py), on its end of the link it uses.
-const PEERS = {prev: {}, ends: {}};
+const PEERS = {prev: {}, ends: {}, seen: null, anim: null, pending: null, sess: [], chips: []};
 const PROTO_NAME = {ospf6: "OSPFv3", isis: "IS-IS", rpki: "RPKI"};
 const protoName = p => PROTO_NAME[p] || p.toUpperCase();
 const worst = TOPO_L.worst;
 function chipText(proto, list) { return TOPO_L.chipText(proto, list, protoName); }
-function clearPeers() { if (TOPO) { TOPO.chips(); TOPO.sessions(null); } PEERS.ends = {}; }
-function drawPeers(pd) {
+function clearPeers() { PEERS.chips = []; drawChips(); PEERS.sess = []; drawSessions(); PEERS.ends = {}; }
+// one set of chips on the map: the peering layer's and the ACL probe's, one chip per link end (lines joined)
+function drawChips() {
+  if (!TOPO) return;
+  const by = new Map();
+  for (const c of [...(PEERS.chips || []), ...(RM.lab === lab?.id && LAYERS.rmap !== false ? RM.chips : []), ...(ACL.lab === lab?.id && routeOn() ? ACL.chips : [])]) {
+    const k = `${c.link}|${c.end}`, o = by.get(k);
+    if (!o) { by.set(k, {...c}); continue; }
+    o.text += "\n" + c.text; o.tip = [o.tip, c.tip].filter(Boolean).join("\n"); o.level = worst([o.level, c.level]); o.flash = o.flash || c.flash;
+  }
+  TOPO.chips([...by.values()]);
+}
+// one set of session lines on the map: the peering layer's (iBGP, targeted LDP) and the VXLAN tunnels
+function drawSessions() {
+  if (!TOPO) return;
+  const pairN = {};
+  for (const v of PEERS.sess || []) { const k = `${v.a}:${v.b}`; pairN[k] = Math.max(pairN[k] ?? -1, v.n); }
+  TOPO.sessions([...(PEERS.sess || []), ...(LAYERS.vxlan !== false && VX.lab === lab?.id ? TOPO_L.vxlanSessions(VX.data, pairN) : [])]);
+}
+// Peering v2: before a poll is drawn, the states the routers logged since the last one play on the chips, a
+// frame each (TOPO_L.peerFrames); a poll that comes in meanwhile waits for the frames to end.
+function drawPeers(pd, frame = false) {
+  if (!frame) {
+    if (PEERS.anim) { PEERS.pending = pd; return; }
+    const frames = TOPO_L.peerFrames(pd, PEERS.seen);
+    PEERS.seen = TOPO_L.peerSeen(pd, PEERS.seen);
+    if (frames.length) return playPeers(frames, pd);
+  }
   PEERS.last = pd;
   const want = {};
   for (const e of pd.ends || []) {
@@ -1792,7 +1921,8 @@ function drawPeers(pd) {
     PEERS.prev[id] = label;
   }
   for (const id of Object.keys(PEERS.prev)) if (!want[id.slice(5)]) delete PEERS.prev[id];
-  TOPO.chips(chips);
+  PEERS.chips = chips;
+  drawChips();
   // sessions between routers that aren't directly linked (iBGP between loopbacks): a dashed line of their own,
   // one per protocol, bowed apart when two routers share several (iBGP and targeted LDP between the same PEs)
   const sess = {}, pairN = {};
@@ -1804,9 +1934,23 @@ function drawPeers(pd) {
     if (s.a === a) v.aText = txt; else v.bText = txt;
     v.lv.push(s.level);
   }
-  TOPO.sessions(Object.values(sess).map(({lv, ...v}) => ({...v, level: worst(lv)})));
+  PEERS.sess = Object.values(sess).map(({lv, ...v}) => ({...v, level: worst(lv)}));
+  drawSessions();
   placeAll();
 }
+function playPeers(frames, pd) {
+  const id = lab.id;
+  let i = 0;
+  const step = () => {
+    PEERS.anim = null;
+    if (!lab || lab.id !== id || !TOPO || !showPeers()) { PEERS.pending = null; return; }
+    if (i < frames.length) { drawPeers(frames[i++], true); PEERS.anim = setTimeout(step, TOPO_L.PEER_STEP_MS); return; }
+    const next = PEERS.pending; PEERS.pending = null;
+    if (next) drawPeers(next); else drawPeers(pd, true);   // a newer poll may bring frames of its own
+  };
+  step();
+}
+function stopPeerFrames() { clearTimeout(PEERS.anim); PEERS.anim = PEERS.pending = PEERS.seen = null; }
 // Label placement is the renderer's (topo-svg.js): one pass over every label that can move, after
 // anything on the topology changes. sim.js calls placeAll after it changes a step card's chips and drops.
 function placeAll() { if (TOPO && lab) TOPO.place(); }
@@ -1863,6 +2007,7 @@ function clearSelection() {
   selectedFlow = null;
   const b = T(".clearSel"); if (b) b.style.display = "none";
   if (TOPO) TOPO.path(null);
+  drawRoute();
   drawFlows(); refreshFlowViews();
 }
 function markFlowPath() {
@@ -1899,6 +2044,96 @@ function histSend(e) {
     sendPacket([e.from, e.to], e.proto, protoColor(e.proto), 600);
 }
 function histStop() { clearTimeout(HIST.playing); HIST.playing = null; }
+// The timeline strip (ROADMAP §3, the user's choice A, 2027-01-01): while the Flows panel shows History, the recorded
+// minutes as a thin bar along the bottom of the topology, one tick per packet in its protocol's color. The handle is a
+// moment: each link that carried a packet within STRIP_WIN seconds of it lights up in that packet's protocol color.
+// ▶ replays from there with the History panel's own replay (HIST.play). It reads HIST and records nothing itself.
+const STRIP_WIN = 1;
+const stripRange = () => HIST.zoom || [HIST.data.start, HIST.data.now];
+function stripAt() {   // a running replay's packet, else where the handle was dragged, else the selected packet, else now
+  const [t0, t1] = stripRange(), sel = histEvents()[HIST.sel];
+  if (HIST.playing && sel) return sel.t;
+  if (HIST.stripT != null) return Math.min(t1, Math.max(t0, HIST.stripT));
+  return sel ? sel.t : t1;
+}
+function stripLinkId(name) {   // a recorded packet's link ("r1:eth1--r2:eth1") as the map's link id
+  const l = (lab?.links || []).find(l => l.id === name || `${l.a}:${l.a_if}--${l.b}:${l.b_if}` === name || `${l.b}:${l.b_if}--${l.a}:${l.a_if}` === name);
+  return l ? l.id : null;
+}
+let stripLit = [];
+function stripLight(on) {
+  const want = {}, best = {};
+  if (on && TOPO) {
+    const T = stripAt();
+    for (const e of histEvents()) {
+      const d = Math.abs(e.t - T), id = d <= STRIP_WIN && stripLinkId(e.link);
+      if (id && !(best[id] <= d)) { best[id] = d; want[id] = protoColor(e.proto); }   // the packet nearest the moment
+    }
+  }
+  if (TOPO) {   // the lit links in their packets' colors, the rest faded (a protocol's color can be the up links' green)
+    const any = Object.keys(want).length > 0;
+    for (const l of lab?.links || []) {
+      const cur = TOPO.link(l.id).get(), hist = want[l.id] || null, dim = any && !hist;
+      if ((cur.hist || null) !== hist || !!cur.histDim !== dim) TOPO.link(l.id).style({hist, histDim: dim});
+    }
+  }
+  stripLit = Object.keys(want);
+}
+function drawStrip() {
+  const box = topoEl && $(".hstrip", topoEl);
+  if (!box) return;
+  const on = !!(HIST.shown && HIST.mode === "history" && HIST.data && !HIST.data.error && lab);
+  $(".topo", topoEl).classList.toggle("has-strip", on);
+  box.hidden = !on;
+  if (!on) { box.dataset.key = ""; return stripLight(false); }
+  const [t0, t1] = stripRange(), span = Math.max(t1 - t0, 1e-3), evs = histEvents();
+  const X = t => Math.min(1000, Math.max(0, (t - t0) / span * 1000));
+  const key = `${t0}|${t1}|${evs.length}|${evs.at(-1)?.t}`;
+  if (box.dataset.key !== key && !box.dataset.drag) {   // the bar and its ticks; the handle alone moves while it's dragged
+    box.dataset.key = key;
+    box.innerHTML = `<svg class="hs-bar" viewBox="0 0 1000 22" preserveAspectRatio="none" aria-label="Recorded packets: drag to pick a moment">
+        <rect x="0" y="0" width="1000" height="22" fill="var(--code)"/>
+        ${evs.map(e => `<line x1="${X(e.t).toFixed(1)}" x2="${X(e.t).toFixed(1)}" y1="${e.control ? 1 : 6}" y2="21" stroke="${protoColor(e.proto)}" stroke-width="3" vector-effect="non-scaling-stroke"/>`).join("")}
+        <rect class="hs-win" y="0" height="22"/><line class="hs-handle" y1="0" y2="22" vector-effect="non-scaling-stroke"/></svg>
+      <span class="hs-at"></span><button class="hs-play"></button>`;
+    box.insertAdjacentHTML("afterbegin", `<span class="hs-lbl" title="The last ${Math.round((t1 - t0) / 60) || 1} min recorded (Flows ▸ History): drag the handle to a moment, and the links that carried a packet within ${STRIP_WIN} s of it light up">History</span>`);
+    const svg = $(".hs-bar", box);
+    svg.onpointerdown = ev => {
+      if (ev.button !== 0) return;
+      const at = cx => { const r = svg.getBoundingClientRect(), [a, b] = stripRange(); return a + Math.min(1, Math.max(0, (cx - r.left) / r.width)) * (b - a); };
+      if (HIST.playing) { histStop(); flowViews.forEach(v => v(true)); }   // the panel's ⏸ goes back to ▶
+      HIST.stripT = at(ev.clientX); box.dataset.drag = "1"; moveStrip();
+      svg.setPointerCapture(ev.pointerId);
+      svg.onpointermove = m => { HIST.stripT = at(m.clientX); moveStrip(); };
+      svg.onpointerup = svg.onpointercancel = () => { svg.onpointermove = svg.onpointerup = svg.onpointercancel = null; delete box.dataset.drag; drawStrip(); };
+      ev.preventDefault();
+    };
+    $(".hs-play", box).onclick = () => {
+      if (!HIST.play) return;
+      if (!HIST.playing) {   // from the first packet at or after the handle
+        const T = stripAt(), all = histEvents(), i = all.findIndex(e => e.t >= T - 1e-3);
+        HIST.sel = i < 0 ? 0 : i; HIST.stripT = null;
+      }
+      HIST.play();
+    };
+  }
+  moveStrip();
+}
+function moveStrip() {   // the handle, its ±STRIP_WIN window, the time, ▶/⏸ and the lit links
+  const box = topoEl && $(".hstrip", topoEl);
+  if (!box || box.hidden || !HIST.data) return;
+  const [t0, t1] = stripRange(), span = Math.max(t1 - t0, 1e-3), T = stripAt();
+  const X = t => Math.min(1000, Math.max(0, (t - t0) / span * 1000));
+  const h = $(".hs-handle", box), w = $(".hs-win", box);
+  h.setAttribute("x1", X(T)); h.setAttribute("x2", X(T));
+  w.setAttribute("x", X(T - STRIP_WIN)); w.setAttribute("width", Math.max(0, X(T + STRIP_WIN) - X(T - STRIP_WIN)));
+  $(".hs-at", box).textContent = T >= HIST.data.now - 0.05 ? "now" : fmtAgo(HIST.data.now - T);
+  const b = $(".hs-play", box);
+  b.textContent = HIST.playing ? "⏸" : "▶";
+  b.title = HIST.playing ? "Pause the replay" : "Replay from here";
+  b.setAttribute("aria-label", b.title);
+  stripLight(true);
+}
 
 components.flows = (params, el) => {
   const header = () => {
@@ -1911,7 +2146,7 @@ components.flows = (params, el) => {
   };
   const wireHeader = () => {
     $$(".flowbar [data-mode]", el).forEach(b => b.onclick = () => {
-      HIST.mode = b.dataset.mode; histStop(); clearInterval(HIST.timer); HIST.timer = null;
+      HIST.mode = b.dataset.mode; histStop(); clearInterval(HIST.timer); HIST.timer = null; HIST.stripT = null;
       if (HIST.mode === "history") { HIST.data = null; loadHist(); HIST.timer = setInterval(() => { if (!HIST.playing) loadHist(); }, 5000); }
       draw(true);
     });
@@ -1924,7 +2159,8 @@ components.flows = (params, el) => {
   };
   const drawHist = () => {
     const d = HIST.data;
-    if (!d) { el.innerHTML = `<div class="panel">${header()}<div class="empty">Loading history…</div></div>`; return wireHeader(); }
+    HIST.shown = true;
+    if (!d) { el.innerHTML = `<div class="panel">${header()}<div class="empty">Loading history…</div></div>`; drawStrip(); return wireHeader(); }
     if (HIST.zoom && (HIST.zoom[1] < d.start || HIST.zoom[0] > d.now)) HIST.zoom = null;   // zoomed range rotated out
     const [t0, t1] = HIST.zoom || [d.start, d.now], span = Math.max(t1 - t0, 1e-3);
     const evs = histEvents(), X = t => ((t - t0) / span * 1000).toFixed(1);
@@ -1970,7 +2206,7 @@ components.flows = (params, el) => {
     const loadDecode = e => TOPO_H.loadDecode(api, `/labs/${lab.id}`, HIST, e,
       () => { if (HIST.mode === "history" && histEvents()[HIST.sel]?.pk === e.pk) drawHist(); });
     const select = (i, send = true) => {
-      HIST.sel = i; const e = histEvents()[i]; if (!e) return;
+      HIST.sel = i; HIST.stripT = null; const e = histEvents()[i]; if (!e) return;
       loadDecode(e); drawHist(); if (send) histSend(e);
       $(`tr.ev[data-i="${i}"]`, el)?.scrollIntoView({block: "nearest"});
     };
@@ -2011,7 +2247,7 @@ components.flows = (params, el) => {
     $(".f-kind", el).onchange = e => { HIST.kind = e.target.value; HIST.sel = -1; drawHist(); };
     $(".f-speed", el).onchange = e => { HIST.speed = +e.target.value; };
     $(".f-group", el).onchange = e => { HIST.group = e.target.checked; drawHist(); };
-    $(".play", el).onclick = () => {
+    $(".play", el).onclick = HIST.play = () => {
       if (HIST.playing) { histStop(); return drawHist(); }
       const all = histEvents(); if (!all.length) return;
       // replay from the selected packet; real gaps are compressed to 0.15–0.8 s so long silences don't
@@ -2025,10 +2261,12 @@ components.flows = (params, el) => {
       };
       HIST.playing = -1; step(HIST.sel >= 0 && HIST.sel < all.length - 1 ? HIST.sel : 0);
     };
+    drawStrip();
   };
   const draw = force => {
     if (!lab) return;
     if (HIST.mode === "history") { if (force === true || !$(".hist", el)) drawHist(); return; }
+    HIST.shown = false; drawStrip();   // the strip shows with History only
     if (selectedFlow) {
       const f = flowData.find(x => x.id === selectedFlow);
       if (!f) { el.innerHTML = `<div class="panel"><button class="back">← all flows</button><div class="empty">This flow has stopped.</div></div>`; }
@@ -2053,7 +2291,7 @@ components.flows = (params, el) => {
   };
   flowViews.add(draw); draw();
   if (HIST.mode === "history" && !HIST.timer) { loadHist(); HIST.timer = setInterval(() => { if (!HIST.playing) loadHist(); }, 5000); }
-  return {dispose: () => { flowViews.delete(draw); histStop(); clearInterval(HIST.timer); HIST.timer = null; }};
+  return {dispose: () => { flowViews.delete(draw); histStop(); clearInterval(HIST.timer); HIST.timer = null; HIST.shown = false; drawStrip(); }};
 };
 
 // =====================================================================================

@@ -274,6 +274,7 @@ The **Checks** panel runs the same checks. They compare your results file with a
 - [OpenSCAP User Manual](https://static.open-scap.org/openscap-1.3/oscap_user_manual.html): `oscap oval eval` with `--results`, and `oscap-ssh` scanning a remote machine (Parts 1 and 2).
 - [NIST SP 800-40 Rev. 4, Guide to Enterprise Patch Management Planning (April 2022)](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf), Murugiah Souppaya and Karen Scarfone: authenticated scanning for software inventories (§3.2), unauthenticated scans underreporting (§3.6) (Concepts).
 - [oscap-ssh(8)](https://www.mankier.com/8/oscap-ssh): its arguments, user@host, port and the `oscap` command (Part 1).
+- [OpenSCAP, utils/oscap-ssh](https://github.com/OpenSCAP/openscap/blob/main/utils/oscap-ssh): the script itself, one master SSH connection over a control socket, a remote temporary directory, the copy, the run, the copy back and the clean-up (Part 1 card).
 - [oscap(8)](https://www.mankier.com/8/oscap): `oval eval` and `--report`; return codes (Part 1).
 - [AlmaLinux OVAL data](https://repo.almalinux.org/security/oval/): `org.almalinux.alsa-10.xml.bz2`, the source of the image's OVAL file (Parts 1 and 2).
 - [AlmaLinux ALSA-2025:11537](https://errata.almalinux.org/10/ALSA-2025-11537.html): the sudo advisory and its fixed packages (Part 2).

@@ -50,7 +50,7 @@ What the single tree buys you is that a program never needs to know which disk h
 
 **Going deeper: how the kernel walks a path**
 
-The kernel resolves a path one name at a time. An absolute path starts at the process's root directory and a relative one at its current directory. For every directory on the way, the process needs search permission (the execute letter, x, on a directory), or the walk stops with an error. You can't climb above the top: "/.." is the same as "/". If a name on the way is a symbolic link (lab 3), the kernel follows it, but at most 40 links per lookup; one more and the call fails with the error ELOOP. A path that is too long fails with ENAMETOOLONG ([path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html)).
+The kernel resolves a path one name at a time. An absolute path starts at the process's root directory and a relative one at its current directory. For every directory on the way, the process needs search permission (the execute letter, x, on a directory), or the walk stops with an error. You can't climb above the top: "/.." is the same as "/". If a name on the way is a symbolic link (lab 3), the kernel follows it, but at most 40 links per lookup; one more and the call fails with the error `ELOOP`. A path that is too long fails with ENAMETOOLONG ([path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html)).
 
 ### Where things go: the Filesystem Hierarchy Standard
 
@@ -356,7 +356,7 @@ Type your answer line yourself, your answer in place of `NAME`: `echo NAME > /ro
 
 `cat` the impostor, which is safe because `cat` only prints, and you will see it downloads something and runs it. Notice `*` left out `.reply-to`; that is why the command named it separately. `file` only guesses from patterns, so a file built to fool it can, but a mismatch between name and content is a strong reason to look closer.
 
-Notice which test gave each verdict. The photo was caught by a magic test, the bytes FF D8 FF at its start. The impostor was caught by its #! line, which is also exactly what the kernel would act on if the file were run. A desktop program that trusts the .pdf ending and a kernel that trusts the first bytes see two different files, and that gap is the whole trick.
+Notice which test gave each verdict. The photo was caught by a magic test, the bytes `FF D8 FF` at its start. The impostor was caught by its #! line, which is also exactly what the kernel would act on if the file were run. A desktop program that trusts the .pdf ending and a kernel that trusts the first bytes see two different files, and that gap is the whole trick.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-files-tree).*
 
@@ -428,7 +428,7 @@ The **Checks** panel runs the same checks.
 - [Filesystem Hierarchy Standard 3.0](https://specifications.freedesktop.org/fhs/latest/) (now published by the FreeDesktop project; its copyright notice also lists the Linux Foundation, 2015-2025): `/etc`, `/var`, `/usr`, `/usr/local`, `/srv`, `/run` and the static/variable split (Concepts, Part 1)
 - Filesystem Hierarchy Standard, as published at freedesktop.org: [Background of the FHS](https://specifications.freedesktop.org/fhs/latest/backgroundOfTheFhs.html) (the August 1993 start, FSSTND's dates, the 1995 widening and renaming), [Purpose](https://specifications.freedesktop.org/fhs/latest/introduction.html) (predictable locations, local placement left to the administrator), [The Filesystem](https://specifications.freedesktop.org/fhs/latest/filesystem.html) (the rationale for the shareable and static splits and for creating /var), [The Root Filesystem](https://specifications.freedesktop.org/fhs/latest/rootFilesystem.html) (a small root, no new top-level directories), [/usr/local](https://specifications.freedesktop.org/fhs/latest/usrLocal.html) (safe from system updates) and [/var](https://specifications.freedesktop.org/fhs/latest/varHierarchy.html) (so /usr can be read-only; /var/log not shareable) (Concepts, Part 1, Background)
 - [hier(7)](https://man7.org/linux/man-pages/man7/hier.7.html): the Linux description of the tree (Part 1)
-- [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html): how the kernel walks a path one name at a time (Part 1 card); also the search permission on each directory, "/.." being "/", the limit of 40 symbolic links with ELOOP, and ENAMETOOLONG (Concepts fold)
+- [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html): how the kernel walks a path one name at a time (Part 1 card); also the search permission on each directory, "/.." being "/", the limit of 40 symbolic links with `ELOOP`, and ENAMETOOLONG (Concepts fold)
 - [Debian wiki: UsrMerge](https://wiki.debian.org/UsrMerge): defines the merged-usr layout, in which `/bin` is a link to `/usr/bin` (Part 1); also the Technical Committee's February 2021 resolution for Debian 12 "bookworm" (Background)
 - M. Douglas McIlroy, [A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986](https://www.cs.dartmouth.edu/~doug/reader.pdf), Bell Labs: how /usr/bin was born when /bin overflowed its 256K drive in v3, and the history of stat (Concepts fold, Background)
 - Dennis Ritchie, [The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html), 1979: the 1969 blackboard design of the file system by Thompson, Canaday and Ritchie, and Thompson's implementation on the PDP-7 (Background)
@@ -512,7 +512,7 @@ Only three of the five steps can turn one word into several: brace expansion, wo
 
 The Portable Operating System Interface (POSIX) standard, which bash aims to follow, allows brace expansion but doesn't require it. If a shell has it, it must run before all the standard expansions. The standard's authors considered a variant that ran it after word splitting, and rejected it: if a variable or a command's output happened to look like a brace expression, it would be expanded by surprise, and a script could no longer trust a variable holding an arbitrary path ([POSIX.1-2024 Rationale, C.2.6](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)).
 
-Word splitting has a similar lesson. The splitting characters, set in the variable IFS (the internal field separator), are used only on the results of variables and substitutions. Earlier shells split every word with them, which had severe problems: the shell could no longer parse its own script, and there were important security implications ([POSIX.1-2024 Rationale, C.2.6](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)).
+Word splitting has a similar lesson. The splitting characters, set in the variable `IFS` (the internal field separator), are used only on the results of variables and substitutions. Earlier shells split every word with them, which had severe problems: the shell could no longer parse its own script, and there were important security implications ([POSIX.1-2024 Rationale, C.2.6](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html)).
 
 ### Seeing what bash will run
 
@@ -587,7 +587,7 @@ bash looks at the disk only when a word holds an unquoted star, question mark or
 
 **Going deeper: when a glob is too big**
 
-All the names a glob produces must fit in the space the kernel allows for a new program's arguments and environment. POSIX lets a system advertise that limit as ARG_MAX. On Linux since 2.6.23, most architectures size it at a quarter of the stack size limit. Past it, starting the program fails with the error E2BIG, before the program runs at all ([execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html)). find's -exec ... + form (lab 4) sidesteps the limit: POSIX requires it to split the names into runs that each stay under ARG_MAX ([POSIX find](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html)).
+All the names a glob produces must fit in the space the kernel allows for a new program's arguments and environment. POSIX lets a system advertise that limit as ARG_MAX. On Linux since 2.6.23, most architectures size it at a quarter of the stack size limit. Past it, starting the program fails with the error `E2BIG`, before the program runs at all ([execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html)). find's -exec ... + form (lab 4) sidesteps the limit: POSIX requires it to split the names into runs that each stay under ARG_MAX ([POSIX find](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html)).
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#shell-files-expansion).*
 
@@ -810,7 +810,7 @@ labctl check shell-files-expansion
 - Notice it: `ls -la` before a wildcard `rm`, or `echo rm *` to see the words; names starting with `-` stand out.
 - Stop it: write `./*` instead of `*` so every name starts with `./`, and put `--` before file names (`rm -- *`), which most GNU tools read as "no more options".
 - Unquoted variables in scripts are split and globbed again: a file name with a space or a `*` from an untrusted source can make a script touch files it shouldn't. Quote every `"$var"`.
-- The splitting characters themselves were once a weapon. McIlroy notes that the research system's su of his day resets IFS (the variable that holds them; see the first fold), which he calls the burglars' favorite shell variable, and leaves the current directory out of the search path ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)). A privileged script should never trust the IFS or the search path it inherited.
+- The splitting characters themselves were once a weapon. McIlroy notes that the research system's su of his day resets `IFS` (the variable that holds them; see the first fold), which he calls the burglars' favorite shell variable, and leaves the current directory out of the search path ([McIlroy, A Research UNIX Reader](https://www.cs.dartmouth.edu/~doug/reader.pdf)). A privileged script should never trust the `IFS` or the search path it inherited.
 
 ## Further consideration
 
@@ -835,10 +835,10 @@ labctl check shell-files-expansion
 - [glob(7)](https://man7.org/linux/man-pages/man7/glob.7.html): `*`, `?`, `[...]`, `[!...]` and the leading-dot rule (Part 1); also /etc/glob in UNIX V6 becoming a shell built-in (Background), the original empty-list rule against POSIX's unchanged pattern, slashes never matched by wildcards, and ranges following the locale's collating order
 - [bash(1), GNU Bash 5.3 manual page](https://man7.org/linux/man-pages/man1/bash.1.html): bash as a reimplementation of the Bourne shell with ksh and csh features; which expansions can add words; brace expansion being strictly textual, needing a comma or range, unsorted, zero-padded ranges; nullglob and failglob; PS4; the backslash inside double quotes; a single quote never inside single quotes; dollar-single-quotes (Concepts, Parts 1 to 4, Background)
 - [Bash FAQ](https://tiswww.case.edu/php/chet/bash/FAQ), hosted at Case Western Reserve University: A1, Brian Fox as the original author and Chet Ramey as maintainer; D2, bash's braces against csh's (Background, Part 2)
-- M. Douglas McIlroy, [A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986](https://www.cs.dartmouth.edu/~doug/reader.pdf), Bell Labs: the Bourne shell in v7, glob as a separate program in v1 because of the 8K shell, cp and mv cut back to one pair, su resetting IFS (Security lens, Background)
-- [POSIX.1-2024 Rationale, Shell and Utilities](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): C.2.2 on why few characters are special, C.2.2.2 on mixing quote kinds, C.2.2.4 on dollar-single-quotes, C.2.6 on optional brace expansion before all other expansions and the history of IFS, C.2.6.3 on the dollar-parentheses form, C.2.6.7 on quote removal's golden rule, C.2.14.3 on when patterns are matched against the disk (Concepts, Parts 1 to 4)
+- M. Douglas McIlroy, [A Research UNIX Reader: Annotated Excerpts from the Programmer's Manual, 1971-1986](https://www.cs.dartmouth.edu/~doug/reader.pdf), Bell Labs: the Bourne shell in v7, glob as a separate program in v1 because of the 8K shell, cp and mv cut back to one pair, su resetting `IFS` (Security lens, Background)
+- [POSIX.1-2024 Rationale, Shell and Utilities](https://pubs.opengroup.org/onlinepubs/9799919799/xrat/V4_xcu_chap01.html): C.2.2 on why few characters are special, C.2.2.2 on mixing quote kinds, C.2.2.4 on dollar-single-quotes, C.2.6 on optional brace expansion before all other expansions and the history of `IFS`, C.2.6.3 on the dollar-parentheses form, C.2.6.7 on quote removal's golden rule, C.2.14.3 on when patterns are matched against the disk (Concepts, Parts 1 to 4)
 - [locale(7)](https://man7.org/linux/man-pages/man7/locale.7.html): what a locale is (Part 1)
-- [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): ARG_MAX, the Linux argument-space limit and E2BIG (Part 1 fold)
+- [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html): ARG_MAX, the Linux argument-space limit and `E2BIG` (Part 1 fold)
 - [POSIX find](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/find.html): -exec ... + sets kept under ARG_MAX (Part 1 fold)
 - [GNU Coreutils manual, Common options](https://www.gnu.org/software/coreutils/manual/html_node/Common-options.html): `--` ends the options (Security lens)
 
@@ -1165,7 +1165,7 @@ permissions.
 
 Following links has limits too. A link may point at another link, and the kernel keeps following
 until it reaches something that is not a link, a target that doesn't exist, or a loop. It detects
-loops simply by counting: past 40 links in one lookup, the call fails with the error ELOOP
+loops simply by counting: past 40 links in one lookup, the call fails with the error `ELOOP`
 ([path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html)). Commands differ
 in whether they follow a link at all. symlink(7) notes that on historical systems each command and
 system call adopted its own conventions "in a somewhat ad-hoc fashion"; on Linux, for example, mv and
@@ -1288,7 +1288,7 @@ that for a moment both the old and the new name may refer to the file being rena
 | Symbolic link (symlink) | A small file whose content is a path to follow | Two kinds of link |
 | Dangling link | A symbolic link whose target doesn't exist | Two kinds of link |
 | unlink | The system call rm uses to remove a name | Part 2 |
-| EXDEV | The kernel's error for a hard link across file systems, shown as Invalid cross-device link | Part 2 |
+| `EXDEV` | The kernel's error for a hard link across file systems, shown as Invalid cross-device link | Part 2 |
 | Release | One version of an application, kept in a folder of its own | Part 3 |
 | Symlink race | An attack that puts a link where a privileged program is about to write | Security lens |
 
@@ -1331,7 +1331,7 @@ access information of files as a flat array on the disk, with all the directory 
 apart from it. The i-number was an index into that array ([Ritchie, 2002](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html)).
 
 **Links.** The hard link is the older of the two kinds of link. In the source code of the Sixth Edition of research Unix, the
-link call already refuses to go past 127 links to one file and fails with the error EMLINK
+link call already refuses to go past 127 links to one file and fails with the error `EMLINK`
 ([UNIX V6 sys2.c, link()](https://www.tuhs.org/cgi-bin/utree.pl?file=V6/usr/sys/ken/sys2.c)). Symbolic links came later,
 through the Berkeley Software Distribution (BSD) of Unix: Bill Joy and Sam Leffler's note "Surviving with 4.1a bsd"
 lists them among the extra features of 4.1a, an experimental intermediate release
@@ -1351,12 +1351,12 @@ lists them among the extra features of 4.1a, an experimental intermediate releas
 - [rsync(1)](https://download.samba.org/pub/rsync/rsync.1): `--link-dest` hard-links unchanged files (Part 2); the option summary quoted in Part 2
 - Dennis Ritchie, [reply on what the "i" in inode stands for](https://lkml.indiana.edu/hypermail/linux/kernel/0207.2/1182.html), forwarded by Rob Landley to the linux-kernel list, July 20, 2002: the flat array of inodes kept apart from the directories (Background)
 - [Linux kernel documentation, ext4 Index Nodes](https://docs.kernel.org/filesystems/ext4/inodes.html): the inode table as a linear array, the file type copied into directory entries, the 65,000-link and 64,998-subdirectory limits, fixed inodes per block group (Concepts, Part 1)
-- [UNIX V6 sys2.c, link()](https://www.tuhs.org/cgi-bin/utree.pl?file=V6/usr/sys/ken/sys2.c), The Unix Heritage Society archive: the 127-link limit and EMLINK in the Sixth Edition kernel source (Background)
+- [UNIX V6 sys2.c, link()](https://www.tuhs.org/cgi-bin/utree.pl?file=V6/usr/sys/ken/sys2.c), The Unix Heritage Society archive: the 127-link limit and `EMLINK` in the Sixth Edition kernel source (Background)
 - Bill Joy and Sam Leffler, ["Surviving with 4.1a bsd"](https://github.com/dspinellis/unix-history-repo/blob/BSD-4_1c_2/usr/man/man0/changes.4-82), Berkeley Computer Systems Research Group: symbolic links among the features of the 4.1a intermediate release (Background)
 - [POSIX link() Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/functions/link.html): directory hard links historically restricted to the superuser, and prohibited by the standard (Part 2)
 - [POSIX ln Rationale](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/ln.html): why ln does not remove an existing destination by default (Part 2)
 - [ln(1)](https://man7.org/linux/man-pages/man1/ln.1.html): the forms of ln, -d for directory hard links, -n and -f (Parts 2 and 3)
-- [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html): the 40-link limit and ELOOP (Part 3)
+- [path_resolution(7)](https://man7.org/linux/man-pages/man7/path_resolution.7.html): the 40-link limit and `ELOOP` (Part 3)
 - [rename(2)](https://man7.org/linux/man-pages/man2/rename.2.html): atomic replacement of an existing name (Part 3 fold)
 
 ## Lab 4 of 4: Finding files with find

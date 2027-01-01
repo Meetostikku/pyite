@@ -118,7 +118,24 @@ setting changes).
    <http://pyite.mshome.net:8080>, works too. The VM's network is private to your computer: nothing
    else on your network can reach the UI.
 
-Run the installer again the same way any time to update PYITE. `multipass stop pyite` frees the VM's memory;
+#### With the Windows installer (.exe)
+
+From the next release on, each [GitHub release](https://github.com/Meetostikku/pyite/releases) carries
+`PYITE-Setup-<version>.exe`, which replaces step 2 above (Multipass is still step 1). It needs no
+administrator rights: it puts the `pyite` command in your own folder (`%LOCALAPPDATA%\PYITE`) and on your
+PATH, adds *PYITE* to the Start menu, and at the end opens a PowerShell window that runs the same setup
+and asks the same questions. Later, `pyite update` updates PYITE, `pyite stop` and `pyite start` stop
+and start the VM, and *Apps → Installed apps → PYITE → Uninstall* removes the command (the VM, with your
+labs, stays until you delete it).
+
+The installer isn't code-signed, so when you open it Windows may show a blue box, **Windows protected
+your PC**, that names an unknown publisher. That is Windows' SmartScreen warning for any download it
+doesn't know yet, not a problem found in the file. To go on, click **More info**, check that the file
+name is `PYITE-Setup-<version>.exe`, then click **Run anyway**. To check the file first, compare its
+SHA-256 (`Get-FileHash .\PYITE-Setup-<version>.exe` in PowerShell) with the `.sha256` file on the same
+release page.
+
+Run `up.ps1` again the same way any time to update PYITE (or `pyite update` with the .exe). `multipass stop pyite` frees the VM's memory;
 `multipass start pyite` brings it, and the UI, back.
 
 **Before you restart Windows, stop the VM:** `multipass stop pyite`. If Windows restarts while the VM is
@@ -288,8 +305,15 @@ run `up.ps1` again (by hand: `sudo git -C /pyite pull`, then `sudo bash /pyite/s
 in the VM).
 
 Each release pins what goes into the lab images (base images by digest, packages at the versions the
-release was tested with, downloads by checksum), so a build installs the same software every time. Each
-image's build ends with a check against its `images/<name>/lock.txt`. If a build stops with
+release was tested with, downloads by checksum), so a build installs the same software every time. A
+tagged release that lists its tested images in [prebuilt.yaml](../prebuilt.yaml) installs those instead
+of building them: the installer, `pyite update` and `up.sh` / `up.ps1` pull each image from
+`ghcr.io/meetostikku/pyite` by its digest, then check that it was built from the same files as your copy
+of PYITE. The installer builds an image in the VM, as before, only when the image can't be pulled (no
+internet, or the registry doesn't have it), when your copy's files differ from the release's (a git
+checkout newer than the tag), or when you set `PYITE_BUILD_IMAGES=1`. No release lists prebuilt images
+yet, so for now every install builds them. Each image's build ends with a check against its
+`images/<name>/lock.txt`. If a build stops with
 `pyite-lockcheck: ... differs from its lock file`, a package source changed after the release: please
 report it as a [GitHub issue](https://github.com/Meetostikku/pyite/issues) with the lines it printed,
 rather than editing the lock file.

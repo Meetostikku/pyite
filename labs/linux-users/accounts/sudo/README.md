@@ -111,7 +111,7 @@ Then come two rules: `root` and the group `sudo` may run anything as anyone. The
 **Why those defaults.** The sudoers(5) manual gives security reasons for three of them ([sudoers(5)](https://man7.org/linux/man-pages/man5/sudoers.5.html)):
 
 - **A clean environment.** Environment variables change how programs behave, and the manual says it is not possible to block every dangerous one, so it encourages starting each command with a minimal set.
-- **A fixed search path.** secure_path helps protect programs that run other commands without setting PATH to a safe value, since otherwise a user with limited privileges may be able to run arbitrary commands by manipulating PATH.
+- **A fixed search path.** secure_path helps protect programs that run other commands without setting `PATH` to a safe value, since otherwise a user with limited privileges may be able to run arbitrary commands by manipulating `PATH`.
 - **A terminal of its own.** A malicious program run under sudo may be able to inject commands into the user's terminal, or leave a background process holding on to it. Running the command in a separate pseudo-terminal (a terminal made in software) stops that, and sudo 1.9.14 and later turn the option on by default.
 
 The card follows one command through sudo once Carol is in the group. sudo's program file carries the **setuid** bit, which makes it start as root whoever runs it; lab `users-permissions-umask-special` shows how that bit works.

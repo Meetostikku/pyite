@@ -95,6 +95,15 @@ text: "Watch r1–nms with the SNMP preset during the flap: two traps, one on th
 live:
   link: r1:eth2
   filter: SNMP
+simulate:
+  - caption: "eth3 goes down. At the monitor's next check, at most 5 seconds later, ifOperStatus is 2, and linkDownTrap fires."
+    links: {r1:eth3: down}
+  - caption: "r1 sends nms one SNMPv2 trap with the community lab-trap: one UDP packet, and nothing comes back."
+    send: [{from: r1, to: nms, label: linkDown trap, color: "#c92a2a"}]
+  - caption: "15 seconds later eth3 comes up, and the next check sends linkUp, again with no answer."
+    links: {r1:eth3: up}
+    send: [{from: r1, to: nms, label: linkUp trap, color: "#2b8a3e"}]
+  - caption: "A trap is sent once. If that one packet were lost, nms would never know; Part 2's informs ask for a receipt."
 ```
 
 ### What happened

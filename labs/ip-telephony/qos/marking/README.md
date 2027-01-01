@@ -434,6 +434,26 @@ A router that gives CS5 a guaranteed share would leave alice's SIP in the best-e
 This is normal. Phones, PBXs and gateways each ship with their own defaults, and some phones mark
 nothing until told to. That is one reason a network doesn't leave marking to the endpoints.
 
+```show
+title: "What happened: alice's marks with --set-qos"
+text: "Step through the call to 600 as the capture on alice–r1 saw it: the DS byte of each packet, and the DSCP it carries."
+tables:
+  "capture on alice–r1":
+    columns: [packet, tos, DSCP]
+    rows: []
+simulate:
+  - caption: "alice's INVITE leaves with tos 0x60. The DSCP is the top six bits: 96 ÷ 4 is 24, CS3. r1 and r2 don't change marks yet."
+    send: [{path: [alice, r1, r2, pbx], label: "INVITE · CS3", color: "#e8590c"}]
+    tables: {"capture on alice–r1": {set: [[alice's INVITE, "0x60", "24 (CS3)"]]}}
+  - caption: "The PBX answers with the mark you gave its SIP in Part 2: tos 0xa0, DSCP 40, CS5."
+    send: [{path: [pbx, r2, r1, alice], label: "SIP · CS5", color: "#1c7ed6"}]
+    tables: {"capture on alice–r1": {set: [[the PBX's answer, "0xa0", "40 (CS5)"]]}}
+  - caption: "The call is up. alice's RTP from port 4000 and her RTCP from port 4001 both leave with tos 0xb8: EF."
+    send: [{path: [alice, r1, r2, pbx], label: "RTP · EF", color: "#2b8a3e"}, {path: [alice, r1, r2, pbx], label: "RTCP · EF", color: "#2b8a3e", at: 0.8}]
+    tables: {"capture on alice–r1": {set: [[alice's RTP, "0xb8", "46 (EF)"], [alice's RTCP, "0xb8", "46 (EF)"]]}}
+  - caption: "Voice agrees at both ends. Signaling doesn't: one call, SIP marked CS3 one way and CS5 the other."
+```
+
 ```quiz
 question: "With --set-qos, alice marks SIP CS3 while the PBX marks it CS5. What does that mean for a router whose policy guarantees bandwidth to CS5?"
 choices:

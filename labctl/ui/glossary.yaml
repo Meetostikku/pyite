@@ -9487,3 +9487,411 @@ DAS:
   explain: 'In RFC 5176, the device that receives Disconnect-Request and CoA-Request packets and acts on them, usually the NAS itself, such as a switch. It listens on UDP port 3799 and trusts requests by source address and shared secret.'
   example: 'hostapd on sw1 is the DAS: radius1 sends it a Disconnect-Request and it ends the desk session.'
   lab: 'aaa-office-accounting'
+
+# Dec 31 glossary pass: acronyms the lint flagged (ICD §6.4), each sourced; the source is named in explain
+AFD:
+  expansion: 'Ancillary Function Driver'
+  spelled: ['ancillary function driver']
+  explain: 'The Windows kernel-mode driver behind sockets: programs that open a Winsock socket reach the TCP/IP stack through it. It is the file afd.sys (Microsoft Learn, "Primitive: Afd").'
+  example: 'A browser on Windows opens a socket to a web server, and the call passes through afd.sys in the kernel.'
+  lab: 'platform-reading-windows'
+  see: [TCP, IP]
+AIGP:
+  expansion: 'Accumulated IGP Metric'
+  spelled: ['Accumulated IGP Metric Attribute', 'Accumulated IGP']
+  explain: 'A BGP path attribute that carries the IGP metric added up along a path, so that one organization running several BGP networks can have BGP choose paths by metric, as an IGP would (RFC 7311 §1). Plain BGP has no metric of that kind.'
+  example: 'A provider whose regions are joined by BGP uses AIGP so traffic takes the path with the lowest total IGP cost end to end.'
+  lab: 'dc-leaf-spine-underlay-ebgp-underlay'
+  see: [BGP, IGP]
+AUP:
+  expansion: 'Acceptable Use Policy'
+  explain: 'A network''s written rules on what it may be used for. The June 1992 NSFNET backbone AUP said the backbone supported open research and education, and listed for-profit use and extensive private business as unacceptable.'
+  example: 'Under the NSFNET AUP a university could send research data over the backbone, but a company could not use it to sell products.'
+  lab: 'bgp-reading-policy-and-communities'
+  see: [NSFNET]
+CBT:
+  expansion: 'Core Based Trees'
+  explain: 'A multicast routing design that builds a single delivery tree per group, shared by all of the group''s senders and receivers (RFC 2201). A tree per sender needs state for every active source; one shared tree removes that factor, so routers keep far less state.'
+  example: 'A multi-player game with many senders uses one shared tree for the whole game instead of one tree per player.'
+  lab: 'mcast-reading-pim-and-rpf'
+  see: [PIM, DVMRP, RPF]
+CD-ROM:
+  expansion: 'Compact Disc Read-Only Memory'
+  explain: 'A pressed optical disc that holds data a computer can read but not write. It was the usual way to ship software in the 1990s, and the ISO 9660 file system it uses lives on in the .iso disc images installers still come as.'
+  example: 'A virtual machine boots from its virtual CD-ROM drive when you attach an installer .iso file to it.'
+  lab: 'containers-reading-vms'
+  see: [ISO, VM]
+CFS:
+  expansion: 'Completely Fair Scheduler'
+  explain: 'The Linux process scheduler from kernel 2.6.23: it keeps a virtual runtime per task and always runs the task that has had the least, to imitate an ideal processor that runs every task at once at equal speed (kernel docs, sched-design-CFS). EEVDF replaces it from 6.6.'
+  example: 'Two busy programs on one core each get about half of it, because CFS keeps their virtual runtimes close.'
+  lab: 'systemd-processes-priority'
+  see: [EEVDF]
+CHS:
+  expansion: 'Cylinder-Head-Sector'
+  spelled: ['cylinder-head-sector']
+  explain: 'An old way to address a spot on a disk by its cylinder, head and sector. Partition tables still carry CHS fields next to the plain sector numbers, but sfdisk dropped CHS support in 2.26 and says it makes no sense for new devices (sfdisk(8)).'
+  example: 'An MBR partition entry stores its start both as CHS values and as a sector number; modern tools read only the sector number.'
+  lab: 'storage-disks-partitions'
+  see: [MBR, LBA]
+CNM:
+  expansion: 'Container Network Model'
+  explain: 'The network model of Docker''s libnetwork, which lets different network drivers plug in. It has three parts: a Sandbox (one container''s interfaces, routes and DNS settings), an Endpoint (joins a Sandbox to a Network) and a Network (Endpoints that can talk directly) (libnetwork design.md).'
+  example: 'docker network create makes a Network; starting a container on it adds an Endpoint in that container''s Sandbox.'
+  lab: 'cni-primer'
+  see: [CNI]
+CRC:
+  expansion: 'Cyclic Redundancy Check'
+  spelled: ['cyclic redundancy check']
+  explain: 'A short check value computed from a block of data, which the receiver computes again to detect accidental damage. Ethernet frames end in one, and a gzip file keeps the CRC-32 of the uncompressed data in its trailer (RFC 1952 §2.3.1). It catches accidents, not deliberate changes.'
+  example: 'gunzip reports a CRC error when a damaged .gz file decompresses to data whose check value doesn''t match the trailer.'
+  lab: 'switching-primer'
+  see: [FCS]
+CRH:
+  expansion: 'Compact Routing Header'
+  spelled: ['Compressed Routing Header']
+  explain: 'An experimental IPv6 Routing header that lists a packet''s path as short 16-bit or 32-bit numbers instead of full addresses (RFC 9631). Each router looks each number up in its own table, the CRH-FIB, to find the next address and how to reach it.'
+  example: 'Instead of three 128-bit addresses, a packet carries three 16-bit numbers that each router translates locally.'
+  lab: 'srv6-reading-usid-compression'
+  see: [SRv6, SID, FIB]
+CTS:
+  expansion: 'Clear to Send'
+  explain: 'The short 802.11 frame a receiver sends back after a Request to Send. Every station that hears it stays quiet for the time it announces, which stops collisions from a hidden station that can''t hear the sender.'
+  example: 'A laptop that can''t hear a far laptop still hears the access point''s CTS and waits while the far laptop sends.'
+  lab: 'wifi-primer'
+  see: [RTS]
+RTS:
+  expansion: 'Request to Send'
+  explain: 'The short 802.11 frame a station may send before a large frame, asking the receiver to clear the air. The receiver answers with a Clear to Send; the exchange is optional and usually used only above a frame-size threshold.'
+  example: 'A laptop about to send a large frame first sends an RTS to the access point and waits for its CTS.'
+  lab: 'wifi-primer'
+  see: [CTS]
+DARPA:
+  expansion: 'Defense Advanced Research Projects Agency'
+  explain: 'The research agency of the United States Department of Defense, founded in 1958 as ARPA and renamed in 1972. It funded the ARPANET, the packet-switched network TCP/IP grew out of.'
+  example: 'The TCP/IP protocols in every phone and laptop began as ARPANET work that DARPA paid for.'
+  lab: 'tshoot-primer'
+  see: [TCP, IP]
+DFA:
+  expansion: 'Deterministic Finite Automaton'
+  spelled: ['deterministic finite automata']
+  explain: 'A state machine for matching text in which each input character leads to at most one next state, so the matcher never guesses or backs up and reads each character once. awk, GNU grep and GNU awk build them (Cox, 2007).'
+  example: 'GNU grep scans a large log for a pattern by moving to exactly one next state per character.'
+  lab: 'shell-text-regex'
+  see: [PCRE]
+DFW:
+  expansion: 'Distributed Firewall'
+  spelled: ['distributed firewall']
+  explain: 'VMware NSX''s firewall that sits at every virtual machine''s virtual NIC, in the hypervisor kernel. Because it filters at each VM, it can block traffic between two VMs on the same host and subnet, not only at the network edge (VMware, Well-Architected Design: Distributed Firewalls).'
+  example: 'Two VMs on one ESXi host and subnet can still be kept apart, because the DFW checks traffic at each VM''s vNIC.'
+  lab: 'platform-reading-vmware'
+  see: [VM, NIC]
+DT:
+  expansion: 'Decapsulation and Specific Table Lookup'
+  spelled: ['decapsulation with a table lookup', 'decapsulation followed by a table lookup']
+  explain: 'The part of an SRv6 endpoint behavior name (End.DT4, End.DT6, End.DT46) meaning: remove the outer headers and look the inner packet up in a specific table (RFC 8986 §4.6-4.8). One such SID serves every subnet of a VRF, like a per-VRF VPN label in MPLS.'
+  example: 'pe2''s End.DT4 SID for VRF cust-a covers every subnet of that customer; the table lookup picks the subnet.'
+  lab: 'srv6-primer'
+  see: [DT4, DX, VRF]
+DX:
+  expansion: 'Decapsulation and Cross-Connect'
+  spelled: ['decapsulation with a cross-connect', 'decapsulation followed by a cross-connect', 'decapsulation and cross-connect']
+  explain: 'The part of an SRv6 endpoint behavior name (End.DX4, End.DX6, End.DX2) meaning: remove the outer headers and send the inner packet to a fixed next hop, with no table lookup (RFC 8986 §4.4-4.5). It works like a per-CE VPN label in MPLS.'
+  example: 'An End.DX4 SID tied to one customer router sends every packet for that SID straight to that router.'
+  lab: 'srv6-primer'
+  see: [DX4, DT, CE]
+DX4:
+  expansion: 'Decapsulation and IPv4 Cross-Connect'
+  explain: 'The SRv6 endpoint behavior End.DX4: strip the outer IPv6 header and send the inner IPv4 packet to one fixed IPv4 next hop. RFC 8986 §4.5 calls it the equivalent of a per-CE VPN label in MPLS.'
+  example: 'A PE gives each attached customer router its own End.DX4 SID, so arriving traffic goes straight to that router.'
+  lab: 'srv6-host-steering-h-encaps-dx4'
+  see: [DX6, DT4, CE]
+DX6:
+  expansion: 'Decapsulation and IPv6 Cross-Connect'
+  explain: 'The SRv6 endpoint behavior End.DX6: strip the outer IPv6 header and send the inner IPv6 packet to a fixed set of IPv6 adjacencies, with no lookup in a customer table (RFC 8986 §4.4).'
+  example: 'An End.DX6 SID on a PE sends all of a customer''s IPv6 traffic for that SID to one attached customer router.'
+  lab: 'srv6-host-steering-h-encaps-dt6'
+  see: [DX4, DT6]
+DVMRP:
+  expansion: 'Distance Vector Multicast Routing Protocol'
+  explain: 'The first multicast routing protocol, published as experimental in 1988 and derived from RIP (RFC 1075). Multicast trees need more routing state than RIP kept, so DVMRP carried its own routing, and a router ran it beside its unicast protocol.'
+  example: 'An early multicast router ran DVMRP next to OSPF: two routing processes side by side.'
+  lab: 'mcast-reading-pim-and-rpf'
+  see: [RIP, PIM, CBT]
+EEVDF:
+  expansion: 'Earliest Eligible Virtual Deadline First'
+  explain: 'The Linux CPU scheduler that began replacing CFS in kernel 6.6. It tracks each task''s lag, the processor time it is owed, and among tasks owed time or even it runs the one with the earliest virtual deadline (kernel docs, sched-eevdf).'
+  example: 'A task that waited while others ran has positive lag, so it is eligible and runs once its virtual deadline is the earliest.'
+  lab: 'systemd-processes-priority'
+  see: [CFS]
+NSFNET:
+  expansion: 'National Science Foundation Network'
+  explain: 'The US research and education network that the National Science Foundation funded from 1985 to 1995. It became the backbone that regional networks joined, and its Acceptable Use Policy kept commercial traffic off it.'
+  example: 'In 1991 a campus reached other universities through its regional network and on across the NSFNET backbone.'
+  lab: 'bgp-primer'
+  see: [AUP, BGP]
+NVGRE:
+  expansion: 'Network Virtualization Using Generic Routing Encapsulation'
+  spelled: ['Network Virtualization using Generic Routing Encapsulation']
+  explain: 'A data center overlay that carries a tenant''s Ethernet frames inside GRE over the IP network (RFC 7637). A 24-bit Virtual Subnet Identifier in the GRE header names the virtual subnet, so about 16 million subnets can share the fabric instead of about 4,000 VLANs.'
+  example: 'Two customers both use 10.0.0.0/24; NVGRE keeps them apart by giving each a different Virtual Subnet Identifier.'
+  lab: 'dc-reading-vxlan-evpn-l2'
+  see: [GRE, VXLAN, VLAN]
+PCRE:
+  expansion: 'Perl Compatible Regular Expressions'
+  explain: 'A library that matches text against regular expressions with the same syntax and meaning as Perl 5 (pcre.org), so a pattern written for Perl works the same in the programs that use it. Like Perl, it backtracks, which supports backreferences but can be slow on some patterns.'
+  example: 'A program using PCRE finds every log line that starts with a date by matching ^\d{4}-\d{2}-\d{2}.'
+  lab: 'shell-text-regex'
+  see: [DFA]
+PGP:
+  expansion: 'Pretty Good Privacy'
+  explain: 'Software by Philip R. Zimmermann, first published in 1991, for encrypting and signing messages and files with public keys (RFC 4880 §1.1). The OpenPGP standard grew out of it, and GnuPG is the usual open-source implementation today.'
+  example: 'You sign a release file with your private key, and anyone with your public key can check it wasn''t changed.'
+  lab: 'hardening-crypto-gpg'
+  see: [GPG, RSA]
+POP:
+  expansion: 'Point of Presence'
+  explain: 'A provider site where a group of the network''s routers sit together, usually in one city. RFC 4456 §11 describes route reflection by POP: each POP has its own reflectors for the routers there, and the reflectors of all POPs peer in a full mesh.'
+  example: 'A provider''s Seattle routers are clients of the Seattle reflectors, which peer with the reflectors in its Denver POP.'
+  lab: 'bgp-ibgp-route-reflection-route-reflection'
+  see: [RR, BGP]
+PPP:
+  expansion: 'Point-to-Point Protocol'
+  explain: 'The protocol that carries packets of one or more network protocols over a link between exactly two peers (RFC 1661). Its Link Control Protocol sets up and tests the link, then a Network Control Protocol sets up each network protocol, such as giving a dial-up computer its IP address. EAP was first written for it.'
+  example: 'A 1990s dial-up modem connected with PPP, and the provider assigned the computer an IP address during setup.'
+  lab: 'security-access-control-dot1x'
+  see: [EAP]
+PWE3:
+  expansion: 'Pseudowire Emulation Edge to Edge'
+  spelled: ['Pseudo Wire Emulation Edge-to-Edge', 'Pseudowire Emulation Edge-to-Edge']
+  explain: 'The IETF architecture, and the working group that wrote it, for pseudowires: emulating a service such as Ethernet, Frame Relay, ATM or a leased TDM line across an IP or MPLS network (RFC 3985). The pseudowire copies the essential behavior of the original wire.'
+  example: 'A provider carries a customer''s Ethernet link between two offices over its MPLS core, and the two routers act as if one cable joined them.'
+  lab: 'mpls-reading-l2vpn'
+  see: [MPLS, L2VPN, ATM]
+SATA:
+  expansion: 'Serial ATA'
+  explain: 'The usual interface between a PC and its hard drives, SSDs and optical drives, looked after by the SATA-IO group.'
+  example: 'The thin cable from a 2.5-inch SSD to a desktop motherboard is a SATA data cable.'
+  lab: 'hardening-reading-integrity'
+  see: [ATA, SSD]
+SDM:
+  expansion: 'Switching Database Manager'
+  explain: 'The Cisco Catalyst feature that divides a switch''s TCAM, its fast lookup memory, among MAC addresses, routes, multicast and ACL entries. You pick an SDM template that favors your use, and the switch must reload to apply it (Cisco, SDM tech note).'
+  example: 'A switch used mostly for routing runs an SDM template that gives more TCAM to unicast routes.'
+  lab: 'switching-reading-l2-security'
+  see: [TCAM, ACL, MAC]
+SEM:
+  expansion: 'Security Event Management'
+  spelled: ['security event management']
+  explain: 'The real-time half of a SIEM: it watches events as they arrive, correlates related ones and raises alerts. Its other half, security information management (SIM), keeps logs for the long term and reports on them; the combined name SIEM dates from 2005.'
+  example: 'Five failed logins on one account within a minute raise an alert on the security team''s screen.'
+  lab: 'soc-primer'
+  see: [SIEM, SIM, SOC]
+SEND:
+  expansion: 'SEcure Neighbor Discovery'
+  spelled: ['Secure Neighbor Discovery']
+  explain: 'The protocol that protects IPv6 Neighbor Discovery from forged messages (RFC 3971). Cryptographically Generated Addresses prove a host owns its address, RSA signatures protect each message, and routers carry certificates from a trust anchor. RFC 6105 calls it the canonical answer to rogue Router Advertisements but non-trivial to deploy.'
+  example: 'A laptop running SEND ignores a fake Router Advertisement because the sender has no valid router certificate.'
+  lab: 'switching-reading-l2-security'
+  see: [ND, RA]
+SGMP:
+  expansion: 'Simple Gateway Monitoring Protocol'
+  explain: 'The 1987 protocol, SNMP''s predecessor, that let a remote station read and change a gateway''s (router''s) management information (RFC 1028). It already had Get requests to read values and Trap messages for events such as a cold start or a link failure.'
+  example: 'An operator reads a gateway''s interface counters with a Get Request; the gateway sends a trap when a link goes down.'
+  lab: 'snmp-primer'
+  see: [SNMP, MIB]
+SMDS:
+  expansion: 'Switched Multimegabit Data Service'
+  spelled: ['Switched Multi-megabit Data Service']
+  explain: 'A 1990s public wide-area data service from phone companies that carried each packet on its own, with no connection set up first, and could deliver group-addressed packets (RFC 1209). RFC 1209 says how to run IP and ARP over it.'
+  example: 'A company linked its branch offices by buying SMDS access from its phone company.'
+  lab: 'wan-dmvpn-mgre-nhrp'
+  see: [ATM, NBMA]
+SMI:
+  expansion: 'Structure of Management Information'
+  spelled: ['Structure and Identification of Management Information']
+  explain: 'The rules for describing and naming SNMP management data (RFC 1155, later SMIv2 in RFC 2578). Every object gets a name in the OBJECT IDENTIFIER tree, with Internet objects under 1.3.6.1, and a syntax from a small subset of ASN.1.'
+  example: 'sysDescr, a device''s description string, sits in the tree at 1.3.6.1.2.1.1.1.'
+  lab: 'snmp-primer'
+  see: [MIB, SNMP, OID]
+SPRING:
+  expansion: 'Source Packet Routing in Networking'
+  explain: 'The IETF working group for segment routing over MPLS and IPv6. Its charter asks that a packet follow an ordered list of segments without per-path state in transit routers, and that the work avoid data plane changes that would break existing deployments (datatracker, SPRING charter).'
+  example: 'The SR-MPLS and SRv6 RFCs in this course, such as RFC 8402 and RFC 8986, came from the SPRING working group.'
+  lab: 'srmpls-primer'
+  see: [SR-MPLS, SRv6, SID]
+TFC:
+  expansion: 'Traffic Flow Confidentiality'
+  spelled: ['traffic flow confidentiality']
+  explain: 'Hiding traffic patterns, such as packet sizes and rates, from someone watching an IPsec tunnel. ESP''s normal padding is at most 255 bytes, so RFC 4303 §2.7 lets a sender add TFC padding after the payload, which the receiver drops using the payload''s real length.'
+  example: 'A tunnel pads short packets up to a fixed size so an observer can''t tell keystrokes from file transfers.'
+  lab: 'wan-ipsec-site-to-site'
+  see: [ESP, IPsec, SA]
+U2F:
+  expansion: 'Universal 2nd Factor'
+  spelled: ['Universal Second Factor']
+  explain: 'The FIDO Alliance specifications for a hardware second factor: a small device, often a USB key, that the browser asks to sign a challenge after the password. The specifications cover the browser API, guidance for device makers, and the protocol''s messages and transports (FIDO Alliance, U2F specifications).'
+  example: 'After typing a password, a user taps a USB security key to finish signing in.'
+  lab: 'sso-primer'
+  see: [FIDO, MFA, WebAuthn]
+VFS:
+  expansion: 'Virtual File System'
+  spelled: ['Virtual Filesystem Switch', 'virtual file system']
+  explain: 'The Linux kernel layer between programs and file systems (kernel docs, vfs.rst). Programs call open and read the same way whatever holds the file, and each file system type plugs in beneath, so ext4, XFS and a USB stick''s FAT can sit side by side.'
+  example: 'cat reads a file on an ext4 disk and one on a FAT USB stick the same way, because both go through the VFS.'
+  lab: 'storage-primer'
+  see: [ext4]
+VMMQ:
+  expansion: 'Virtual Machine Multiple Queues'
+  spelled: ['Virtual Machine Multi-Queue', 'virtual machine multiple queues']
+  explain: 'A Hyper-V NIC offload that extends receive side scaling to virtual ports: the NIC gives one virtual port several hardware queues and spreads its incoming traffic across them, each tied to a processor. That lowers host CPU load and raises throughput (Microsoft Learn, VMMQ overview).'
+  example: 'A busy Hyper-V host spreads one virtual machine''s incoming traffic over four cores instead of one.'
+  lab: 'platform-reading-windows'
+  see: [VMQ, RSS]
+VRR:
+  expansion: 'Virtual Router Redundancy'
+  explain: 'The Cumulus Linux feature that lets a pair of MLAG switches act as one gateway: both share a virtual IP and MAC, both answer ARP for it, and either forwards what it receives, so hosts keep their gateway if one switch fails (Cumulus Linux 5.15, VRR).'
+  example: 'Servers dual-attached to two leaf switches use 10.1.10.1 as their gateway, and both leaves answer for it.'
+  lab: 'dc-evpn-irb-anycast-gateways'
+  see: [VRRP, MLAG, ARP]
+VXLAN-GPE:
+  expansion: 'VXLAN Generic Protocol Extension'
+  spelled: ['Generic Protocol Extension for VXLAN']
+  explain: 'A proposed extension of VXLAN that adds a next-protocol field, OAM signaling, versioning and a bit for ingress-replicated BUM traffic. It stayed an Internet-Draft (draft-ietf-nvo3-vxlan-gpe) and never became an RFC.'
+  example: 'RFC 8365 notes that an EVPN multihoming design needing to mark ingress-replicated BUM packets would need VXLAN-GPE, since plain VXLAN can''t.'
+  lab: 'dc-reading-evpn-multihoming'
+  see: [VXLAN, BUM, OAM]
+FSSTND:
+  expansion: 'Filesystem Standard'
+  explain: 'The first agreed layout of files and directories for Linux, released on February 14, 1994 (FHS 2.3). It let different distributions put the same things in the same places, and later grew into the Filesystem Hierarchy Standard, which covers other Unix-like systems too.'
+  example: 'Because of this standard, a program can expect system configuration files under /etc on any Linux distribution.'
+  lab: 'shell-primer'
+  see: [FHS]
+GLBP:
+  expansion: 'Gateway Load Balancing Protocol'
+  explain: 'A Cisco first-hop protocol in which several routers act as one default gateway and share its traffic. One is elected active virtual gateway and answers ARP for the shared address with different virtual MACs, one per member, so the LAN''s hosts spread across the routers (Cisco, GLBP configuration guide).'
+  example: 'Two office routers share gateway 10.0.0.1; half the PCs learn router A''s virtual MAC and half learn router B''s.'
+  lab: 'routing-reading-gateway-and-route-choice'
+  see: [HSRP, VRRP, FHRP]
+HPC:
+  expansion: 'High-Performance Computing'
+  spelled: ['high performance computing']
+  explain: 'Pooling many computers, called nodes, to solve problems too large for one machine. The nodes work on parts of one job and exchange results over a fast network, such as InfiniBand (USGS, What is high performance computing?).'
+  example: 'A weather model that would take weeks on one workstation is split across hundreds of nodes and finishes in hours.'
+  lab: 'ai-reading-collectives-and-rails'
+  see: [RDMA]
+HPCC:
+  expansion: 'High Precision Congestion Control'
+  explain: 'A data center congestion control method from a SIGCOMM 2019 paper. Switches stamp in-network telemetry on packets, reporting each link''s load, and the sender sets its rate from those figures instead of waiting for a congestion mark.'
+  example: 'A sender reads each switch''s reported queue and link use and slows down just enough.'
+  lab: 'ai-reading-lossless-ethernet-ecn-dcqcn'
+  see: [DCQCN, ECN]
+IAB:
+  expansion: 'Internet Architecture Board'
+  spelled: ['Internet Activities Board']
+  explain: 'The board that oversees the architecture of the Internet''s protocols and the standards process (RFC 2850). It was the Internet Activities Board from May 1986 and took its present name in the 1992 reorganization under the Internet Society, so a 1988 document says Activities (iab.org, history).'
+  example: 'The IAB approves the RFC Editor and hears appeals about how a standard was handled (RFC 2850 §2).'
+  lab: 'inet-reading-multihoming-and-peering'
+  see: [IETF, IESG]
+ID-FF:
+  expansion: 'Identity Federation Framework'
+  spelled: ['Liberty Identity Federation Framework']
+  explain: 'The Liberty Alliance''s protocols and profiles for identity federation, single sign-on across domains and session management. Its versions used SAML 1.x, and after version 1.2 it was folded into SAML 2.0 (Oracle, Access Manager: Liberty ID-FF).'
+  example: 'A user signs in once at an employer''s portal and reaches a partner travel site without a second login.'
+  lab: 'sso-reading-saml'
+  see: [SAML, SSO, IdP]
+IDRP:
+  expansion: 'Inter-Domain Routing Protocol'
+  explain: 'An ISO routing protocol between routing domains, standardized as ISO/IEC 10747 in 1993. Its routing domain confederation, a group that looks like one domain from outside, was the model for BGP confederations (RFC 1965).'
+  example: 'A large provider splits its network into sub-groups inside, yet its neighbors still see one network: an idea BGP took from IDRP.'
+  lab: 'bgp-reading-ibgp-and-best-path'
+  see: [BGP, ISO]
+IMAP:
+  expansion: 'Internet Message Access Protocol'
+  explain: 'The protocol a mail program uses to read and manage mail that stays on the server. RFC 2595 adds TLS to it with the STARTTLS command, and its §7 argues for upgrading the normal connection rather than a separate secure port.'
+  example: 'A phone and a laptop show the same inbox, because the mail stays on the server and both read it over IMAP.'
+  lab: 'ldap-directory-protect'
+  see: [POP3, TLS, SMTP]
+POP3:
+  expansion: 'Post Office Protocol version 3'
+  spelled: ['Post Office Protocol - Version 3', 'Post Office Protocol']
+  explain: 'A simple protocol for downloading mail from a server mailbox (RFC 1939). RFC 2595 adds TLS to it with the STLS command, and, as for IMAP, prefers upgrading the normal connection to a separate secure port.'
+  example: 'A home mail program downloads new messages with POP3, and the user reads them offline.'
+  lab: 'ldap-directory-protect'
+  see: [IMAP, TLS, SMTP]
+IPDC:
+  expansion: 'Internet Protocol Device Control'
+  explain: 'A 1998 proposal for controlling telephone gateways over IP, from a technical advisory committee set up by Level 3 Communications. MGCP was born from merging it with SGCP, and several MGCP features came from IPDC (RFC 2705 §7.6, §9).'
+  example: 'A call agent tells a gateway to connect a phone line to an IP voice stream, the job IPDC and then MGCP were built for.'
+  lab: 'pstn-reading-the-road-to-ip-telephony'
+  see: [SGCP, MGCP]
+SGCP:
+  expansion: 'Simple Gateway Control Protocol'
+  explain: 'A 1998 protocol by Mauricio Arango and Christian Huitema for controlling VoIP gateways from outside call control elements, so the call logic lives outside the gateway (draft-huitema-sgcp-v1). It was merged with IPDC to form MGCP (RFC 2705 §7.6).'
+  example: 'A call agent sends a gateway a create-connection command, and the gateway joins a phone line to an RTP stream.'
+  lab: 'pstn-reading-the-road-to-ip-telephony'
+  see: [IPDC, MGCP]
+JCL:
+  expansion: 'Job Control Language'
+  spelled: ['job control language']
+  explain: 'The language used on IBM mainframes to describe a batch job: its statements tell the system where the job''s input is, which program to run and where to put the output (IBM, What is JCL?). Unix''s dd was given its odd option syntax in its style (McIlroy, A Research UNIX Reader).'
+  example: 'A nightly payroll job''s JCL names the input file, the program to run and the printer for the report.'
+  lab: 'shell-reading-backups'
+  see: [IBM]
+KEP:
+  expansion: 'Kubernetes Enhancement Proposal'
+  explain: 'The Kubernetes project''s design document for a new feature: a way to propose, discuss and coordinate a change, which also leaves a record of why it was decided (kubernetes/enhancements, KEP README).'
+  example: 'Ephemeral containers for debugging a pod began as a KEP in 2019 before they became stable.'
+  lab: 'k8sops-dns-debug'
+  see: [API]
+L2TP:
+  expansion: 'Layer 2 Tunneling Protocol'
+  spelled: ['Layer Two Tunneling Protocol']
+  explain: 'A protocol that carries PPP sessions across another network, so a remote link looks like a direct dial-up connection (RFC 2661). It has no encryption of its own, so VPNs usually run it inside IPsec.'
+  example: 'A laptop builds an L2TP-over-IPsec VPN to the office, and its PPP session ends on the office server as if dialed in.'
+  lab: 'platform-reading-macos'
+  see: [PPP, IPsec, VPN]
+LBFO:
+  expansion: 'Load Balancing/Failover'
+  spelled: ['Load Balancing and Failover']
+  explain: 'Windows'' older NIC teaming, which joins several adapters into one team for more bandwidth and failover. Since Windows Server 2022 a Hyper-V virtual switch can''t be bound to an LBFO team and uses Switch Embedded Teaming instead (Microsoft Learn).'
+  example: 'A file server teams two 10 Gb adapters with LBFO so it keeps running when one cable is pulled.'
+  lab: 'platform-reading-windows'
+  see: [SET, NIC, LACP]
+LMDB:
+  expansion: 'Lightning Memory-Mapped Database'
+  explain: 'A small database library that Symas developed for OpenLDAP. It reads data straight from a memory-mapped file without copying it, and readers and writers don''t block each other (Symas, LMDB).'
+  example: 'An OpenLDAP server keeps its entries in LMDB, so searches keep running while an update is written.'
+  lab: 'ldap-directory-tree'
+  see: [LDAP]
+LZMA:
+  expansion: 'Lempel-Ziv-Markov chain Algorithm'
+  spelled: ['Lempel-Ziv-Markov chain-Algorithm']
+  explain: 'A general-purpose compression algorithm with a high ratio and fast decompression, built on LZ77 and range coding (xz file format specification). The .xz format uses its successor LZMA2, and xz still reads the older .lzma files.'
+  example: 'Many source downloads come as .tar.xz files, compressed with LZMA2 by xz.'
+  lab: 'shell-environment-archives'
+  see: [LZ77, LZMA2, LZW]
+LZW:
+  expansion: 'Lempel-Ziv-Welch'
+  explain: 'A lossless compression algorithm named for Abraham Lempel, Jacob Ziv and Terry Welch, which builds a table mapping input strings to codes (Library of Congress, LZW). Patents on it threatened the Unix compress program, which led to gzip (gzip.org).'
+  example: 'GIF images and old Unix .Z files are compressed with LZW.'
+  lab: 'shell-environment-archives'
+  see: [LZ77, LZMA]
+MDC:
+  expansion: 'Modification Detection Code'
+  explain: 'In OpenPGP, a SHA-1 hash of the message stored inside the encrypted part (RFC 4880 §5.13-5.14). On decryption the hash is computed again and compared; a mismatch, or a missing MDC, means the message was changed.'
+  example: 'If someone flips bits in an encrypted file in transit, gpg''s MDC check fails and it warns that the message was modified.'
+  lab: 'hardening-crypto-gpg'
+  see: [PGP, GPG, SHA]
+NIS:
+  expansion: 'Network Information Service'
+  explain: 'A Unix name service that lets many machines share one set of users, groups, hosts and other records from a server. RFC 2307 describes LDAP in its place, noting that NIS, built on flat files, lacks LDAP''s scalability and extensibility.'
+  example: 'In an older lab, every workstation looked up logins on one NIS server instead of in its own /etc/passwd.'
+  lab: 'ldap-reading-design'
+  see: [LDAP, NSS]
+NP:
+  expansion: 'nondeterministic polynomial time'
+  explain: 'The class of yes-or-no problems whose answers can be checked quickly, in polynomial time (NIST Dictionary of Algorithms and Data Structures). An NP-complete problem is one of the hardest in that class: no fast general method for it is known.'
+  example: 'Checking a filled-in Sudoku is quick, even though solving a large one from scratch can be slow.'
+  lab: 'shell-text-regex'
+  see: [DFA]

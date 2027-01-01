@@ -13,11 +13,14 @@ PYITE lab of this session (unprefixed, or PYITE_LAB_PREFIX's), runs the same ste
 What it can't do for a deploy it only sees afterwards: the kernel-module preflight and labctl's deploy
 lock (#192). It prints those problems instead of stopping the deploy.
 
-Run it as root, like labctl: `sudo labctl agent` (the prototype runs it by hand; a systemd unit in the VM
-would start it at boot).
+With `root_helper: on` the root helper runs it (ADR-0022, option 5): pyite-rootd starts at boot and
+follows the events in a thread of its own, after a reconcile of every lab that is running or was left
+marked started. `labctl agent` then only says so. With the setting off, run it as root by hand, like
+labctl: `sudo labctl agent`.
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import subprocess
 import sys
@@ -65,7 +68,8 @@ class Agent:
             t = self.timers.pop(clab, None)
             if t:
                 t.cancel()
-            t = threading.Timer(SETTLE, self.settle, args=(clab,))
+            # the timer's thread gets this thread's context: inside the helper, IN_HELPER (no call to itself)
+            t = threading.Timer(SETTLE, contextvars.copy_context().run, args=(self.settle, clab))
             t.daemon = True
             self.timers[clab] = t
             t.start()
@@ -115,13 +119,19 @@ class Agent:
                 self.busy.discard(clab)
 
 
-def run() -> int:
-    agent = Agent()
-    _log(f"labctl agent: following containerlab events for {'prefix ' + core.lab_prefix() if core.lab_prefix() else 'unprefixed labs'}")
-    # labs already running when the agent starts get the same look
-    for clab in core.running_labs():
+def reconcile(agent: Agent) -> None:
+    """At start: the labs running now, and those marked started that stopped meanwhile, get the same look
+    as an event would give them (post deploy for labs that came up, post destroy for labs that went away)."""
+    running = core.running_labs()
+    for clab in running:
         r = priv.docker_read(["ps", "--filter", f"label=containerlab={clab}", "--format", "{{.Label \"clab-topo-file\"}}"])
         agent.seen(clab, (r.stdout.split() or [None])[0])
+    for clab, lab in _labs_by_clab().items():
+        if clab not in running and (lab.run_dir / "started").exists():
+            agent.seen(clab)
+
+
+def follow(agent: Agent) -> None:
     while True:
         p = priv.clab_events()
         assert p.stdout is not None
@@ -139,6 +149,33 @@ def run() -> int:
         p.wait()
         _log(f"containerlab events ended (exit {p.returncode}); again in 5 s")
         time.sleep(5)
+
+
+def _main(agent: Agent) -> None:
+    _log(f"labctl agent: following containerlab events for {'prefix ' + core.lab_prefix() if core.lab_prefix() else 'unprefixed labs'}")
+    try:
+        reconcile(agent)
+    except Exception as e:   # a failed look at the running labs must not stop the events
+        _log(f"reconcile: {type(e).__name__}: {e}")
+    follow(agent)
+
+
+def start_in_helper() -> threading.Thread:
+    """pyite-rootd's own follower (ADR-0022): a daemon thread with the helper's context (IN_HELPER set), so
+    its root steps run in-process."""
+    agent = Agent()
+    t = threading.Thread(target=contextvars.copy_context().run, args=(_main, agent), name="agent", daemon=True)
+    t.start()
+    return t
+
+
+def run() -> int:
+    if priv.remote():
+        print("labctl agent: the root helper (pyite-rootd) follows containerlab events itself with root_helper on;"
+              " nothing to run here (journalctl -u pyite-rootd)")
+        return 0
+    _main(Agent())
+    return 0
 
 
 if __name__ == "__main__":

@@ -269,9 +269,9 @@ hash -r
 
 `shell-environment-variables` shows the table filling up on a real run. The table belongs to one shell process, so a shell in a new terminal starts with its own, empty table, while the shell you've been using still trusts its old entries.
 
-**What the table buys, and where bash departs from POSIX.** Remembering a path means a command you run often isn't looked up folder by folder each time. That is the lesson's own reading; the two manuals describe the behavior and state no reason. POSIX only permits the shortcut: a shell "may remember" a found location and need not search again until PATH is assigned to, but if the remembered location fails, it "shall repeat the search" ([POSIX.1-2024, 2.9.1.4](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html)).
+**What the table buys, and where bash departs from POSIX.** Remembering a path means a command you run often isn't looked up folder by folder each time. That is the lesson's own reading; the two manuals describe the behavior and state no reason. POSIX only permits the shortcut: a shell "may remember" a found location and need not search again until `PATH` is assigned to, but if the remembered location fails, it "shall repeat the search" ([POSIX.1-2024, 2.9.1.4](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html)).
 
-Bash, by default, doesn't re-search: its list of POSIX-mode changes includes re-searching PATH when a hashed command no longer exists, and says the same behavior "is also available with shopt -s checkhash" ([Bash manual, Bash POSIX Mode](https://tiswww.case.edu/php/chet/bash/bashref.html)). So a program moved from one folder to another can leave an ordinary bash shell reporting that a file it just ran is missing.
+Bash, by default, doesn't re-search: its list of POSIX-mode changes includes re-searching `PATH` when a hashed command no longer exists, and says the same behavior "is also available with shopt -s checkhash" ([Bash manual, Bash POSIX Mode](https://tiswww.case.edu/php/chet/bash/bashref.html)). So a program moved from one folder to another can leave an ordinary bash shell reporting that a file it just ran is missing.
 
 The output is one line per match for `type -a`. Read each line as "this name is a …", and the first line is the one that runs. `shell-environment-docs` shows real output and reads it line by line.
 
@@ -573,7 +573,7 @@ When pipes were finally added, the first notation reused the greater-than sign, 
 - bash works through fixed steps: read a line, cut it into words and operators, expand the words, set up redirections, run the command, and collect its exit status.
 - Expansions run in order: braces, then tilde, variables, arithmetic and command substitution, then word splitting, then filename expansion, then quote removal.
 - Word splitting touches only unquoted expansion results. Double quotes stop splitting and globbing but still let variables through, so "$f" is the safe form.
-- For a name without a slash, bash tries an alias, a function, a builtin, the hash table and then a PATH search. A name that contains a slash skips that search.
+- For a name without a slash, bash tries an alias, a function, a builtin, the hash table and then a `PATH` search. A name that contains a slash skips that search.
 - A program runs in a child made by fork and replaced by exec. The child gets copies of the environment, the folder and the open files, and only the exit status comes back.
 - Scripts, parentheses, command substitutions and pipelines run in a copy of the shell. The source command runs a file in the current shell, so its changes stay.
 - Redirections are set up before the program starts, from left to right, so writing to the file a command reads from empties it first.
@@ -585,7 +585,7 @@ When pipes were finally added, the first notation reused the greater-than sign, 
 |---|---|---|
 | Metacharacter | A character that ends a word when it isn't quoted | Concepts for this lesson |
 | Expansion | A rewrite of a word before the command runs | The expansion order |
-| Word splitting | Cutting unquoted expansion results at the characters in IFS | The expansion order |
+| Word splitting | Cutting unquoted expansion results at the characters in `IFS` | The expansion order |
 | Globbing | Replacing an unquoted pattern with the sorted file names that match, also called filename expansion | The expansion order |
 | Alias | A name that bash replaces with its own text while reading the line | Reading the line: words, operators and quotes |
 | Builtin | A command inside bash, which runs without starting another program | Finding the command |

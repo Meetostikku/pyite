@@ -1,0 +1,1422 @@
+{
+ "_note": "Recorded on the Windows laptop (SR Linux v25.10.1-399, solved dc-leaf-spine-underlay-ecmp-multipath-relax, 2027-01-01) by dispatch.py --capture: each SR Linux node's `info from state network-instance default route-table | as json` (timestamps and FIB-programming state left out) and h1's `ip -j route get 192.168.2.10`. links, kinds and addrs from dc-leaf-spine-underlay.clab.yml, addrs from the series ipam (series.yaml).",
+ "kinds": {
+  "spine1": "srl",
+  "spine2": "srl",
+  "leaf1": "srl",
+  "leaf2": "srl",
+  "h1": "host",
+  "h2": "host"
+ },
+ "links": [
+  {
+   "id": "l0",
+   "a": "leaf1",
+   "a_if": "e1-1",
+   "b": "spine1",
+   "b_if": "e1-1"
+  },
+  {
+   "id": "l1",
+   "a": "leaf1",
+   "a_if": "e1-2",
+   "b": "spine2",
+   "b_if": "e1-1"
+  },
+  {
+   "id": "l2",
+   "a": "leaf2",
+   "a_if": "e1-1",
+   "b": "spine1",
+   "b_if": "e1-2"
+  },
+  {
+   "id": "l3",
+   "a": "leaf2",
+   "a_if": "e1-2",
+   "b": "spine2",
+   "b_if": "e1-2"
+  },
+  {
+   "id": "l4",
+   "a": "leaf1",
+   "a_if": "e1-3",
+   "b": "h1",
+   "b_if": "eth1"
+  },
+  {
+   "id": "l5",
+   "a": "leaf2",
+   "a_if": "e1-3",
+   "b": "h2",
+   "b_if": "eth1"
+  }
+ ],
+ "addrs": {
+  "10.0.1.0": "leaf1",
+  "10.0.1.1": "spine1",
+  "10.0.2.0": "leaf1",
+  "10.0.2.1": "spine2",
+  "10.0.3.0": "leaf2",
+  "10.0.3.1": "spine1",
+  "10.0.4.0": "leaf2",
+  "10.0.4.1": "spine2",
+  "10.255.0.1": "spine1",
+  "10.255.0.2": "spine2",
+  "10.255.0.11": "leaf1",
+  "10.255.0.12": "leaf2",
+  "192.168.1.1": "leaf1",
+  "192.168.1.10": "h1",
+  "192.168.2.1": "leaf2",
+  "192.168.2.10": "h2"
+ },
+ "out": {
+  "h1 (shell): ip -j route get 192.168.2.10": [
+   {
+    "dst": "192.168.2.10",
+    "gateway": "192.168.1.1",
+    "dev": "eth1",
+    "prefsrc": "192.168.1.10",
+    "flags": [],
+    "uid": 0,
+    "cache": []
+   }
+  ],
+  "leaf1: info from state network-instance default route-table | as json": {
+   "ipv4-unicast": {
+    "route": [
+     {
+      "ipv4-prefix": "10.0.1.0/31",
+      "id": 2,
+      "route-type": "local",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815536906"
+     },
+     {
+      "ipv4-prefix": "10.0.1.0/32",
+      "id": 2,
+      "route-type": "host",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815536907"
+     },
+     {
+      "ipv4-prefix": "10.0.2.0/31",
+      "id": 3,
+      "route-type": "local",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815536904"
+     },
+     {
+      "ipv4-prefix": "10.0.2.0/32",
+      "id": 3,
+      "route-type": "host",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815536905"
+     },
+     {
+      "ipv4-prefix": "10.0.3.0/31",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815536913"
+     },
+     {
+      "ipv4-prefix": "10.0.4.0/31",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815536914"
+     },
+     {
+      "ipv4-prefix": "10.255.0.1/32",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815536914"
+     },
+     {
+      "ipv4-prefix": "10.255.0.2/32",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815536913"
+     },
+     {
+      "ipv4-prefix": "10.255.0.11/32",
+      "id": 5,
+      "route-type": "host",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815536903"
+     },
+     {
+      "ipv4-prefix": "10.255.0.12/32",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815536915"
+     },
+     {
+      "ipv4-prefix": "192.168.1.0/24",
+      "id": 4,
+      "route-type": "local",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815536908"
+     },
+     {
+      "ipv4-prefix": "192.168.1.1/32",
+      "id": 4,
+      "route-type": "host",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815536909"
+     },
+     {
+      "ipv4-prefix": "192.168.1.255/32",
+      "id": 4,
+      "route-type": "host",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815536910"
+     },
+     {
+      "ipv4-prefix": "192.168.2.0/24",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815536915"
+     }
+    ]
+   },
+   "next-hop-group": [
+    {
+     "index": "815536903",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815536902",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815536904",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815536903",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815536905",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815536904",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815536906",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815536905",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815536907",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815536906",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815536908",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815536907",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815536909",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815536908",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815536910",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "3",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815536911",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815536909",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815536912",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815536910",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815536913",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815536911",
+       "resolved": "true"
+      }
+     ]
+    },
+    {
+     "index": "815536914",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815536912",
+       "resolved": "true"
+      }
+     ]
+    },
+    {
+     "index": "815536915",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815536912",
+       "resolved": "true"
+      },
+      {
+       "id": 1,
+       "next-hop": "815536911",
+       "resolved": "true"
+      }
+     ]
+    }
+   ],
+   "next-hop": [
+    {
+     "index": "3",
+     "resource-allocation-failed": false,
+     "type": "broadcast"
+    },
+    {
+     "index": "815536902",
+     "resource-allocation-failed": false,
+     "type": "extract"
+    },
+    {
+     "index": "815536903",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "10.0.2.0",
+     "subinterface": "ethernet-1/2.0"
+    },
+    {
+     "index": "815536904",
+     "resource-allocation-failed": false,
+     "type": "extract"
+    },
+    {
+     "index": "815536905",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "10.0.1.0",
+     "subinterface": "ethernet-1/1.0"
+    },
+    {
+     "index": "815536906",
+     "resource-allocation-failed": false,
+     "type": "extract"
+    },
+    {
+     "index": "815536907",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "192.168.1.1",
+     "subinterface": "ethernet-1/3.0"
+    },
+    {
+     "index": "815536908",
+     "resource-allocation-failed": false,
+     "type": "extract"
+    },
+    {
+     "index": "815536909",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "10.0.1.1",
+     "subinterface": "ethernet-1/1.0"
+    },
+    {
+     "index": "815536910",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "10.0.2.1",
+     "subinterface": "ethernet-1/2.0"
+    },
+    {
+     "index": "815536911",
+     "resource-allocation-failed": false,
+     "type": "indirect",
+     "ip-address": "10.0.2.1",
+     "indirect": {
+      "resolved": true,
+      "resolving-route": {
+       "next-hop-group": "815536912",
+       "ip-prefix": "10.0.2.0/31",
+       "route-type": "local",
+       "route-owner": "net_inst_mgr"
+      }
+     }
+    },
+    {
+     "index": "815536912",
+     "resource-allocation-failed": false,
+     "type": "indirect",
+     "ip-address": "10.0.1.1",
+     "indirect": {
+      "resolved": true,
+      "resolving-route": {
+       "next-hop-group": "815536911",
+       "ip-prefix": "10.0.1.0/31",
+       "route-type": "local",
+       "route-owner": "net_inst_mgr"
+      }
+     }
+    }
+   ]
+  },
+  "spine1: info from state network-instance default route-table | as json": {
+   "ipv4-unicast": {
+    "route": [
+     {
+      "ipv4-prefix": "10.0.1.0/31",
+      "id": 2,
+      "route-type": "local",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815508266"
+     },
+     {
+      "ipv4-prefix": "10.0.1.1/32",
+      "id": 2,
+      "route-type": "host",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815508268"
+     },
+     {
+      "ipv4-prefix": "10.0.2.0/31",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815508270"
+     },
+     {
+      "ipv4-prefix": "10.0.3.0/31",
+      "id": 3,
+      "route-type": "local",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815508263"
+     },
+     {
+      "ipv4-prefix": "10.0.3.1/32",
+      "id": 3,
+      "route-type": "host",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815508265"
+     },
+     {
+      "ipv4-prefix": "10.0.4.0/31",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815508269"
+     },
+     {
+      "ipv4-prefix": "10.255.0.1/32",
+      "id": 4,
+      "route-type": "host",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815508262"
+     },
+     {
+      "ipv4-prefix": "10.255.0.2/32",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815508270"
+     },
+     {
+      "ipv4-prefix": "10.255.0.11/32",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815508270"
+     },
+     {
+      "ipv4-prefix": "10.255.0.12/32",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815508269"
+     },
+     {
+      "ipv4-prefix": "192.168.1.0/24",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815508270"
+     },
+     {
+      "ipv4-prefix": "192.168.2.0/24",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815508269"
+     }
+    ]
+   },
+   "next-hop-group": [
+    {
+     "index": "815508262",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815508261",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815508263",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815508262",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815508264",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815508263",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815508265",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815508264",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815508266",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815508265",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815508267",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815508266",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815508268",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815508267",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815508269",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815508268",
+       "resolved": "true"
+      }
+     ]
+    },
+    {
+     "index": "815508270",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815508269",
+       "resolved": "true"
+      }
+     ]
+    }
+   ],
+   "next-hop": [
+    {
+     "index": "815508261",
+     "resource-allocation-failed": false,
+     "type": "extract"
+    },
+    {
+     "index": "815508262",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "10.0.3.1",
+     "subinterface": "ethernet-1/2.0"
+    },
+    {
+     "index": "815508263",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "10.0.3.0",
+     "subinterface": "ethernet-1/2.0"
+    },
+    {
+     "index": "815508264",
+     "resource-allocation-failed": false,
+     "type": "extract"
+    },
+    {
+     "index": "815508265",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "10.0.1.1",
+     "subinterface": "ethernet-1/1.0"
+    },
+    {
+     "index": "815508266",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "10.0.1.0",
+     "subinterface": "ethernet-1/1.0"
+    },
+    {
+     "index": "815508267",
+     "resource-allocation-failed": false,
+     "type": "extract"
+    },
+    {
+     "index": "815508268",
+     "resource-allocation-failed": false,
+     "type": "indirect",
+     "ip-address": "10.0.3.0",
+     "indirect": {
+      "resolved": true,
+      "resolving-route": {
+       "next-hop-group": "815508264",
+       "ip-prefix": "10.0.3.0/31",
+       "route-type": "local",
+       "route-owner": "net_inst_mgr"
+      }
+     }
+    },
+    {
+     "index": "815508269",
+     "resource-allocation-failed": false,
+     "type": "indirect",
+     "ip-address": "10.0.1.0",
+     "indirect": {
+      "resolved": true,
+      "resolving-route": {
+       "next-hop-group": "815508267",
+       "ip-prefix": "10.0.1.0/31",
+       "route-type": "local",
+       "route-owner": "net_inst_mgr"
+      }
+     }
+    }
+   ]
+  },
+  "spine2: info from state network-instance default route-table | as json": {
+   "ipv4-unicast": {
+    "route": [
+     {
+      "ipv4-prefix": "10.0.1.0/31",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815473532"
+     },
+     {
+      "ipv4-prefix": "10.0.2.0/31",
+      "id": 2,
+      "route-type": "local",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815473529"
+     },
+     {
+      "ipv4-prefix": "10.0.2.1/32",
+      "id": 2,
+      "route-type": "host",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815473531"
+     },
+     {
+      "ipv4-prefix": "10.0.3.0/31",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815473533"
+     },
+     {
+      "ipv4-prefix": "10.0.4.0/31",
+      "id": 3,
+      "route-type": "local",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815473526"
+     },
+     {
+      "ipv4-prefix": "10.0.4.1/32",
+      "id": 3,
+      "route-type": "host",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815473528"
+     },
+     {
+      "ipv4-prefix": "10.255.0.1/32",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815473532"
+     },
+     {
+      "ipv4-prefix": "10.255.0.2/32",
+      "id": 4,
+      "route-type": "host",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815473525"
+     },
+     {
+      "ipv4-prefix": "10.255.0.11/32",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815473532"
+     },
+     {
+      "ipv4-prefix": "10.255.0.12/32",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815473533"
+     },
+     {
+      "ipv4-prefix": "192.168.1.0/24",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815473532"
+     },
+     {
+      "ipv4-prefix": "192.168.2.0/24",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815473533"
+     }
+    ]
+   },
+   "next-hop-group": [
+    {
+     "index": "815473525",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815473524",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815473526",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815473525",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815473527",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815473526",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815473528",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815473527",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815473529",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815473528",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815473530",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815473529",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815473531",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815473530",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815473532",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815473531",
+       "resolved": "true"
+      }
+     ]
+    },
+    {
+     "index": "815473533",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815473532",
+       "resolved": "true"
+      }
+     ]
+    }
+   ],
+   "next-hop": [
+    {
+     "index": "815473524",
+     "resource-allocation-failed": false,
+     "type": "extract"
+    },
+    {
+     "index": "815473525",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "10.0.4.1",
+     "subinterface": "ethernet-1/2.0"
+    },
+    {
+     "index": "815473526",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "10.0.4.0",
+     "subinterface": "ethernet-1/2.0"
+    },
+    {
+     "index": "815473527",
+     "resource-allocation-failed": false,
+     "type": "extract"
+    },
+    {
+     "index": "815473528",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "10.0.2.1",
+     "subinterface": "ethernet-1/1.0"
+    },
+    {
+     "index": "815473529",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "10.0.2.0",
+     "subinterface": "ethernet-1/1.0"
+    },
+    {
+     "index": "815473530",
+     "resource-allocation-failed": false,
+     "type": "extract"
+    },
+    {
+     "index": "815473531",
+     "resource-allocation-failed": false,
+     "type": "indirect",
+     "ip-address": "10.0.2.0",
+     "indirect": {
+      "resolved": true,
+      "resolving-route": {
+       "next-hop-group": "815473530",
+       "ip-prefix": "10.0.2.0/31",
+       "route-type": "local",
+       "route-owner": "net_inst_mgr"
+      }
+     }
+    },
+    {
+     "index": "815473532",
+     "resource-allocation-failed": false,
+     "type": "indirect",
+     "ip-address": "10.0.4.0",
+     "indirect": {
+      "resolved": true,
+      "resolving-route": {
+       "next-hop-group": "815473527",
+       "ip-prefix": "10.0.4.0/31",
+       "route-type": "local",
+       "route-owner": "net_inst_mgr"
+      }
+     }
+    }
+   ]
+  },
+  "leaf2: info from state network-instance default route-table | as json": {
+   "ipv4-unicast": {
+    "route": [
+     {
+      "ipv4-prefix": "10.0.1.0/31",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815297524"
+     },
+     {
+      "ipv4-prefix": "10.0.2.0/31",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815297525"
+     },
+     {
+      "ipv4-prefix": "10.0.3.0/31",
+      "id": 2,
+      "route-type": "local",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815297517"
+     },
+     {
+      "ipv4-prefix": "10.0.3.0/32",
+      "id": 2,
+      "route-type": "host",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815297518"
+     },
+     {
+      "ipv4-prefix": "10.0.4.0/31",
+      "id": 3,
+      "route-type": "local",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815297515"
+     },
+     {
+      "ipv4-prefix": "10.0.4.0/32",
+      "id": 3,
+      "route-type": "host",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815297516"
+     },
+     {
+      "ipv4-prefix": "10.255.0.1/32",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815297525"
+     },
+     {
+      "ipv4-prefix": "10.255.0.2/32",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815297524"
+     },
+     {
+      "ipv4-prefix": "10.255.0.11/32",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815297526"
+     },
+     {
+      "ipv4-prefix": "10.255.0.12/32",
+      "id": 5,
+      "route-type": "host",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815297514"
+     },
+     {
+      "ipv4-prefix": "192.168.1.0/24",
+      "id": 0,
+      "route-type": "bgp",
+      "route-owner": "bgp_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 170,
+      "next-hop-group": "815297526"
+     },
+     {
+      "ipv4-prefix": "192.168.2.0/24",
+      "id": 4,
+      "route-type": "local",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815297519"
+     },
+     {
+      "ipv4-prefix": "192.168.2.1/32",
+      "id": 4,
+      "route-type": "host",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815297520"
+     },
+     {
+      "ipv4-prefix": "192.168.2.255/32",
+      "id": 4,
+      "route-type": "host",
+      "route-owner": "net_inst_mgr",
+      "active": true,
+      "metric": 0,
+      "preference": 0,
+      "next-hop-group": "815297521"
+     }
+    ]
+   },
+   "next-hop-group": [
+    {
+     "index": "815297514",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815297513",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815297515",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815297514",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815297516",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815297515",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815297517",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815297516",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815297518",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815297517",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815297519",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815297518",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815297520",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815297519",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815297521",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "3",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815297522",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815297520",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815297523",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815297521",
+       "resolved": "not-applicable"
+      }
+     ]
+    },
+    {
+     "index": "815297524",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815297522",
+       "resolved": "true"
+      }
+     ]
+    },
+    {
+     "index": "815297525",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815297523",
+       "resolved": "true"
+      }
+     ]
+    },
+    {
+     "index": "815297526",
+     "next-hop": [
+      {
+       "id": 0,
+       "next-hop": "815297523",
+       "resolved": "true"
+      },
+      {
+       "id": 1,
+       "next-hop": "815297522",
+       "resolved": "true"
+      }
+     ]
+    }
+   ],
+   "next-hop": [
+    {
+     "index": "3",
+     "resource-allocation-failed": false,
+     "type": "broadcast"
+    },
+    {
+     "index": "815297513",
+     "resource-allocation-failed": false,
+     "type": "extract"
+    },
+    {
+     "index": "815297514",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "10.0.4.0",
+     "subinterface": "ethernet-1/2.0"
+    },
+    {
+     "index": "815297515",
+     "resource-allocation-failed": false,
+     "type": "extract"
+    },
+    {
+     "index": "815297516",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "10.0.3.0",
+     "subinterface": "ethernet-1/1.0"
+    },
+    {
+     "index": "815297517",
+     "resource-allocation-failed": false,
+     "type": "extract"
+    },
+    {
+     "index": "815297518",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "192.168.2.1",
+     "subinterface": "ethernet-1/3.0"
+    },
+    {
+     "index": "815297519",
+     "resource-allocation-failed": false,
+     "type": "extract"
+    },
+    {
+     "index": "815297520",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "10.0.3.1",
+     "subinterface": "ethernet-1/1.0"
+    },
+    {
+     "index": "815297521",
+     "resource-allocation-failed": false,
+     "type": "direct",
+     "ip-address": "10.0.4.1",
+     "subinterface": "ethernet-1/2.0"
+    },
+    {
+     "index": "815297522",
+     "resource-allocation-failed": false,
+     "type": "indirect",
+     "ip-address": "10.0.4.1",
+     "indirect": {
+      "resolved": true,
+      "resolving-route": {
+       "next-hop-group": "815297523",
+       "ip-prefix": "10.0.4.0/31",
+       "route-type": "local",
+       "route-owner": "net_inst_mgr"
+      }
+     }
+    },
+    {
+     "index": "815297523",
+     "resource-allocation-failed": false,
+     "type": "indirect",
+     "ip-address": "10.0.3.1",
+     "indirect": {
+      "resolved": true,
+      "resolving-route": {
+       "next-hop-group": "815297522",
+       "ip-prefix": "10.0.3.0/31",
+       "route-type": "local",
+       "route-owner": "net_inst_mgr"
+      }
+     }
+    }
+   ]
+  }
+ }
+}

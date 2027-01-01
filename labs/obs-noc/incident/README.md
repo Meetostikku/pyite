@@ -313,6 +313,23 @@ live:
   filter: udp and dst host 203.0.113.10
   label: UDP
   color: "#2b8a3e"
+start:
+  ports:
+    r2:eth2: {text: netem loss, tone: bad}
+    r4:eth1: {text: netem loss, tone: bad}
+simulate:
+  - caption: "Before Task 3, a netem queue drops packets at both ends of the r2–r4 link, the r2–r4 BGP session is down, and r1 sends the users' streams through r3."
+    send:
+      - {path: [cli1, r1, r3, r4, web1], label: UDP, color: "#e8590c"}
+      - {path: [cli2, r1, r3, r4, web1], label: UDP, color: "#e8590c", at: 0.5}
+  - caption: "You delete the queue on both ends."
+    ports: {r2:eth2: null, r4:eth1: null}
+  - caption: "The r2–r4 session comes back within seconds, and r2 has web1's prefix again, which it passes on to r1."
+    send: [{path: [r4, r2, r1], label: UPDATE, color: "#1c7ed6"}]
+  - caption: "r1 gives routes from r2 a local preference of 200, so the path through r2 wins again, and the streams cross r1's link to r2."
+    send:
+      - {path: [cli1, r1, r2, r4, web1], label: UDP, color: "#2b8a3e"}
+      - {path: [cli2, r1, r2, r4, web1], label: UDP, color: "#2b8a3e", at: 0.5}
 ```
 
 ```quiz

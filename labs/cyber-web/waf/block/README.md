@@ -139,6 +139,37 @@ passed untouched. On `log1` the same verdicts now read `Access denied with code 
 grep -c 'Access denied' /var/log/remote/waf.log
 ```
 
+```show
+title: "What happened: eight attacks end at waf, one reaches shop"
+text: Step through the replay and the customer's visit with the engine On.
+tables:
+  "waf: replay verdicts":
+    columns: [attack, answer]
+    rows: []
+simulate:
+  - caption: attacker sends sqli-login through r1 and fw1 to waf. CRS scores it 5 and rule 949110, the blocking evaluation, now refuses it.
+    send: [{path: [attacker, r1, fw1, waf], label: POST /login, color: "#c92a2a"}]
+    tables: {"waf: replay verdicts": {set: [[sqli-login, "403 at waf"]]}}
+  - caption: waf answers 403 itself. The request never goes on to shop.
+    send: [{path: [waf, fw1, r1, attacker], label: "403", color: "#e8590c"}]
+  - caption: The same happens to the other seven attacks the audit log had flagged, from sqli-union to crs-test.
+    send:
+      - {path: [attacker, r1, fw1, waf], label: 7 attacks, color: "#c92a2a"}
+      - {path: [waf, fw1, r1, attacker], label: "403 ×7", color: "#e8590c", at: 1.5}
+    tables: {"waf: replay verdicts": {set: [[sqli-union, "403 at waf"], [xss-search, "403 at waf"], [xss-review, "403 at waf"], [traversal, "403 at waf"], [cmd-pipe, "403 at waf"], [ssrf-metadata, "403 at waf"], [crs-test, "403 at waf"]]}}
+  - caption: "cmd-semicolon, host=warehouse; id, matched no rule. With nothing to score, waf proxies it to shop, the one request on the capture."
+    send:
+      - {path: [attacker, r1, fw1, waf], label: "GET /ping", color: "#c92a2a"}
+      - {path: [waf, fw1, shop], label: "GET /ping", color: "#c92a2a", at: 2.2}
+    tables: {"waf: replay verdicts": {set: [[cmd-semicolon, "200 from shop"]]}}
+  - caption: client's visit, 30 requests with searches, a login, a review and a checkout, scores below 5 on every request and passes through waf to shop.
+    send:
+      - {path: [client, r1, fw1, waf], label: 30 requests, color: "#1c7ed6"}
+      - {path: [waf, fw1, shop], label: 30 requests, color: "#1c7ed6", at: 2.2}
+  - caption: waf's syslog copy on log1 now records each refusal as "Access denied with code 403 (phase 2)".
+    send: [{path: [waf, fw1, log1], label: Access denied, color: "#868e96"}]
+```
+
 ```quiz
 question: "With the engine On, `cmd-semicolon` still returns 200. What would make it 403 without touching the shop's code?"
 choices:

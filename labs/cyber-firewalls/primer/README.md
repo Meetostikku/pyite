@@ -447,7 +447,7 @@ Internet that isn't a general-purpose computer, runs as few programs as possible
 people whose job is security, and **rejects everything unless someone has chosen, and accepted the
 risk, to permit it**. In their words, everything is guilty until proven innocent.
 
-It paid off. On 15 January 1991 someone sent AT&T's gateway the same `sendmail` DEBUG command the
+It paid off. On 15 January 1991 someone sent AT&T's gateway the same `sendmail` `DEBUG` command the
 worm had used, to get its password file. The gateway's mail server only pretended to accept the
 command and reported it, and Cheswick mailed back a fake file. The authors still called strong host
 security a necessity, not a luxury: the gateway narrows what reaches the hosts, it doesn't make them
@@ -557,7 +557,7 @@ choices:
 ## Reference
 
 - Mark W. Eichin and Jon A. Rochlis, ["With Microscope and Tweezers: An Analysis of the Internet Virus of November 1988"](https://web.mit.edu/eichin/www/virus/main.html), IEEE Symposium on Research in Security and Privacy 1989: the date, the about 60,000 computers and the ways in ([Introduction](https://web.mit.edu/eichin/www/virus/intro.html)); isolation stopped it ([Strategies](https://web.mit.edu/eichin/www/virus/strategies.html)); disconnecting hurt sites, defenses at the host level ([Conclusion](https://web.mit.edu/eichin/www/virus/conclusion.html))
-- William R. Cheswick and Steven M. Bellovin, ["Firewalls and Internet Security: Repelling the Wily Hacker"](https://www.wilyhacker.com/1e/), Addison-Wesley 1994 (first edition, free on the book's site): hosts probably can't be armored, departmental machines left alone, what a firewall gains, reject everything unless explicitly permitted, "guilty until proven innocent", host security still a necessity ([Chapter 1, §1.3](https://www.wilyhacker.com/1e/chap01.pdf)); the 15 January 1991 `sendmail` DEBUG probe of AT&T's gateway and the fake password file ([Chapter 10, "An Evening with Berferd"](https://www.wilyhacker.com/1e/chap10.pdf))
+- William R. Cheswick and Steven M. Bellovin, ["Firewalls and Internet Security: Repelling the Wily Hacker"](https://www.wilyhacker.com/1e/), Addison-Wesley 1994 (first edition, free on the book's site): hosts probably can't be armored, departmental machines left alone, what a firewall gains, reject everything unless explicitly permitted, "guilty until proven innocent", host security still a necessity ([Chapter 1, §1.3](https://www.wilyhacker.com/1e/chap01.pdf)); the 15 January 1991 `sendmail` `DEBUG` probe of AT&T's gateway and the fake password file ([Chapter 10, "An Evening with Berferd"](https://www.wilyhacker.com/1e/chap10.pdf))
 - [NIST SP 800-41 Rev. 1, Guidelines on Firewalls and Firewall Policy](https://csrc.nist.gov/pubs/sp/800/41/r1/final) (September 2009; [PDF](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-41r1.pdf)): §2.1 technologies, §3 architectures, §4 policy, §5.2.2 and §5.5 rule sets and reviews
 - [NIST SP 800-53 Rev. 5](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final): SC-7(5) Deny by Default — Allow by Exception
 - [1] [PAN-OS: Network segmentation using zones](https://docs.paloaltonetworks.com/pan-os/11-1/pan-os-admin/zone-protection-and-dos-protection/network-segmentation-using-zones)

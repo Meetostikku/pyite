@@ -54,6 +54,7 @@ function Say([string]$msg) { Write-Host $msg }
 function Step([string]$msg) { Write-Host ""; Write-Host "==> $msg" -ForegroundColor Cyan }
 function Fail([string]$msg, [int]$code = 1) { Write-Host $msg; exit $code }
 
+if (-not $PSBoundParameters.ContainsKey("Name") -and $env:PYITE_VM) { $Name = $env:PYITE_VM }   # as up.sh and pyite.ps1 (#2928)
 if (-not $Size -and $env:PYITE_SIZE) { $Size = $env:PYITE_SIZE }
 if (-not $Videos -and $env:PYITE_VIDEOS) { $Videos = $env:PYITE_VIDEOS }
 $Releases = if ($env:PYITE_RELEASES) { $env:PYITE_RELEASES } else { "https://github.com/Meetostikku/pyite/releases" }

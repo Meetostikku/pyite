@@ -1,0 +1,115 @@
+Hello, this is FRRouting (version 10.4.5_git).
+Copyright 1996-2005 Kunihiro Ishiguro, et al.
+pe1# debug bgp neighbor-events
+BGP neighbor-events debugging is on
+pe1# debug isis events
+IS-IS Event debugging is on
+pe1# terminal monitor
+2026-12-31 03:15:15.618 [WARN] isisd: [M7QDW-48DP2] isis_recv_pdu_bcast: ifname eth1, fd 15, bytesread -1, recvfrom(): Network is down
+2026-12-31 03:15:15.619 [WARN] isisd: [P42KE-G0CDM] packet is received on multiple interfaces: socket interface 0, circuit interface 46929, packet type 0
+2026-12-31 03:15:15.621 [WARN] isisd: [PT8ND-1Y17N] isis_recv_pdu_bcast: recvfrom() failed
+2026-12-31 03:15:15.622 [DEBG] isisd: [GTRPJ-X68CG] CSM_EVENT for eth1: IF_DOWN_FROM_Z
+2026-12-31 03:15:15.622 [INFO] isisd: [Q7SVW-YVKRH] %ADJCHANGE: Adjacency to rr1 (eth1) for level-2 changed from Up to Down, circuit is being brought down
+2026-12-31 03:15:15.622 [WARN] isisd: [TBBSQ-HBJMF] IS-IS pfpacket: could not transmit packet on eth1: Network is down
+2026-12-31 03:15:15.622 [ERR!] isisd: [G7ZA5-AT06A][EC 67108865] ISIS-Adj (core): Send L2 IIH on eth1 failed
+2026-12-31 03:15:15.633 [DEBG] isisd: [Y3PE9-B5MC2] ISIS-Evt (core) circuit down
+2026-12-31 03:15:15.633 [DEBG] isisd: [K12TY-C2KXG] CSM_STATE_CHANGE: C_STATE_UP -> C_STATE_CONF 
+2026-12-31 03:15:15.659 [DEBG] bgpd: [YMS6M-YHVP0] 172.31.1.1 [FSM] BGP_Stop (Established->Clearing), fd 25 for Outgoing
+2026-12-31 03:15:15.662 [DEBG] bgpd: [Y3C15-ECQV0] bgp_fsm_change_status : vrf default(0), Status: Clearing established_peers 1 for Unknown
+2026-12-31 03:15:15.662 [DEBG] bgpd: [Z7BHN-BQBCY] bgp_clear_route_all: peer 172.31.1.1(ce1)
+2026-12-31 03:15:15.662 [DEBG] bgpd: [M475M-M19A9] bgp_clearing_batch_add_peer: peer 172.31.1.1(ce1) batched in 0x1
+2026-12-31 03:15:15.662 [DEBG] bgpd: [ZZPVC-3AHMF] 172.31.1.1 fd -1 went from Established to Clearing for Unknown
+2026-12-31 03:15:15.759 [DEBG] bgpd: [RJ309-K8WYA] bgp_clear_route_batch: BGP VRF default, batch 1
+2026-12-31 03:15:15.759 [DEBG] bgpd: [PHS7W-B216R] walk_batch_table_helper: IPv4/unicast: examined 4 dests, processed 2 paths
+2026-12-31 03:15:15.760 [DEBG] bgpd: [YMS6M-YHVP0] 172.31.1.1 [FSM] Clearing_Completed (Clearing->Idle), fd -1 for Unknown
+2026-12-31 03:15:15.760 [DEBG] bgpd: [Y3C15-ECQV0] bgp_fsm_change_status : vrf default(0), Status: Idle established_peers 1 for Unknown
+2026-12-31 03:15:15.760 [DEBG] bgpd: [ZZPVC-3AHMF] 172.31.1.1 fd -1 went from Clearing to Idle for Unknown
+2026-12-31 03:15:16.760 [DEBG] bgpd: [SEJV2-PXFYK] 172.31.1.1 [FSM] Timer (start timer expire for Unknown).
+2026-12-31 03:15:16.760 [DEBG] bgpd: [YMS6M-YHVP0] 172.31.1.1 [FSM] BGP_Start (Idle->Connect), fd -1 for Unknown
+2026-12-31 03:15:16.760 [DEBG] bgpd: [PWEGS-X499E] 172.31.1.1 [FSM] Waiting for NHT, no path to neighbor present for Unknown
+2026-12-31 03:15:16.760 [DEBG] bgpd: [Y3C15-ECQV0] bgp_fsm_change_status : vrf default(0), Status: Connect established_peers 1 for Unknown
+2026-12-31 03:15:16.760 [DEBG] bgpd: [ZZPVC-3AHMF] 172.31.1.1 fd -1 went from Idle to Connect for Unknown
+2026-12-31 03:15:16.760 [DEBG] bgpd: [YMS6M-YHVP0] 172.31.1.1 [FSM] TCP_connection_open_failed (Connect->Active), fd -1 for Unknown
+2026-12-31 03:15:16.762 [DEBG] bgpd: [Y3C15-ECQV0] bgp_fsm_change_status : vrf default(0), Status: Active established_peers 1 for Unknown
+2026-12-31 03:15:16.762 [DEBG] bgpd: [ZZPVC-3AHMF] 172.31.1.1 fd -1 went from Connect to Active for Unknown
+2026-12-31 03:15:18.743 [DEBG] isisd: [GTRPJ-X68CG] CSM_EVENT for eth1: IF_UP_FROM_Z
+2026-12-31 03:15:18.745 [DEBG] isisd: [Y3PE9-B5MC2] ISIS-Evt (core) circuit up
+2026-12-31 03:15:18.745 [DEBG] isisd: [K12TY-C2KXG] CSM_STATE_CHANGE: C_STATE_CONF -> C_STATE_UP 
+2026-12-31 03:15:18.755 [DEBG] bgpd: [YMS6M-YHVP0] 172.31.1.1 [FSM] BGP_Stop (Active->Idle), fd -1 for Unknown
+2026-12-31 03:15:18.755 [DEBG] bgpd: [Y3C15-ECQV0] bgp_fsm_change_status : vrf default(0), Status: Idle established_peers 1 for Unknown
+2026-12-31 03:15:18.755 [DEBG] bgpd: [ZZPVC-3AHMF] 172.31.1.1 fd -1 went from Active to Idle for Unknown
+2026-12-31 03:15:18.778 [DEBG] bgpd: [YMS6M-YHVP0] 172.31.1.1 [FSM] BGP_Start (Idle->Connect), fd -1 for Unknown
+2026-12-31 03:15:18.778 [DEBG] bgpd: [Z195V-FNKRK] 172.31.1.1 [Event] Connect start to 172.31.1.1 fd 25
+2026-12-31 03:15:18.784 [DEBG] bgpd: [GNSWT-VK6XB] 172.31.1.1 [FSM] Non blocking connect waiting result, fd 25 for Outgoing
+2026-12-31 03:15:18.784 [DEBG] bgpd: [Y3C15-ECQV0] bgp_fsm_change_status : vrf default(0), Status: Connect established_peers 1 for Outgoing
+2026-12-31 03:15:18.784 [DEBG] bgpd: [ZZPVC-3AHMF] 172.31.1.1 fd 25 went from Idle to Connect for Outgoing
+2026-12-31 03:15:18.785 [DEBG] bgpd: [T04AP-5W1P3] [Event] connection from 172.31.1.1 fd 29, active peer status 2 fd 25
+2026-12-31 03:15:18.785 [DEBG] bgpd: [Y3C15-ECQV0] bgp_fsm_change_status : vrf default(0), Status: Active established_peers 1 for Incoming
+2026-12-31 03:15:18.785 [DEBG] bgpd: [ZZPVC-3AHMF] 172.31.1.1 fd 29 went from Idle to Active for Incoming
+2026-12-31 03:15:18.785 [DEBG] bgpd: [YMS6M-YHVP0] 172.31.1.1 [FSM] TCP_connection_open (Connect->OpenSent), fd 25 for Outgoing
+2026-12-31 03:15:18.785 [DEBG] bgpd: [ZR8QK-NW86V] 172.31.1.1 open active, local address 172.31.1.0 for Outgoing
+2026-12-31 03:15:18.785 [DEBG] bgpd: [XKJ09-9VTZ7] 172.31.1.1 Sending hostname cap with hn = pe1, dn = (null)
+2026-12-31 03:15:18.785 [DEBG] bgpd: [G1CME-TC11B] 172.31.1.1(ce1) fd 25 sending OPEN, version 4, my as 65000, holdtime 180, id 10.255.0.1
+2026-12-31 03:15:18.785 [DEBG] bgpd: [Y3C15-ECQV0] bgp_fsm_change_status : vrf default(0), Status: OpenSent established_peers 1 for Outgoing
+2026-12-31 03:15:18.785 [DEBG] bgpd: [ZZPVC-3AHMF] 172.31.1.1 fd 25 went from Connect to OpenSent for Outgoing
+2026-12-31 03:15:18.785 [DEBG] bgpd: [YMS6M-YHVP0] 172.31.1.1 [FSM] TCP_connection_open (Active->OpenSent), fd 29 for Incoming
+2026-12-31 03:15:18.785 [DEBG] bgpd: [V2443-ECDGX] 172.31.1.1 passive open for Incoming
+2026-12-31 03:15:18.785 [DEBG] bgpd: [XKJ09-9VTZ7] 172.31.1.1 Sending hostname cap with hn = pe1, dn = (null)
+2026-12-31 03:15:18.785 [DEBG] bgpd: [G1CME-TC11B] 172.31.1.1(Unknown) fd 29 sending OPEN, version 4, my as 65000, holdtime 180, id 10.255.0.1
+2026-12-31 03:15:18.785 [DEBG] bgpd: [Y3C15-ECQV0] bgp_fsm_change_status : vrf default(0), Status: OpenSent established_peers 1 for Incoming
+2026-12-31 03:15:18.785 [DEBG] bgpd: [ZZPVC-3AHMF] 172.31.1.1 fd 29 went from Active to OpenSent for Incoming
+2026-12-31 03:15:18.786 [DEBG] bgpd: [WNM1E-D314G] 172.31.1.1 rcv OPEN, version 4, remote-as (in open) 65101, holdtime 180, id 172.16.1.1
+2026-12-31 03:15:18.786 [INFO] bgpd: [HZN6M-XRM1G] %NOTIFICATION: sent to neighbor 172.31.1.1 6/7 (Cease/Connection Collision Resolution) 0 bytes 
+2026-12-31 03:15:18.786 [ERR!] bgpd: [MVZKX-EG443][EC 33554452] bgp_process_packet: BGP OPEN receipt failed for peer: 172.31.1.1
+2026-12-31 03:15:18.787 [ERR!] bgpd: [H4B4J-DCW2R][EC 33554455] 172.31.1.1 [Error] bgp_read_packet error: Connection reset by peer
+2026-12-31 03:15:18.786 [DEBG] bgpd: [YMS6M-YHVP0] 172.31.1.1 [FSM] BGP_Stop (OpenSent->Idle), fd 25 for Outgoing
+2026-12-31 03:15:18.787 [DEBG] bgpd: [Y3C15-ECQV0] bgp_fsm_change_status : vrf default(0), Status: Idle established_peers 1 for Unknown
+2026-12-31 03:15:18.787 [DEBG] bgpd: [ZZPVC-3AHMF] 172.31.1.1 fd -1 went from OpenSent to Idle for Unknown
+2026-12-31 03:15:18.787 [DEBG] bgpd: [WNM1E-D314G] 172.31.1.1 rcv OPEN, version 4, remote-as (in open) 65101, holdtime 180, id 172.16.1.1
+2026-12-31 03:15:18.787 [DEBG] bgpd: [QG29C-5TSVS] 172.31.1.1 rcv OPEN w/ OPTION parameter len: 71
+2026-12-31 03:15:18.787 [DEBG] bgpd: [NVZPF-5ST3B] 172.31.1.1 rcvd OPEN w/ optional parameter type 2 (Capability) len 6
+2026-12-31 03:15:18.787 [DEBG] bgpd: [SCW43-WN4M1] 172.31.1.1 OPEN has MultiProtocol Extensions capability (1), length 4
+2026-12-31 03:15:18.787 [DEBG] bgpd: [VXVH9-3MXR0] 172.31.1.1 OPEN has MultiProtocol Extensions capability for afi/safi: IPv4/unicast
+2026-12-31 03:15:18.787 [DEBG] bgpd: [NVZPF-5ST3B] 172.31.1.1 rcvd OPEN w/ optional parameter type 2 (Capability) len 2
+2026-12-31 03:15:18.787 [DEBG] bgpd: [SCW43-WN4M1] 172.31.1.1 OPEN has Route Refresh capability (2), length 0
+2026-12-31 03:15:18.787 [DEBG] bgpd: [NVZPF-5ST3B] 172.31.1.1 rcvd OPEN w/ optional parameter type 2 (Capability) len 2
+2026-12-31 03:15:18.787 [DEBG] bgpd: [SCW43-WN4M1] 172.31.1.1 OPEN has Enhanced Route Refresh capability (70), length 0
+2026-12-31 03:15:18.787 [DEBG] bgpd: [NVZPF-5ST3B] 172.31.1.1 rcvd OPEN w/ optional parameter type 2 (Capability) len 6
+2026-12-31 03:15:18.787 [DEBG] bgpd: [SCW43-WN4M1] 172.31.1.1 OPEN has 4-octet AS number capability (65), length 4
+2026-12-31 03:15:18.787 [DEBG] bgpd: [NVZPF-5ST3B] 172.31.1.1 rcvd OPEN w/ optional parameter type 2 (Capability) len 2
+2026-12-31 03:15:18.787 [DEBG] bgpd: [SCW43-WN4M1] 172.31.1.1 OPEN has BGP Extended Message capability (6), length 0
+2026-12-31 03:15:18.787 [DEBG] bgpd: [NVZPF-5ST3B] 172.31.1.1 rcvd OPEN w/ optional parameter type 2 (Capability) len 6
+2026-12-31 03:15:18.787 [DEBG] bgpd: [SCW43-WN4M1] 172.31.1.1 OPEN has AddPath capability (69), length 4
+2026-12-31 03:15:18.787 [DEBG] bgpd: [SBSKM-G6QBW] 172.31.1.1 OPEN has AddPath capability for afi/safi: IPv4/unicast, receive
+2026-12-31 03:15:18.787 [DEBG] bgpd: [NVZPF-5ST3B] 172.31.1.1 rcvd OPEN w/ optional parameter type 2 (Capability) len 7
+2026-12-31 03:15:18.787 [DEBG] bgpd: [SCW43-WN4M1] 172.31.1.1 OPEN has Paths-Limit capability (76), length 5
+2026-12-31 03:15:18.787 [DEBG] bgpd: [MSJ7S-E9MRG] 172.31.1.1 OPEN has Paths-Limit capability for afi/safi: IPv4/unicast limit: 0
+2026-12-31 03:15:18.787 [DEBG] bgpd: [NVZPF-5ST3B] 172.31.1.1 rcvd OPEN w/ optional parameter type 2 (Capability) len 7
+2026-12-31 03:15:18.787 [DEBG] bgpd: [SCW43-WN4M1] 172.31.1.1 OPEN has FQDN capability (73), length 5
+2026-12-31 03:15:18.787 [DEBG] bgpd: [MR6EG-NS6N7] 172.31.1.1 received hostname ce1, domainname (null)
+2026-12-31 03:15:18.787 [DEBG] bgpd: [NVZPF-5ST3B] 172.31.1.1 rcvd OPEN w/ optional parameter type 2 (Capability) len 4
+2026-12-31 03:15:18.787 [DEBG] bgpd: [SCW43-WN4M1] 172.31.1.1 OPEN has Graceful Restart capability (64), length 2
+2026-12-31 03:15:18.787 [DEBG] bgpd: [V30NV-6FS3W] 172.31.1.1(ce1) OPEN has GR capability, Restart time 120 R-bit SET N-bit SET
+2026-12-31 03:15:18.787 [DEBG] bgpd: [NVZPF-5ST3B] 172.31.1.1 rcvd OPEN w/ optional parameter type 2 (Capability) len 9
+2026-12-31 03:15:18.787 [DEBG] bgpd: [SCW43-WN4M1] 172.31.1.1 OPEN has Long-lived BGP Graceful Restart capability (71), length 7
+2026-12-31 03:15:18.787 [DEBG] bgpd: [ZVHDJ-HW40B] 172.31.1.1 Addr-family IPv4/unicast(afi/safi) not enabled. Ignore the Long-lived Graceful Restart capability
+2026-12-31 03:15:18.787 [DEBG] bgpd: [YMS6M-YHVP0] 172.31.1.1 [FSM] Receive_OPEN_message (OpenSent->OpenConfirm), fd 29 for Incoming
+2026-12-31 03:15:18.787 [DEBG] bgpd: [Y3C15-ECQV0] bgp_fsm_change_status : vrf default(0), Status: OpenConfirm established_peers 1 for Incoming
+2026-12-31 03:15:18.787 [DEBG] bgpd: [ZZPVC-3AHMF] 172.31.1.1 fd 29 went from OpenSent to OpenConfirm for Incoming
+2026-12-31 03:15:18.787 [DEBG] bgpd: [YB5SK-N1XZG] 172.31.1.1 [Event] BGP error 7 on fd -1
+2026-12-31 03:15:18.789 [DEBG] bgpd: [VAY58-7N6VT] bgp_process_conn_error: dequeued and processed 1 peers
+2026-12-31 03:15:18.789 [DEBG] bgpd: [YMS6M-YHVP0] 172.31.1.1 [FSM] Receive_KEEPALIVE_message (OpenConfirm->Established), fd 29 for Incoming
+2026-12-31 03:15:18.789 [DEBG] bgpd: [X9KQ0-V0CBB] 172.31.1.1: peer transfer 0x7058ed99ee80 fd 29 -> 0x7058eda13d30 fd -1)
+2026-12-31 03:15:18.790 [DEBG] bgpd: [Y3C15-ECQV0] bgp_fsm_change_status : vrf default(0), Status: Established established_peers 2 for Incoming
+2026-12-31 03:15:18.790 [DEBG] bgpd: [ZZPVC-3AHMF] 172.31.1.1 fd 29 went from OpenConfirm to Established for Incoming
+2026-12-31 03:15:18.791 [DEBG] bgpd: [N67C8-7APMZ] [Event] Deleting stub connection for peer 172.31.1.1 for Unknown
+2026-12-31 03:15:18.791 [DEBG] bgpd: [PS6EE-GYMZN] peer_delete: peer 172.31.1.1(ce1)
+2026-12-31 03:15:18.792 [DEBG] bgpd: [Y3C15-ECQV0] bgp_fsm_change_status : vrf default(0), Status: Deleted established_peers 2 for Unknown
+2026-12-31 03:15:18.792 [DEBG] bgpd: [ZZPVC-3AHMF] 172.31.1.1 fd -1 went from Idle to Deleted for Unknown
+2026-12-31 03:15:18.792 [DEBG] bgpd: [GB3VH-EAZK8] 172.31.1.1 [FSM] Timer (routeadv timer expire for Incoming)
+2026-12-31 03:15:18.794 [INFO] isisd: [Q7SVW-YVKRH] %ADJCHANGE: Adjacency to rr1 (eth1) for level-2 changed from Unknown to Initializing, unspecified
+2026-12-31 03:15:18.794 [INFO] isisd: [Q7SVW-YVKRH] %ADJCHANGE: Adjacency to rr1 (eth1) for level-2 changed from Initializing to Up, unspecified
+2026-12-31 03:15:19.889 [DEBG] bgpd: [WT375-N4KPV] EOR REQ 0, EOR RCV 0
+2026-12-31 03:15:19.889 [INFO] bgpd: [M59KS-A3ZXZ] bgp_update_receive: rcvd End-of-RIB for IPv4 Unicast from 172.31.1.1 in vrf default
+2026-12-31 03:15:19.941 [DEBG] bgpd: [GB3VH-EAZK8] 172.31.1.1 [FSM] Timer (routeadv timer expire for Incoming)
+2026-12-31 03:15:19.941 [DEBG] bgpd: [ZP3RE-J4Q8C] send End-of-RIB for IPv4 Unicast to 172.31.1.1

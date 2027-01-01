@@ -431,7 +431,7 @@ choices:
 - You brought up one iBGP session between the IPv6 loopbacks of pe1 and pe2 that can carry both VPNv4 and VPNv6. The IP version of the session says nothing about what flows through it.
 - Each router lists its address families as capabilities when the session opens. A family left out on one side doesn't stop the session, so look at the summary of each family.
 - A number under State/PfxRcd proves the session is Established with that family negotiated. It is 0 here because VRF cust-a has not been exported yet.
-- Binding BGP to locator MAIN creates no SIDs yet. It tells bgpd which pool to draw from, and Zebra hands out every SID, so bgpd and isisd can't collide.
+- Binding BGP to locator `MAIN` creates no SIDs yet. It tells bgpd which pool to draw from, and Zebra hands out every SID, so bgpd and isisd can't collide.
 - A misspelled locator name is accepted and nothing looks wrong in this lab, so read the name and its prefix back from BGP.
 
 ### Key terms
@@ -447,7 +447,7 @@ choices:
 | Route Distinguisher (RD) | 8 bytes in front of a customer route that keep overlapping addresses unique inside BGP | MP-BGP over IPv6 carrying VPNv4 and VPNv6 |
 | Route Target (RT) | An extended community that decides which VRFs import a route | MP-BGP over IPv6 carrying VPNv4 and VPNv6 |
 | VRF device | A Linux virtual interface bound to one routing table, 100 for cust-a | The customer's own table: Linux VRF cust-a |
-| Zebra | FRR's central daemon, which owns the kernel routing table, holds the locator and hands out every SID | Binding BGP to Zebra's MAIN locator |
+| Zebra | FRR's central daemon, which owns the kernel routing table, holds the locator and hands out every SID | Binding BGP to Zebra's `MAIN` locator |
 
 ## Verify
 

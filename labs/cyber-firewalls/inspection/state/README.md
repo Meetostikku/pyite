@@ -227,6 +227,34 @@ and 4 of the 8 resets still were. The resets that passed were the ones liberal m
 checks against the window; the older-than-acknowledged check, which the kernel applies to every
 RST, still caught the rest.
 
+```show
+title: "What happened: 16 blind segments, three times"
+text: Step through our three attack runs, spoofed as client, from the attacker to web.
+tables:
+  "fw1: counted invalid, of 8 data + 8 resets":
+    columns: [run, data, resets]
+    rows: []
+simulate:
+  - caption: Before Task 1, the attacker sends 8 data segments and 8 resets with client's addresses and ports. All 16 reach web, and web's own TCP throws them away.
+    send:
+      - {path: [attacker, ra, fw1, web], label: 8 × data "ATTA", color: "#c92a2a"}
+      - {path: [attacker, ra, fw1, web], label: 8 × RST, color: "#c92a2a", at: 1}
+    tables: {"fw1: counted invalid, of 8 data + 8 resets": {set: [[before Task 1, "0 (none dropped)", "0 (none dropped)"]]}}
+  - caption: With Task 1's chain and strict checking, all 8 resets and the 4 data segments ahead of the window are invalid, and fw1 drops them.
+    send:
+      - {path: [attacker, ra, fw1], label: 8 × RST, color: "#c92a2a", drop: ct state invalid}
+      - {path: [attacker, ra, fw1], label: 4 × data, color: "#c92a2a", drop: ct state invalid, at: 1}
+    tables: {"fw1: counted invalid, of 8 data + 8 resets": {set: [[strict, 4, 8]]}}
+  - caption: The other 4 data segments fall behind the window. conntrack lets them pass as old retransmissions, and web discards them.
+    send: [{path: [attacker, ra, fw1, web], label: 4 × data, color: "#e8590c"}]
+  - caption: With liberal mode on, no data segment is invalid, so all 8 pass. Resets are still checked, and 4 of the 8 are dropped.
+    send:
+      - {path: [attacker, ra, fw1, web], label: 8 × data, color: "#e8590c"}
+      - {path: [attacker, ra, fw1], label: 4 × RST, color: "#c92a2a", drop: ct state invalid, at: 1}
+      - {path: [attacker, ra, fw1, web], label: 4 × RST, color: "#e8590c", at: 1}
+    tables: {"fw1: counted invalid, of 8 data + 8 resets": {set: [[liberal, 0, 4]]}}
+```
+
 Liberal mode trades a firewall check for tolerance of broken paths, and
 asymmetric routing is the usual reason someone turns it on (`firewall-inspection-asymmetry`).
 

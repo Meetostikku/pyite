@@ -7,7 +7,7 @@ UI (`labctl/ui`). A small shim, `web/backend.js`, answers its `/api/` calls from
 
 **Preview.** This doesn't go on the public site, and the local UI doesn't change, until the maintainer says yes.
 
-It's growing toward a CCNA-level set, one module at a time (the plan is in the main session's notes):
+It's growing toward a CCNA-level set, and then CCNP depth (module G onward), one module at a time (the plan is in the main session's notes):
 
 | Module | Lab | Path |
 |---|---|---|
@@ -92,6 +92,25 @@ It's growing toward a CCNA-level set, one module at a time (the plan is in the m
 |  | H.Encaps and End.DT6: carrying unrouted IPv6 subnets | `labs/srv6/host-steering/h-encaps-dt6` |
 |  | H.Encaps and End.DX4: IPv4 across an IPv6-only core | `labs/srv6/host-steering/h-encaps-dx4` |
 |  | SRv6 troubleshooting | `labs/srv6/troubleshooting` |
+| G. Advanced routing: IS-IS | Running below IP, router names, and the three-way handshake | `labs/isis-frr/fundamentals/below-ip-three-way` |
+|  | Hello padding, MTU, and timers | `labs/isis-frr/fundamentals/interop-padding-timers` |
+|  | LSPs, TLVs, flooding, and Shortest Path First (SPF) | `labs/isis-frr/fundamentals/lsps-flooding-spf` |
+|  | Wide metrics and symmetric path steering | `labs/isis-frr/fundamentals/wide-metrics-steering` |
+|  | Why a shared LAN needs a DIS and a pseudonode | `labs/isis-frr/broadcast-dis/lan-dis-pseudonode` |
+|  | Deterministic DIS election and pre-emption | `labs/isis-frr/broadcast-dis/dis-election-preemption` |
+|  | How the DIS keeps the LAN in sync with CSNPs | `labs/isis-frr/broadcast-dis/dis-csnp-sync` |
+|  | Why point-to-point beats broadcast on two-router links | `labs/isis-frr/broadcast-dis/p2p-over-lan` |
+|  | Hierarchical levels, the ATT bit, and suboptimal exits | `labs/isis-frr/levels/levels-and-att-bit` |
+|  | Steering the area's exit with cost-aware default routes | `labs/isis-frr/levels/route-leaking` |
+|  | Advertising the area into Level 2 with a discard summary | `labs/isis-frr/levels/area-summarization` |
+|  | Single-topology IPv6 IS-IS (RFC 5308) and the broken return path | `labs/isis-frr/ipv6-multi-topology/single-topology-blackhole` |
+|  | Multi-Topology IS-IS (RFC 5120) on FRR | `labs/isis-frr/ipv6-multi-topology/multi-topology-mt2` |
+|  | One link metric, two topologies (MT-ID 0 and MT-ID 2) | `labs/isis-frr/ipv6-multi-topology/independent-ipv6-metrics` |
+|  | Maintenance and reload safety: the Overload Bit (OL) | `labs/isis-frr/operations-convergence/overload-bit` |
+|  | LSP lifetime, refresh, purges, and RFC 6232 POI | `labs/isis-frr/operations-convergence/lsp-lifetime-poi` |
+|  | Convergence tuning: RFC 8405 SPF backoff and LSP throttling | `labs/isis-frr/operations-convergence/spf-backoff-throttling` |
+|  | Sub-second failure detection: BFD for IS-IS (RFC 6213) | `labs/isis-frr/operations-convergence/bfd-for-isis` |
+|  | Cryptographic authentication with HMAC-MD5 (RFC 5304) | `labs/isis-frr/operations-convergence/hmac-md5-auth` |
 
 The lab list lives in `modules/`, one file per module (`a.json`, `b.json`, …: `{"title", "labs": [paths]}`).
 `modules.py` reads them in file-name order and prints the paths, one per line. Each module's session adds its labs
@@ -167,6 +186,11 @@ Real Safari: the maintainer opened a lab on staging in Safari, and it worked. Pl
 Module E on 2026-12-29 (load average 6 to 17): its 8 labs pass in Chromium and WebKit, and so does firewalls/nat
 again with the defense tests in place. Chromium starts took 11 to 72 s (the two troubleshooting labs are the
 slowest, with 9 and 10 nodes). In WebKit, starts climbed to 117 to 205 s after the fifth lab in one page (#2823).
+
+Module G's IS-IS labs on 2026-12-29 (load average 14 to 28): all 19 pass in Chromium (one run) and in WebKit
+(two shards of 10 and 9). Chromium starts took 22 to 58 s, WebKit 23 to 85 s. They run as written, with no lite
+copies. Their workbooks' FRR output (`show isis neighbor`, `show isis database`) hasn't been compared with 10.5.3
+yet.
 
 | Lab | Start | Checks |
 |---|---|---|
@@ -276,6 +300,11 @@ The first visit downloads about 21 MB (measured: 21.0 MB to start the ARP lab). 
   (#2793). Reloading the page gives a fresh VM.
 - Doesn't fit yet: `ip-services-frr/device-management` and `ip-services-frr/troubleshooting`: their central login
   needs `pam_radius_auth.so`, which the frr image builds from source and Alpine doesn't package.
+- Doesn't fit yet (module G):
+  - `isis-frr/troubleshooting`: its Ticket 4 fault needs the 9500-byte link MTU containerlab gives. The browser's
+    veth links are 1500, so the adjacency comes up with the fault in place (#2847).
+  - `wan-vpn/dmvpn`, `wan-vpn/ipsec` and `wan-vpn/troubleshooting`: strongSwan (and `wg`, for troubleshooting)
+    isn't in the browser image.
 - A tester node (`role: tester`) has the defense tests at `/opt/defense-tests`, as in the container lab. The
   security-firewalls tests there use scapy, so `browser/defense-tests/defense-test-security` takes the script's
   place in the image: it builds the same packets by hand on a raw socket, with the same output, and runs the full

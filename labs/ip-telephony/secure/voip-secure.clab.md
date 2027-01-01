@@ -480,6 +480,8 @@ Then ciphertext. 5 bytes of header plus 1331 make the 1336.
 - **TLS ends at the PBX.** The PBX decrypted alice's INVITE and re-encrypted a new one to bob. Anyone
   who controls the PBX reads everything; TLS protects the wire, not the server.
 
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#voip-secure-tls).*
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#voip-secure-tls).*
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#voip-secure-tls).*
@@ -1020,7 +1022,7 @@ echo <suite> > /root/answers/crypto-suite
 | RTP payload | The part of a voice packet that holds the audio | RTP is a separate stream |
 | SRTP | Secure RTP: the same packets with the payload encrypted | SRTP: the same packets, encrypted |
 | Authentication tag | A keyed checksum that lets the receiver drop changed or replayed packets | SRTP: the same packets, encrypted |
-| RTP/SAVP | The SDP profile that announces SRTP; plain RTP uses RTP/AVP | SRTP: the same packets, encrypted |
+| `RTP/SAVP` | The SDP profile that announces SRTP; plain RTP uses `RTP/AVP` | SRTP: the same packets, encrypted |
 | SDES | SDP Security Descriptions: keys written into the SDP, one crypto line per option | SDES: the keys go in the SDP |
 | Crypto suite | The named choice of cipher and authentication tag | SDES: the keys go in the SDP |
 | Master key | The one key sent in the SDP, from which the others are derived | SDES: the keys go in the SDP |

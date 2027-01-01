@@ -15,7 +15,8 @@ Off in troubleshooting labs, as the route path is.
   parse_links(json) -> [{vni, if, local, port, bridge, remote, group}]
   parse_fdb(json)   -> {ifname: [remote VTEP addresses]}
   parse_evpn(json)  -> {vni: {remotes: [..], flood, type, vrf}}
-  tunnels(vteps, addrs) -> [{a, b, vnis, flood}], loose: [{node, vni, remote}]
+  tunnels(vteps, addrs) -> [{a, b, vnis, flood, from}], loose: [{node, vni, remote}]   from: the ends that send
+                                (one end only: the other has no way back, so BUM traffic goes one way)
   layer(lab)        -> {vteps: {node: [...]}, tunnels: [...], loose: [...]}   GET /api/labs/<id>/vxlan
 """
 from __future__ import annotations
@@ -87,12 +88,13 @@ def tunnels(vteps: dict, addrs: dict) -> tuple[list[dict], list[dict]]:
                     loose.append({"node": node, "vni": v["vni"], "remote": r})
                     continue
                 a, b = sorted((node, far))
-                t = pairs.setdefault((a, b), {"a": a, "b": b, "vnis": [], "flood": set()})
+                t = pairs.setdefault((a, b), {"a": a, "b": b, "vnis": [], "flood": set(), "from": set()})
                 if v["vni"] not in t["vnis"]:
                     t["vnis"].append(v["vni"])
+                t["from"].add(node)
                 if v["flood"]:
                     t["flood"].add(v["flood"])
-    out = [{**t, "vnis": sorted(t["vnis"]), "flood": "/".join(sorted(t["flood"]))} for t in pairs.values()]
+    out = [{**t, "vnis": sorted(t["vnis"]), "flood": "/".join(sorted(t["flood"])), "from": sorted(t["from"])} for t in pairs.values()]
     return sorted(out, key=lambda t: (t["a"], t["b"])), loose
 
 

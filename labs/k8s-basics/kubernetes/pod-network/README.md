@@ -280,6 +280,24 @@ The traceroute shows the overlay from the pod's side: hop 1 is cp's `cni0` (`10.
 w2's `flannel.1` (`10.42.2.0`), hop 3 the pod. The leaves and the spine are invisible: they never
 decrement the inner packet's Time to Live (TTL), only the outer one's.
 
+```show
+title: "What happened: cli's request to the web pod on w2, hop by hop"
+text: "Step through Task 1's fetch the way traceroute saw it from cli: three hops, though the packet crosses five nodes."
+tables:
+  "traceroute -n 10.42.2.2 from cli":
+    columns: [hop, address, what it is]
+    rows: []
+simulate:
+  - caption: "cli (10.42.0.3) on cp sends its SYN to the web pod 10.42.2.2. Its first hop is cp's bridge cni0, 10.42.0.1."
+    tables: {"traceroute -n 10.42.2.2 from cli": {set: [["1", 10.42.0.1, "cp's cni0"]]}}
+  - caption: "cp's flannel.1 sends the pod's frame across the fabric inside VXLAN, UDP port 8472. leaf1, spine1 and leaf2 route the outer packet only, so the inner TTL is untouched and none of them is a hop."
+    send: [{path: [cp, leaf1, spine1, leaf2, w2], label: "VXLAN · SYN inside", color: "#e8590c"}]
+  - caption: "w2's flannel.1, 10.42.2.0, takes the frame out and is hop 2. The web pod, 10.42.2.2, is hop 3."
+    tables: {"traceroute -n 10.42.2.2 from cli": {set: [["2", 10.42.2.0, "w2's flannel.1"], ["3", 10.42.2.2, web pod on w2]]}}
+  - caption: "The pod's SYN-ACK goes back the same way, inside VXLAN from w2 to cp, and wget prints the pod's hostname."
+    send: [{path: [w2, leaf2, spine1, leaf1, cp], label: "VXLAN · SYN-ACK inside", color: "#e8590c"}]
+```
+
 ```quiz
 question: "A capture on the leaf1–spine1 link shows cli's request to the web pod on w2. Which addresses are in the outer IP header?"
 choices:

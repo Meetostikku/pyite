@@ -810,7 +810,7 @@ labctl check ldap-directory-protect
 ## Background
 
 The LDAP RFCs don't say why LDAPS was left out. The mail
-world argued the same choice both ways. RFC 2595 §7, for IMAP and POP3, gave reasons against separate
+world argued the same choice both ways. RFC 2595 §7, for the Internet Message Access Protocol (IMAP) and the Post Office Protocol version 3 (POP3), gave reasons against separate
 secure ports: they force a second Uniform Resource Locator (URL) scheme on users, imply only "secure" or "not secure," and use up
 port numbers. RFC 8314 later preferred TLS from the first byte for mail, because it had been deployed more
 successfully and is simpler to implement, while noting that correctly implemented STARTTLS is not

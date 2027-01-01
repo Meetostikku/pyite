@@ -200,6 +200,8 @@ The **Runs** tab does the same as an experiment: the **Delay on path B** lever s
 
 Site A's SLIs never moved: its latency SLI was 1 at its lowest over those two minutes. Two sites, one service, two different stories, and only the `site` label tells them apart.
 
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#slo-web-sli).*
+
 In the same capture, at the end of the series, 350 ms of delay made site B's probes take 707 ms on average, and all of them succeeded; at 400 ms they took 802 ms, the timeout, and all but one in 39 failed (an availability of 0.026 over 40 seconds), so the availability SLI fell too.
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#slo-web-sli).*
@@ -597,6 +599,8 @@ Wait a minute, then on `monitor`, `pages since blip`.
 **What happened.** Measured on this lab (capture slo-web, 2026-12-25, dispatch-logs/20261225-122610-obs-cur-c), with the 3-minute window at 0 before the blip: in the minute after it, the 15-second window reached 10 %, over its 6 %, and fell back within seconds. Its long partner hardly moved: 1.5 error-seconds are under 1 % of the 3-minute window, and it read 0.8 % (under 6 %).
 
 The fast page's pair stayed apart too: the 2.5-second window reached 16.7 % for a moment, over its 14.4 %, but its long partner, the 30-second window, reached only 5 %. No pair held at once, so nothing fired, and `pages since blip` showed nothing sent.
+
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#slo-web-burn).*
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#slo-web-burn).*
 

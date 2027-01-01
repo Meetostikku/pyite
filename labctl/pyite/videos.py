@@ -241,6 +241,10 @@ def cmd_videos(args) -> int:
     except ValueError as e:
         print(e)
         return 2
+    if not chosen and any(w.lower() == "all" for w in args.areas or []):   # all, and nothing listed (#2938)
+        print("No lesson videos are listed yet (videos.yaml), so there is nothing to "
+              + ("remove." if args.action == "rm" else "download."))
+        return 0
     if not chosen:
         print(f"Name the areas: labctl videos {args.action} <area> ... (or all)")
         return 2
@@ -262,7 +266,7 @@ def cmd_videos(args) -> int:
             break
         print(f"\r  {gb(job['done'])} of {gb(job['total'])}", end="", flush=True)
         time.sleep(1)
-    print()
+    print(f"\r  {gb(job.get('done', 0))} of {gb(job.get('total', 0))}")   # the last progress, before Done (#2938)
     if job.get("state") == "failed":
         print(f"Stopped: {job['error']}. What finished is kept; run this again to go on.")
         return 1

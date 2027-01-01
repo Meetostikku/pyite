@@ -618,7 +618,7 @@ choices:
 | Hold space | sed's second area, which carries text from one line to a later one | Part 3 |
 | Address (sed) | The line number, range or regex in front of a command that says which lines it applies to | Part 3 |
 | Condition and action | The two halves of an awk rule: when to act, and what to do | Part 4 |
-| END block | The awk action that runs once, after the last line | Part 4 |
+| `END` block | The awk action that runs once, after the last line | Part 4 |
 
 ## Verify
 

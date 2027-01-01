@@ -17,27 +17,42 @@ const only = args.includes("--labs") ? args[args.indexOf("--labs") + 1].split(",
 const shots = args.includes("--shots") ? args[args.indexOf("--shots") + 1] : null;
 const port = 8890 + Math.floor(Math.random() * 100);
 const fail = [];
+let at = "index";   // the lab being checked, so a page error says where it happened (#2981)
 const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) fail.push(what); };
 
 const srv = spawn(process.execPath, [path.join(here, "serve.mjs"), path.join(here, "..", "dist"), String(port), "/try/"], {stdio: ["ignore", "pipe", "inherit"]});
 await new Promise(r => srv.stdout.once("data", r));
-const browser = await pw[engine].launch({headless: !args.includes("--headed")});
+const launch = async () => {
+  const b = await pw[engine].launch({headless: !args.includes("--headed")});
+  const p = await b.newPage({viewport: {width: 1600, height: 1000}});
+  p.on("dialog", d => d.accept());
+  p.on("pageerror", e => { const m = `${at}: page error: ${e.message}`; console.log("FAIL " + m); fail.push(m); });
+  return [b, p];
+};
+let [browser, page] = await launch();
 try {
-  const page = await browser.newPage({viewport: {width: 1600, height: 1000}});
-  page.on("dialog", d => d.accept());
-  page.on("pageerror", e => fail.push("page error: " + e.message));
   const base = `http://127.0.0.1:${port}/try/`;   // under a sub-path, as on the site (#2780)
   await page.goto(base);
-  const cards = await page.locator("a.card").evaluateAll(as => as.map(a => a.getAttribute("href")));
+  await page.waitForSelector("details.topic");
   const mdir = path.join(here, "..", "modules");   // one file per module (modules.py)
   const want = fs.readdirSync(mdir).filter(f => f.endsWith(".json"))
     .reduce((n, f) => n + JSON.parse(fs.readFileSync(path.join(mdir, f), "utf8")).labs.length, 0);
+  // the index draws its cards from a fetch after the page loads: count them once they are all there (#2944)
+  await page.waitForFunction(n => document.querySelectorAll("a.card").length >= n, want, {timeout: 30000}).catch(() => {});
+  const cards = await page.locator("a.card").evaluateAll(as => as.map(a => a.getAttribute("href")));
   check(cards.length === want, `index lists ${cards.length} of the ${want} labs in browser/modules`);
+  // one section per topic (browser/topics.json), only the first one open
+  const topics = await page.locator("details.topic").evaluateAll(ds => ds.map(d => d.open));
+  check(topics.length > 1 && topics[0] && topics.slice(1).every(o => !o), `index: ${topics.length} topic sections, the first open`);
   if (shots) { fs.mkdirSync(shots, {recursive: true}); await page.screenshot({path: path.join(shots, "index.png")}); }
   for (const href of cards) {
     const id = decodeURIComponent(href.split("#")[1]);
     if (only && !only.includes(id)) continue;
+    at = id;
     const spec = await (await fetch(base + `labs/${id}.json`)).json();
+    // WebKit gets slower the more emulated code one process has run, so later labs miss the start wait: each
+    // lab gets a fresh browser there, as in verify.mjs (#2855, #2926)
+    if (engine === "webkit") { await browser.close(); [browser, page] = await launch(); }
     await page.goto(base + href);
     await page.reload();
     await page.waitForSelector("#btnStart:not([disabled])");
@@ -88,8 +103,9 @@ try {
     check(pa === na, `${id}: after the solution ${after}`);
     if (shots) await page.screenshot({path: path.join(shots, `${id}-after.png`)});
   }
-} catch (e) { fail.push(String(e.stack || e)); console.log(e); }
+} catch (e) { fail.push(`${at}: ${e.stack || e}`); console.log(e); }
 await browser.close();
 srv.kill();
+for (const f of fail) console.log("failed: " + f.split("\n")[0]);   // each failure once more above the count (#2981)
 console.log(fail.length ? `${fail.length} FAILED (${engine})` : `ALL PASS (${engine})`);
 process.exit(fail.length ? 1 : 0);

@@ -73,6 +73,19 @@ text: "Watch r1–nms with the SNMP preset while you run the get below: one requ
 live:
   link: r1:eth2
   filter: SNMP
+tables:
+  "r1 eth1: received bytes":
+    columns: [object, type, today]
+    rows:
+      - [ifInOctets, Counter32, same number]
+      - [ifHCInOctets, Counter64, same number]
+simulate:
+  - caption: "nms asks r1 for eth1's ifInOctets and ifHCInOctets in one request."
+    send: [{from: nms, to: r1, label: get 2 counters, color: "#1c7ed6"}]
+  - caption: "One response carries both: the same number, one typed Counter32 and one Counter64."
+    send: [{from: r1, to: nms, label: "Counter32, Counter64", color: "#2b8a3e"}]
+  - caption: "They stay equal until eth1 has received 4,294,967,296 bytes, 2 to the power 32. Then the 32-bit counter starts again from zero, and the 64-bit one keeps counting."
+    tables: {"r1 eth1: received bytes": {set: [[ifInOctets, Counter32, back to 0], [ifHCInOctets, Counter64, keeps counting]]}}
 ```
 
 ```bash on:nms

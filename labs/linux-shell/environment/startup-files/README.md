@@ -28,7 +28,7 @@ One thing differs: how your terminal starts. Nobody logs in to `srv1`. The lab o
 
 To see what `alice`'s shells do, you start shells as her. `su alice` (substitute user) starts a shell as `alice`. You are `root`, so `su` doesn't ask for her password. `exit` ends that shell and brings you back to your own. With a dash, `su - alice` starts her shell as if she had just logged in, with a clean environment. `su - alice -c CMD` runs one command that way and returns.
 
-"A clean environment" has a precise meaning. With the dash (the long form is --login), su as documented by the util-linux project clears every environment variable except a few that describe your terminal, such as TERM. It then sets HOME, SHELL, USER, LOGNAME and PATH for the new user, changes to her home folder, and starts her shell with a dash as the first character of its name, the sign that makes it a login shell ([su(1)](https://man7.org/linux/man-pages/man1/su.1.html)).
+"A clean environment" has a precise meaning. With the dash (the long form is --login), su as documented by the util-linux project clears every environment variable except a few that describe your terminal, such as TERM. It then sets `HOME`, `SHELL`, `USER`, `LOGNAME` and `PATH` for the new user, changes to her home folder, and starts her shell with a dash as the first character of its name, the sign that makes it a login shell ([su(1)](https://man7.org/linux/man-pages/man1/su.1.html)).
 
 Without the dash, su leaves most of your environment in place, which Part 3 and the Security lens come back to.
 
@@ -90,7 +90,7 @@ The bash manual's INVOCATION section lists some cases the table leaves out ([bas
 
 - **Different real and effective user identifiers (IDs)**, as in a program that runs with someone else's rights. Unless given -p, bash then reads no startup file, imports no functions from the environment and resets its effective user ID to the real one.
 
-- **The sh name.** Started as sh, an interactive shell that is not a login shell reads the file named by the ENV variable. The Portable Operating System Interface (POSIX) standard limits ENV to interactive shells, and tells the shell to ignore it when the real and effective user or group IDs differ ([POSIX, sh](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/sh.html)). The standard's rationale gives no reason for either rule.
+- **The sh name.** Started as sh, an interactive shell that is not a login shell reads the file named by the `ENV` variable. The Portable Operating System Interface (POSIX) standard limits `ENV` to interactive shells, and tells the shell to ignore it when the real and effective user or group IDs differ ([POSIX, sh](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/sh.html)). The standard's rationale gives no reason for either rule.
 
 </details>
 
@@ -432,7 +432,7 @@ Neither `PATH` has `/opt/office/bin`, so neither shell finds the tool.
 
 You could edit `/etc/profile`, but then your lines are mixed in with the distribution's, and the next person has to read the whole file to find them. There is a better place. `/etc/profile` reads every file in `/etc/profile.d` whose name ends in `.sh`, in name order. A file you drop in there (a *drop-in*) is yours alone: easy to find, to review and to remove. `PATH` is inherited, so setting it once at login reaches every program of the session.
 
-The cost of that reach is the other side of the same coin. A drop-in is code that runs at the start of every login shell, for every user, root included. A typing mistake in it prints its error at every login on the server, and a mistake in PATH can leave every user's shell unable to find ordinary commands. Test a drop-in with a login shell, as Task 3 does, before you log out of the shell you are using.
+The cost of that reach is the other side of the same coin. A drop-in is code that runs at the start of every login shell, for every user, root included. A typing mistake in it prints its error at every login on the server, and a mistake in `PATH` can leave every user's shell unable to find ordinary commands. Test a drop-in with a login shell, as Task 3 does, before you log out of the shell you are using.
 
 <details class="deeper"><summary>Going deeper: which names /etc/profile.d accepts</summary>
 
@@ -583,7 +583,7 @@ The **Checks** panel runs the same checks.
 - `man bash` on `srv1`, section INVOCATION and FILES: Debian's `/etc/bash.bashrc`, read by interactive shells (Concepts)
 - [su(1)](https://man7.org/linux/man-pages/man1/su.1.html): what `-` (`--login`) resets, and the `-` in front of the shell's name (Concepts, Parts 1 and 3); also the variables it keeps and sets, and its history from the coreutils su by David MacKenzie, refactored by Karel Zak (Background)
 - [bash(1), Debian trixie](https://manpages.debian.org/trixie/bash/bash.1.en.html), INVOCATION and ALIASES: the definition of a login shell, the first readable personal login file, the sh mode that mimics historical sh, the network-connection case, --noprofile, --norc and --rcfile, the rule for different real and effective user identifiers, and aliases superseded by functions (Concepts, Parts 1 and 2, Security lens)
-- [The Open Group Base Specifications Issue 8, "sh"](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/sh.html): ENV read only by interactive shells, and ignored when the real and effective user or group identifiers differ (Concepts fold)
+- [The Open Group Base Specifications Issue 8, "sh"](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/sh.html): `ENV` read only by interactive shells, and ignored when the real and effective user or group identifiers differ (Concepts fold)
 - [Wikipedia, "Bash (Unix shell)"](https://en.wikipedia.org/wiki/Bash_%28Unix_shell%29), citing Computerworld: bash created in 1989 by Brian Fox for the GNU Project, as a free alternative to the Bourne shell (Concepts, Background)
 - [OpenSSH `session.c`](https://github.com/openssh/openssh-portable/blob/master/session.c): with no command, the shell is started with a dash in front of its name, as a login shell (Part 1)
 - [run-parts(8)](https://manpages.debian.org/trixie/debianutils/run-parts.8.en.html): the `--list` and `--regex` options `/etc/profile` uses on `/etc/profile.d` (Part 3)

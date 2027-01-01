@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Networking 101 in your browser · PYITE preview</title>
+<title>Networking labs in your browser · PYITE preview</title>
 <style>
   :root { color-scheme: light dark; --accent: #3b7ddd; }
   body { font: 16px/1.5 system-ui, sans-serif; max-width: 860px; margin: 0 auto; padding: 24px; }
@@ -14,23 +14,46 @@
   a.card h2 { margin: 0 0 4px; font-size: 18px; }
   a.card p { margin: 0; opacity: .85; }
   .n { color: var(--accent); font-weight: 700; margin-right: .4em; }
+  details.topic { border-top: 1px solid #8884; padding: 6px 0; }
+  details.topic > summary { cursor: pointer; font-size: 21px; font-weight: 650; padding: 8px 0; list-style-position: outside; }
+  details.topic > summary .count { font-size: 14px; font-weight: 400; opacity: .7; margin-left: .5em; }
+  details.topic .cards { margin: 8px 0 18px; }
+  h3.series { margin: 14px 0 0; font-size: 14px; letter-spacing: .04em; text-transform: uppercase; opacity: .75; }
   .muted { opacity: .7; font-size: 14px; }
 </style>
 <p><span class="tag">PREVIEW</span></p>
-<h1>Networking 101 in your browser</h1>
+<h1>Networking labs in your browser</h1>
 <p>Each lab below runs in this browser tab: a real Linux machine with real routers (FRRouting) and real
 Ethernet, emulated by <a href="https://github.com/copy/v86">v86</a>. Nothing to install. The first lab you start
 downloads about <b id="mb">22</b> MB; after that the labs open from your browser's cache, even offline.</p>
-<div class="cards" id="cards"></div>
+<div id="cards"></div>
 <p class="muted">This is a preview of <a href="https://github.com/Meetostikku/pyite">PYITE</a>. The full
 platform runs every lab, the bigger ones too, on your own machine. Use a desktop browser: a running lab
 takes about 1 to 1.5 GB of the computer's memory.</p>
 <script>
 fetch("labs/index.json").then(r => r.json()).then(j => {
   document.getElementById("mb").textContent = j.first_mb;
-  document.getElementById("cards").innerHTML = j.labs.map((l, i) =>
-    `<a class="card" href="lab/#${encodeURIComponent(l.id)}"><h2><span class="n">${i + 1}</span>${l.title.replace(/</g, "&lt;")}</h2>
-     <p>${(l.summary || "").replace(/</g, "&lt;")}</p></a>`).join("");
+  const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  // one folded section per topic (browser/topics.json), the first open; a series' labs under its title
+  let n = 0;
+  const card = l => `<a class="card" href="lab/#${encodeURIComponent(l.id)}"><h2><span class="n">${++n}</span>${esc(l.title)}</h2>
+     <p>${esc(l.summary)}</p></a>`;
+  const sections = j.sections || [{id: "labs", title: "Labs", labs: j.labs}];
+  document.getElementById("cards").innerHTML = sections.map((s, i) => {
+    let html = "", series, open = false;
+    for (const l of s.labs) {
+      if (l.series !== series) {
+        if (open) html += "</div>";
+        series = l.series;
+        html += (series ? `<h3 class="series">${esc(series)}</h3>` : "") + `<div class="cards">`; open = true;
+      }
+      html += card(l);
+    }
+    if (open) html += "</div>";
+    return `<details class="topic" id="t-${esc(s.id)}"${i === 0 ? " open" : ""}><summary>${esc(s.title)}<span class="count">${s.labs.length} lab${s.labs.length === 1 ? "" : "s"}</span></summary>${html}</details>`;
+  }).join("");
+  const t = location.hash && document.getElementById("t-" + decodeURIComponent(location.hash.slice(1)));
+  if (t) { t.open = true; t.scrollIntoView(); }
 });
 if (navigator.serviceWorker) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>

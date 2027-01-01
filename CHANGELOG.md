@@ -8,7 +8,36 @@ the workbooks and the UI can still change between releases.
 ## [Unreleased]
 
 ### Added
+- **The route path through SR Linux routers.** It used to stop at an SR Linux node; now it reads that router's
+  route table (the default network-instance's, the longest matching prefix and its next hops, BGP next hops
+  resolved through the route they ride on) and carries on, equal-cost paths included. Checked live on SR Linux
+  25.10.1 in `dc-leaf-spine-underlay-ecmp-multipath-relax` (two paths over both spines) and in the mixed
+  `basics-ping-traceroute` (SR Linux `r1`, FRR `r2` and `r3`), both directions.
+- **The route path from a right-click, and in the viewer.** Right-click a node ▸ **Route path from here** / **to
+  here** sets the path's two ends (✓ marks the node's end; both set turns the path on) and **Turn the route path off**.
+  The viewer's own Layers menu gets the same **Paths and overlays** rows and draws them on its map: the route path
+  with each hop's label operation, the ACL probe's chips (the path greyed past a drop), route-map hits and VXLAN
+  tunnels. The two ends are kept per lab, so the workspace and the viewer show the same path.
+- **History on the topology: a timeline strip.** While Flows ▸ History is on, the recorded minutes run along the bottom
+  of the topology, one tick per packet in its protocol's color. Drag the handle to a moment: the links that carried a
+  packet within 1 s of it light up in that color and the rest fade; ▶ replays from there with History's own replay.
+  The map, legend and hint move up while it shows. (ROADMAP §3, the layout the user chose, 2027-01-01.)
+- **Runs: a drain that comes too late (`ospf-convergence-max-metric-frr`).** The first lab to use `before_fault`: the
+  Explore part drains `r2` before the run, 10 s or 0.5 s before it freezes, or not at all, with FRR's default or a 2 s
+  SPF wait. Measured (3 runs each): with the default wait a drain 0.5 s ahead loses nothing; with the 2 s wait it loses
+  1.55–1.74 s (no drain 2.65–2.88 s, 10 s ahead nothing), because `r1` and `r4` hadn't run SPF on it yet.
 
+- **Layers ▸ Paths and overlays: route path, ACL probe, route-map hits, VXLAN tunnels.** **Route path** lights the path one
+  packet takes between two nodes picked in the menu (remembered per lab), each hop labelled with what that router
+  did: push, swap or pop of an MPLS / SR label, or the protocol of the route (`GET /api/labs/<id>/route-path`).
+  **Probe ACLs** sends one packet along it and chips the nftables rule each node matched, for the request and the
+  reply (`POST /api/labs/<id>/acl-probe`, `labctl/pyite/acltrace.py`: the Cloud path tab's trace table for a
+  moment, nothing left in the ruleset). **VXLAN tunnels** draws each VTEP pair as a dashed session line with its
+  VNIs; an end with no tunnel back says so. **Route-map hits** chips each BGP neighbor's route-map rules with FRR's
+  own match counts, and the routes no rule matched (the implicit deny), at the router's end of the link
+  (`GET /api/labs/<id>/route-maps`, `labctl/pyite/rmap.py`). Route path, probe and route-map hits are off in
+  troubleshooting labs. Link labels (a hop, the load, a trunk's VLANs) now go through the label placement pass, so
+  none sits under a port name on a short or diagonal link; the Layers menu scrolls inside a short topology panel.
 - **Prebuilt lab images, ready for the first release push (one-step installers, step 1).** `scripts/install.sh`
   now pulls a release's prebuilt image by digest instead of building it, when `prebuilt.yaml` lists one built from
   the same context: a hash of the image's files, `images/pins/` and its bases' hashes, which every build now also
@@ -29,6 +58,13 @@ the workbooks and the UI can still change between releases.
   interfaces from the kernel (VNI, local VTEP, port, bridge), its head-end replication entries, and on FRR the remote
   VTEPs EVPN learned (`show evpn vni detail json`), joined into one tunnel per pair of VTEPs with the VNIs they share;
   a remote VTEP no node holds is listed as a loose end. Off in troubleshooting labs. The topology layer comes next.
+- **Peering chips step through the states a refresh misses (FRR, peering v2).** A refresh reads each router's
+  neighbors every few seconds, so OSPF's Init, ExStart, Exchange and Loading (milliseconds each when a link comes
+  back) never showed. Now each FRR router's own log of every change, read live through `vtysh`'s `terminal
+  monitor` with its millisecond timestamps (`labctl/pyite/peerlog.py`, `trans` in `GET /api/labs/<id>/peers`),
+  plays on the chip before the refresh is drawn: OSPF and IS-IS (per level); BGP stays polled. It writes nothing to the
+  routers' config; it turns on `debug ospf nsm status` and `debug isis events` while the layer is read, and off again after a minute without reads. SR Linux routers still show polled
+  states only.
 - **A root helper for the web server, off by default (ADR-0022 steps 1–3).** Every command that needs root now
   goes through one module (`labctl/pyite/priv.py`, with a test that fails on any other). `sudo bash
   scripts/install.sh --root-helper on` turns it on: those commands go to `labctl rootd` (pyite-rootd.socket), a
@@ -39,6 +75,8 @@ the workbooks and the UI can still change between releases.
   `labctl packs --allow <pack>`), so a `write memory` inside a node no longer reaches `.run/<lab>/configs`. Off,
   nothing changes. Not yet the default: it is tested next. On a Linux host the helper keeps `.run/` on the VM's own
   disk while it is on (copied in at on, back at off), so the host checkout's `.run/` doesn't change meanwhile.
+  With it on, the helper also does `labctl agent`'s job from boot (labs deployed or destroyed outside labctl, such
+  as from the VS Code extension, get their post-deploy and post-destroy steps), so there is no second root process.
 - **Per-lab layers, IP addresses and OSPF areas / IS-IS levels on the map.** Layers ▸ Labels gains **IP
   addresses** (each port's addresses with their prefix length) and **OSPF areas / IS-IS levels** (≠ marks a link
   whose ends are in different areas), read from the running lab (`GET /api/labs/<id>/ports`). Each lab keeps
@@ -146,6 +184,9 @@ the workbooks and the UI can still change between releases.
   (`scripts/ci/ui-scope.py` scope `browser`); the CI's browser gate runs `browser/tests/ui.mjs` for the browser
   pages, and the nightly run still runs the whole suite. About half a Mac job-hour less per such train.
 
+- **Browser labs: the landing page groups labs by topic.** One folded section per topic, from network basics
+  through switching, routing and OSPF to BGP, VPNs and SRv6, with each series under its own title (order in
+  `browser/topics.json`). The page is now called "Networking labs in your browser".
 - **The lab map and the lab builder's canvas are drawn as SVG.** One renderer (`labctl/ui/topo-svg.js`) draws the
   workspace's topology and the builder's canvas. Labels, port names and peering chips sit where they did before,
   and cytoscape (372 KB) is no longer shipped. A lab whose nodes have no saved positions is laid out by a spring
@@ -162,6 +203,12 @@ the workbooks and the UI can still change between releases.
   Most of pyite/host's growth is Alloy (404 MB) and Grafana 12 (245 MB).
 
 ### Fixed
+
+- **In Safari, each browser lab after the first starts in a freshly reloaded page (#2855).** WebKit gets slower with every lab run in one page, until a lab no longer starts. A fresh page is fast again, so in WebKit browsers only (Safari, and every browser on iOS), starting another lab now reloads the page first, and the lab starts once the page is back. Chromium and Firefox are unchanged. In a trial of 10 SRv6 labs in a row in one WebKit page, all 10 started. Earlier, the late labs ran past the 299 s limit.
+- **An idle browser lab uses far less CPU (#2891).** Each terminal's loop in the guest checked several times a second whether a terminal had been opened, which kept the emulator busy while the lab sat idle. It now sleeps until a terminal is opened. Measured on the Mac (ospf-multi-area-abr-summary-frr, 60 s idle): the browser's CPU went from 11–12 % of one core to 4–5 % in Chromium and WebKit, and with no lab running from 9–10 % to 2–3 %.
+- **Windows runner: a routine `--probe` no longer keeps the VM from its idle stop (#2933).** Only jobs and open `multipass exec` sessions count as use.
+- **Lab images: the host image builds again without a cache (#2934).** Alpine 3.25 replaced sqlite 3.54.1-r1 with -r2 and musl 1.2.6-r7 with -r9; a fresh install failed at "build pyite/host".
+- **Lab images: the host image builds again without a cache (#2934).** Alpine 3.25 replaced sqlite 3.54.1-r1 with -r2 and musl 1.2.6-r7 with -r9; a fresh install failed at "build pyite/host". A runner's build cache made before the move kept the older revisions, so the Dockerfile now names musl, musl-utils and sqlite-libs at their lock revisions.
 
 - **Tests: the plugin import-job test waits up to 60 s for the job (#2919).** Its fixed 10 s wait failed under CI load.
 
@@ -196,12 +243,20 @@ the workbooks and the UI can still change between releases.
   topologies' `nf-links` and `pyite-links.sh` lines, so SRv6 and MPLS were never turned on for an interface, and it
   made links at 1500 bytes where containerlab uses 9500. Both now match the container lab. Two builds at once on one
   machine no longer share a work folder (#2858).
+- **Browser labs: a lab could start before its hosts were listening (#2851, #2885).** On a freshly booted
+  browser VM, a host's web server and iperf3 can take more than 30 s to start. A series' earlier steps, run right
+  after the lab started, then found nothing listening, and the start failed. A lab now waits, up to 60 s, until
+  every host listens on its ports before it counts as started.
 
 - **pyite/auto can be rebuilt while Ansible Galaxy is down (#2015).** The installer keeps the Ansible collection
   tarballs in the VM (`/var/cache/pyite/galaxy`), checked by sha256, and downloads only the missing ones. Each line of
   `images/auto/collections.txt` pins Galaxy's tarball and may give a second sha256: a tarball built with
   `ansible-galaxy collection build` from the collection's GitHub tag, used while Galaxy was down on Dec 28, 2026. The
   build accepts either hash and nothing else.
+
+- **Browser labs: a terminal could open on the wrong node (#2886).** When the page pointed a terminal at a new
+  node just as the terminal was starting a shell for the node before, the shell still opened on the old node, so a
+  terminal for h1 could show r1's CLI. The terminal now checks its node again once the shell is set up.
 
 ## [0.3.1] - 2026-12-28 (public beta)
 

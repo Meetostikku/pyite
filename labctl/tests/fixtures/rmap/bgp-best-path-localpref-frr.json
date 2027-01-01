@@ -1,0 +1,460 @@
+{
+ "lab": "bgp-best-path-decision-localpref-frr",
+ "recorded": "2026-12-30, the Yoga (FRR 10.4.5), lab solved; dispatch.py --capture",
+ "nodes": {
+  "edge1": {
+   "route_map": {
+    "zebra": {
+     "export-ebgp": {
+      "invoked": 0,
+      "disabledOptimization": false,
+      "processedChange": false,
+      "rules": [
+       {
+        "sequenceNumber": 10,
+        "type": "permit",
+        "invoked": 0,
+        "cpuTimeMS": 0,
+        "matchClauses": [
+         "ip address prefix-list LOCAL-LAN"
+        ],
+        "setClauses": [],
+        "action": "Exit routemap"
+       }
+      ],
+      "cpuTimeMS": 0
+     },
+     "import-isp1": {
+      "invoked": 0,
+      "disabledOptimization": false,
+      "processedChange": false,
+      "rules": [
+       {
+        "sequenceNumber": 10,
+        "type": "permit",
+        "invoked": 0,
+        "cpuTimeMS": 0,
+        "matchClauses": [
+         "ip address prefix-list pfx-lp"
+        ],
+        "setClauses": [],
+        "action": "Exit routemap"
+       },
+       {
+        "sequenceNumber": 100,
+        "type": "permit",
+        "invoked": 0,
+        "cpuTimeMS": 0,
+        "matchClauses": [],
+        "setClauses": [],
+        "action": "Exit routemap"
+       }
+      ],
+      "cpuTimeMS": 0
+     },
+     "import-isp2": {
+      "invoked": 0,
+      "disabledOptimization": false,
+      "processedChange": false,
+      "rules": [
+       {
+        "sequenceNumber": 100,
+        "type": "permit",
+        "invoked": 0,
+        "cpuTimeMS": 0,
+        "matchClauses": [],
+        "setClauses": [],
+        "action": "Exit routemap"
+       }
+      ],
+      "cpuTimeMS": 0
+     }
+    },
+    "bgpd": {
+     "export-ebgp": {
+      "invoked": 29,
+      "disabledOptimization": false,
+      "processedChange": false,
+      "rules": [
+       {
+        "sequenceNumber": 10,
+        "type": "permit",
+        "invoked": 4,
+        "cpuTimeMS": 0,
+        "matchClauses": [
+         "ip address prefix-list LOCAL-LAN"
+        ],
+        "setClauses": [],
+        "action": "Exit routemap"
+       }
+      ],
+      "cpuTimeMS": 0
+     },
+     "import-isp1": {
+      "invoked": 15,
+      "disabledOptimization": false,
+      "processedChange": false,
+      "rules": [
+       {
+        "sequenceNumber": 10,
+        "type": "permit",
+        "invoked": 1,
+        "cpuTimeMS": 0,
+        "matchClauses": [
+         "ip address prefix-list pfx-lp"
+        ],
+        "setClauses": [
+         "local-preference 200"
+        ],
+        "action": "Exit routemap"
+       },
+       {
+        "sequenceNumber": 100,
+        "type": "permit",
+        "invoked": 14,
+        "cpuTimeMS": 0,
+        "matchClauses": [],
+        "setClauses": [],
+        "action": "Exit routemap"
+       }
+      ],
+      "cpuTimeMS": 0
+     },
+     "import-isp2": {
+      "invoked": 10,
+      "disabledOptimization": false,
+      "processedChange": false,
+      "rules": [
+       {
+        "sequenceNumber": 100,
+        "type": "permit",
+        "invoked": 10,
+        "cpuTimeMS": 0,
+        "matchClauses": [],
+        "setClauses": [],
+        "action": "Exit routemap"
+       }
+      ],
+      "cpuTimeMS": 0
+     }
+    },
+    "isisd": {
+     "export-ebgp": {
+      "invoked": 0,
+      "disabledOptimization": false,
+      "processedChange": false,
+      "rules": [
+       {
+        "sequenceNumber": 10,
+        "type": "permit",
+        "invoked": 0,
+        "cpuTimeMS": 0,
+        "matchClauses": [
+         "ip address prefix-list LOCAL-LAN"
+        ],
+        "setClauses": [],
+        "action": "Exit routemap"
+       }
+      ],
+      "cpuTimeMS": 0
+     },
+     "import-isp1": {
+      "invoked": 0,
+      "disabledOptimization": false,
+      "processedChange": false,
+      "rules": [
+       {
+        "sequenceNumber": 10,
+        "type": "permit",
+        "invoked": 0,
+        "cpuTimeMS": 0,
+        "matchClauses": [
+         "ip address prefix-list pfx-lp"
+        ],
+        "setClauses": [],
+        "action": "Exit routemap"
+       },
+       {
+        "sequenceNumber": 100,
+        "type": "permit",
+        "invoked": 0,
+        "cpuTimeMS": 0,
+        "matchClauses": [],
+        "setClauses": [],
+        "action": "Exit routemap"
+       }
+      ],
+      "cpuTimeMS": 0
+     },
+     "import-isp2": {
+      "invoked": 0,
+      "disabledOptimization": false,
+      "processedChange": false,
+      "rules": [
+       {
+        "sequenceNumber": 100,
+        "type": "permit",
+        "invoked": 0,
+        "cpuTimeMS": 0,
+        "matchClauses": [],
+        "setClauses": [],
+        "action": "Exit routemap"
+       }
+      ],
+      "cpuTimeMS": 0
+     }
+    }
+   },
+   "neighbors": {
+    "10.0.1.1": {
+     "remoteAs": 65100,
+     "bgpState": "Established",
+     "addressFamilyInfo": {
+      "ipv4Unicast": {
+       "inboundPathPolicyConfig": true,
+       "outboundPathPolicyConfig": true,
+       "routeMapForIncomingAdvertisements": "import-isp1",
+       "routeMapForOutgoingAdvertisements": "export-ebgp"
+      }
+     }
+    },
+    "10.0.2.1": {
+     "remoteAs": 65200,
+     "bgpState": "Established",
+     "addressFamilyInfo": {
+      "ipv4Unicast": {
+       "inboundPathPolicyConfig": true,
+       "outboundPathPolicyConfig": true,
+       "routeMapForIncomingAdvertisements": "import-isp2",
+       "routeMapForOutgoingAdvertisements": "export-ebgp"
+      }
+     }
+    },
+    "10.255.0.2": {
+     "remoteAs": 65001,
+     "bgpState": "Established",
+     "addressFamilyInfo": {
+      "ipv4Unicast": {}
+     }
+    }
+   }
+  },
+  "edge2": {
+   "route_map": {
+    "zebra": {
+     "ISP-IN": {
+      "invoked": 0,
+      "disabledOptimization": false,
+      "processedChange": false,
+      "rules": [
+       {
+        "sequenceNumber": 10,
+        "type": "permit",
+        "invoked": 0,
+        "cpuTimeMS": 0,
+        "matchClauses": [],
+        "setClauses": [],
+        "action": "Exit routemap"
+       }
+      ],
+      "cpuTimeMS": 0
+     },
+     "ISP-OUT": {
+      "invoked": 0,
+      "disabledOptimization": false,
+      "processedChange": false,
+      "rules": [
+       {
+        "sequenceNumber": 10,
+        "type": "permit",
+        "invoked": 0,
+        "cpuTimeMS": 0,
+        "matchClauses": [
+         "ip address prefix-list LOCAL-LAN"
+        ],
+        "setClauses": [],
+        "action": "Exit routemap"
+       }
+      ],
+      "cpuTimeMS": 0
+     }
+    },
+    "bgpd": {
+     "ISP-IN": {
+      "invoked": 10,
+      "disabledOptimization": false,
+      "processedChange": false,
+      "rules": [
+       {
+        "sequenceNumber": 10,
+        "type": "permit",
+        "invoked": 10,
+        "cpuTimeMS": 0,
+        "matchClauses": [],
+        "setClauses": [],
+        "action": "Exit routemap"
+       }
+      ],
+      "cpuTimeMS": 0
+     },
+     "ISP-OUT": {
+      "invoked": 17,
+      "disabledOptimization": false,
+      "processedChange": false,
+      "rules": [
+       {
+        "sequenceNumber": 10,
+        "type": "permit",
+        "invoked": 1,
+        "cpuTimeMS": 0,
+        "matchClauses": [
+         "ip address prefix-list LOCAL-LAN"
+        ],
+        "setClauses": [],
+        "action": "Exit routemap"
+       }
+      ],
+      "cpuTimeMS": 0
+     }
+    },
+    "isisd": {
+     "ISP-IN": {
+      "invoked": 0,
+      "disabledOptimization": false,
+      "processedChange": false,
+      "rules": [
+       {
+        "sequenceNumber": 10,
+        "type": "permit",
+        "invoked": 0,
+        "cpuTimeMS": 0,
+        "matchClauses": [],
+        "setClauses": [],
+        "action": "Exit routemap"
+       }
+      ],
+      "cpuTimeMS": 0
+     },
+     "ISP-OUT": {
+      "invoked": 0,
+      "disabledOptimization": false,
+      "processedChange": false,
+      "rules": [
+       {
+        "sequenceNumber": 10,
+        "type": "permit",
+        "invoked": 0,
+        "cpuTimeMS": 0,
+        "matchClauses": [
+         "ip address prefix-list LOCAL-LAN"
+        ],
+        "setClauses": [],
+        "action": "Exit routemap"
+       }
+      ],
+      "cpuTimeMS": 0
+     }
+    }
+   },
+   "neighbors": {
+    "10.0.4.1": {
+     "remoteAs": 65200,
+     "bgpState": "Established",
+     "addressFamilyInfo": {
+      "ipv4Unicast": {
+       "inboundPathPolicyConfig": true,
+       "outboundPathPolicyConfig": true,
+       "routeMapForIncomingAdvertisements": "ISP-IN",
+       "routeMapForOutgoingAdvertisements": "ISP-OUT"
+      }
+     }
+    },
+    "10.255.0.1": {
+     "remoteAs": 65001,
+     "bgpState": "Established",
+     "addressFamilyInfo": {
+      "ipv4Unicast": {}
+     }
+    }
+   }
+  }
+ },
+ "addrs": {
+  "10.255.0.1": [
+   "edge1",
+   "lo"
+  ],
+  "10.0.2.0": [
+   "edge1",
+   "eth2"
+  ],
+  "10.0.1.0": [
+   "edge1",
+   "eth1"
+  ],
+  "192.168.1.1": [
+   "edge1",
+   "eth4"
+  ],
+  "10.0.3.0": [
+   "edge1",
+   "eth3"
+  ],
+  "10.255.0.2": [
+   "edge2",
+   "lo"
+  ],
+  "10.0.4.0": [
+   "edge2",
+   "eth2"
+  ],
+  "10.0.3.1": [
+   "edge2",
+   "eth1"
+  ],
+  "10.255.0.3": [
+   "isp1",
+   "lo"
+  ],
+  "10.0.1.1": [
+   "isp1",
+   "eth1"
+  ],
+  "10.0.5.0": [
+   "isp1",
+   "eth2"
+  ],
+  "10.255.0.4": [
+   "isp2",
+   "lo"
+  ],
+  "10.0.2.1": [
+   "isp2",
+   "eth1"
+  ],
+  "10.0.4.1": [
+   "isp2",
+   "eth2"
+  ],
+  "10.0.6.0": [
+   "isp2",
+   "eth3"
+  ],
+  "10.255.0.5": [
+   "dst",
+   "lo"
+  ],
+  "10.0.5.1": [
+   "dst",
+   "eth1"
+  ],
+  "10.0.6.1": [
+   "dst",
+   "eth2"
+  ],
+  "192.168.2.1": [
+   "dst",
+   "eth3"
+  ]
+ }
+}

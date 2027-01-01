@@ -20,7 +20,7 @@ Unicode true
 !include "WinMessages.nsh"
 !include "StrFunc.nsh"
 ${StrStr}
-${UnStrRep}
+${UnStrLoc}
 
 Name "PYITE ${VERSION}"
 OutFile "${OUTDIR}\PYITE-Setup-${VERSION}.exe"
@@ -30,6 +30,7 @@ SetCompressor /SOLID lzma
 VIProductVersion "0.0.0.0"
 VIAddVersionKey "ProductName" "PYITE"
 VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "PYITE installer"
 VIAddVersionKey "LegalCopyright" "PYITE contributors, Apache-2.0"
 
@@ -104,13 +105,34 @@ Section "Uninstall"
   Delete "$INSTDIR\VERSION"
   Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\uninstall.exe"
+  ; left by an older pyite update's refresh (#2939)
+  Delete "$INSTDIR\up.ps1.new"
+  Delete "$INSTDIR\pyite.ps1.new"
+  Delete "$INSTDIR\VERSION.new"
   RMDir "$INSTDIR"
   RMDir /r "$SMPROGRAMS\PYITE"
+  ; drop only the PATH entries that are $INSTDIR itself: an entry below it (e.g. $INSTDIR\tools) stays (#2931).
+  ; StrCmp ignores case, as Windows paths do.
   ReadRegStr $0 HKCU "Environment" "Path"
-  ${UnStrRep} $0 "$0" ";$INSTDIR" ""
-  ${UnStrRep} $0 "$0" "$INSTDIR;" ""
-  ${UnStrRep} $0 "$0" "$INSTDIR" ""
-  WriteRegExpandStr HKCU "Environment" "Path" "$0"
+  StrCpy $1 ""
+  StrCpy $2 "$0;"
+  un_path_next:
+    ${UnStrLoc} $3 "$2" ";" ">"
+    StrCmp $3 "" un_path_done
+    StrCpy $4 "$2" $3
+    IntOp $3 $3 + 1
+    StrCpy $2 "$2" "" $3
+    StrCmp $4 "" un_path_next
+    StrCmp $4 "$INSTDIR" un_path_next
+    StrCmp $4 "$INSTDIR\" un_path_next
+    StrCmp $1 "" 0 un_path_join
+    StrCpy $1 "$4"
+    Goto un_path_next
+  un_path_join:
+    StrCpy $1 "$1;$4"
+    Goto un_path_next
+  un_path_done:
+  WriteRegExpandStr HKCU "Environment" "Path" "$1"
   SendMessage ${HWND_BROADCAST} ${WM_WININICHANGE} 0 "STR:Environment" /TIMEOUT=5000
   DeleteRegKey HKCU "${UNINST}"
   ; the VM, its labs and progress stay: Multipass removes it (multipass delete --purge pyite)

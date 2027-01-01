@@ -23,10 +23,11 @@
 //   link(id).style({state, load, vlan, stp, blocked, pulse, sim})  merged into what the link shows; null clears
 //   link(id).get()             what was set
 //   node(id).style({root, flooding}), node(id).get()
-//   path({nodes, links: [{id, hop}]}) / path(null)   the highlighted path
+//   path({nodes, links: [{id, hop, untaken}]}) / path(null)   the highlighted path (untaken: grey dashed, past a drop)
 //   ifnames(on)                port names at the links' ends
 //   portInfo({"node|if": [lines]})  more lines under a port's name (its addresses, its OSPF area): Layers ▸ Labels
-//   chips(list) / chips(nodeId, list)  peering chips: [{node, link, end: "a"|"b", text, level, tip, flash}]
+//   chips(list) / chips(nodeId, list)  peering chips: [{node, link, end: "a"|"b", text, level, tip, flash}] (level up,
+//                              steady, progress, down; bad: red, an ACL probe's drop)
 //   sessions(list) / session(a, b, proto, st)  lines between routers that aren't linked: st {aText, bText, level, n}
 //   lanes(list) / lanes(linkId, flows)  flow lanes: [{id, link, src, dst, color, off, w, dim}]
 //   packet(path, {label, color, duration, tag, id, drop, own, later})  a frame along a path of node ids; returns
@@ -109,7 +110,7 @@
     const auto = nodes.some(n => !n.pos) ? springLayout(nodes, links) : null;
     nodes.forEach(n => { P[n.id] = n.pos ? {x: n.pos[0], y: n.pos[1]} : auto[n.id]; });
     const M = {   // what is shown, besides the links' and nodes' own state
-      path: {nodes: new Set(), links: new Set()}, hop: {}, sel: null, ifnames: true, portInfo: {}, focus: new Set(),
+      path: {nodes: new Set(), links: new Set(), untaken: new Set()}, hop: {}, sel: null, ifnames: true, portInfo: {}, focus: new Set(),
       chips: new Map(), sessions: new Map(), lanes: [], simChips: [], drops: [],
       chipAt: {}, portAt: {}, sessAt: {},   // where the placement pass put each chip, port name and session label
     };
@@ -209,9 +210,14 @@
         if (st.load.fwd) o.arrowB = {shape: "triangle", color: css("--flow"), scale: 1};
         if (st.load.rev) o.arrowA = {shape: "triangle", color: css("--flow"), scale: 1};
       }
+      if (st.hist) { o.color = st.hist; o.width = 5 * s; o.dash = null; o.stripes = null; }   // the History strip's moment
+      if (st.histDim) o.opacity = 0.3;                                                          // ... and the links it didn't use
       if (M.path.links.has(l.id)) {
         o.color = css("--accent"); o.width = 5 * s;
         if (M.hop[l.id]) { o.label = M.hop[l.id]; o.labelSize = 10.5 * s; o.labelColor = css("--accent"); o.labelDy = -10 * s; }
+      } else if (M.path.untaken.has(l.id)) {   // past where the packet was dropped: the path it would have taken
+        o.color = css("--muted"); o.width = 3 * s; o.dash = [6, 5];
+        if (M.hop[l.id]) { o.label = M.hop[l.id]; o.labelSize = 10 * s; o.labelColor = css("--muted"); o.labelDy = -10 * s; }
       }
       if (M.sel === "l:" + l.id) { o.width = 5 * s; o.color = css("--accent"); }
       if (st.color) o.color = st.color;   // a page's own mark (the builder's highlight)
@@ -236,7 +242,7 @@
       if (dead) return;
       const s = S(), fixed = [], items = [], drops = [];
       [gLanes, gLinks, gSess, gLinkLbl, gNodes, gChips, gSim, gDrops].forEach(g => g.replaceChildren());
-      const portGroups = [];
+      const portGroups = [], linkLabels = [];   // placed after the port names
       // links
       for (const l of links) {
         if (!P[l.a] || !P[l.b]) continue;
@@ -262,11 +268,23 @@
           const ang = Math.atan2(B.y - A.y, B.x - A.x), rot = (ang > Math.PI / 2 || ang < -Math.PI / 2) ? ang + Math.PI : ang, deg = rot * 180 / Math.PI;
           const m = {x: (A.x + B.x) / 2, y: (A.y + B.y) / 2}, nx = -Math.sin(rot), ny = Math.cos(rot);
           const c = {x: m.x + nx * o.labelDy, y: m.y + ny * o.labelDy};
-          const t = textBlock(gLinkLbl, c.x, c.y, [String(o.label)], {size: o.labelSize, weight: o.labelWeight, color: o.labelColor, valign: "middle", bg: css("--graph-bg"), bgOpacity: 0.9, pad: 1});
+          const t = textBlock(gLinkLbl, c.x, c.y, [String(o.label)], {size: o.labelSize, weight: o.labelWeight, color: o.labelColor, valign: "middle", bg: css("--graph-bg"), bgOpacity: 0.9, pad: 1,
+            attrs: {"data-linklabel": l.id}});
           t.g.setAttribute("transform", `rotate(${deg} ${c.x} ${c.y})`);
-          // rotated: its box in the map is the rotated rectangle's bounds
+          // rotated: its box in the map is the rotated rectangle's bounds. It goes through the placement pass after
+          // the port names (a hop label on a short diagonal link sat under a port name): along the link from its
+          // middle, on either side of it, kept clear of the link's ends
           const hw = (t.box.x2 - t.box.x1) / 2, hh = (t.box.y2 - t.box.y1) / 2, ca = Math.abs(Math.cos(rot)), sa = Math.abs(Math.sin(rot));
-          fixed.push({x1: c.x - hw * ca - hh * sa, y1: c.y - hw * sa - hh * ca, x2: c.x + hw * ca + hh * sa, y2: c.y + hw * sa + hh * ca});
+          const bw = 2 * (hw * ca + hh * sa), bh = 2 * (hw * sa + hh * ca), len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+          const ux = Math.cos(rot), uy = Math.sin(rot), room = Math.max(0, len / 2 - hw - 14 * s), spots = [];
+          for (let dd = 0; dd <= room + 1e-9; dd += 4 * s)
+            for (const sg of dd ? [1, -1] : [1])
+              for (const far of [1, 1.8, 2.6])   // further off the link, past the port names that sit on it
+                for (const side of [1, -1])
+                  spots.push({x: m.x + ux * dd * sg + nx * o.labelDy * side * far, y: m.y + uy * dd * sg + ny * o.labelDy * side * far,
+                    cost: dd + (side < 0 ? 6 * s : 0) + (far - 1) * 12 * s});
+          spots.sort((p, q) => p.cost - q.cost);
+          linkLabels.push({w: bw, h: bh, cx: 0, cy: 0, spots, set: sp => t.g.setAttribute("transform", `translate(${sp.x - c.x} ${sp.y - c.y}) rotate(${deg} ${c.x} ${c.y})`)});
         }
         // port names: 36 px along the link from each end, slid along it by the placement pass; the lines
         // portInfo gives (addresses, OSPF area) go under the name, or stand alone when names are off
@@ -295,7 +313,7 @@
           portGroups.push({w, h, cx: cc.x - c0.x, cy: cc.y - c0.y, spots, soft: true, set: sp => t.g.setAttribute("transform", `translate(${sp.x - c0.x} ${sp.y - c0.y})`)});
         }
       }
-      items.push(...portGroups);
+      items.push(...portGroups, ...linkLabels);
       // lanes: one per flow and hop, bowed to its own side, under everything else
       for (const ln of M.lanes) {
         if (!P[ln.src] || !P[ln.dst]) continue;
@@ -389,7 +407,7 @@
         const A = P[l.a], B = P[l.b];
         let nx = -(B.y - A.y), ny = B.x - A.x; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
         if (ny > 0 || (ny === 0 && nx > 0)) { nx = -nx; ny = -ny; }
-        const fill = {up: css("--ok"), steady: css("--accent"), progress: css("--warn")}[c.level] || css("--muted");
+        const fill = {up: css("--ok"), steady: css("--accent"), progress: css("--warn"), bad: css("--bad")}[c.level] || css("--muted");   // bad: an ACL probe's drop
         const ch = chipBox(gChips, {x: 0, y: 0}, String(c.text).split("\n"), fill, c.flashUntil > Date.now(), {"data-chip": id});
         el("title", {}, ch.g).textContent = c.tip || "";
         const side = l.a === c.node ? 1 : -1, off0 = (ch.h / 2 + 3 * s) * side;
@@ -696,7 +714,8 @@
       link: id => ({style: p => { Object.assign(linkSt[id] ||= {}, p); schedule(); }, get: () => ({...(linkSt[id] || {})})}),
       node: id => ({style: p => { Object.assign(nodeSt[id] ||= {}, p); schedule(); }, get: () => ({...(nodeSt[id] || {})})}),
       path(p) {
-        M.path = {nodes: new Set(p ? p.nodes || [] : []), links: new Set(p ? (p.links || []).map(l => l.id) : [])};
+        const ls = p ? p.links || [] : [];
+        M.path = {nodes: new Set(p ? p.nodes || [] : []), links: new Set(ls.filter(l => !l.untaken).map(l => l.id)), untaken: new Set(ls.filter(l => l.untaken).map(l => l.id))};
         M.hop = {}; if (p) (p.links || []).forEach(l => { if (l.hop) M.hop[l.id] = l.hop; });
         schedule();
       },
@@ -728,7 +747,7 @@
         has: id => !!id && PK.has(id),
         list: () => [...PK.values()].map(k => ({id: k.id, x: k.pos.x, y: k.pos.y, label: k.label, tag: k.tag, tagAt: k.tag ? {...k.pos} : null})),
       },
-      unlight() { M.path.links.clear(); schedule(); },
+      unlight() { M.path.links.clear(); M.path.untaken.clear(); schedule(); },
       // a step card's port chips: [{end: "node:if", node, link, other, text, tone, flash}] (sim.js); a flashing
       // chip stays lit for flashMs (null: for good, as in Play's video)
       simChips(list, {flashMs = 1500} = {}) {

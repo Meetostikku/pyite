@@ -137,6 +137,26 @@ MD
 looks like an attack, because nothing in them is one. The attack is in what they ask for, and only the
 application knows that.
 
+```show
+title: "What happened: two ordinary requests, two attacks"
+text: Step through alice's order and coupon requests at paranoia level 2.
+tables:
+  "waf: what CRS saw":
+    columns: [request, score, audit entry]
+    rows: []
+simulate:
+  - caption: client sends GET /orders/2 with alice's own valid cookie, through r1 and fw1 to waf.
+    send: [{path: [client, r1, fw1, waf], label: GET /orders/2, color: "#1c7ed6"}]
+  - caption: No rule matches anything in it, so its score is 0 and there is no audit log entry. waf proxies it to shop.
+    send: [{path: [waf, fw1, shop], label: GET /orders/2, color: "#1c7ed6"}]
+    tables: {"waf: what CRS saw": {set: [[GET /orders/2, "0", none]]}}
+  - caption: Then the same coupon, code=SPRING10, five times. Each POST scores 0 as well, and all five reach shop.
+    send:
+      - {path: [client, r1, fw1, waf], label: "POST coupon ×5", color: "#1c7ed6"}
+      - {path: [waf, fw1, shop], label: "POST coupon ×5", color: "#1c7ed6", at: 2.2}
+    tables: {"waf: what CRS saw": {set: [[POST /cart/coupon ×5, "0", none]]}}
+```
+
 Even the two blocked findings belong in the code: the WAF stops today's form of
 the login injection and the semicolon, but the flaw is still in the shop, waiting for a form nobody wrote
 a rule for. The fixes the developers need are in the code: an owner check in `get_order()`, a
@@ -223,6 +243,33 @@ shop-browse | tail -1
 `waf to shop` remain. Now every request the shop sees has come through the WAF, so its audit log and the
 copy on `log1` cover all of the shop's web traffic, and `X-Forwarded-For` at the shop comes only from a
 proxy you run.
+
+```show
+title: "What happened: the path around waf, and closing it"
+text: Step through the direct attacks before and after Task 2.
+tables:
+  "fw1: forward rules for the web":
+    columns: [handle, rule]
+    rows:
+      - ["6", outside to waf]
+      - ["7", outside to shop]
+      - ["8", waf to shop]
+simulate:
+  - caption: Before Task 2, attacker sends the nine attacks to shop's own address. fw1's rule 7, left from before the WAF, accepts them.
+    send: [{path: [attacker, r1, fw1, shop], label: 9 attacks, color: "#c92a2a"}]
+    ports: {waf:eth1: {text: never saw them, tone: warn}}
+  - caption: "shop answers 200 to all nine. Its log shows peer=203.0.113.66 and xff=-, and waf's audit log has nothing."
+    send: [{path: [shop, fw1, r1, attacker], label: "200 ×9", color: "#2b8a3e"}]
+  - caption: Task 2 deletes the rule from fw1's rule file and loads the file again, which replaces the whole policy.
+    tables: {"fw1: forward rules for the web": {del: ["7"]}}
+    ports: {waf:eth1: null}
+  - caption: The direct attacks come again. No rule accepts them, so the chain's policy drop ends them at fw1, and attacker gets 000.
+    send: [{path: [attacker, r1, fw1, shop], label: 9 attacks, color: "#c92a2a", drop: policy drop}]
+  - caption: "client's visit still works, through waf: rule 6 lets it reach waf, and rule 8 lets waf reach shop."
+    send:
+      - {path: [client, r1, fw1, waf], label: shop-browse, color: "#1c7ed6"}
+      - {path: [waf, fw1, shop], label: shop-browse, color: "#1c7ed6", at: 2.2}
+```
 
 ```quiz
 question: "After Task 2, shop's log still shows peer=192.168.20.10 for every request. What does that tell you?"

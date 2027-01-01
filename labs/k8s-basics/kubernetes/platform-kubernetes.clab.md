@@ -935,6 +935,8 @@ The traceroute shows the overlay from the pod's side: hop 1 is cp's `cni0` (`10.
 w2's `flannel.1` (`10.42.2.0`), hop 3 the pod. The leaves and the spine are invisible: they never
 decrement the inner packet's Time to Live (TTL), only the outer one's.
 
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#platform-kubernetes-pod-network).*
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#platform-kubernetes-pod-network).*
 
 ## Part 2 — How cp knows where w2's pods are

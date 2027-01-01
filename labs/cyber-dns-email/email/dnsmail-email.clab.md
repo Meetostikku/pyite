@@ -160,6 +160,8 @@ mail later: mail that a forwarder passes on can fail SPF through no fault of the
 domain doubts the host but won't commit itself, and a receiver should not reject on that result alone
 ([RFC 7208 §8.5](https://www.rfc-editor.org/rfc/rfc7208.html#section-8.5)).
 
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#dnsmail-email-spf).*
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#dnsmail-email-spf).*
 
 ## Part 2 — mx2 acts on the verdict
@@ -404,6 +406,8 @@ scan qid=487BF4C0894 ip=198.51.100.10 envelope_from=ceo@pyite-lab.example header
 `R_SPF_ALLOW`: SPF passed, honestly, for pyite-lab.example. carol's mailbox shows the same message as
 Dana Boss's, with `spf=pass … smtp.mailfrom=ceo@pyite-lab.example`. `FORGED_SENDER` only notes that the
 two senders differ, which is also true of most mailing lists. Nothing ties the From line to pyite.lab yet.
+
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#dnsmail-email-dkim).*
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#dnsmail-email-dkim).*
 
@@ -700,6 +704,8 @@ under `p=none`".
 
 > *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#dnsmail-email-dmarc).*
 
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#dnsmail-email-dmarc).*
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#dnsmail-email-dmarc).*
 
 ## Part 2 — Read the aggregate report
@@ -989,6 +995,8 @@ Received: from mta1.pyite.lab (unknown [198.51.100.10])
 
 `with ESMTP`, not `ESMTPS`, and from the router's address, not mta1's: something on the path made the
 connection to mx2. For the defender, that `Received:` line is the clue to look for.
+
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#dnsmail-email-transport).*
 
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#dnsmail-email-transport).*
 

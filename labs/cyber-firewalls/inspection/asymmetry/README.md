@@ -143,6 +143,27 @@ A static route sends the users' networks out over the backup link. A traceroute 
 its first hop, then stars: the routers' "time exceeded" replies and client's echo replies come back
 through fw1, which has no matching entry for them, so they are invalid too.
 
+```show
+title: "What happened: the SYN through fw1, the SYN-ACK around it"
+text: Step through the failed fetch the way the two captures saw it.
+tables:
+  "fw1: conntrack entry for client → srv1:80":
+    columns: [connection, state]
+    rows: []
+simulate:
+  - caption: client's SYN goes through ra and fw1 to rb and on to srv1. fw1 records a new entry, SYN_SENT and unreplied.
+    send: [{path: [client, ra, fw1, rb, br1, srv1], label: SYN :80, color: "#1c7ed6"}]
+    tables: {"fw1: conntrack entry for client → srv1:80": {set: [[client → srv1, "SYN_SENT, [UNREPLIED]"]]}}
+  - caption: srv1 answers. rb's static route for 192.168.10.0/23 points out eth3, the backup link, so the SYN-ACK goes straight to ra and never crosses fw1.
+    send: [{path: [srv1, br1, rb, ra, client], label: SYN-ACK, color: "#2b8a3e"}]
+    ports: {rb:eth3: {text: "to 10.0.3.0", tone: warn}}
+  - caption: client's ACK and its request take the path through fw1. fw1 never saw the SYN-ACK, so they don't fit its entry; its invalid counter drops them.
+    send: [{path: [client, ra, fw1, rb], label: ACK + GET, color: "#1c7ed6", drop: ct state invalid}]
+  - caption: srv1 never gets the ACK and sends its SYN-ACK again over the backup link, three times in our run. client gives up after 4 seconds.
+    send: [{path: [srv1, br1, rb, ra, client], label: SYN-ACK again, color: "#2b8a3e"}]
+    tables: {"fw1: conntrack entry for client → srv1:80": {set: [[client → srv1, "SYN_SENT, [UNREPLIED]"]]}}
+```
+
 ```quiz
 question: "Before the last lab, client reached srv1 with this same route in place. Why?"
 choices:

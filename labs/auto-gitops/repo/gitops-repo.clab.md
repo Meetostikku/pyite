@@ -1088,6 +1088,8 @@ Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down Sta
 
 The agent's line names the same commit as before: `main` didn't change, the secret did. `Up/Down` is a few seconds: the session restarted with the new password. The Predict: r2 dropped them, since their digests didn't match its password (RFC 2385). In the live card that's a short silence before the new session.
 
+> *An animation here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#gitops-repo-secrets).*
+
 > *A quiz here in the PYITE workbook: [open the lab in the PYITE UI](http://localhost:8080/#gitops-repo-secrets).*
 
 ## Part 3 — Rewrite it out of the history

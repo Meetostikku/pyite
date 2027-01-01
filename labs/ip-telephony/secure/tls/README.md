@@ -569,6 +569,28 @@ Then ciphertext. 5 bytes of header plus 1331 make the 1336.
 - **TLS ends at the PBX.** The PBX decrypted alice's INVITE and re-encrypted a new one to bob. Anyone
   who controls the PBX reads everything; TLS protects the wire, not the server.
 
+```show
+title: "What happened: alice calls bob over TLS"
+text: "Step through the call after Task 3: what crosses sw1, what eve gets, and where the PBX reads the SIP."
+tables:
+  "pbx: pjsip show contacts":
+    columns: [extension, contact]
+    rows:
+      - ["1001", "sips:1001@10.0.1.11:58951;transport=TLS"]
+      - ["1002", "sips:1002@10.0.1.12:37867;transport=TLS"]
+simulate:
+  - caption: "alice dials sips:1002@10.0.10.10. Her INVITE, then the 401 and her digest answer, go to the PBX's port 5061 inside TLS records."
+    send: [{path: [alice, sw1, r1, pbx], label: "TLS: INVITE", color: "#2b8a3e"}]
+  - caption: "sw1 floods every frame, so eve gets a copy. It starts 17 03 03: a TLS 1.2 application-data record, then ciphertext. Her text filter matches nothing."
+    send: [{path: [alice, sw1, eve], label: "17 03 03 …", color: "#868e96"}]
+    ports: {eve:eth1: {text: "0 SIP lines", tone: ok}}
+  - caption: "The PBX decrypts alice's INVITE and sends bob a new one, encrypted again, over bob's own connection: the client port in his Contact, not 5061."
+    send: [{path: [pbx, r1, sw1, bob], label: "TLS: INVITE", color: "#2b8a3e"}]
+    ports: {bob:eth1: {text: "sips · TLS", tone: ok}}
+  - caption: "bob's 200 OK answers with a sips: Contact, inside TLS, and the PBX passes the answer on to alice over hers. eve's copies are ciphertext too."
+    send: [{path: [bob, sw1, r1, pbx], label: "TLS: 200 OK", color: "#2b8a3e"}, {path: [pbx, r1, sw1, alice], label: "TLS: 200 OK", color: "#2b8a3e", at: 1.6}]
+```
+
 ```quiz
 question: "After Task 3, what can eve still tell from her capture of a call?"
 choices:

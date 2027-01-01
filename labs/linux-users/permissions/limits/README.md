@@ -419,7 +419,7 @@ choices:
 | pam_limits | The PAM module that sets limits at login | Who applies limits at login: pam_limits |
 | Domain | The part of a limits line that says whom it is for | Who applies limits at login: pam_limits |
 | Login shell | A shell that reads the profile files when it starts | Profiles: what every login shell runs |
-| TMOUT | The bash variable that closes a shell left idle too long | Part 3 |
+| `TMOUT` | The bash variable that closes a shell left idle too long | Part 3 |
 
 ## Verify
 

@@ -92,6 +92,19 @@ live:
   filter: tcp port 514
   label: syslog
   color: "#1c7ed6"
+simulate:
+  - caption: "r2 and r3 already send each line to the relay as one UDP datagram, and the relay keeps it in RFC 5424 with the sender's name."
+    send:
+      - {path: [r2, relay], label: syslog, color: "#e8590c"}
+      - {path: [r3, relay], label: syslog, color: "#e8590c", at: 0.5}
+  - caption: "Nothing leaves the relay yet: /var/log/remote/ on logs is empty."
+    ports: {relay:eth5: {text: no forward, tone: warn}}
+  - caption: "Task 1 adds an omfwd action: one TCP connection to logs on port 514, with octet counting, each message's length in bytes and a space in front of it."
+    ports: {relay:eth5: {text: TCP 514, tone: ok}}
+  - caption: "When r2's cleared sessions come back, its %ADJCHANGE lines reach the relay on UDP and go on to logs inside the one TCP stream."
+    send:
+      - {path: [r2, relay], label: "%ADJCHANGE Up", color: "#e8590c"}
+      - {path: [relay, logs], label: "length + line", color: "#1c7ed6", at: 0.9}
 ```
 
 **Task 1.** On `relay`, add the forwarding rule, then restart rsyslog:
@@ -189,6 +202,22 @@ live:
   filter: udp port 514
   label: syslog
   color: "#e8590c"
+tables:
+  "r1":
+    columns: [piece, now]
+    rows:
+      - [FRR log syslog, not set]
+      - [BusyBox syslogd, "-O only: keeps it local"]
+simulate:
+  - caption: "Before Task 2, r1's FRR doesn't log to syslog, and its syslogd keeps everything in its own file: nothing goes to the relay."
+    ports: {r1:eth3: {text: silent, tone: warn}}
+  - caption: "Task 2 turns on log syslog informational and log facility local7, and starts syslogd with -R 192.168.11.1:514, the relay."
+    tables: {"r1": {set: [[FRR log syslog, "informational, local7"], [BusyBox syslogd, "-R 192.168.11.1:514"]]}}
+    ports: {r1:eth3: null}
+  - caption: "Each line r1 logs now leaves as one UDP datagram in RFC 3164, the older format, with no host name in it."
+    send: [{path: [r1, relay], label: RFC 3164 line, color: "#e8590c"}]
+  - caption: "The relay rewrites it into RFC 5424, with r1's name filled in, before it forwards it to logs."
+    send: [{path: [relay, logs], label: RFC 5424 line, color: "#1c7ed6"}]
 ```
 
 **Task 2.** On `r1`, turn on FRR's syslog output:
@@ -259,6 +288,16 @@ live:
   filter: udp port 514
   label: syslog
   color: "#e8590c"
+simulate:
+  - caption: "Once r4's FRR logs to syslog, its syslogd sends every line to the relay, whatever daemon or program wrote it."
+    send:
+      - {path: [r4, relay], label: bgpd line, color: "#e8590c"}
+      - {path: [r4, relay], label: logger line, color: "#868e96", at: 0.7}
+  - caption: "FRR can't say \"BGP and nothing else\" for its syslog output, so the choice is made at the relay."
+  - caption: "The relay keeps every line in its archive and passes only the BGP lines on to logs."
+    send:
+      - {path: [relay, logs], label: bgpd line, color: "#1c7ed6"}
+      - {path: [relay, logs], label: logger line, color: "#868e96", drop: not BGP, at: 0.7}
 ```
 
 **Task 3.** First the relay's filter, so nothing unwanted from `r4` goes on while you turn it on. On `relay`:

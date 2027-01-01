@@ -120,3 +120,48 @@ def test_the_route_path_is_off_in_a_troubleshooting_lab(monkeypatch):
     _wire(monkeypatch, troubleshooting=True)
     with pytest.raises(fibpath.PathError, match="troubleshooting"):
         fibpath.path(_Lab(), "h1", "r5")
+
+
+# ---------------------------------------------------------------- SR Linux (ROADMAP §3: it stopped there)
+# dc-leaf-spine-underlay-ecmp-multipath-relax, solved, as SR Linux 25.10.1 answered on the Windows laptop
+# (2027-01-01): eBGP to two spines with multipath, so leaf1 has two next hops to h2's LAN.
+SRL = json.loads(fixture_text("fibpath", "srl-leaf-spine-ecmp.json"))
+
+
+def srl_ask(node, what, dst):
+    key = {"host": f"{node} (shell): ip -j route get {dst}",
+           "srl": f"{node}: info from state network-instance default route-table | as json"}.get(what, "")
+    v = SRL["out"].get(key, "")
+    return v if isinstance(v, str) else json.dumps(v)
+
+
+def srl_walk(src, dst):
+    return fibpath.walk(src, dst, srl_ask, SRL["addrs"], SRL["kinds"], SRL["links"])
+
+
+def test_srl_a_bgp_route_with_multipath_branches_over_both_spines_to_the_far_lan():
+    r = srl_walk("h1", "192.168.2.10")
+    assert r["end"] == ["reached", "reached"]
+    got = sorted(tuple((h["node"], h["next"], h["proto"], h["out_if"], h["via"]) for h in p) for p in r["paths"])
+    assert got == [
+        (("h1", "leaf1", "kernel", "eth1", "192.168.1.1"), ("leaf1", "spine1", "bgp", "e1-1", "10.0.1.1"),
+         ("spine1", "leaf2", "bgp", "e1-2", "10.0.3.0"), ("leaf2", "h2", "connected", "e1-3", "")),
+        (("h1", "leaf1", "kernel", "eth1", "192.168.1.1"), ("leaf1", "spine2", "bgp", "e1-2", "10.0.2.1"),
+         ("spine2", "leaf2", "bgp", "e1-2", "10.0.4.0"), ("leaf2", "h2", "connected", "e1-3", ""))]
+    for p in r["paths"]:
+        assert all(h["links"] for h in p)
+    assert r["paths"][0][-1]["links"] == ["l5"]
+
+
+def test_srl_the_longest_prefix_wins_and_a_local_route_is_on_the_link():
+    rt = SRL["out"]["leaf1: info from state network-instance default route-table | as json"]
+    assert fibpath.srl_route(rt, "10.0.1.1")["ipv4-prefix"] == "10.0.1.0/31"
+    assert fibpath.srl_route(rt, "192.168.2.10")["route-type"] == "bgp"
+    assert fibpath.srl_route(rt, "172.16.0.1") is None
+    r = fibpath.srl_route(rt, "10.0.1.1")
+    assert fibpath.srl_nexthops(rt, r["next-hop-group"], local=True) == [("e1-1", "")]
+
+
+def test_srl_no_route_ends_the_path_there():
+    r = srl_walk("leaf1", "172.16.0.1")
+    assert r["end"] == ["leaf1 has no route to 172.16.0.1"]

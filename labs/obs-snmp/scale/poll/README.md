@@ -72,6 +72,21 @@ text: "Watch r1–r2 with the SNMP preset while you run the get below. Before Ta
 live:
   link: r1:eth3
   filter: SNMP
+tables:
+  "r2: snmpd":
+    columns: [setting, now]
+    rows:
+      - [listens on, 127.0.0.1 only]
+      - [lab-ro accepted from, the router itself]
+simulate:
+  - caption: "nms sends a get for sysName.0 to 10.255.0.2, r2's loopback. OSPF gives nms a route there, so the request crosses r1 and the r1–r2 link."
+    send: [{path: [nms, r1, r2], label: get sysName.0, color: "#1c7ed6"}]
+  - caption: "Task 1's goal: r2's agent listens on every address, and accepts lab-ro only from nms, 192.168.2.10."
+    tables: {"r2: snmpd": {set: [[listens on, "udp:161, every address"], [lab-ro accepted from, 192.168.2.10 (nms)]]}}
+  - caption: "Then the same get is answered, back along the same path."
+    send:
+      - {path: [nms, r1, r2], label: get sysName.0, color: "#1c7ed6"}
+      - {path: [r2, r1, nms], label: "sysName.0 = r2", color: "#2b8a3e", at: 1.6}
 ```
 
 **Predict.** Before you change anything, run this on `nms`. What will it print, and how long will it take?

@@ -248,6 +248,17 @@ live:
   filter: udp port 161
   label: SNMP
   color: "#2b8a3e"
+simulate:
+  - caption: "Every 30 seconds, Prometheus asks snmp_exporter, on the collector itself at 127.0.0.1:9116, for r1 with the if_mib module and the lab_ro auth. That request never leaves the collector."
+  - caption: "snmp_exporter walks r1's IF-MIB over SNMP, on r1's telemetry link. r1's snmpd answers the community lab-ro only from the collector's address."
+    send:
+      - {path: [collector, r1], label: SNMP request, color: "#2b8a3e"}
+      - {path: [r1, collector], label: SNMP response, color: "#2b8a3e", at: 0.8}
+  - caption: "The walk is several requests and answers. In the lab's capture, one scrape returned 192 samples and took between 17 and 366 milliseconds."
+    send:
+      - {path: [collector, r1], label: next request, color: "#2b8a3e"}
+      - {path: [r1, collector], label: more values, color: "#2b8a3e", at: 0.8}
+  - caption: "snmp_exporter hands Prometheus one page: ifHCInOctets and the rest, each interface labeled with its ifName."
 ```
 
 ```quiz

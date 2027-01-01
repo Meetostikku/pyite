@@ -222,6 +222,20 @@ live:
   filter: tcp port 4318
   label: OTLP/HTTP
   color: "#7048e8"
+simulate:
+  - caption: "cli1 sends an order. front's SDK opens a GET /order server span for it."
+    send: [{path: [cli1, r1, front], label: GET /order, color: "#1c7ed6"}]
+  - caption: "front calls back for stock, with the traceparent header carrying the trace. back's GET /stock span takes front's call as its parent, and reserve stock covers the lookup."
+    send:
+      - {path: [front, r1, r2, back], label: "GET /stock + traceparent", color: "#1c7ed6"}
+      - {path: [back, r2, r1, front], label: stock, color: "#2b8a3e", at: 1.4}
+  - caption: "The finished spans don't leave yet. Each SDK's batch span processor holds them, and sends at least every 5,000 ms or once 512 are waiting."
+    ports: {front:eth1: {text: spans in batch, tone: info}}
+  - caption: "A few seconds later each service posts its batch to the Collector at obs:4318, over OTLP/HTTP, and the trace appears in Jaeger."
+    send:
+      - {path: [front, r1, obs], label: OTLP batch, color: "#7048e8"}
+      - {path: [back, r2, r1, obs], label: OTLP batch, color: "#7048e8", at: 0.5}
+    ports: {front:eth1: null}
 ```
 
 ```quiz

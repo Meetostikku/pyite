@@ -78,6 +78,20 @@ host_start() {   # host_start <node>: the host image's CMD, nf-services, left ru
   nx "$1" setsid nf-services </dev/null >>"$LOG/$1.log" 2>&1 &
 }
 
+host_ready() {   # host_ready <node>…: wait until each host's nf-services listens (#2851, #2885), 60 s in all
+  # nf-services runs in the background and a fresh VM takes a while to start python's http.server and the rest:
+  # a step right after the lab starts (a series' earlier labs, a check) must find them listening, as in clab
+  t=$(( $(date +%s) + 60 ))
+  for n in "$@"; do
+    nx "$n" sh -c 'ports="5201 $(printf %s "${NF_LISTEN:-}" | tr , "\n" | sed -n "s/^tcp://p")"
+      while [ "$(date +%s)" -lt "$1" ]; do
+        l=$(ss -Hltn 2>/dev/null | awk "{print \$4}"); ok=1
+        for p in $ports; do printf "%s\n" "$l" | grep -qE ":$p\$" || { ok=0; break; }; done
+        [ $ok = 1 ] && exit 0; sleep 0.5
+      done; echo "host_ready: $PYITE_NODE: not listening on all of $ports after 60 s" >&2' _ "$t" >>"$LOG/$n.log" 2>&1
+  done
+}
+
 host_init() {   # host_init <node> <script>: the node's configs/<node>.sh, run with bash as the clab exec does
   nx "$1" bash "$2" >>"$LOG/$1.log" 2>&1
 }

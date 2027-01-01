@@ -58,7 +58,22 @@ words:
    TRIM,   # the ATA command name for a discard, not an acronym
    NGINX,   # the web server and reverse proxy (written "engine x"), a product name; Ingress NGINX is its Kubernetes controller
    # NATS, a messaging system's name (one of gnmic's outputs), written in capitals but not an abbreviation
-   NATS]
+   NATS,
+   # man-page and manual section headings, cited as a place in the page: bash(1) ALIASES, QUOTING, EXIT STATUS and
+   # JOB CONTROL; SEE ALSO, AUTHOR, BUGS, FILES, HISTORY, NOTES; POSIX APPLICATION USAGE; tar(1) RETURN VALUE;
+   # bzip2(1) MEMORY MANAGEMENT; Linux-PAM's NEWS file and iproute2's CREDITS file in link text
+   ALIASES, QUOTING, EXIT, JOB, CONTROL, SEE, ALSO, AUTHOR, BUGS, FILES, HISTORY, NOTES, USAGE, VALUE, MEMORY, NEWS, CREDITS,
+   # organizations and conferences named in history and citations, each spelled out or named where it is used
+   ACM, USENIX, NDSS, SIGCOMM, CMU, CWNP, CSO, OISF, SEI, SUNY, NIAC, ISI, IIASA, QMC, FSF, OSF, MCI, UUNET, ZTE, TDC,
+   MAI, RSL, COM, KU, NIIF, INFORMS, CGPM, VASCO, IBTA, CU, ISODE, CERT, ECRIT, CZ, NSF, HP, CTO,
+   # products, systems and projects named in history (HP-UX, AIX, IRIX, Windows XP, OKD, Arista EOS, IOS XE, GNOME,
+   # TENEX, the QED editor, awk, BASIC, Berkeley DB, DNF, XZ Utils, Nicira's NVP, Alibaba's HPN, Microsoft's VL2,
+   # SRI's IDES, the AIDS Trojan, the EXPRESS and TIMELY designs, NetworkManager's "NM" in a quote)
+   HP-UX, AIX, IRIX, XP, OKD, EOS, XE, GNOME, TENEX, QED, AWK, BASIC, DB, DNF, XZ, NVP, HPN, VL2, IDES, AIDS, EXPRESS,
+   TIMELY, NM, PWB,  # PWB: the Programmer's Workbench group at Bell Labs
+   # names of methods, standards and problems that are not abbreviations to spell out: DEFLATE, LZ78, C10K, C11 (the C
+   # standard), IEEE P1619, the RJ90 citation tag in RFC 3168, Dijkstra's EWD note numbers, Roman numerals in titles
+   DEFLATE, LZ78, C10K, C11, P1619, RJ90, EWD, VII, XV, XVII]
 
 fields:
   [IS, II, LS,
@@ -89,4 +104,17 @@ fields:
    FTFW,
    # ModSecurity and the OWASP Core Rule Set: rule severities (CRITICAL, ERROR, WARNING, NOTICE) and the OWASP
    # Top 10:2025 category ids (A01 Broken Access Control ... A10), names in their own documents (cyber-web)
-   CRITICAL, ERROR, WARNING, NOTICE, A01, A02, A03, A04, A05, A06, A07, A08, A09, A10]
+   CRITICAL, ERROR, WARNING, NOTICE, A01, A02, A03, A04, A05, A06, A07, A08, A09, A10,
+   # NIST CSF category codes in ids such as DE.AE and ID.AM (NIST CSWP 29)
+   AE, AM,
+   # the SRv6 SID parts LOC:FUNCT:ARG (RFC 8986 §3.1) and the compressed-SID flavor names CSID and NEXT-CSID (RFC 9800)
+   LOC, FUNCT, ARG, CSID, NEXT-CSID,
+   # DNS RCODE and TSIG error names (RFC 8945): NOTAUTH, BADSIG
+   NOTAUTH, BADSIG,
+   # IGMPv3 filter modes (RFC 3376 §2)
+   INCLUDE, EXCLUDE,
+   # the two lists of the IS-IS SPF calculation (RFC 1142 Annex C.2, the ISO 10589 text): PATHS and TENT
+   PATHS, TENT,
+   # the NOPEER well-known community (RFC 3765); the NUL character and the PARAM-VALUE field (RFC 5424); the HTTP/2
+   # PING frame type (RFC 9113 §6.7), also the name of the ping program
+   NOPEER, NUL, PARAM-VALUE, PING]

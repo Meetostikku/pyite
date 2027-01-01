@@ -14,6 +14,7 @@
     ifnames: true,
     legend: false,
     peer: {ospf: true, bgp: true, pim: true, vrrp: true, ptp: true, ntp: true},
+    vxlan: true, rmap: true, route: {on: false, from: "", to: ""},
   };
   // the narrated video (viewer-video.js) draws only the flow: no lanes, flood fans or peering chips, and
   // the learner's own choice stays as it was
@@ -22,7 +23,15 @@
     if (VIDEO) return {...LAYERS_DEFAULT, links: "off", peer: Object.fromEntries(Object.keys(LAYERS_DEFAULT.peer).map(k => [k, false]))};
     return TL.load(LAYERS_DEFAULT);
   })();
-  const saveLayers = () => { if (VIDEO) return; TL.save(LAYERS); };
+  // the route path's ends belong to the lab: kept in its own record ("pyite.layers.<lab id>"), which the workspace's
+  // Layers menu and right-click shortcut read and write too
+  const LAB_KEY = () => `${LAYERS_KEY}.${LAB_ID}`;
+  if (!VIDEO) try { const own = JSON.parse(localStorage.getItem(LAB_KEY()) || "null"); if (own?.route) LAYERS.route = {...LAYERS_DEFAULT.route, ...own.route}; } catch {}
+  const saveLayers = () => {
+    if (VIDEO) return;
+    TL.save(LAYERS);
+    try { const own = JSON.parse(localStorage.getItem(LAB_KEY()) || "null"); if (own) localStorage.setItem(LAB_KEY(), JSON.stringify({...own, route: LAYERS.route})); else localStorage.setItem(LAB_KEY(), JSON.stringify(LAYERS)); } catch {}
+  };
 
   const TOP_LANES = 6;
   const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -53,7 +62,7 @@
   let floodBusy = false;
   let VLAN_LEGEND = "";
   let vlanColor = () => "#888";
-  const PEERS = {last: null, prev: {}, flash: new Map()};
+  const PEERS = {last: null, prev: {}, flash: new Map(), seen: null, anim: null, pending: null};
 
   // Timers
   let overlayTimer = null;
@@ -65,7 +74,7 @@
 
   // ------------------------------------------------------------------ menu and legend (topo-layers.js)
   // the viewer offers fewer peering protocols than the workspace, and words three tips its own way
-  const layersMenuHtml = () => TL.menuHtml(LAYERS, {peering: [["ospf", "bgp", "pim"]], tips: {
+  const layersMenuHtml = () => TL.menuHtml(LAYERS, {peering: [["ospf", "bgp", "pim"]], overlays: V.lab && !VIDEO ? {nodes: (V.lab.nodes || []).map(n => n.id)} : null, tips: {
     load: "Link width and dash speed follow the traffic load",
     ptp: "Each PTP port's state, and a follower's offset",
     ntp: "A line connecting each NTP client to its server, with each end's stratum",
@@ -193,6 +202,27 @@
   // ------------------------------------------------------------------ peers state tracking (ported from app.js)
   const chipText = (proto, list) => TL.chipText(proto, list);   // OSPF6, ISIS: the protocol key in capitals
 
+  // Peering v2, as on the lab page (app.js drawPeers): the states the routers logged since the last poll play
+  // first, a frame each (TL.peerFrames); a poll that comes in meanwhile waits for them
+  function showPeerPoll(pd) {
+    if (PEERS.anim) { PEERS.pending = pd; return; }
+    const frames = TL.peerFrames(pd, PEERS.seen);
+    PEERS.seen = TL.peerSeen(pd, PEERS.seen);
+    if (!frames.length) { updatePeersState(pd); return; }
+    const lab = V.lab;
+    let i = 0;
+    const step = () => {
+      PEERS.anim = null;
+      if (V.lab !== lab || !showPeers()) { PEERS.pending = null; return; }
+      const next = i < frames.length ? frames[i++] : null;
+      if (next) { updatePeersState(next); renderLayers(); PEERS.anim = setTimeout(step, TL.PEER_STEP_MS); return; }
+      const later = PEERS.pending; PEERS.pending = null;
+      if (later) showPeerPoll(later); else updatePeersState(pd);
+      renderLayers();
+    };
+    step();
+  }
+
   function updatePeersState(pd) {
     PEERS.last = pd;
     const seenIds = new Set();
@@ -304,6 +334,51 @@
     tip.hidden = false;
     tip.style.left = Math.max(8, Math.min(e.clientX - r.left + 14, r.width - 330)) + "px";
     tip.style.top = Math.max(8, Math.min(e.clientY - r.top + 14, r.height - 80)) + "px";
+  }
+
+  // ------------------------------------------------------------------ paths and overlays (the workspace's, app.js)
+  // Layers ▸ Paths and overlays: the route path between two nodes (GET route-path, fibpath.py), one ACL probe along it
+  // (POST acl-probe, acltrace.py), route-map hits (GET route-maps, rmap.py) and VXLAN tunnels (GET vxlan, vxlan.py),
+  // read as often as the workspace reads them; the shapes to draw come from topo-layers.js, as there.
+  const ROUTE = {data: null, at: 0, key: "", busy: false}, ACL = {res: null, chips: [], busy: false};
+  const RM = {chips: [], at: 0, busy: false}, VX = {data: null, at: 0, busy: false};
+  const ROUTE_EVERY = 10000, RM_EVERY = 15000, VX_EVERY = 15000;
+  const routeOn = () => { const r = LAYERS.route || {}; return !!(r.on && r.from && r.to && isRunning()); };
+  async function pollOverlays() {
+    if (VIDEO) return;
+    const now = Date.now(), r = LAYERS.route || {}, key = `${r.from}|${r.to}`;
+    const jobs = [];
+    if (!routeOn()) { ROUTE.data = null; ROUTE.key = ""; }
+    else if (!ROUTE.busy && (key !== ROUTE.key || now - ROUTE.at > ROUTE_EVERY)) {
+      ROUTE.busy = true; ROUTE.at = now;
+      jobs.push(api(`${base()}/route-path?from=${encodeURIComponent(r.from)}&dst=${encodeURIComponent(r.to)}`).catch(e => ({error: e.message}))
+        .then(d => { ROUTE.busy = false; if (key !== ROUTE.key) { ACL.res = null; ACL.chips = []; } ROUTE.key = key; ROUTE.data = d; }));
+    }
+    if (LAYERS.rmap !== false && !RM.busy && now - RM.at > RM_EVERY) {
+      RM.busy = true; RM.at = now;
+      jobs.push(api(`${base()}/route-maps`).catch(() => null).then(d => { RM.busy = false; RM.chips = TL.rmapChips(d, V.links); }));
+    }
+    if (LAYERS.vxlan !== false && !VX.busy && now - VX.at > VX_EVERY) {
+      VX.busy = true; VX.at = now;
+      jobs.push(api(`${base()}/vxlan`).catch(() => null).then(d => { VX.busy = false; VX.data = d; }));
+    }
+    if (jobs.length) { await Promise.all(jobs); renderLayers(); }
+  }
+  async function sendProbe() {
+    if (!routeOn() || ACL.busy) return;
+    const r = LAYERS.route;
+    ACL.busy = true; routeMsg();
+    let d;
+    try { d = await post(`${base()}/acl-probe`, {from: r.from, to: r.to, proto: r.proto || "icmp", port: r.port || ""}); }
+    catch (e) { d = {error: e.message, nodes: {}}; }
+    ACL.busy = false; ACL.res = d; ACL.chips = TL.aclChips(d, ROUTE.data, V.links);
+    renderLayers();
+  }
+  function routeMsg() {   // the status line under the route rows, and the probe button's state
+    const m = $(".menu.layers .routeMsg"), r = LAYERS.route || {};
+    if (m) m.textContent = !r.on ? "" : !(r.from && r.to) ? "Pick where the packet starts and where it goes" : !isRunning() ? "Start the lab to see its path" :
+      [TL.routeSummary(ROUTE.data) || "Reading the routers' tables…", ACL.busy ? "Probing…" : TL.probeSummary(ACL.res)].filter(Boolean).join("\n");
+    const b = $(".menu.layers .probeRow button"); if (b) b.disabled = !routeOn() || ACL.busy;
   }
 
   // ------------------------------------------------------------------ main SVG render (EXT.map)
@@ -455,6 +530,33 @@
       }
     }
 
+    // 1b. The route path (Layers ▸ Route path): its links in the accent, each hop's label operation along its first
+    // link; past a node that dropped an ACL probe's request, grey and dashed, the first "not reached"
+    const gRoute = el("g", {class: "vl-route-g"}, gLinks);
+    if (routeOn() && ROUTE.data?.paths?.length) {
+      const marks = TL.routeMarks(ROUTE.data, ACL.res);
+      for (const m of marks.links) {
+        const l = linkById(m.id);
+        if (!l) continue;
+        const a = anchorOf(l.a), b = anchorOf(l.b);
+        if (a.key === b.key) continue;
+        const [p1, p2, ux, uy] = trimSegment(a.pt, b.pt, a.group ? 0 : nodeRadius(l.a) + 2, b.group ? 0 : nodeRadius(l.b) + 2);
+        el("line", {class: `vl-route${m.untaken ? " untaken" : ""}`, "data-link": l.id, x1: p1[0], y1: p1[1], x2: p2[0], y2: p2[1]}, gRoute);
+        if (!m.hop) continue;
+        const mx = (p1[0] + p2[0]) / 2, my = (p1[1] + p2[1]) / 2;
+        let deg = Math.atan2(uy, ux) * 180 / Math.PI;
+        if (deg > 90 || deg < -90) deg += 180;
+        const nx = -uy * 11 * invK, ny = ux * 11 * invK, x = (mx + nx).toFixed(1), y = (my + ny).toFixed(1);
+        const t = el("text", {class: `vl-hop${m.untaken ? " untaken" : ""}`, "data-linklabel": l.id, x, y, transform: `rotate(${deg.toFixed(1)} ${x} ${y})`}, gIfs);
+        t.textContent = m.hop;
+      }
+      for (const id of marks.nodes) {
+        const n = V.nodes[id];
+        if (!n?.pos || closedHolder(id)) continue;
+        el("circle", {class: "vl-route-node", cx: n.pos[0], cy: n.pos[1], r: nodeRadius(id) + 3}, gRoute);
+      }
+    }
+
     // 2. STP root bridge crown & active flooding rings on open switch nodes
     if (running) {
       const now = Date.now();
@@ -516,9 +618,13 @@
       });
     }
 
-    // 4. Peering, VRRP, PTP chips & non-adjacent sessions (iBGP, NTP)
-    if (running && showPeers() && PEERS.last) {
-      const pd = PEERS.last;
+    // 4. Peering, VRRP, PTP chips & non-adjacent sessions (iBGP, NTP), with the overlays' chips (route-map hits, the
+    // ACL probe: one chip per link end, lines joined) and the VXLAN tunnels as sessions
+    const extraChips = running && !VIDEO ? [...(LAYERS.rmap !== false ? RM.chips : []), ...(routeOn() ? ACL.chips : [])] : [];
+    const extraSess = running && !VIDEO && LAYERS.vxlan !== false ? TL.vxlanSessions(VX.data) : [];
+    const peersOn = running && showPeers() && PEERS.last;
+    if (peersOn || extraChips.length || extraSess.length) {
+      const pd = peersOn ? PEERS.last : {ends: [], sessions: []};
       const want = {};
       for (const e of pd.ends || []) {
         if (!e.if || !LAYERS.peer[e.proto]) continue;
@@ -526,6 +632,12 @@
         if (!l) continue;
         const key = `${l.id}|${l.a === e.node && l.a_if === e.if ? "a" : "b"}`;
         (want[key] ||= {link: l, node: e.node, list: []}).list.push(e);
+      }
+      for (const c of extraChips) {
+        const l = linkById(c.link);
+        if (!l) continue;
+        const w = want[`${l.id}|${c.end}`] ||= {link: l, node: c.node, list: []};
+        (w.extra ||= []).push(c);
       }
 
       const now = Date.now();
@@ -537,24 +649,28 @@
 
         const protos = {};
         w.list.forEach(e => (protos[e.proto] ||= []).push(e));
-        const lines = Object.entries(protos).map(([p, list]) => chipText(p, list));
-        const lvl = worst(w.list.map(e => e.level));
-        const tip = w.list.map(e => `${e.proto.toUpperCase()}${e.peer ? " " + e.peer : ""}${e.addr && e.addr !== e.peer ? " (" + e.addr + ")" : ""}: ${e.state}${e.role ? " " + e.role : ""}`).join("\n");
+        const ex = w.extra || [];
+        const lines = [...Object.entries(protos).map(([p, list]) => chipText(p, list)), ...ex.flatMap(c => c.text.split("\n"))];
+        const lvl = worst([...w.list.map(e => e.level), ...ex.map(c => c.level)]);
+        const tip = [...w.list.map(e => `${e.proto.toUpperCase()}${e.peer ? " " + e.peer : ""}${e.addr && e.addr !== e.peer ? " (" + e.addr + ")" : ""}: ${e.state}${e.role ? " " + e.role : ""}`), ...ex.map(c => c.tip).filter(Boolean)].join("\n");
         const id = "chip:" + key;
         const flashing = (PEERS.flash.get(id) || 0) > now;
-
-        const p = meA.pt, q = otA.pt;
-        const d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
-        const t = Math.min(0.42, (68 * invK) / d);
-        const cx = p[0] + (q[0] - p[0]) * t;
-        const cy = p[1] + (q[1] - p[1]) * t;
 
         const maxChars = Math.max(...lines.map(s => s.length));
         const bw = Math.max(28, maxChars * 5.6 + 10) * invK;
         const lineH = 11.5 * invK;
         const bh = (lines.length * 11.5 + 6) * invK;
 
-        const cg = el("g", {class: `vl-chip ${lvl}${flashing ? " flash" : ""}`}, gChips);
+        // along the link from the router: 68 px, or far enough that a wide chip (a route-map's rules, an ACL probe's
+        // rule) clears the router's own circle, the box's half-extent along the link counted; at most 45 % of the link
+        const p = meA.pt, q = otA.pt;
+        const d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ux = Math.abs(q[0] - p[0]) / d, uy = Math.abs(q[1] - p[1]) / d;
+        const clear = (nodeRadius(w.node) + 6) * invK + ux * bw / 2 + uy * bh / 2;
+        const t = Math.min(0.45, Math.max(68 * invK, clear) / d);
+        const cx = p[0] + (q[0] - p[0]) * t;
+        const cy = p[1] + (q[1] - p[1]) * t;
+
+        const cg = el("g", {class: `vl-chip ${lvl}${flashing ? " flash" : ""}`, "data-chip": key}, gChips);
         el("title", {}, cg).textContent = tip;
         const rect = el("rect", {
           x: (cx - bw / 2).toFixed(1), y: (cy - bh / 2).toFixed(1),
@@ -596,6 +712,10 @@
         if (s.proto === "ntp" && String(s.state || "").startsWith("NTP")) v.ntpDir = [s.a, s.b];
         v.lv.push(s.level);
       }
+      for (const s of extraSess) {   // a VXLAN tunnel: each end's VNIs by that end
+        if (!V.nodes[s.a] || !V.nodes[s.b]) continue;
+        sess[`sess:vxlan:${s.a}:${s.b}:${s.n}`] = {a: s.a, b: s.b, proto: "vxlan", sl: s.aText, tl: s.bText, lv: [s.level], ntpDir: null};
+      }
       for (const v of Object.values(sess)) {
         const aA = anchorOf(v.a), bA = anchorOf(v.b);
         if (aA.group || bA.group || aA.key === bA.key) continue;
@@ -606,7 +726,7 @@
         const lvl = worst(v.lv);
         const cls = lvl === "up" ? "up" : lvl === "progress" ? "progress" : lvl === "steady" ? "steady" : "";
         el("path", {
-          class: `vl-sess ${cls}`,
+          class: `vl-sess ${cls}`, "data-sess": `${v.proto}:${v.a}:${v.b}`,
           d: `M ${p1[0].toFixed(1)},${p1[1].toFixed(1)} Q ${mx.toFixed(1)},${my.toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`,
         }, gSess);
         // Arrowhead for NTP client -> server
@@ -635,6 +755,7 @@
 
     renderFlowBox();
     drawLegend();
+    routeMsg();
   }
 
   // ------------------------------------------------------------------ flood packet animation
@@ -679,7 +800,7 @@
     if (!V.lab || !isVisible()) return;
     if (!isRunning()) {
       const had = linkStates || flowData.length || PEERS.last;
-      linkStates = null; prevCounters = null; linkLoad = {}; flowData = []; PEERS.last = null; PEERS.prev = {};
+      linkStates = null; prevCounters = null; linkLoad = {}; flowData = []; PEERS.last = null; PEERS.prev = {}; clearTimeout(PEERS.anim); PEERS.anim = PEERS.pending = PEERS.seen = null;
       if (had) renderLayers();
       overlayTimer = setTimeout(overlayTick, 2000);
       return;
@@ -693,10 +814,11 @@
     if (needLinks || needPeers || needFlows) {
       const [ls, pd, fl] = await TL.poll(api, base(), {links: needLinks, peers: needPeers, flows: needFlows});
       if (ls) applyLinkStates(ls);
-      if (pd && showPeers()) updatePeersState(pd);
+      if (pd && showPeers()) showPeerPoll(pd);
       if (fl) flowData = fl;
       renderLayers();
     }
+    pollOverlays();
 
     if (isVisible()) overlayTimer = setTimeout(overlayTick, refreshMs());
   }
@@ -792,7 +914,11 @@
 
     const btn = $(".layersBtn", wrap);
     const lm = $(".menu.layers", wrap);
-    btn.onclick = e => { e.stopPropagation(); lm.hidden = !lm.hidden; };
+    btn.onclick = e => {
+      e.stopPropagation(); lm.hidden = !lm.hidden;
+      if (!lm.hidden) { lm.innerHTML = layersMenuHtml(); routeMsg(); }   // the lab's nodes for the route pickers
+    };
+    lm.addEventListener("click", e => { if (e.target.closest("[data-probe]")) sendProbe(); });
     document.addEventListener("click", e => { if (!wrap.contains(e.target)) lm.hidden = true; });
     document.addEventListener("keydown", e => { if (e.key === "Escape") lm.hidden = true; });
 
@@ -800,8 +926,13 @@
       const i = e.target;
       const before = {...LAYERS, peer: {...LAYERS.peer}};
       if (i.name === "links") LAYERS.links = i.value;
+      else if (i.dataset.route) {
+        LAYERS.route = {...(LAYERS.route || {}), [i.dataset.route]: i.dataset.route === "on" ? i.checked : i.value};
+        if (i.dataset.route !== "proto" && i.dataset.route !== "port") { ROUTE.key = ""; ACL.res = null; ACL.chips = []; }
+        const port = $(".probeRow input", lm); if (port) port.hidden = (LAYERS.route.proto || "icmp") === "icmp";
+      }
       else if (i.dataset.peer) LAYERS.peer[i.dataset.peer] = i.checked;
-      else if (i.dataset.k) LAYERS[i.dataset.k] = i.checked;
+      else if (i.dataset.k) { LAYERS[i.dataset.k] = i.checked; if (i.dataset.k === "rmap") RM.at = 0; if (i.dataset.k === "vxlan") VX.at = 0; }
       saveLayers();
 
       if (before.links !== LAYERS.links) {
@@ -853,6 +984,10 @@
 
     // Sync if another tab/panel (e.g. main GUI) changes pyite.layers
     window.addEventListener("storage", e => {
+      if (e.key === LAB_KEY()) {   // the workspace changed this lab's route ends (its Layers menu, right-click ▸ Route path)
+        try { const own = JSON.parse(e.newValue || "null"); if (own?.route) { LAYERS.route = {...LAYERS_DEFAULT.route, ...own.route}; ROUTE.key = ""; lm.innerHTML = layersMenuHtml(); renderLayers(); overlayTick(); } } catch {}
+        return;
+      }
       if (e.key !== LAYERS_KEY) return;
       try {
         Object.assign(LAYERS, TL.merge(LAYERS_DEFAULT, JSON.parse(e.newValue || "{}")));

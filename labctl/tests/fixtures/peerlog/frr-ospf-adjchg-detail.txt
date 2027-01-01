@@ -1,0 +1,27 @@
+
+Hello, this is FRRouting (version 10.4.5_git).
+Copyright 1996-2005 Kunihiro Ishiguro, et al.
+
+r3# terminal monitor
+r3# 
+                                                                               
+2026-12-31 03:09:44.274 [DEBG] ospfd: [J91RT-VKRP4] NSM[eth1:10.0.1.1:10.255.0.1:default]: State change Full -> Deleted (KillNbr)
+r3# 
+                                                                               
+2026-12-31 03:09:44.274 [NTFY] ospfd: [Y05P2-YJVXY] AdjChg: Nbr 10.255.0.1, NbrIP 10.0.1.0 (default) on eth1:10.0.1.1: Full -> Deleted (KillNbr)
+r3# 
+                                                                               
+2026-12-31 03:09:44.274 [INFO] ospfd: [S3578-FNEB0] nsm_change_state:[10.255.0.1:default], Full -> Deleted): scheduling new router-LSA origination
+r3# 
+                                                                               
+2026-12-31 03:09:44.274 [DEBG] ospfd: [XZKBC-MPA7B] ISM[eth1:10.0.1.1]: State change Point-To-Point -> Down
+r3# 
+                                                                               
+2026-12-31 03:09:47.349 [DEBG] ospfd: [XZKBC-MPA7B] ISM[eth1:10.0.1.1]: State change Down -> Point-To-Point
+r3# 
+                                                                               
+2026-12-31 03:09:47.357 [DEBG] ospfd: [J91RT-VKRP4] NSM[eth1:10.0.1.1:10.255.0.1:default]: State change Down -> Init (HelloReceived)
+r3# 
+                                                                               
+2026-12-31 03:09:47.357 [NTFY] ospfd: [Y05P2-YJVXY] AdjChg: Nbr 10.255.0.1, NbrIP 10.0.1.0 (default) on eth1:10.0.1.1: Down -> Init (HelloReceived)
+r3# 

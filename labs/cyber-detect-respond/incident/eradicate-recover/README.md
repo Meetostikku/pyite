@@ -287,6 +287,23 @@ live:
   filter: tcp port 80
   label: mon1 probe
   color: "#2b8a3e"
+tables:
+  "fw1: forward chain":
+    columns: [rule, state]
+    rows:
+      - ["to @c2: count, log, drop", kept]
+      - ["jump quarantine (srv1 in and out)", active]
+simulate:
+  - caption: "Before Task 3, srv1 is still in quarantine, and mon1's check of the web site is dropped at fw1."
+    send: [{path: [mon1, sw1, fw1, srv1], label: "HTTP :80", color: "#e8590c", drop: quarantine}]
+  - caption: "You delete the two jump rules, then the quarantine chain, in that order: a chain a rule still jumps to can't be deleted."
+    tables: {"fw1: forward chain": {set: [["jump quarantine (srv1 in and out)", deleted]]}}
+  - caption: "mon1's next check reaches srv1, and curl prints 200."
+    send:
+      - {path: [mon1, sw1, fw1, srv1], label: "HTTP :80", color: "#2b8a3e"}
+      - {path: [srv1, fw1, sw1, mon1], label: 200 OK, color: "#2b8a3e", at: 2.2}
+  - caption: "The C2 block stays. With the implant gone, nothing tries 203.0.113.99, so the drop counter reads the same 45 seconds later: that steady number is the watch that says recovery is done."
+    ports: {fw1:eth5: {text: "@c2 drop", tone: bad}}
 ```
 
 ### Do it

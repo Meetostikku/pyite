@@ -371,6 +371,35 @@ The replies hit the same gap in the other direction. `pe2`'s route to `pe1`'s lo
 
 Plain IP traffic between the routers' loopbacks would not notice this window: every core router has an IP route to every loopback. That is why the problem is easy to miss with a ping between routers, and why RFC 5443 calls out VPNs and BGP-free cores.
 
+```show
+title: "What happened: the seconds after the pe1–p1 repair, sync off"
+text: "Step through one bounce as the Part 4 runs measured it: IS-IS back on pe1–p1, LDP not yet, and the pings in between."
+start:
+  ports:
+    pe1:eth1: {text: cable back, tone: info}
+    pe1:eth3: {text: labeled, tone: ok}
+tables:
+  "pe1: route to 10.255.0.3/32 (pe2)":
+    columns: [next hop, label]
+    rows:
+      - [10.0.3.1 via p2, labeled]
+simulate:
+  - caption: "IS-IS Hellos go both ways on pe1–p1 and the adjacency is Up. 0.4 to 0.6 seconds after the repair, SPF on pe1 moves the route to pe2's loopback back to p1, with no label."
+    send: [{from: pe1, to: p1, label: IS-IS Hello, color: "#e8590c"}, {from: p1, to: pe1, label: IS-IS Hello, color: "#e8590c", at: 0.5}]
+    ports: {pe1:eth1: {text: "IS-IS · no LDP", tone: warn}, pe1:eth3: {text: unused, tone: muted}}
+    tables: {"pe1: route to 10.255.0.3/32 (pe2)": {del: [10.0.3.1 via p2], set: [[10.0.1.1 via p1, none]]}}
+  - caption: "The VPN route to 192.168.2.0/24 now resolves over an unlabeled path: it is invalid, no best path. pe1 withdraws it from ce1, and h1's pings die at pe1 with Destination Host Unreachable."
+    send: [{from: pe1, to: ce1, label: "UPDATE: withdraw", color: "#c92a2a"}, {path: [h1, ce1, pe1], label: ping h2, color: "#1c7ed6", at: 0.8, drop: no VPN path}, {path: [pe1, ce1, h1], label: Host Unreachable, color: "#c92a2a", at: 2.4}]
+  - caption: "The replies hit the same gap: pe2's route to pe1's loopback moves back to p1, unlabeled, and pe2's path to 192.168.1.0/24 is invalid too."
+    ports: {pe2:eth1: {text: no label, tone: warn}}
+  - caption: "LDP missed pe1's first Hello and waits 5 seconds for the next. Then the TCP session to port 646, Initialization, KeepAlive and the Label Mappings take milliseconds; p1 already had pe2's label over p1–pe2."
+    send: [{from: pe1, to: p1, label: LDP Hello, color: "#2b8a3e"}, {from: p1, to: pe1, label: Label Mapping, color: "#2b8a3e", at: 1.0}]
+    ports: {pe1:eth1: {text: LDP OPERATIONAL, tone: ok}, pe2:eth1: {text: labeled, tone: ok}}
+    tables: {"pe1: route to 10.255.0.3/32 (pe2)": {set: [[10.0.1.1 via p1, labeled]]}}
+  - caption: "The route is labeled again, the VPN route is valid, and the pings come back over p1. The probe lost 4.9 seconds of traffic."
+    send: [{path: [h1, ce1, pe1, p1, pe2, ce2, h2], label: "[LDP|VPN] ping", color: "#1c7ed6"}]
+```
+
 > **Think about it:** The cable was out for only 10 seconds here. Would a longer outage make the black hole after the repair longer, shorter, or the same?
 
 ```quiz

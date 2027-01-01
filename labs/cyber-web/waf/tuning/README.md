@@ -421,6 +421,23 @@ what this one field may hold, a positive rule inside a negative rule set. It als
 day the code runs `ping` with an argument list instead of a shell, rule `1101` should go, or it becomes
 one more rule nobody remembers.
 
+```show
+title: "What happened: rule 1101 on the ping page"
+text: Step through the attack and a normal status check after Task 3.
+simulate:
+  - caption: "attacker sends cmd-semicolon, GET /ping?host=warehouse; id, through r1 and fw1 to waf."
+    send: [{path: [attacker, r1, fw1, waf], label: "GET /ping", color: "#c92a2a"}]
+  - caption: "Rule 1101 checks both halves: the path is /ping, and host holds a ;. It denies the request by itself, with no score."
+    ports: {waf:eth1: {text: 1101 deny, tone: bad}}
+  - caption: waf answers 403 and logs rule 1101 in its error log. Nothing crosses into shop.
+    send: [{path: [waf, fw1, r1, attacker], label: "403", color: "#e8590c"}]
+  - caption: client's status check, host=warehouse.pyite.lab, has no shell characters in host, so rule 1101 doesn't match and the request goes on to shop.
+    send:
+      - {path: [client, r1, fw1, waf], label: "GET /ping", color: "#1c7ed6"}
+      - {path: [waf, fw1, shop], label: "GET /ping", color: "#1c7ed6", at: 2.2}
+    ports: {waf:eth1: null}
+```
+
 ```quiz
 question: "Why does rule 1101 use deny instead of adding to the anomaly score like CRS's rules?"
 choices:

@@ -72,7 +72,7 @@ hashed to it before the check, are lost.
 
 A link can also fail silently, with carrier still up. Then LACP fast mode removes the dead member
 after **3 missed Link Aggregation Control Protocol Data Units (LACPDUs), 3 seconds**. That is ten
-times faster than the 30 seconds classic 802.1D spanning tree spends in its listening and learning states (two 15-second forward delays, per [Cisco's STP timers note](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/19120-122.html)).
+times faster than the 30 seconds classic 802.1D spanning tree spends in its listening and learning states (two 15-second forward delays, per [Cisco's Spanning Tree Protocol (STP) timers note](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/19120-122.html)).
 
 ## One flow, one cable
 

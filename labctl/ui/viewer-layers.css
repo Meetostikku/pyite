@@ -144,3 +144,11 @@ text.vl-flood-lbl {
   #vFlowBox.vlay-flowbox { min-width: 140px; max-width: min(210px, calc(100% - 16px)); }
   #vLegend.vlay-legend { max-width: calc(100% - 16px); font-size: calc(11.5px * var(--ui-scale, 1)); }
 }
+/* Layers ▸ Paths and overlays (viewer-layers.js 1b): the route path, its hop labels, the ACL probe's drop chip */
+line.vl-route { stroke: var(--accent); stroke-width: calc(5px * var(--k)); stroke-linecap: round; }
+line.vl-route.untaken { stroke: var(--muted); stroke-width: calc(3px * var(--k)); stroke-dasharray: calc(6px * var(--k)) calc(5px * var(--k)); }
+circle.vl-route-node { fill: none; stroke: var(--accent); stroke-width: calc(2.5px * var(--k)); }
+text.vl-hop { fill: var(--accent); font-weight: 700; font-size: calc(10.5px * var(--k)); text-anchor: middle; dominant-baseline: middle;
+  paint-order: stroke; stroke: var(--graph-bg); stroke-width: calc(3px * var(--k)); }
+text.vl-hop.untaken { fill: var(--muted); }
+.vl-chip.bad rect { fill: var(--bad); }

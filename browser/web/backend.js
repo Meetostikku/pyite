@@ -10,8 +10,13 @@
   const snap = fetch(ROOT + "api.json").then(r => r.json());   // the UI's first calls wait for it
   const specs = {};   // lab id → labs/<id>.json (checks, solution steps)
   const spec = id => specs[id] || (specs[id] = realFetch(ROOT + `labs/${id}.json`).then(r => r.json()));
-  const S = {vm: null, booting: null, running: null, jobs: {}, progress: null, bytes: {}};
+  const S = {vm: null, booting: null, running: null, jobs: {}, progress: null, bytes: {}, started: false};
   window.PYITE_BROWSER = S;
+  // #2855: WebKit (Safari, and every browser on iOS) gets slower with every lab run in one page, until labs no
+  // longer start. A fresh page is fast again, so there every lab after the first starts after a page reload:
+  // the start request waits in sessionStorage over the reload, then runs (the image comes from the cache).
+  const WEBKIT = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg\//.test(navigator.userAgent);
+  const RESUME = "pyite-browser-resume";
   // learner profiles live on the UI server: the preview has none, so the UI must not ask for a name
   try { localStorage.setItem("pyite-profile-asked", "1"); } catch { /* private mode */ }
   const getItem = Storage.prototype.getItem;
@@ -89,7 +94,7 @@
     const lab = new BrowserLab(vm, sp);
     await lab.start();
     if (solved) await lab.solve();
-    S.running = {id, lab};
+    S.running = {id, lab}; S.started = true;
     progress(3, "The lab is running in this tab.");
     setTimeout(() => S.progress && S.progress.step === 3 && progress(null), 4000);
     precache();
@@ -122,6 +127,14 @@
     if (method === "GET" && action === "ipam") return sn[`/labs/${id}/ipam`];
     if (method === "POST" && (action === "start" || action === "reset")) {
       if (Object.values(S.jobs).some(j => j.state === "running")) throw Object.assign(new Error("busy"), {status: 409});
+      if (WEBKIT && S.started) {   // #2855: a clean page for every lab after the first
+        try { sessionStorage.setItem(RESUME, JSON.stringify({id, action, solved: !!body.solved})); } catch { /* private mode: reuse the page */ }
+        if (sessionStorage.getItem(RESUME)) {
+          S.jobs[id] = {action, state: "running", log: "", started: Date.now() / 1000};
+          progress(1, "Reloading the page for a clean start…"); setTimeout(() => location.reload(), 50);
+          return {ok: true};
+        }
+      }
       job(id, action, () => startLab(id, !!body.solved));
       return {ok: true};
     }
@@ -348,6 +361,11 @@
     } catch (err) { alert(err.message); }
     b.disabled = false; b.textContent = was;
   }, true);
+
+  // the start that reloaded the page (#2855) runs now
+  let resume = null;
+  try { resume = JSON.parse(sessionStorage.getItem(RESUME) || "null"); sessionStorage.removeItem(RESUME); } catch { /* none */ }
+  if (resume && resume.id) job(resume.id, resume.action, () => startLab(resume.id, resume.solved));
 
   // ?autostart=1: press Start once the page is up (tests/README: checking the page in Safari by hand)
   if (new URLSearchParams(location.search).get("autostart"))

@@ -69,7 +69,7 @@ The exit status is evidence too, and it is shorter. Every command ends with a nu
 - `su - USER` starts that user's login shell. The `-` makes it a login shell, reading the same start-up files as their real login. Type `exit` to come back to your own shell.
 - `su - USER -c 'CMD'` runs one command, `CMD`, in that login shell and comes straight back. The single quotes keep your own shell from touching `CMD`, so it reaches the user's shell as written.
 
-Why the dash matters: without it, su keeps most of your own environment. Its manual says that, for backward compatibility, plain su does not change the current directory and sets only HOME and SHELL (plus USER and LOGNAME when the target is not root), and it recommends the login form "to avoid side effects caused by mixing environments" ([su(1)](https://man7.org/linux/man-pages/man1/su.1.html)).
+Why the dash matters: without it, su keeps most of your own environment. Its manual says that, for backward compatibility, plain su does not change the current directory and sets only `HOME` and `SHELL` (plus `USER` and `LOGNAME` when the target is not root), and it recommends the login form "to avoid side effects caused by mixing environments" ([su(1)](https://man7.org/linux/man-pages/man1/su.1.html)).
 
 With the dash, su clears the environment apart from a few terminal variables such as TERM, sets the basic account variables afresh, changes to the user's home directory, and starts the shell with a name beginning with a dash, which is how a shell knows it is a login shell.
 
